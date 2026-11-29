@@ -1,18 +1,20 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
 import { formatCurrency, formatPhone, calculateWalletStats } from '../utils/formatters';
+import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ArrowDownToLine, X, AlertTriangle, CheckCircle2, ShieldCheck, Wallet, Clock, Banknote, Smartphone, Landmark, Store, CreditCard } from 'lucide-react';
 
 export default function RechargeWalletModal() {
-  const { activeModal, setActiveModal, modalData, addRecharge, transactions, shopWallets = [], instapayAccounts = [], treasury = {} } = useCash();
+  const { activeModal, setActiveModal, modalData, addRecharge, transactions, shopWallets = [], instapayAccounts = [], instantBalanceAccounts = [], treasury = {}, showToast } = useCash();
   const dialogRef = useRef(null);
 
   const [amount, setAmount] = useState('');
   const [notes, setNotes] = useState('');
   const [paymentType, setPaymentType] = useState('deferred'); // 'immediate' | 'deferred'
-  const [paymentMethod, setPaymentMethod] = useState('cash'); // 'cash' | 'instapay' | 'bank' | 'vodafone_cash'
+  const [paymentMethod, setPaymentMethod] = useState('cash'); // 'cash' | 'instapay' | 'bank' | 'vodafone_cash' | 'fawry' | 'obay' | 'masary'
   const [selectedShopWalletId, setSelectedShopWalletId] = useState('');
   const [selectedInstapayId, setSelectedInstapayId] = useState('');
+  const [selectedInstantAccountId, setSelectedInstantAccountId] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const wallet = modalData?.wallet;
@@ -31,6 +33,7 @@ export default function RechargeWalletModal() {
       setPaymentMethod('cash');
       setSelectedShopWalletId(shopWallets?.[0]?.id || '');
       setSelectedInstapayId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
+      setSelectedInstantAccountId('');
     } else {
       if (dialog.open) dialog.close();
     }
@@ -93,10 +96,21 @@ export default function RechargeWalletModal() {
     : (isOverClientDaily || isOverClientMonthly);
 
   const isValidAmount = numAmount > 0;
+  const isImmediateInstant = isClientWallet && paymentType === 'immediate' && isInstantMethodKey(paymentMethod);
+  const resolvedInstantAcc = isImmediateInstant
+    ? (getMasterAccountsForProvider(instantBalanceAccounts, paymentMethod).find(a => a.id === selectedInstantAccountId) ||
+       getMasterAccountsForProvider(instantBalanceAccounts, paymentMethod)[0] ||
+       null)
+    : null;
+  const isMissingInstantMaster = Boolean(isImmediateInstant && !resolvedInstantAcc);
 
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!wallet || !isValidAmount) return;
+    if (isMissingInstantMaster) {
+      showToast('لا يوجد رقم ماستر مسجل لهذه الخدمة. أضف رقم ماستر أولاً.', 'error');
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -109,7 +123,8 @@ export default function RechargeWalletModal() {
         rawPaidAmount: numAmount,
         paidAmount: isImmediateVodafone ? effectiveVodafonePaid : numAmount,
         shopWalletId: paymentMethod === 'vodafone_cash' ? selectedShopWalletId : null,
-        instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayId : null
+        instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayId : null,
+        instantBalanceAccountId: isImmediateInstant ? (resolvedInstantAcc?.id || null) : null
       });
       if (res) {
         handleClose();
@@ -464,6 +479,17 @@ export default function RechargeWalletModal() {
                   </button>
                 </div>
 
+                <InstantMasterPicker
+                  paymentMethod={paymentMethod}
+                  onSelectMethod={(key, defaultId) => {
+                    setPaymentMethod(key);
+                    setSelectedInstantAccountId(defaultId || '');
+                  }}
+                  selectedAccountId={selectedInstantAccountId}
+                  onSelectAccountId={setSelectedInstantAccountId}
+                  accounts={instantBalanceAccounts}
+                />
+
                 {/* Live Calculation Strip for Vodafone Cash + Shop Wallet Selector (exact match to ClientPaymentModal) */}
                 {paymentMethod === 'vodafone_cash' && (
                   <div className="space-y-2">
@@ -584,9 +610,9 @@ export default function RechargeWalletModal() {
           
           <button
             type="submit"
-            disabled={!isValidAmount || isSubmitting}
+            disabled={!isValidAmount || isSubmitting || isMissingInstantMaster}
             className={`btn-interactive flex items-center gap-1.5 px-6 py-2.5 rounded-xl text-white font-bold text-xs sm:text-sm shadow-md transition-all ${
-              isValidAmount && !isSubmitting
+              isValidAmount && !isSubmitting && !isMissingInstantMaster
                 ? (hasWarning || isOverShopMonthlyReceive || isImmediateShopReceiveOver)
                   ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-600/30 ring-1 ring-amber-500/40'
                   : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/30 ring-1 ring-emerald-500/40'

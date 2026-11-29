@@ -1229,6 +1229,7 @@ export function CashProvider({ children }) {
     immediateRawPaidAmount = null,
     immediateShopWalletId = null,
     immediateInstapayAccountId = null,
+    immediateInstantBalanceAccountId = null,
     transactionCode,
     notes = '',
     date = null
@@ -1321,6 +1322,7 @@ export function CashProvider({ children }) {
         rawPaidAmount: immediateRawPaidAmount,
         shopWalletId: immediateShopWalletId,
         instapayAccountId: immediateInstapayAccountId,
+        instantBalanceAccountId: immediateInstantBalanceAccountId,
         notes: `${paymentType === 'immediate' ? '(سداد فوري) ' : ''}شحن رصيد محول من إنستاباي المحل (${acc.accountName}) - كود ${code}`,
         date: dateObj.toISOString()
       });
@@ -1334,11 +1336,28 @@ export function CashProvider({ children }) {
       const client = clients.find(c => c.id === recipientClientId);
       if (client) {
         if (paymentType === 'immediate') {
-          const chMap = { cash: 'drawerCash', instapay: 'instapay', bank: 'bankAccounts', vodafone_cash: 'vodafoneCash' };
+          const chMap = {
+            cash: 'drawerCash',
+            instapay: 'instapay',
+            bank: 'bankAccounts',
+            vodafone_cash: 'vodafoneCash',
+            fawry: 'instantBalance',
+            obay: 'instantBalance',
+            opay: 'instantBalance',
+            masary: 'instantBalance'
+          };
           const ch = chMap[immediatePaymentMethod] || 'drawerCash';
+          const instantTarget = ch === 'instantBalance' && immediateInstantBalanceAccountId
+            ? instantBalanceAccounts.find(a => a.id === immediateInstantBalanceAccountId)
+            : null;
+          if (ch === 'instantBalance' && instantTarget) {
+            setInstantBalanceAccounts(prev => prev.map(a =>
+              a.id === instantTarget.id ? { ...a, balance: (Number(a.balance) || 0) + numAmount } : a
+            ));
+          }
           setTreasury(prev => ({
             ...prev,
-            [ch]: (Number(prev[ch]) || 0) + numAmount,
+            ...(ch !== 'instantBalance' ? { [ch]: (Number(prev[ch]) || 0) + numAmount } : {}),
             lastUpdated: new Date().toISOString(),
             history: [
               {
@@ -1530,6 +1549,7 @@ export function CashProvider({ children }) {
     paymentMethod = 'cash',
     shopWalletId = null,
     instapayAccountId = null,
+    instantBalanceAccountId = null,
     paidAmount = null,
     rawPaidAmount = null
   }) => {
@@ -1546,6 +1566,32 @@ export function CashProvider({ children }) {
     }
 
     const isImmediateClientPayment = !isShopWallet && client && paymentType === 'immediate';
+    const immediateChannelMap = {
+      cash: 'drawerCash',
+      vodafone_cash: 'vodafoneCash',
+      wallet: 'vodafoneCash',
+      fawry: 'instantBalance',
+      obay: 'instantBalance',
+      opay: 'instantBalance',
+      masary: 'instantBalance',
+      instapay: 'instapay',
+      bank: 'bankAccounts'
+    };
+    const immediateTargetChannel = isImmediateClientPayment ? (immediateChannelMap[paymentMethod] || 'drawerCash') : null;
+    const selectedInstantAcc = isImmediateClientPayment && instantBalanceAccountId
+      ? instantBalanceAccounts.find(a => a.id === instantBalanceAccountId)
+      : null;
+
+    if (isImmediateClientPayment && immediateTargetChannel === 'instantBalance') {
+      if (!selectedInstantAcc) {
+        showToast('يرجى اختيار الرقم الماستر للخدمة أولاً', 'error');
+        return null;
+      }
+      if (selectedInstantAcc.numberType !== 'master') {
+        showToast('التحصيل عبر فوري وأوباي ومصاري متاح للأرقام الماستر فقط', 'error');
+        return null;
+      }
+    }
     const isVodafoneCashPay = isImmediateClientPayment && (paymentMethod === 'vodafone_cash' || paymentMethod === 'wallet');
     const rawImmediatePaid = isImmediateClientPayment
       ? (Number(rawPaidAmount) > 0 ? Number(rawPaidAmount) : (Number(paidAmount) > 0 ? Number(paidAmount) : numAmount))
@@ -1649,18 +1695,17 @@ export function CashProvider({ children }) {
       // For Vodafone Cash: effectivePaid = rawImmediatePaid * 0.99 (1% tax), treasury receives rawImmediatePaid
       const paidAmt = effectiveImmediatePaid;
       const treasuryAmt = rawImmediatePaid;
-      const channelMap = {
-        cash: 'drawerCash',
-        vodafone_cash: 'vodafoneCash',
-        wallet: 'vodafoneCash',
-        instapay: 'instapay',
-        bank: 'bankAccounts'
-      };
-      const targetChannel = channelMap[paymentMethod] || 'drawerCash';
+      const targetChannel = immediateTargetChannel || 'drawerCash';
       const selectedShopWallet = shopWalletId ? shopWallets.find(w => w.id === shopWalletId) : null;
       const selectedInstapayAcc = instapayAccountId ? instapayAccounts.find(a => a.id === instapayAccountId) : null;
 
-      const paymentSourceLabel = selectedInstapayAcc
+      const instantProviderLabel = selectedInstantAcc
+        ? (getInstantProvider(selectedInstantAcc.provider)?.label || selectedInstantAcc.provider)
+        : '';
+
+      const paymentSourceLabel = selectedInstantAcc
+        ? `${instantProviderLabel} ماستر (${selectedInstantAcc.label?.trim() || selectedInstantAcc.phoneNumber})`
+        : selectedInstapayAcc
         ? `إنستاباي (${selectedInstapayAcc.accountName})`
         : selectedShopWallet
         ? `فودافون كاش (${selectedShopWallet.label || selectedShopWallet.phoneNumber})`
@@ -1670,6 +1715,8 @@ export function CashProvider({ children }) {
         ? 'إنستاباي'
         : targetChannel === 'bankAccounts'
         ? 'تحويل بنكي'
+        : targetChannel === 'instantBalance'
+        ? 'رصيد فوري / مصاري / أوباي'
         : 'كاش بالدرج';
 
       if (targetChannel === 'vodafoneCash' && selectedShopWallet) {
@@ -1682,10 +1729,15 @@ export function CashProvider({ children }) {
           acc.id === selectedInstapayAcc.id ? { ...acc, balance: (Number(acc.balance) || 0) + treasuryAmt } : acc
         ));
       }
+      if (targetChannel === 'instantBalance' && selectedInstantAcc) {
+        setInstantBalanceAccounts(prev => prev.map(acc =>
+          acc.id === selectedInstantAcc.id ? { ...acc, balance: (Number(acc.balance) || 0) + treasuryAmt } : acc
+        ));
+      }
 
       setTreasury(prev => ({
         ...prev,
-        [targetChannel]: (Number(prev[targetChannel]) || 0) + treasuryAmt,
+        ...(targetChannel !== 'instantBalance' ? { [targetChannel]: (Number(prev[targetChannel]) || 0) + treasuryAmt } : {}),
         lastUpdated: new Date().toISOString(),
         history: [
           {
@@ -1718,6 +1770,7 @@ export function CashProvider({ children }) {
         paidChannel: targetChannel,
         shopWalletId: selectedShopWallet?.id || null,
         instapayAccountId: selectedInstapayAcc?.id || null,
+        instantBalanceAccountId: selectedInstantAcc?.id || null,
         paymentSourceLabel,
         notes: notes.trim()
           ? `${notes.trim()} (${isVodafoneCashPay ? `فودافون كاش ${formatCurrency(treasuryAmt)} × 0.99 = ${formatCurrency(paidAmt)}` : `سداد فوري ${wallet.phoneNumber}`})`

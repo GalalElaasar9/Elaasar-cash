@@ -11,6 +11,7 @@ import {
   getEgyptianPhoneError,
   getEgyptianCarrier
 } from '../utils/formatters';
+import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { 
   Send, 
   X, 
@@ -41,6 +42,7 @@ export default function NewTransferModal() {
     clients, 
     shopWallets = [],
     instapayAccounts = [],
+    instantBalanceAccounts = [],
     treasury = {},
     transactions, 
     activeModal, 
@@ -69,9 +71,10 @@ export default function NewTransferModal() {
   const [clientSearch, setClientSearch] = useState('');
   const [recordClientRecharge, setRecordClientRecharge] = useState(true);
   const [paymentType, setPaymentType] = useState('immediate'); // 'immediate' | 'deferred'
-  const [immediatePaymentMethod, setImmediatePaymentMethod] = useState('cash'); // 'cash' | 'vodafone_cash' | 'instapay' | 'bank'
+  const [immediatePaymentMethod, setImmediatePaymentMethod] = useState('cash'); // 'cash' | 'vodafone_cash' | 'instapay' | 'bank' | 'fawry' | 'obay' | 'masary'
   const [immediateShopWalletId, setImmediateShopWalletId] = useState('');
   const [immediateInstapayId, setImmediateInstapayId] = useState('');
+  const [immediateInstantAccountId, setImmediateInstantAccountId] = useState('');
   const [transactionCode, setTransactionCode] = useState('');
   const [fee, setFee] = useState('');
   const [notes, setNotes] = useState('');
@@ -110,6 +113,7 @@ export default function NewTransferModal() {
       setImmediatePaymentMethod('cash');
       setImmediateShopWalletId(shopWallets?.[0]?.id || '');
       setImmediateInstapayId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
+      setImmediateInstantAccountId('');
 
       const isShop = Boolean(modalData?.isShopWallet || modalData?.clientId === 'shop');
       if (isShop) {
@@ -343,12 +347,27 @@ export default function NewTransferModal() {
     return null;
   }, [recipientMode, cleanRecipient, clients]);
 
+  const isImmediateInstant = Boolean(
+    recipientMode === 'client' &&
+    recordClientRecharge &&
+    paymentType === 'immediate' &&
+    isInstantMethodKey(immediatePaymentMethod) &&
+    (transferChannel === 'instapay' || isShopMode)
+  );
+  const resolvedImmediateInstantAcc = isImmediateInstant
+    ? (getMasterAccountsForProvider(instantBalanceAccounts, immediatePaymentMethod).find(a => a.id === immediateInstantAccountId) ||
+       getMasterAccountsForProvider(instantBalanceAccounts, immediatePaymentMethod)[0] ||
+       null)
+    : null;
+  const isMissingImmediateMaster = Boolean(isImmediateInstant && !resolvedImmediateInstantAcc);
+
   // Overall form validity check for submit button
   const isInstapayFormValid = Boolean(
     transferChannel === 'instapay' &&
     selectedInstapayAcc &&
     numAmount > 0 &&
     !isInstapayOverBalance &&
+    !isMissingImmediateMaster &&
     (
       (recipientMode === 'unregistered' && recipientPhone.trim().length >= 3) ||
       (recipientMode === 'client' && recipientClientId)
@@ -361,6 +380,7 @@ export default function NewTransferModal() {
         selectedWalletId &&
         numAmount > 0 &&
         !isBlocked &&
+        !isMissingImmediateMaster &&
         cleanRecipient &&
         isRecipientValid &&
         (recipientMode === 'unregistered' || (recipientClientId && recipientWalletId))
@@ -415,6 +435,7 @@ export default function NewTransferModal() {
           immediatePaidAmount: isImmediateVodafone ? effectiveImmediateVodafonePaid : numAmount,
           immediateShopWalletId: immediatePaymentMethod === 'vodafone_cash' ? immediateShopWalletId : null,
           immediateInstapayAccountId: immediatePaymentMethod === 'instapay' ? immediateInstapayId : null,
+          immediateInstantBalanceAccountId: isImmediateInstant ? (resolvedImmediateInstantAcc?.id || null) : null,
           transactionCode,
           notes: notes.trim(),
           date: customDate ? new Date(customDate).toISOString() : new Date().toISOString()
@@ -517,6 +538,7 @@ export default function NewTransferModal() {
           paidAmount: isImmediateVodafone ? effectiveImmediateVodafonePaid : numAmount,
           shopWalletId: immediatePaymentMethod === 'vodafone_cash' ? immediateShopWalletId : null,
           instapayAccountId: immediatePaymentMethod === 'instapay' ? immediateInstapayId : null,
+          instantBalanceAccountId: isImmediateInstant ? (resolvedImmediateInstantAcc?.id || null) : null,
           notes: `${paymentType === 'deferred' ? '(آجل) ' : ''}شحن محول من خط المحل (${currentWallet?.phoneNumber || 'خط المحل'}) - كود ${transactionCode || tx?.transactionCode || ''}`.trim(),
           date: customDate ? new Date(customDate).toISOString() : new Date().toISOString()
         });
@@ -1269,6 +1291,17 @@ export default function NewTransferModal() {
                               </span>
                             </button>
                           </div>
+
+                          <InstantMasterPicker
+                            paymentMethod={immediatePaymentMethod}
+                            onSelectMethod={(key, defaultId) => {
+                              setImmediatePaymentMethod(key);
+                              setImmediateInstantAccountId(defaultId || '');
+                            }}
+                            selectedAccountId={immediateInstantAccountId}
+                            onSelectAccountId={setImmediateInstantAccountId}
+                            accounts={instantBalanceAccounts}
+                          />
 
                           {immediatePaymentMethod === 'vodafone_cash' && (
                             <div className="space-y-2">
