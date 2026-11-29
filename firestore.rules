@@ -21,7 +21,7 @@ rules_version = '2';
 //
 // Collection: users/{userId}/store
 // Document ID: {docId} (1..128 chars, e.g., clients, transactions, inventory, shopWallets,
-//              purchases, treasury, instapayAccounts, dailyAudits, dailyOpeningBalances,
+//              purchases, treasury, instapayAccounts, instantBalanceAccounts, dailyAudits, dailyOpeningBalances,
 //              clientArchives, dismissedArchiveIds, trash, inboundLedger, settings)
 // Fields:
 //   - items: list (optional, max 20000 items) - Collection array payload

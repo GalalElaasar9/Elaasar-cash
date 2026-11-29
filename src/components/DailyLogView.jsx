@@ -175,7 +175,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
   // Financial Totals
   const dayTotalTransfers = dayTransferTxs.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const dayTotalRecharges = dayRechargeTxs.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-  const dayTotalCollections = dayPaymentTxs.filter(t => !t.isCreditorPayout).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  const dayTotalCollections = dayPaymentTxs.filter(t => !t.isCreditorPayout && !t.payToClientId).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const dayTotalCreditorPayouts = dayPaymentTxs.filter(t => t.isCreditorPayout).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const dayTotalSalesAmount = daySalesTxs.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const dayTotalFees = dayTransactions.reduce((sum, t) => sum + (Number(t.fee) || 0), 0);
@@ -201,24 +201,29 @@ export default function DailyLogView({ onNavigateToInbound }) {
     dayTransactions.forEach(t => {
       const isSale = t.type === 'product_sale';
       const isPayment = t.type === 'client_payment';
+      const isAssignedDebt = t.type === 'assigned_debt';
       const isRecharge = t.type === 'recharge' || t.type === 'limit_reset';
 
       list.push({
         id: `tx-${t.id}`,
         timestamp: new Date(t.date || t.timestamp || Date.now()).getTime(),
         dateStr: t.date,
-        stream: isSale ? 'sales' : isPayment ? 'collections' : 'transfers',
+        stream: isSale ? 'sales' : (isPayment || isAssignedDebt) ? 'collections' : 'transfers',
         title: isSale 
           ? `مبيعات أجهزة: ${t.productName || 'جهاز / إكسسوار'}`
+          : isAssignedDebt
+          ? `دين محوّل إلى ${t.customerName} من ${t.assignedFromClientName || 'عميل'}`
           : isPayment
-          ? (t.isCreditorPayout ? `صرف لمستحق دائن: ${t.customerName}` : `سداد من العميل: ${t.customerName}`)
+          ? (t.payToClientId
+            ? `سداد ${t.customerName} عبر العميل ${t.payToClientName}`
+            : (t.isCreditorPayout ? `صرف لمستحق دائن: ${t.customerName}` : `سداد من العميل: ${t.customerName}`))
           : isRecharge
           ? `شحن خط/محفظة: ${t.walletPhone}`
           : `تحويل كاش: إلى ${t.recipientPhone || t.customerName}`,
         party: isSale ? (t.customerName || 'عميل نقدي') : t.customerName,
         phone: t.walletPhone || t.recipientPhone,
         amount: Number(t.amount) || 0,
-        isInflow: isPayment ? !t.isCreditorPayout : isSale || isRecharge,
+        isInflow: isAssignedDebt ? false : isPayment ? (!t.isCreditorPayout && !t.payToClientId) : isSale || isRecharge,
         fee: t.fee || 0,
         notes: t.notes || '',
         code: t.transactionCode,
@@ -1441,13 +1446,15 @@ export default function DailyLogView({ onNavigateToInbound }) {
                         <span className={`px-2 py-0.5 rounded-full font-bold ${
                           t.isCreditorPayout 
                             ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+                            : t.payToClientId
+                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
                             : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                         }`}>
-                          {t.isCreditorPayout ? 'صرف لمستحق دائن' : 'سداد دين عميل'}
+                          {t.isCreditorPayout ? 'صرف لمستحق دائن' : t.payToClientId ? `تسديد لـ ${t.payToClientName}` : 'سداد دين عميل'}
                         </span>
                       </td>
-                      <td className="py-3 px-4 font-mono font-black text-sm text-emerald-600">
-                        {t.isCreditorPayout ? '- ' : '+ '}{formatCurrency(t.amount)}
+                      <td className={`py-3 px-4 font-mono font-black text-sm ${t.isCreditorPayout || t.payToClientId ? 'text-amber-600' : 'text-emerald-600'}`}>
+                        {t.isCreditorPayout ? '- ' : t.payToClientId ? '' : '+ '}{formatCurrency(t.amount)}
                       </td>
                       <td className="py-3 px-4 text-xs font-mono text-slate-500">
                         {t.paymentSourceLabel || t.walletPhone || 'كاش بالدرج'}

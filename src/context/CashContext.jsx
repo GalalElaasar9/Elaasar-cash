@@ -21,6 +21,7 @@ import {
   isValidEgyptianPhone,
   getEgyptianPhoneError 
 } from '../utils/formatters';
+import { isValidInstantType, getInstantProvider, getDefaultInstantType } from '../utils/instantBalance';
 import confetti from 'canvas-confetti';
 import { useAuth } from './AuthContext';
 import { realtime } from '../services/realtimeService';
@@ -48,6 +49,7 @@ export function CashProvider({ children }) {
   const [purchases, setPurchases] = useState(() => storage.getPurchases());
   const [treasury, setTreasury] = useState(() => storage.getTreasury());
   const [instapayAccounts, setInstapayAccounts] = useState(() => storage.getInstapayAccounts());
+  const [instantBalanceAccounts, setInstantBalanceAccounts] = useState(() => storage.getInstantBalanceAccounts());
   const [dailyAudits, setDailyAudits] = useState(() => storage.getDailyAudits());
   const [dailyOpeningBalances, setDailyOpeningBalances] = useState(() => storage.getDailyOpeningBalances());
   const [suppliers, setSuppliers] = useState(() => storage.getSuppliers());
@@ -69,6 +71,7 @@ export function CashProvider({ children }) {
     setPurchases(storage.getPurchases());
     setTreasury(storage.getTreasury());
     setInstapayAccounts(storage.getInstapayAccounts());
+    setInstantBalanceAccounts(storage.getInstantBalanceAccounts());
     setDailyAudits(storage.getDailyAudits());
     setDailyOpeningBalances(storage.getDailyOpeningBalances());
     setSuppliers(storage.getSuppliers());
@@ -219,6 +222,10 @@ export function CashProvider({ children }) {
           recordCloudSlice('instapayAccounts', storeMap.instapayAccounts);
           setInstapayAccounts(storeMap.instapayAccounts);
         }
+        if (Array.isArray(storeMap.instantBalanceAccounts)) {
+          recordCloudSlice('instantBalanceAccounts', storeMap.instantBalanceAccounts);
+          setInstantBalanceAccounts(storeMap.instantBalanceAccounts);
+        }
         if (Array.isArray(storeMap.dailyAudits)) {
           recordCloudSlice('dailyAudits', storeMap.dailyAudits);
           setDailyAudits(storeMap.dailyAudits);
@@ -267,6 +274,7 @@ export function CashProvider({ children }) {
       purchases,
       treasury,
       instapayAccounts,
+      instantBalanceAccounts,
       dailyAudits,
       dailyOpeningBalances,
       clientArchives,
@@ -347,6 +355,11 @@ export function CashProvider({ children }) {
     storage.saveInstapayAccounts(instapayAccounts);
   }, [instapayAccounts]);
 
+  // Sync instantBalanceAccounts to localStorage
+  useEffect(() => {
+    storage.saveInstantBalanceAccounts(instantBalanceAccounts);
+  }, [instantBalanceAccounts]);
+
   // Keep treasury.vodafoneCash & treasury.instapay strictly synchronized with linked sub-accounts
   useEffect(() => {
     const hasWallets = Array.isArray(shopWallets) && shopWallets.length > 0;
@@ -403,6 +416,7 @@ export function CashProvider({ children }) {
         purchases,
         treasury,
         instapayAccounts,
+        instantBalanceAccounts,
         dailyAudits,
         dailyOpeningBalances,
         clientArchives,
@@ -465,6 +479,7 @@ export function CashProvider({ children }) {
     purchases,
     treasury,
     instapayAccounts,
+    instantBalanceAccounts,
     dailyAudits,
     dailyOpeningBalances,
     clientArchives,
@@ -1060,6 +1075,103 @@ export function CashProvider({ children }) {
 
     setInstapayAccounts(prev => prev.filter(a => a.id !== id));
     showToast(`تم حذف حساب إنستاباي (${acc.accountName})`, 'info');
+  };
+
+  // ==========================================
+  // INSTANT BALANCE ACCOUNTS (فوري / مصاري / أوباي)
+  // ==========================================
+  const addInstantBalanceAccount = ({
+    provider,
+    numberType,
+    phoneNumber,
+    label = '',
+    notes = '',
+    initialBalance = 0
+  }) => {
+    const providerMeta = getInstantProvider(provider);
+    if (!providerMeta) {
+      showToast('يرجى اختيار الخدمة: فوري أو مصاري أو أوباي', 'error');
+      return null;
+    }
+    const typeId = isValidInstantType(provider, numberType) ? numberType : getDefaultInstantType(provider);
+    const cleanPhone = cleanEgyptianPhone(phoneNumber);
+    if (!isValidEgyptianPhone(cleanPhone)) {
+      showToast(getEgyptianPhoneError(cleanPhone) || 'رقم غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً', 'error');
+      return null;
+    }
+    const duplicate = instantBalanceAccounts.find(
+      (a) => a.provider === provider && cleanEgyptianPhone(a.phoneNumber) === cleanPhone
+    );
+    if (duplicate) {
+      showToast(`هذا الرقم مسجل بالفعل على ${providerMeta.label}`, 'error');
+      return null;
+    }
+
+    const initBal = Math.max(0, Number(initialBalance) || 0);
+    const newAccount = {
+      id: `instant-${Date.now()}`,
+      provider,
+      numberType: typeId,
+      phoneNumber: cleanPhone,
+      label: (label || '').trim(),
+      notes: (notes || '').trim(),
+      balance: initBal,
+      createdAt: new Date().toISOString()
+    };
+
+    setInstantBalanceAccounts((prev) => [newAccount, ...prev]);
+    showToast(`تمت إضافة رقم ${providerMeta.label} بنجاح`, 'success');
+    return newAccount;
+  };
+
+  const updateInstantBalanceAccount = (id, updatedFields) => {
+    const existing = instantBalanceAccounts.find((a) => a.id === id);
+    if (!existing) return;
+
+    const fieldsToUpdate = { ...updatedFields };
+    const nextProvider = fieldsToUpdate.provider || existing.provider;
+    const providerMeta = getInstantProvider(nextProvider);
+    if (!providerMeta) {
+      showToast('الخدمة المحددة غير صحيحة', 'error');
+      return;
+    }
+    fieldsToUpdate.provider = nextProvider;
+
+    if (fieldsToUpdate.numberType !== undefined && !isValidInstantType(nextProvider, fieldsToUpdate.numberType)) {
+      showToast('نوع الرقم غير متاح لهذه الخدمة', 'error');
+      return;
+    }
+    if (fieldsToUpdate.phoneNumber) {
+      const cleanPhone = cleanEgyptianPhone(fieldsToUpdate.phoneNumber);
+      if (!isValidEgyptianPhone(cleanPhone)) {
+        showToast(getEgyptianPhoneError(cleanPhone) || 'رقم غير صحيح', 'error');
+        return;
+      }
+      const duplicate = instantBalanceAccounts.find(
+        (a) => a.id !== id && a.provider === nextProvider && cleanEgyptianPhone(a.phoneNumber) === cleanPhone
+      );
+      if (duplicate) {
+        showToast(`هذا الرقم مسجل بالفعل على ${providerMeta.label}`, 'error');
+        return;
+      }
+      fieldsToUpdate.phoneNumber = cleanPhone;
+    }
+    if (fieldsToUpdate.balance !== undefined) {
+      fieldsToUpdate.balance = Math.max(0, Number(fieldsToUpdate.balance) || 0);
+    }
+
+    setInstantBalanceAccounts((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, ...fieldsToUpdate } : a))
+    );
+    showToast('تم تحديث بيانات رقم الرصيد الفوري بنجاح');
+  };
+
+  const deleteInstantBalanceAccount = (id) => {
+    const acc = instantBalanceAccounts.find((a) => a.id === id);
+    if (!acc) return;
+    setInstantBalanceAccounts((prev) => prev.filter((a) => a.id !== id));
+    const name = getInstantProvider(acc.provider)?.label || acc.provider;
+    showToast(`تم حذف رقم ${name} (${acc.phoneNumber})`, 'info');
   };
 
   // تحويل مباشر من حسابات إنستاباي المحل
@@ -1890,6 +2002,31 @@ export function CashProvider({ children }) {
   };
 
   // Add client payment (سداد دفعة نقدية أو بنكية من حساب العميل أو صرف مستحقات للعميل الدائن)
+  const persistAssignedRecipientMeta = (recipientId, nextType, nextExcessDebt) => {
+    try {
+      localStorage.setItem(`elaasar_client_type_${recipientId}`, nextType);
+      if (nextType === 'مدين' && nextExcessDebt > 0) {
+        localStorage.setItem(`elaasar_client_excess_debt_${recipientId}`, String(nextExcessDebt));
+        localStorage.removeItem(`elaasar_client_excess_credit_${recipientId}`);
+        localStorage.removeItem(`elaasar_client_excess_credit_date_${recipientId}`);
+      } else if (nextType === 'دائن') {
+        localStorage.setItem(`elaasar_client_excess_credit_${recipientId}`, String(nextExcessDebt));
+        localStorage.removeItem(`elaasar_client_excess_debt_${recipientId}`);
+        localStorage.removeItem(`elaasar_client_excess_debt_date_${recipientId}`);
+      } else {
+        localStorage.removeItem(`elaasar_client_excess_debt_${recipientId}`);
+        localStorage.removeItem(`elaasar_client_excess_debt_date_${recipientId}`);
+        localStorage.removeItem(`elaasar_client_excess_credit_${recipientId}`);
+        localStorage.removeItem(`elaasar_client_excess_credit_date_${recipientId}`);
+      }
+      window.dispatchEvent(new CustomEvent('elaasar_client_type_changed', {
+        detail: { resultingType: nextType, clientId: recipientId }
+      }));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   const addClientPayment = ({
     clientId,
     amount,
@@ -1901,6 +2038,7 @@ export function CashProvider({ children }) {
     shopWalletId = null,
     instapayAccountId = null,
     isCreditorPayout = false,
+    payToClientId = null,
     date = null,
     time = null
   }) => {
@@ -1916,6 +2054,23 @@ export function CashProvider({ children }) {
       return null;
     }
 
+    const recipient = payToClientId ? clients.find(c => c.id === payToClientId) : null;
+    const isPayToOtherClient = Boolean(payToClientId);
+    if (isPayToOtherClient) {
+      if (isCreditorPayout) {
+        showToast('صرف مستحقات الدائن يتم من خزينة المحل فقط', 'error');
+        return null;
+      }
+      if (!recipient) {
+        showToast('العميل المسدد له غير موجود', 'error');
+        return null;
+      }
+      if (recipient.id === client.id) {
+        showToast('لا يمكن تسديد العميل لنفسه. اختر عميلاً آخر.', 'error');
+        return null;
+      }
+    }
+
     const treasuryAmt = Number(rawAmount) || numAmount;
     const channelMap = {
       cash: 'drawerCash',
@@ -1924,12 +2079,14 @@ export function CashProvider({ children }) {
       instapay: 'instapay',
       bank: 'bankAccounts'
     };
-    const targetChannel = channelMap[paymentMethod] || 'drawerCash';
+    const targetChannel = isPayToOtherClient ? null : (channelMap[paymentMethod] || 'drawerCash');
 
-    const selectedShopWallet = shopWalletId ? shopWallets.find(w => w.id === shopWalletId) : null;
-    const selectedInstapayAcc = instapayAccountId ? instapayAccounts.find(a => a.id === instapayAccountId) : null;
+    const selectedShopWallet = !isPayToOtherClient && shopWalletId ? shopWallets.find(w => w.id === shopWalletId) : null;
+    const selectedInstapayAcc = !isPayToOtherClient && instapayAccountId ? instapayAccounts.find(a => a.id === instapayAccountId) : null;
 
-    const paymentSourceLabel = selectedInstapayAcc
+    const paymentSourceLabel = isPayToOtherClient
+      ? `تسديد لعميل آخر (${recipient.name})`
+      : selectedInstapayAcc
       ? `إنستاباي (${selectedInstapayAcc.accountName})`
       : selectedShopWallet
       ? `فودافون كاش (${selectedShopWallet.label || selectedShopWallet.phoneNumber})`
@@ -1944,9 +2101,12 @@ export function CashProvider({ children }) {
     const dateObj = date ? new Date(date) : new Date();
     const dateOnly = getLocalDateString(dateObj);
     const timeStr = time ? formatTimeArabic(time) : formatTimeArabic(dateObj);
+    const stamp = Date.now();
+    const payTxId = `tx-pay-${stamp}`;
+    const assignedTxId = `tx-debt-${stamp}`;
 
     const newTx = {
-      id: `tx-pay-${Date.now()}`,
+      id: payTxId,
       clientId: client.id,
       customerId: client.id,
       customerName: client.name,
@@ -1956,64 +2116,146 @@ export function CashProvider({ children }) {
       rawAmount: treasuryAmt,
       excessDebt: Number(excessDebt) || 0,
       creditBefore: Number(creditBefore) || 0,
-      paymentMethod: paymentMethod || 'cash',
+      paymentMethod: isPayToOtherClient ? 'other_client' : (paymentMethod || 'cash'),
       paidChannel: targetChannel,
       shopWalletId: selectedShopWallet?.id || null,
       instapayAccountId: selectedInstapayAcc?.id || null,
       paymentSourceLabel,
-      notes: notes.trim() || (isCreditorPayout ? 'صرف وسداد مستحقات للعميل الدائن' : 'سداد دفعة من الحساب'),
+      payToClientId: isPayToOtherClient ? recipient.id : null,
+      payToClientName: isPayToOtherClient ? recipient.name : null,
+      linkedAssignedDebtId: isPayToOtherClient ? assignedTxId : null,
+      notes: notes.trim() || (isPayToOtherClient
+        ? `سداد عبر تحويل للعميل (${recipient.name})`
+        : (isCreditorPayout ? 'صرف وسداد مستحقات للعميل الدائن' : 'سداد دفعة من الحساب')),
       date: dateObj.toISOString(),
       dateOnly,
       time: timeStr,
       transactionCode: `PAY-${Math.floor(100000 + Math.random() * 900000)}`
     };
 
-    // Update linked Shop Wallet or InstaPay Account balance
-    if (targetChannel === 'vodafoneCash' && selectedShopWallet) {
-      setShopWallets(prev => prev.map(w => {
-        if (w.id !== selectedShopWallet.id) return w;
-        const curBal = Number(w.balance) || 0;
-        const nextBal = isCreditorPayout ? Math.max(0, curBal - treasuryAmt) : curBal + treasuryAmt;
-        return { ...w, balance: nextBal };
-      }));
-    }
+    let assignedDebtTx = null;
+    if (isPayToOtherClient) {
+      const prevExcessDebt = Math.max(0, Number(recipient.excessDebt) || 0);
+      const prevExcessCredit = Math.max(0, Number(recipient.excessCredit) || 0);
+      const wasCreditor = recipient.clientType === 'دائن' && prevExcessCredit > 0;
 
-    if (targetChannel === 'instapay' && selectedInstapayAcc) {
-      setInstapayAccounts(prev => prev.map(acc => {
-        if (acc.id !== selectedInstapayAcc.id) return acc;
-        const curBal = Number(acc.balance) || 0;
-        const nextBal = isCreditorPayout ? Math.max(0, curBal - treasuryAmt) : curBal + treasuryAmt;
-        return { ...acc, balance: nextBal };
-      }));
-    }
+      let nextType = 'مدين';
+      let nextExcessDebt = prevExcessDebt;
+      let nextExcessCredit = 0;
+      let assignedNet = numAmount;
 
-    // Sync with Treasury (رأس المال والخزينة)
-    setTreasury(prev => {
-      const curBal = Number(prev[targetChannel]) || 0;
-      const nextBal = isCreditorPayout ? Math.max(0, curBal - treasuryAmt) : curBal + treasuryAmt;
+      if (wasCreditor) {
+        const leftoverCredit = prevExcessCredit - numAmount;
+        if (leftoverCredit > 0.009) {
+          nextType = 'دائن';
+          nextExcessCredit = leftoverCredit;
+          nextExcessDebt = 0;
+          assignedNet = 0;
+        } else if (Math.abs(leftoverCredit) <= 0.009) {
+          nextType = 'عادي';
+          nextExcessCredit = 0;
+          nextExcessDebt = 0;
+          assignedNet = 0;
+        } else {
+          nextType = 'مدين';
+          nextExcessCredit = 0;
+          nextExcessDebt = prevExcessDebt + Math.abs(leftoverCredit);
+          assignedNet = Math.abs(leftoverCredit);
+        }
+      } else {
+        nextExcessDebt = prevExcessDebt + numAmount;
+        assignedNet = numAmount;
+      }
 
-      const historyEntry = {
-        id: `mov-${Date.now()}-clpay`,
+      assignedDebtTx = {
+        id: assignedTxId,
+        clientId: recipient.id,
+        customerId: recipient.id,
+        customerName: recipient.name,
+        type: 'assigned_debt',
+        amount: assignedNet > 0 ? assignedNet : numAmount,
+        rawAmount: numAmount,
+        paymentMethod: 'other_client',
+        assignedFromClientId: client.id,
+        assignedFromClientName: client.name,
+        linkedPaymentId: payTxId,
+        notes: notes.trim() || `دين محوّل من سداد العميل (${client.name}) — أصبح مديناً لصاحب المحل`,
         date: dateObj.toISOString(),
-        type: isCreditorPayout ? 'client_payout' : 'client_collection',
-        channel: targetChannel,
-        amount: treasuryAmt,
-        isIncrease: !isCreditorPayout,
-        notes: isCreditorPayout
-          ? `صرف مستحقات للعميل الدائن (${client.name}) عبر ${paymentSourceLabel}`
-          : `تحصيل سداد من العميل (${client.name}) إلى ${paymentSourceLabel}`
+        dateOnly,
+        time: timeStr,
+        transactionCode: `DEBT-${Math.floor(100000 + Math.random() * 900000)}`
       };
 
-      return {
-        ...prev,
-        [targetChannel]: nextBal,
-        lastUpdated: new Date().toISOString(),
-        history: [historyEntry, ...(prev.history || [])]
-      };
-    });
+      setClients(prev => prev.map(c => {
+        if (c.id !== recipient.id) return c;
+        const updated = {
+          ...c,
+          clientType: nextType,
+          excessDebt: nextType === 'مدين' ? nextExcessDebt : 0,
+          excessCredit: nextType === 'دائن' ? nextExcessCredit : 0,
+          excessCreditDate: nextType === 'دائن' ? (c.excessCreditDate || dateObj.toISOString()) : null
+        };
+        if (nextType !== 'مدين') {
+          updated.excessDebt = 0;
+        }
+        realtime.saveClient(updated);
+        return updated;
+      }));
 
-    setTransactions(prev => [newTx, ...prev]);
-    realtime.addTransaction(newTx);
+      persistAssignedRecipientMeta(
+        recipient.id,
+        nextType,
+        nextType === 'دائن' ? nextExcessCredit : nextExcessDebt
+      );
+    }
+
+    if (!isPayToOtherClient) {
+      if (targetChannel === 'vodafoneCash' && selectedShopWallet) {
+        setShopWallets(prev => prev.map(w => {
+          if (w.id !== selectedShopWallet.id) return w;
+          const curBal = Number(w.balance) || 0;
+          const nextBal = isCreditorPayout ? Math.max(0, curBal - treasuryAmt) : curBal + treasuryAmt;
+          return { ...w, balance: nextBal };
+        }));
+      }
+
+      if (targetChannel === 'instapay' && selectedInstapayAcc) {
+        setInstapayAccounts(prev => prev.map(acc => {
+          if (acc.id !== selectedInstapayAcc.id) return acc;
+          const curBal = Number(acc.balance) || 0;
+          const nextBal = isCreditorPayout ? Math.max(0, curBal - treasuryAmt) : curBal + treasuryAmt;
+          return { ...acc, balance: nextBal };
+        }));
+      }
+
+      setTreasury(prev => {
+        const curBal = Number(prev[targetChannel]) || 0;
+        const nextBal = isCreditorPayout ? Math.max(0, curBal - treasuryAmt) : curBal + treasuryAmt;
+
+        const historyEntry = {
+          id: `mov-${Date.now()}-clpay`,
+          date: dateObj.toISOString(),
+          type: isCreditorPayout ? 'client_payout' : 'client_collection',
+          channel: targetChannel,
+          amount: treasuryAmt,
+          isIncrease: !isCreditorPayout,
+          notes: isCreditorPayout
+            ? `صرف مستحقات للعميل الدائن (${client.name}) عبر ${paymentSourceLabel}`
+            : `تحصيل سداد من العميل (${client.name}) إلى ${paymentSourceLabel}`
+        };
+
+        return {
+          ...prev,
+          [targetChannel]: nextBal,
+          lastUpdated: new Date().toISOString(),
+          history: [historyEntry, ...(prev.history || [])]
+        };
+      });
+    }
+
+    const txsToAdd = assignedDebtTx ? [assignedDebtTx, newTx] : [newTx];
+    setTransactions(prev => [...txsToAdd, ...prev]);
+    txsToAdd.forEach(tx => realtime.addTransaction(tx));
 
     triggerConfetti();
     return newTx;
@@ -2158,6 +2400,41 @@ export function CashProvider({ children }) {
     setTransactions(prev => prev.filter(t => t.id !== txId));
     realtime.deleteTransaction(txId);
 
+    if (tx.type === 'assigned_debt' || (tx.type === 'client_payment' && (tx.payToClientId || tx.linkedAssignedDebtId))) {
+      const linkedIds = [tx.id, tx.linkedAssignedDebtId, tx.linkedPaymentId].filter(Boolean);
+      const related = transactions.filter(t =>
+        linkedIds.includes(t.id) ||
+        t.linkedAssignedDebtId === tx.id ||
+        t.linkedPaymentId === tx.id
+      );
+      const allRelated = related.some(t => t.id === tx.id) ? related : [tx, ...related];
+      const idsToRemove = new Set(allRelated.map(t => t.id));
+
+      setTransactions(prev => prev.filter(t => !idsToRemove.has(t.id)));
+      idsToRemove.forEach(id => {
+        if (id !== txId) realtime.deleteTransaction(id);
+      });
+
+      const debtTx = allRelated.find(t => t.type === 'assigned_debt') || (tx.type === 'assigned_debt' ? tx : null);
+      if (debtTx?.clientId) {
+        const amt = Number(debtTx.amount) || 0;
+        setClients(prev => prev.map(c => {
+          if (c.id !== debtTx.clientId) return c;
+          const nextDebt = Math.max(0, (Number(c.excessDebt) || 0) - amt);
+          const updated = {
+            ...c,
+            excessDebt: nextDebt,
+            clientType: nextDebt > 0 ? 'مدين' : (c.clientType === 'مدين' ? c.clientType : c.clientType)
+          };
+          realtime.saveClient(updated);
+          return updated;
+        }));
+      }
+
+      showToast('تم حذف حركة التسديد لعميل آخر وعكس الدين المحوّل', 'info');
+      return;
+    }
+
     if (tx.type === 'client_payment') {
       const treasuryAmt = Number(tx.rawAmount) || Number(tx.amount) || 0;
       const channelMap = {
@@ -2169,7 +2446,7 @@ export function CashProvider({ children }) {
       };
       const ch = tx.paidChannel || channelMap[tx.paymentMethod] || 'drawerCash';
 
-      if (treasuryAmt > 0) {
+      if (treasuryAmt > 0 && ch) {
         if (ch === 'vodafoneCash' && tx.shopWalletId) {
           setShopWallets(prev => prev.map(w => {
             if (w.id !== tx.shopWalletId) return w;
@@ -3639,6 +3916,7 @@ export function CashProvider({ children }) {
     setInventory(demo.inventory);
     setShopWallets(demo.shopWallets || INITIAL_SHOP_WALLETS);
     setInstapayAccounts(demo.instapayAccounts || INITIAL_INSTAPAY_ACCOUNTS);
+    setInstantBalanceAccounts(demo.instantBalanceAccounts || []);
     setClientArchives(demo.clientArchives || []);
     setPurchases(demo.purchases || INITIAL_DEMO_PURCHASES);
     setTreasury(demo.treasury || INITIAL_DEMO_TREASURY);
@@ -3656,6 +3934,7 @@ export function CashProvider({ children }) {
     setTrash(empty.trash);
     setShopWallets([]);
     setInstapayAccounts([]);
+    setInstantBalanceAccounts([]);
     setClientArchives([]);
     setPurchases([]);
     setTreasury(empty.treasury || { drawerCash: 0, vodafoneCash: 0, instapay: 0, bankAccounts: 0, history: [] });
@@ -3667,7 +3946,7 @@ export function CashProvider({ children }) {
 
   // Export data
   const handleExport = () => {
-    storage.exportFullBackup(clients, transactions, inventory, trash, shopWallets, clientArchives, purchases, treasury, instapayAccounts, dailyAudits, dailyOpeningBalances, suppliers);
+    storage.exportFullBackup(clients, transactions, inventory, trash, shopWallets, clientArchives, purchases, treasury, instapayAccounts, dailyAudits, dailyOpeningBalances, suppliers, instantBalanceAccounts);
     showToast('تم تصدير النسخة الاحتياطية بنجاح');
   };
 
@@ -3687,6 +3966,9 @@ export function CashProvider({ children }) {
     }
     if (Array.isArray(backupData.instapayAccounts)) {
       setInstapayAccounts(backupData.instapayAccounts);
+    }
+    if (Array.isArray(backupData.instantBalanceAccounts)) {
+      setInstantBalanceAccounts(backupData.instantBalanceAccounts);
     }
     if (Array.isArray(backupData.purchases)) {
       setPurchases(backupData.purchases);
@@ -3934,10 +4216,16 @@ export function CashProvider({ children }) {
   }, [purchases]);
 
   // Capital & Treasury Calculations
-  const totalLiquidCash = (Number(treasury.drawerCash) || 0) + 
-                          (Number(treasury.vodafoneCash) || 0) + 
-                          (Number(treasury.instapay) || 0) + 
-                          (Number(treasury.bankAccounts) || 0);
+  const totalInstantBalance = (instantBalanceAccounts || []).reduce(
+    (sum, a) => sum + (Number(a.balance) || 0),
+    0
+  );
+
+  const totalLiquidCash = (Number(treasury.drawerCash) || 0) +
+                          (Number(treasury.vodafoneCash) || 0) +
+                          (Number(treasury.instapay) || 0) +
+                          (Number(treasury.bankAccounts) || 0) +
+                          totalInstantBalance;
 
   const clientsTotalReceivables = useMemo(() => {
     return (clients || []).reduce((sum, client) => {
@@ -4264,6 +4552,7 @@ export function CashProvider({ children }) {
         inventory,
         shopWallets,
         instapayAccounts,
+        instantBalanceAccounts,
         purchases,
         treasury,
         dailyAudits,
@@ -4295,6 +4584,9 @@ export function CashProvider({ children }) {
         addInstapayAccount,
         updateInstapayAccount,
         deleteInstapayAccount,
+        addInstantBalanceAccount,
+        updateInstantBalanceAccount,
+        deleteInstantBalanceAccount,
         transferFromInstapay,
         addTransaction,
         addRecharge,
@@ -4331,6 +4623,7 @@ export function CashProvider({ children }) {
         withdrawFromTreasury,
         syncTreasuryWithSubAccounts,
         totalLiquidCash,
+        totalInstantBalance,
         clientsTotalReceivables,
         totalCapitalNetWorth,
 

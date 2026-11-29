@@ -15,6 +15,7 @@ const STORAGE_KEYS = {
   PURCHASES: 'elaasar_cash_purchases_v1',
   TREASURY: 'elaasar_cash_treasury_v1',
   INSTAPAY_ACCOUNTS: 'elaasar_cash_instapay_accounts_v1',
+  INSTANT_BALANCE_ACCOUNTS: 'elaasar_cash_instant_balance_accounts_v1',
   DAILY_AUDITS: 'elaasar_cash_daily_audits_v1',
   DAILY_OPENING_BALANCES: 'elaasar_cash_daily_opening_balances_v1',
   SUPPLIERS: 'elaasar_cash_suppliers_v1',
@@ -1586,6 +1587,7 @@ const SCOPED_DATA_KEYS = [
   STORAGE_KEYS.PURCHASES,
   STORAGE_KEYS.TREASURY,
   STORAGE_KEYS.INSTAPAY_ACCOUNTS,
+  STORAGE_KEYS.INSTANT_BALANCE_ACCOUNTS,
   STORAGE_KEYS.DAILY_AUDITS,
   STORAGE_KEYS.DAILY_OPENING_BALANCES,
   STORAGE_KEYS.SUPPLIERS
@@ -1892,6 +1894,27 @@ export const storage = {
     }
   },
 
+  getInstantBalanceAccounts() {
+    try {
+      const data = localStorage.getItem(getScopedStorageKey(STORAGE_KEYS.INSTANT_BALANCE_ACCOUNTS));
+      if (data === null) return [];
+      const parsed = JSON.parse(data);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      console.error('Error reading instant balance accounts from storage:', e);
+      return [];
+    }
+  },
+
+  saveInstantBalanceAccounts(accounts) {
+    if (!activeUserId) return;
+    try {
+      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.INSTANT_BALANCE_ACCOUNTS), JSON.stringify(accounts || []));
+    } catch (e) {
+      console.error('Error saving instant balance accounts:', e);
+    }
+  },
+
   // ===================== SUPPLIERS =====================
   getSuppliers() {
     try {
@@ -2004,9 +2027,9 @@ export const storage = {
     }
   },
 
-  exportFullBackup(clients, transactions, inventory, trash, shopWallets, clientArchives = [], purchases = [], treasury = null, instapayAccounts = [], dailyAudits = [], dailyOpeningBalances = [], suppliers = []) {
+  exportFullBackup(clients, transactions, inventory, trash, shopWallets, clientArchives = [], purchases = [], treasury = null, instapayAccounts = [], dailyAudits = [], dailyOpeningBalances = [], suppliers = [], instantBalanceAccounts = []) {
     const backup = {
-      version: '4.1',
+      version: '4.2',
       system: 'Elaasar Cash & Mobile Shop Management System',
       exportDate: new Date().toISOString(),
       clients,
@@ -2018,6 +2041,7 @@ export const storage = {
       purchases: purchases || [],
       treasury: treasury || EMPTY_TREASURY,
       instapayAccounts: instapayAccounts || [],
+      instantBalanceAccounts: instantBalanceAccounts || [],
       dailyAudits: dailyAudits || [],
       dailyOpeningBalances: dailyOpeningBalances || [],
       suppliers: suppliers || []
@@ -2041,6 +2065,7 @@ export const storage = {
     localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.PURCHASES), JSON.stringify(INITIAL_DEMO_PURCHASES));
     localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.TREASURY), JSON.stringify(INITIAL_DEMO_TREASURY));
     localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.INSTAPAY_ACCOUNTS), JSON.stringify(INITIAL_INSTAPAY_ACCOUNTS));
+    localStorage.removeItem(getScopedStorageKey(STORAGE_KEYS.INSTANT_BALANCE_ACCOUNTS));
     localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.DAILY_AUDITS), JSON.stringify(INITIAL_DEMO_DAILY_AUDITS));
     localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.DAILY_OPENING_BALANCES), JSON.stringify(INITIAL_DEMO_DAILY_OPENING_BALANCES));
     localStorage.removeItem(getScopedStorageKey(STORAGE_KEYS.TRASH));
@@ -2055,6 +2080,7 @@ export const storage = {
       purchases: INITIAL_DEMO_PURCHASES,
       treasury: INITIAL_DEMO_TREASURY,
       instapayAccounts: INITIAL_INSTAPAY_ACCOUNTS,
+      instantBalanceAccounts: [],
       dailyAudits: INITIAL_DEMO_DAILY_AUDITS,
       dailyOpeningBalances: INITIAL_DEMO_DAILY_OPENING_BALANCES
     };
@@ -2074,6 +2100,7 @@ export const storage = {
       purchases: [],
       treasury: EMPTY_TREASURY,
       instapayAccounts: [],
+      instantBalanceAccounts: [],
       dailyAudits: [],
       dailyOpeningBalances: [],
       suppliers: []

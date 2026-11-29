@@ -149,13 +149,38 @@ export default function ClientCard({ client }) {
           dateOnly: t.dateOnly,
           time: formatTimeArabic(t.time || t.date)
         });
+      } else if (t.type === 'assigned_debt') {
+        list.push({
+          id: `tx_${t.id}`,
+          transactionId: t.id,
+          clientId: client.id,
+          clientName: client.name,
+          cycleType: 'دين محوّل من عميل آخر',
+          operationCategory: 'assigned_debt',
+          rechargeAmount: 0,
+          amountPaid: 0,
+          debtBefore: 0,
+          creditBefore: 0,
+          excessAmount: numAmt,
+          finalBalance: numAmt,
+          resultingType: 'مدين',
+          paymentMethod: 'other_client',
+          walletPhone: '',
+          walletLabel: '',
+          notes: t.notes || `دين محوّل من سداد العميل (${t.assignedFromClientName || 'عميل'})`,
+          date: t.date,
+          dateOnly: t.dateOnly,
+          time: formatTimeArabic(t.time || t.date)
+        });
       } else if (t.type === 'client_payment') {
         list.push({
           id: `tx_${t.id}`,
           transactionId: t.id,
           clientId: client.id,
           clientName: client.name,
-          cycleType: t.isCreditorPayout ? 'صرف مستحقات دائن' : 'سداد دفعة من الحساب',
+          cycleType: t.payToClientId
+            ? `سداد عبر عميل آخر (${t.payToClientName || ''})`
+            : (t.isCreditorPayout ? 'صرف مستحقات دائن' : 'سداد دفعة من الحساب'),
           operationCategory: t.isCreditorPayout ? 'payout' : 'payment',
           rechargeAmount: 0,
           amountPaid: numAmt,

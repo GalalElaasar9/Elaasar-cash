@@ -27,7 +27,8 @@ import {
   CheckCircle2, 
   AlertCircle, 
   ShieldCheck, 
-  Sparkles, 
+  Sparkles,
+  Zap, 
   PieChart, 
   ArrowUpRight, 
   History, 
@@ -43,6 +44,8 @@ export default function CapitalView({ onNavigateToTab }) {
     treasury, 
     shopWallets = [],
     instapayAccounts = [],
+    instantBalanceAccounts = [],
+    totalInstantBalance = 0,
     syncTreasuryWithSubAccounts,
     transactions,
     inventory,
@@ -82,7 +85,8 @@ export default function CapitalView({ onNavigateToTab }) {
     drawerCash: { label: 'كاش الدرج / الخزينة', color: 'from-emerald-600 to-teal-700', text: 'text-emerald-600', bg: 'bg-emerald-50 dark:bg-emerald-950/40', border: 'border-emerald-200 dark:border-emerald-900/40' },
     vodafoneCash: { label: 'فودافون كاش ومحافظ المحمول', color: 'from-rose-600 to-red-700', text: 'text-rose-600', bg: 'bg-rose-50 dark:bg-rose-950/40', border: 'border-rose-200 dark:border-rose-900/40' },
     instapay: { label: 'إنستاباي (InstaPay)', color: 'from-amber-500 to-orange-600', text: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-950/40', border: 'border-amber-200 dark:border-amber-900/40' },
-    bankAccounts: { label: 'الحسابات البنكية', color: 'from-blue-600 to-indigo-700', text: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-950/40', border: 'border-blue-200 dark:border-blue-900/40' }
+    bankAccounts: { label: 'الحسابات البنكية', color: 'from-blue-600 to-indigo-700', text: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-950/40', border: 'border-blue-200 dark:border-blue-900/40' },
+    instantBalance: { label: 'رصيد فوري / مصاري / أوباي', color: 'from-teal-600 to-emerald-700', text: 'text-teal-600', bg: 'bg-teal-50 dark:bg-teal-950/40', border: 'border-teal-200 dark:border-teal-900/40' }
   };
 
   // Percentage calculations
@@ -90,6 +94,7 @@ export default function CapitalView({ onNavigateToTab }) {
   const vodafonePercent = totalLiquidCash > 0 ? Math.round(((Number(treasury.vodafoneCash) || 0) / totalLiquidCash) * 100) : 0;
   const instapayPercent = totalLiquidCash > 0 ? Math.round(((Number(treasury.instapay) || 0) / totalLiquidCash) * 100) : 0;
   const bankPercent = totalLiquidCash > 0 ? Math.round(((Number(treasury.bankAccounts) || 0) / totalLiquidCash) * 100) : 0;
+  const instantPercent = totalLiquidCash > 0 ? Math.round((totalInstantBalance / totalLiquidCash) * 100) : 0;
 
   // Filtered History
   const filteredHistory = useMemo(() => {
@@ -280,7 +285,7 @@ export default function CapitalView({ onNavigateToTab }) {
           {/* Liquid Cash Quick Box */}
           <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/10 shrink-0 text-right">
             <span className="text-[11px] text-emerald-300 font-bold block mb-0.5">
-              إجمالي السيولة الجاهزة الفورية (كاش + محافظ + إنستاباي):
+              إجمالي السيولة الجاهزة الفورية (كاش + محافظ + إنستاباي + رصيد فوري):
             </span>
             <span className="text-xl sm:text-2xl font-black text-white">
               {formatCurrency(totalLiquidCash)}
@@ -330,6 +335,13 @@ export default function CapitalView({ onNavigateToTab }) {
                 title={`الحسابات البنكية: ${bankPercent}%`}
               />
             )}
+            {instantPercent > 0 && (
+              <div 
+                style={{ width: `${instantPercent}%` }}
+                className="h-full bg-teal-500 rounded-full transition-all"
+                title={`رصيد فوري ومصاري وأوباي: ${instantPercent}%`}
+              />
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-4 text-xs pt-1">
@@ -349,6 +361,12 @@ export default function CapitalView({ onNavigateToTab }) {
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
                 <span className="text-slate-300">البنوك: <span className="font-bold text-white">{bankPercent}%</span></span>
+              </span>
+            )}
+            {instantPercent > 0 && (
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-teal-500" />
+                <span className="text-slate-300">فوري/مصاري/أوباي: <span className="font-bold text-white">{instantPercent}%</span></span>
               </span>
             )}
           </div>
@@ -412,7 +430,7 @@ export default function CapitalView({ onNavigateToTab }) {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4 items-stretch">
           {[
             {
               id: 'drawerCash',
@@ -497,6 +515,32 @@ export default function CapitalView({ onNavigateToTab }) {
               subItems: [],
               diff: 0,
               linkedSum: 0
+            },
+            {
+              id: 'instantBalance',
+              title: 'رصيد فوري / مصاري / أوباي',
+              subtitle: `${instantBalanceAccounts.length} أرقام مسجلة`,
+              percent: instantPercent,
+              amount: totalInstantBalance,
+              icon: Zap,
+              accent: {
+                bar: 'bg-teal-500',
+                iconBg: 'bg-teal-50 dark:bg-teal-950/50 text-teal-600 dark:text-teal-400',
+                badge: 'text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40 border-teal-200/70 dark:border-teal-900/50',
+                hover: 'hover:border-teal-300 dark:hover:border-teal-800',
+                btn: 'bg-teal-50 hover:bg-teal-600 text-teal-700 hover:text-white dark:bg-teal-950/40 dark:hover:bg-teal-600 dark:text-teal-300 border-teal-200/70 dark:border-teal-900/50',
+                subText: 'text-teal-600 dark:text-teal-400'
+              },
+              adjustLabel: 'إدارة من المخزون',
+              emptyHint: 'أضف أرقام فوري ومصاري وأوباي من تابة المخزون',
+              subItems: instantBalanceAccounts.map(a => ({
+                id: a.id,
+                name: a.label || `${a.phoneNumber}`,
+                balance: Number(a.balance) || 0
+              })),
+              linkedSum: totalInstantBalance,
+              diff: 0,
+              manageInInventory: true
             }
           ].map(card => {
             const Icon = card.icon;
@@ -595,11 +639,19 @@ export default function CapitalView({ onNavigateToTab }) {
                   <div className="flex items-center gap-1.5 pt-3 mt-auto border-t border-slate-100 dark:border-slate-800">
                     <button
                       type="button"
-                      onClick={() => handleOpenAdjust(card.id)}
+                      onClick={() => {
+                        if (card.manageInInventory) {
+                          setPersistedNavValue('elaasar_inventory_section', 'instant_balance');
+                          if (onNavigateToTab) onNavigateToTab('inventory');
+                          return;
+                        }
+                        handleOpenAdjust(card.id);
+                      }}
                       className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold border transition-all text-center ${card.accent.btn}`}
                     >
                       {card.adjustLabel}
                     </button>
+                    {!card.manageInInventory && (
                     <button
                       type="button"
                       onClick={() => handleOpenTransfer(card.id)}
@@ -608,6 +660,7 @@ export default function CapitalView({ onNavigateToTab }) {
                     >
                       <ArrowRightLeft className="w-3.5 h-3.5" />
                     </button>
+                    )}
                   </div>
                 </div>
               </div>

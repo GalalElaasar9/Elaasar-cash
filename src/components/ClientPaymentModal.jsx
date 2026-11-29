@@ -6,6 +6,7 @@ import {
   X,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   Clock,
   Calendar,
   CreditCard,
@@ -16,7 +17,9 @@ import {
   ArrowRight,
   HandCoins,
   Coins,
-  Store
+  Store,
+  Users,
+  Search
 } from 'lucide-react';
 
 export default function ClientPaymentModal() {
@@ -31,6 +34,7 @@ export default function ClientPaymentModal() {
     treasury,
     shopWallets,
     instapayAccounts,
+    clients = [],
     showToast
   } = useCash();
 
@@ -58,6 +62,9 @@ export default function ClientPaymentModal() {
   const [selectedInstapayAccountId, setSelectedInstapayAccountId] = useState('');
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [paymentDestination, setPaymentDestination] = useState('shop'); // 'shop' | 'other_client'
+  const [selectedPayToClientId, setSelectedPayToClientId] = useState('');
+  const [payToSearch, setPayToSearch] = useState('');
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -72,6 +79,9 @@ export default function ClientPaymentModal() {
       setSelectedShopWalletId(shopWallets?.[0]?.id || '');
       setSelectedInstapayAccountId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
       setNotes('');
+      setPaymentDestination('shop');
+      setSelectedPayToClientId('');
+      setPayToSearch('');
     } else {
       if (dialog.open) dialog.close();
     }
@@ -90,10 +100,21 @@ export default function ClientPaymentModal() {
   };
 
   const rawInputAmount = Number(amount) || 0;
-  const isVodafoneCash = paymentMethod === 'vodafone_cash';
+  const isPayToOtherClient = Boolean(!isCreditor && paymentDestination === 'other_client');
+  const isVodafoneCash = !isPayToOtherClient && paymentMethod === 'vodafone_cash';
   // عند التسديد فودافون كاش يتم ضرب المبلغ المسدد المكتوب بالإنبوت في 0.99
   const effectiveAmount = isVodafoneCash ? (rawInputAmount * 0.99) : rawInputAmount;
   const isValidAmount = rawInputAmount > 0;
+  const selectedPayToClient = isPayToOtherClient
+    ? clients.find(c => c.id === selectedPayToClientId)
+    : null;
+  const otherClients = (clients || []).filter(c => c.id !== client?.id);
+  const filteredPayToClients = otherClients.filter(c => {
+    if (!payToSearch.trim()) return true;
+    const q = payToSearch.trim().toLowerCase();
+    return (c.name || '').toLowerCase().includes(q) ||
+      (c.wallets || []).some(w => (w.phoneNumber || '').includes(q) || (w.label || '').toLowerCase().includes(q));
+  });
 
   // Outbound balance check when paying a creditor client from shop accounts
   const selectedWalletObj = isVodafoneCash ? shopWallets?.find(w => w.id === selectedShopWalletId) : null;
@@ -131,6 +152,10 @@ export default function ClientPaymentModal() {
       showToast(`الرصيد المتاح في ${creditorSourceLabel} (${formatCurrency(creditorAvailableBalance)}) أقل من المبلغ المطلوب صرفه!`, 'error');
       return;
     }
+    if (isPayToOtherClient && !selectedPayToClientId) {
+      showToast('اختر العميل الذي تم التسديد له', 'error');
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -159,6 +184,8 @@ export default function ClientPaymentModal() {
         ? (isVodafoneCash
             ? `صرف مستحقات للعميل الدائن فودافون كاش (${formatCurrency(rawInputAmount)} × 0.99 = ${formatCurrency(effectiveAmount)})`
             : 'صرف وسداد مستحقات للعميل الدائن من المحل')
+        : isPayToOtherClient
+        ? `سداد عبر تحويل للعميل (${selectedPayToClient?.name || 'عميل آخر'}) — أصبح مديناً لصاحب المحل`
         : (isVodafoneCash
             ? `سداد فودافون كاش (${formatCurrency(rawInputAmount)} × 0.99 = ${formatCurrency(effectiveAmount)})`
             : 'سداد دفعة من الحساب الآجل');
@@ -167,9 +194,10 @@ export default function ClientPaymentModal() {
         clientId: client.id,
         amount: effectiveAmount,
         rawAmount: rawInputAmount,
-        paymentMethod,
-        shopWalletId: paymentMethod === 'vodafone_cash' && selectedShopWalletId ? selectedShopWalletId : null,
-        instapayAccountId: paymentMethod === 'instapay' && selectedInstapayAccountId ? selectedInstapayAccountId : null,
+        paymentMethod: isPayToOtherClient ? 'other_client' : paymentMethod,
+        shopWalletId: !isPayToOtherClient && paymentMethod === 'vodafone_cash' && selectedShopWalletId ? selectedShopWalletId : null,
+        instapayAccountId: !isPayToOtherClient && paymentMethod === 'instapay' && selectedInstapayAccountId ? selectedInstapayAccountId : null,
+        payToClientId: isPayToOtherClient ? selectedPayToClientId : null,
         isCreditorPayout: isCreditor,
         excessDebt: (isCreditor && isPayingMore) ? excess : 0,
         excessCredit: (!isCreditor && isPayingMore) ? excess : 0,
@@ -561,7 +589,7 @@ export default function ClientPaymentModal() {
             <p className="text-xs text-white/90 mt-0.5">
               {isCreditor
                 ? 'صاحب المحل يسدد للعميل رصيده المستحق لديه (صرف مستحقات)'
-                : 'سداد دفعة نقدية أو بنكية وخصمها من الرصيد الآجل المطلوب من العميل'}
+                : 'سداد دفعة للمحل أو تحويل السداد لعميل آخر ليصبح مديناً عند صاحب المحل'}
             </p>
           </div>
         </div>
@@ -745,7 +773,76 @@ export default function ClientPaymentModal() {
           </div>
         </div>
 
+        {!isCreditor && (
+          <div className="space-y-2.5">
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+              جهة التسديد
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setPaymentDestination('shop')}
+                className={`p-2.5 rounded-xl text-xs font-bold border flex flex-col items-center justify-center gap-1 transition-all ${
+                  paymentDestination === 'shop'
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <Store className="w-4 h-4" />
+                <span>تسديد للمحل (الخزينة)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentDestination('other_client')}
+                className={`p-2.5 rounded-xl text-xs font-bold border flex flex-col items-center justify-center gap-1 transition-all ${
+                  paymentDestination === 'other_client'
+                    ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <Users className="w-4 h-4" />
+                <span>تسديد لعميل آخر</span>
+              </button>
+            </div>
+            {isPayToOtherClient && (
+              <div className="p-3 rounded-2xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 space-y-2">
+                <p className="text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                  الفلوس مش هتخش خزينة المحل. العميل المسدد له هيبقى مدين بالمبلغ عند صاحب المحل.
+                </p>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={payToSearch}
+                    onChange={(e) => setPayToSearch(e.target.value)}
+                    placeholder="ابحث باسم العميل أو رقم المحفظة..."
+                    className="w-full pl-3 pr-9 py-2 text-xs bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-900 rounded-xl text-slate-900 dark:text-white"
+                  />
+                </div>
+                <select
+                  value={selectedPayToClientId}
+                  onChange={(e) => setSelectedPayToClientId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-900 rounded-xl text-slate-800 dark:text-slate-200"
+                >
+                  <option value="">-- اختر العميل المسدد له --</option>
+                  {filteredPayToClients.map(c => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} {c.clientType ? `(${c.clientType})` : ''}
+                    </option>
+                  ))}
+                </select>
+                {selectedPayToClient && (
+                  <div className="text-[11px] font-bold text-amber-800 dark:text-amber-200">
+                    بعد التأكيد: {selectedPayToClient.name} يصبح مديناً لصاحب المحل بمبلغ {formatCurrency(effectiveAmount || 0)}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Payment Method Selector & Treasury Integration */}
+        {!isPayToOtherClient && (
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
@@ -970,6 +1067,7 @@ export default function ClientPaymentModal() {
             );
           })()}
         </div>
+        )}
 
         {/* Notes */}
         <div>
@@ -1154,17 +1252,19 @@ export default function ClientPaymentModal() {
 
           <button
             type="submit"
-            disabled={!isValidAmount || isSubmitting || isCreditorInsufficient}
+            disabled={!isValidAmount || isSubmitting || isCreditorInsufficient || (isPayToOtherClient && !selectedPayToClientId)}
             className={`btn-interactive flex items-center gap-1.5 px-6 py-2.5 text-xs font-bold rounded-xl text-white shadow-md transition-all ${
-              !isValidAmount || isSubmitting || isCreditorInsufficient
+              !isValidAmount || isSubmitting || isCreditorInsufficient || (isPayToOtherClient && !selectedPayToClientId)
                 ? 'opacity-50 cursor-not-allowed bg-slate-400 shadow-none'
                 : isCreditor
                 ? 'bg-blue-600 hover:bg-blue-700 shadow-blue-600/30'
+                : isPayToOtherClient
+                ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-600/30'
                 : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/30'
             }`}
           >
             {isCreditor ? <ArrowDownCircle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
-            <span>{isCreditor ? 'تأكيد وصرف المبلغ للعميل' : 'تأكيد وتسجيل السداد'}</span>
+            <span>{isCreditor ? 'تأكيد وصرف المبلغ للعميل' : isPayToOtherClient ? 'تأكيد التسديد لعميل آخر' : 'تأكيد وتسجيل السداد'}</span>
           </button>
         </div>
 
