@@ -11,7 +11,8 @@ import {
   calculateWalletStats,
   getTodayString,
   getCurrentMonthKey,
-  buildWhatsAppUrl
+  buildWhatsAppUrl,
+  getPaymentMethodLabel
 } from '../utils/formatters';
 import {
   Users,
@@ -3000,7 +3001,7 @@ ${balanceLine}
                                 </div>
                               </td>
                               <td className="py-2.5 px-3 font-bold text-slate-700 dark:text-slate-300">
-                                {p.paymentMethod === 'vodafone_cash' ? 'فودافون كاش' : p.paymentMethod === 'instapay' ? 'إنستاباي' : p.paymentMethod === 'bank' ? 'تحويل بنكي' : 'نقدي (كاش)'}
+                                {getPaymentMethodLabel(p.paymentMethod)}
                               </td>
                               <td className="py-2.5 px-3 font-mono font-black text-emerald-700 dark:text-emerald-300 text-sm" dir="ltr">
                                 -{formatCurrency(p.amount)}
@@ -3372,13 +3373,7 @@ ${balanceLine}
                             ) : (
                               <div>
                                 <span className="font-bold text-slate-700 dark:text-slate-300">
-                                  {arch.paymentMethod === 'vodafone_cash'
-                                    ? 'فودافون كاش'
-                                    : arch.paymentMethod === 'instapay'
-                                    ? 'إنستاباي'
-                                    : arch.paymentMethod === 'bank'
-                                    ? 'تحويل بنكي'
-                                    : 'نقدي (كاش)'}
+                                  {getPaymentMethodLabel(arch.paymentMethod)}
                                 </span>
                               </div>
                             )}
@@ -3565,7 +3560,7 @@ ${balanceLine}
                                 </div>
                               </td>
                               <td className="py-2.5 px-3 font-bold text-slate-700 dark:text-slate-300">
-                                {p.paymentMethod === 'vodafone_cash' ? 'فودافون كاش' : p.paymentMethod === 'instapay' ? 'إنستاباي' : p.paymentMethod === 'bank' ? 'تحويل بنكي' : 'نقدي (كاش)'}
+                                {getPaymentMethodLabel(p.paymentMethod)}
                               </td>
                               <td className="py-2.5 px-3 font-mono font-black text-emerald-700 dark:text-emerald-300 text-sm" dir="ltr">
                                 -{formatCurrency(amt)}

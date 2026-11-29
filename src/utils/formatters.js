@@ -265,6 +265,30 @@ export const DAILY_TRANSFER_OUT_LIMIT = 60000;
 export const DAILY_RECHARGE_LIMIT = Infinity;
 export const MAX_WALLET_BALANCE_CAP = 200000;
 
+export function getPaymentMethodLabel(method) {
+  switch (method) {
+    case 'vodafone_cash':
+    case 'wallet':
+      return 'فودافون كاش';
+    case 'instapay':
+      return 'إنستاباي';
+    case 'bank':
+      return 'تحويل بنكي';
+    case 'fawry':
+      return 'فوري (ماستر)';
+    case 'obay':
+    case 'opay':
+      return 'أوباي (ماستر)';
+    case 'masary':
+      return 'مصاري (ماستر)';
+    case 'other_client':
+      return 'تحويل لعميل آخر';
+    case 'cash':
+    default:
+      return 'نقدي (كاش)';
+  }
+}
+
 /**
  * Calculates monthly financial metrics for a specific wallet:
  * - For shop wallets (`isShopWallet`):

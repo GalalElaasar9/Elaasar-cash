@@ -2111,6 +2111,7 @@ export function CashProvider({ children }) {
     paymentMethod = 'cash',
     shopWalletId = null,
     instapayAccountId = null,
+    instantBalanceAccountId = null,
     isCreditorPayout = false,
     payToClientId = null,
     date = null,
@@ -2150,6 +2151,10 @@ export function CashProvider({ children }) {
       cash: 'drawerCash',
       vodafone_cash: 'vodafoneCash',
       wallet: 'vodafoneCash',
+      fawry: 'instantBalance',
+      obay: 'instantBalance',
+      opay: 'instantBalance',
+      masary: 'instantBalance',
       instapay: 'instapay',
       bank: 'bankAccounts'
     };
@@ -2157,6 +2162,26 @@ export function CashProvider({ children }) {
 
     const selectedShopWallet = !isPayToOtherClient && shopWalletId ? shopWallets.find(w => w.id === shopWalletId) : null;
     const selectedInstapayAcc = !isPayToOtherClient && instapayAccountId ? instapayAccounts.find(a => a.id === instapayAccountId) : null;
+    const selectedInstantAcc = !isPayToOtherClient && instantBalanceAccountId ? instantBalanceAccounts.find(a => a.id === instantBalanceAccountId) : null;
+
+    if (!isPayToOtherClient && targetChannel === 'instantBalance') {
+      if (!selectedInstantAcc) {
+        showToast('يرجى اختيار الرقم الماستر للخدمة أولاً', 'error');
+        return null;
+      }
+      if (selectedInstantAcc.numberType !== 'master') {
+        showToast('السداد عبر فوري وأوباي ومصاري متاح للأرقام الماستر فقط', 'error');
+        return null;
+      }
+      if (isCreditorPayout) {
+        const curInstantBal = Math.max(0, Number(selectedInstantAcc.balance) || 0);
+        if (treasuryAmt > curInstantBal) {
+          const pName = getInstantProvider(selectedInstantAcc.provider)?.label || selectedInstantAcc.provider;
+          showToast(`الرصيد المتاح في ${pName} (${selectedInstantAcc.phoneNumber}) هو (${formatCurrency(curInstantBal)}) ولا يكفي لصرف (${formatCurrency(treasuryAmt)})!`, 'error');
+          return null;
+        }
+      }
+    }
 
     // Validate shop line liquidity & 60k/day + 200k/month limits when paying OUT to a creditor via Vodafone Cash
     if (!isPayToOtherClient && isCreditorPayout && targetChannel === 'vodafoneCash' && selectedShopWallet) {
@@ -2187,8 +2212,13 @@ export function CashProvider({ children }) {
       }
     }
 
+    const instantProviderLabel = selectedInstantAcc
+      ? (getInstantProvider(selectedInstantAcc.provider)?.label || selectedInstantAcc.provider)
+      : '';
     const paymentSourceLabel = isPayToOtherClient
       ? `تسديد لعميل آخر (${recipient.name})`
+      : selectedInstantAcc
+      ? `${instantProviderLabel} ماستر (${selectedInstantAcc.label?.trim() || selectedInstantAcc.phoneNumber})`
       : selectedInstapayAcc
       ? `إنستاباي (${selectedInstapayAcc.accountName})`
       : selectedShopWallet
@@ -2199,6 +2229,8 @@ export function CashProvider({ children }) {
       ? 'إنستاباي'
       : targetChannel === 'bankAccounts'
       ? 'تحويل بنكي'
+      : targetChannel === 'instantBalance'
+      ? 'رصيد فوري / مصاري / أوباي'
       : 'كاش بالدرج';
 
     const dateObj = date ? new Date(date) : new Date();
@@ -2223,6 +2255,7 @@ export function CashProvider({ children }) {
       paidChannel: targetChannel,
       shopWalletId: selectedShopWallet?.id || null,
       instapayAccountId: selectedInstapayAcc?.id || null,
+      instantBalanceAccountId: selectedInstantAcc?.id || null,
       paymentSourceLabel,
       payToClientId: isPayToOtherClient ? recipient.id : null,
       payToClientName: isPayToOtherClient ? recipient.name : null,
@@ -2331,10 +2364,16 @@ export function CashProvider({ children }) {
         }));
       }
 
-      setTreasury(prev => {
-        const curBal = Number(prev[targetChannel]) || 0;
-        const nextBal = isCreditorPayout ? Math.max(0, curBal - treasuryAmt) : curBal + treasuryAmt;
+      if (targetChannel === 'instantBalance' && selectedInstantAcc) {
+        setInstantBalanceAccounts(prev => prev.map(acc => {
+          if (acc.id !== selectedInstantAcc.id) return acc;
+          const curBal = Number(acc.balance) || 0;
+          const nextBal = isCreditorPayout ? Math.max(0, curBal - treasuryAmt) : curBal + treasuryAmt;
+          return { ...acc, balance: nextBal };
+        }));
+      }
 
+      setTreasury(prev => {
         const historyEntry = {
           id: `mov-${Date.now()}-clpay`,
           date: dateObj.toISOString(),
@@ -2346,6 +2385,17 @@ export function CashProvider({ children }) {
             ? `صرف مستحقات للعميل الدائن (${client.name}) عبر ${paymentSourceLabel}`
             : `تحصيل سداد من العميل (${client.name}) إلى ${paymentSourceLabel}`
         };
+
+        if (targetChannel === 'instantBalance') {
+          return {
+            ...prev,
+            lastUpdated: new Date().toISOString(),
+            history: [historyEntry, ...(prev.history || [])]
+          };
+        }
+
+        const curBal = Number(prev[targetChannel]) || 0;
+        const nextBal = isCreditorPayout ? Math.max(0, curBal - treasuryAmt) : curBal + treasuryAmt;
 
         return {
           ...prev,
@@ -2544,6 +2594,10 @@ export function CashProvider({ children }) {
         cash: 'drawerCash',
         vodafone_cash: 'vodafoneCash',
         wallet: 'vodafoneCash',
+        fawry: 'instantBalance',
+        obay: 'instantBalance',
+        opay: 'instantBalance',
+        masary: 'instantBalance',
         instapay: 'instapay',
         bank: 'bankAccounts'
       };
@@ -2564,13 +2618,22 @@ export function CashProvider({ children }) {
             return { ...acc, balance: tx.isCreditorPayout ? cur + treasuryAmt : Math.max(0, cur - treasuryAmt) };
           }));
         }
-        setTreasury(prev => ({
-          ...prev,
-          [ch]: tx.isCreditorPayout
-            ? (Number(prev[ch]) || 0) + treasuryAmt
-            : Math.max(0, (Number(prev[ch]) || 0) - treasuryAmt),
-          lastUpdated: new Date().toISOString()
-        }));
+        if (ch === 'instantBalance' && tx.instantBalanceAccountId) {
+          setInstantBalanceAccounts(prev => prev.map(acc => {
+            if (acc.id !== tx.instantBalanceAccountId) return acc;
+            const cur = Number(acc.balance) || 0;
+            return { ...acc, balance: tx.isCreditorPayout ? cur + treasuryAmt : Math.max(0, cur - treasuryAmt) };
+          }));
+        }
+        if (ch !== 'instantBalance') {
+          setTreasury(prev => ({
+            ...prev,
+            [ch]: tx.isCreditorPayout
+              ? (Number(prev[ch]) || 0) + treasuryAmt
+              : Math.max(0, (Number(prev[ch]) || 0) - treasuryAmt),
+            lastUpdated: new Date().toISOString()
+          }));
+        }
       }
       showToast(`تم حذف حركة السداد بقيمة ${formatCurrency(tx.amount)}`, 'info');
     } else if (tx.type === 'product_sale') {
