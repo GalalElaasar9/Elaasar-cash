@@ -223,7 +223,9 @@ export default function AddWalletModal() {
             className="w-full px-3.5 py-2 text-base font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
           />
           <p className="text-[11px] text-slate-400 mt-1">
-            الليميت القياسي الافتراضي هو 200,000 ج.م شهرياً مع إمكانية تحويل حتى 60,000 ج.م يومياً.
+            {isShopWallet
+              ? 'الليميت مجرد حد أقصى للتحويلات (60,000 ج.م يومياً / 200,000 ج.م شهرياً) وليس رصيداً فعلياً.'
+              : 'الليميت القياسي الافتراضي هو 200,000 ج.م شهرياً مع إمكانية تحويل حتى 60,000 ج.م يومياً.'}
           </p>
         </div>
 

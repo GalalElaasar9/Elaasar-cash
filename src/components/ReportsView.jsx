@@ -446,7 +446,7 @@ export default function ReportsView() {
 
   const shopWalletsLimitGroups = useMemo(() => {
     return shopWallets.slice(0, 7).map(w => {
-      const stats = calculateWalletStats(w, transactions);
+      const stats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
       return {
         label: w.label || formatPhone(w.phoneNumber),
         shortLabel: (w.label || w.phoneNumber || '').slice(0, 11),

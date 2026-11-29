@@ -116,8 +116,9 @@ export default function ClientPaymentModal() {
       (c.wallets || []).some(w => (w.phoneNumber || '').includes(q) || (w.label || '').toLowerCase().includes(q));
   });
 
-  // Outbound balance check when paying a creditor client from shop accounts
+  // Outbound balance & shop limit check when paying a creditor client from shop accounts
   const selectedWalletObj = isVodafoneCash ? shopWallets?.find(w => w.id === selectedShopWalletId) : null;
+  const selectedWalletStats = selectedWalletObj ? calculateWalletStats({ ...selectedWalletObj, isShopWallet: true }, transactions) : null;
   const selectedInstapayObj = paymentMethod === 'instapay' ? instapayAccounts?.find(a => a.id === selectedInstapayAccountId) : null;
   const creditorAvailableBalance =
     paymentMethod === 'cash'
@@ -138,6 +139,8 @@ export default function ClientPaymentModal() {
       ? (selectedWalletObj ? `خط فودافون كاش (${selectedWalletObj.label})` : 'فودافون كاش')
       : (selectedInstapayObj ? `حساب إنستاباي (${selectedInstapayObj.accountName})` : 'إنستاباي');
   const isCreditorInsufficient = Boolean(isCreditor && rawInputAmount > 0 && rawInputAmount > creditorAvailableBalance);
+  const isCreditorDailyOver = Boolean(isCreditor && isVodafoneCash && selectedWalletStats && rawInputAmount > selectedWalletStats.remainingDailyTransfer);
+  const isCreditorMonthlyOver = Boolean(isCreditor && isVodafoneCash && selectedWalletStats && rawInputAmount > selectedWalletStats.remainingLimit);
 
   // Real-time calculation based on effective credited amount
   const isPayingMore = currentBalance > 0 && effectiveAmount > currentBalance;
@@ -149,7 +152,15 @@ export default function ClientPaymentModal() {
     e.preventDefault();
     if (!client || !isValidAmount) return;
     if (isCreditorInsufficient) {
-      showToast(`الرصيد المتاح في ${creditorSourceLabel} (${formatCurrency(creditorAvailableBalance)}) أقل من المبلغ المطلوب صرفه!`, 'error');
+      showToast(`رصيد السيولة الفعلي المتاح في ${creditorSourceLabel} (${formatCurrency(creditorAvailableBalance)}) أقل من المبلغ المطلوب صرفه!`, 'error');
+      return;
+    }
+    if (isCreditorDailyOver) {
+      showToast(`المبلغ يتجاوز الحد اليومي المتاح للتحويل من خط ${selectedWalletObj.label} (${formatCurrency(selectedWalletStats.remainingDailyTransfer)} من 60 ألف)!`, 'error');
+      return;
+    }
+    if (isCreditorMonthlyOver) {
+      showToast(`المبلغ يتجاوز الليميت الشهري المتبقي لخط ${selectedWalletObj.label} (${formatCurrency(selectedWalletStats.remainingLimit)})!`, 'error');
       return;
     }
     if (isPayToOtherClient && !selectedPayToClientId) {
@@ -968,7 +979,7 @@ export default function ClientPaymentModal() {
                   <option value="">-- لا توجد خطوط محل مسجلة (سيتم الخصم/الإيداع من إجمالي فودافون كاش فقط) --</option>
                 )}
                 {(shopWallets || []).map(w => {
-                  const stats = calculateWalletStats(w, transactions);
+                  const stats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
                   return (
                     <option key={w.id} value={w.id}>
                       {w.label || 'خط المحل'} ({w.phoneNumber}) - رصيد الخط: {formatCurrency(w.balance || 0)} | ليميت متاح: {formatCurrency(stats.remainingLimit)}

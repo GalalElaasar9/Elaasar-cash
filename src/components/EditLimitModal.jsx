@@ -221,6 +221,11 @@ export default function EditLimitModal() {
             onChange={(e) => setTotalLimit(e.target.value)}
             className="w-full px-3.5 py-2 text-lg font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
           />
+          {isShopWallet && (
+            <p className="text-[11px] text-slate-400 mt-1">
+              الليميت مجرد حد عدّاد للسحب/التحويل (60 ألف يومي / 200 ألف شهري) وليس رصيداً فعلياً بالخط.
+            </p>
+          )}
         </div>
 
         {isShopWallet && (

@@ -57,10 +57,11 @@ export default function RechargeWalletModal() {
   const effectiveVodafonePaid = isImmediateVodafone ? Number((numAmount * 0.99).toFixed(2)) : numAmount;
   const vodafoneTaxDiff = isImmediateVodafone ? Math.max(0, Number((numAmount - effectiveVodafonePaid).toFixed(2))) : 0;
 
-  // Shop line balance calculations
-  const newBalance = stats ? (stats.remainingLimit + numAmount) : 0;
-  const isOverMaxBalance = stats ? (stats.remainingLimit + numAmount) > (stats.totalLimit || 200000) : false;
-  const overBalanceAmount = isOverMaxBalance ? (stats.remainingLimit + numAmount) - (stats.totalLimit || 200000) : 0;
+  // Shop line actual liquidity balance calculations (limit is an outgoing transfer cap, NOT wallet balance)
+  const currentShopBalance = isShopWallet ? Math.max(0, Number(wallet?.balance) || 0) : 0;
+  const newBalance = isShopWallet ? (currentShopBalance + numAmount) : (stats ? (stats.remainingLimit + numAmount) : 0);
+  const isOverMaxBalance = false;
+  const overBalanceAmount = 0;
 
   // Client line limits (60k daily recharge, 200k monthly recharge)
   const clientDailyCap = 60000;
@@ -177,49 +178,40 @@ export default function RechargeWalletModal() {
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-2.5">
-            {/* Current Balance */}
-            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-              <span className="text-[10px] sm:text-[11px] text-slate-400 block font-medium">الرصيد المتاح الحالي:</span>
-              <span className={`text-sm sm:text-base font-black font-mono ${
-                stats.remainingLimit > (stats.totalLimit || 200000)
-                  ? 'text-amber-600 dark:text-amber-400'
-                  : 'text-slate-900 dark:text-white'
-              }`}>
-                {formatCurrency(stats.remainingLimit)}
+            {/* Current Actual Liquidity Balance */}
+            <div className="p-3 rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50">
+              <span className="text-[10px] sm:text-[11px] text-rose-600 dark:text-rose-400 block font-bold">رصيد السيولة الفعلي بالخط الآن:</span>
+              <span className="text-sm sm:text-base font-black font-mono text-rose-700 dark:text-rose-200">
+                {formatCurrency(currentShopBalance)}
               </span>
+              <span className="text-[10px] text-slate-400 block">هذا هو الرصيد المتاح للتحويل منه</span>
             </div>
 
             {/* Today's Total Recharges */}
             <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-              <span className="text-[10px] sm:text-[11px] text-slate-400 block font-medium">إجمالي شحن اليوم:</span>
+              <span className="text-[10px] sm:text-[11px] text-slate-400 block font-medium">إجمالي تغذية اليوم:</span>
               <span className="text-sm sm:text-base font-black text-emerald-600 dark:text-emerald-400 font-mono">
                 {formatCurrency(stats.todayRecharges)}
               </span>
-              <span className="text-[10px] text-slate-400 block">استقبال مفتوح (بدون حد يومي)</span>
+              <span className="text-[10px] text-slate-400 block">تضاف للسيولة وللخزينة مباشرة</span>
             </div>
 
-            {/* Max Capacity Cap Info */}
+            {/* Monthly Outgoing Limit Info (purely counter, independent of liquidity) */}
             <div className={`col-span-2 p-3 rounded-2xl border flex items-center justify-between text-xs transition-colors ${
-              stats.remainingLimit >= (stats.totalLimit || 200000)
-                ? 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/50'
+              stats.isLocked
+                ? 'bg-rose-50/60 dark:bg-rose-950/20 border-rose-200 dark:border-rose-800/50'
                 : 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-800/40'
             }`}>
               <div className="flex items-center gap-2">
-                <ShieldCheck className={`w-4 h-4 shrink-0 ${stats.remainingLimit >= (stats.totalLimit || 200000) ? 'text-amber-600' : 'text-emerald-600'}`} />
+                <ShieldCheck className={`w-4 h-4 shrink-0 ${stats.isLocked ? 'text-rose-600' : 'text-emerald-600'}`} />
                 <span className="text-slate-700 dark:text-slate-300 font-bold">
-                  الحد الأقصى للمحفظة: {formatCurrency(stats.totalLimit || 200000)}
+                  حد السحب الشهري للخط: {formatCurrency(stats.totalLimit || 200000)}
                 </span>
               </div>
               <div className="flex items-center gap-1 font-bold">
-                {stats.remainingLimit >= (stats.totalLimit || 200000) ? (
-                  <span className="text-amber-700 dark:text-amber-400 font-medium text-[11px]">
-                    ⚠️ مكتمل الليميت (يقبل رصيد إضافي بتنبيه)
-                  </span>
-                ) : (
-                  <span className="text-emerald-700 dark:text-emerald-300">
-                    المتبقي للحد: <strong className="font-mono">{formatCurrency((stats.totalLimit || 200000) - stats.remainingLimit)}</strong>
-                  </span>
-                )}
+                <span className={stats.isLocked ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-300'}>
+                  متبقي ليميت سحب: <strong className="font-mono">{formatCurrency(stats.remainingLimit)}</strong>
+                </span>
               </div>
             </div>
           </div>

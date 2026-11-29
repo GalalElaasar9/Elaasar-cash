@@ -267,43 +267,61 @@ export const MAX_WALLET_BALANCE_CAP = 200000;
 
 /**
  * Calculates monthly financial metrics for a specific wallet:
- * - totalLimit: Configured max balance limit for the month (default 200,000)
- * - totalTransfersOut: Sum of transfers made in the CURRENT month
- * - remainingLimit: Current remaining balance/limit for this month (capped at 200,000)
- * - isExhausted / isLocked: true when remainingLimit <= 0 (LOCKED - cannot transfer until 1st of next month)
- * - dailyTransferLimit: 60,000 max daily transfer out
- * - dailyRechargeLimit: 120,000 max daily deposit/recharge
- * - maxWalletBalanceCap: 200,000 max capacity
+ * - For shop wallets (`isShopWallet`):
+ *   - actualBalance: Real spendable liquidity currently inside the SIM card (`wallet.balance`)
+ *   - totalLimit: Monthly outgoing transfer limit ceiling (default 200,000) — just a counter/cap, NOT real balance!
+ *   - remainingLimit: Remaining monthly outgoing limit (`totalLimit - totalTransfersOut`), independent of recharges/deposits
+ *   - remainingDailyTransfer: Remaining daily outgoing limit (`60,000 - todayTransfersOut`)
+ *   - availableToTransfer: Real amount that can be sent out right now = min(actualBalance, remainingDailyTransfer, remainingLimit)
+ * - For client wallets (`!isShopWallet`):
+ *   - Tracks client recharge & monthly/daily volume against limits
  */
 export function calculateWalletStats(wallet, transactions = [], targetMonth = null) {
-  const totalLimit = Number(wallet.totalLimit) || DEFAULT_WALLET_LIMIT;
+  const isShop = Boolean(wallet?.isShopWallet || String(wallet?.id || '').startsWith('shop-wallet-'));
+  const totalLimit = Number(wallet?.totalLimit) || DEFAULT_WALLET_LIMIT;
+  const actualBalance = isShop ? Math.max(0, Number(wallet?.balance) || 0) : null;
   const activeMonth = targetMonth || getCurrentMonthKey(); // e.g. "2026-11"
   const todayKey = getTodayString(); // Local Egyptian date (resets immediately after 12:00 AM midnight)
-  
+
+  const isShopCreditorPayout = (t) =>
+    isShop &&
+    t.shopWalletId === wallet.id &&
+    t.type === 'client_payment' &&
+    t.isCreditorPayout &&
+    t.paidChannel === 'vodafoneCash';
+
+  const isOutgoingTransfer = (t) =>
+    t.type === 'transfer_out' || t.type === 'purchase_payment' || isShopCreditorPayout(t);
+
   // Filter all transactions for this wallet in the active monthly cycle
   const walletTx = transactions.filter(t => {
-    if (t.walletId !== wallet.id) return false;
+    const belongsToWallet = t.walletId === wallet.id || isShopCreditorPayout(t);
+    if (!belongsToWallet) return false;
     const txDateStr = t.date ? getLocalDateString(t.date) : (t.dateOnly || '');
     const txMonth = txDateStr.slice(0, 7);
     return txMonth === activeMonth;
   });
-  
+
   const totalTransfersOut = walletTx
-    .filter(t => t.type === 'transfer_out' || t.type === 'purchase_payment')
+    .filter(isOutgoingTransfer)
     .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-    
+
   const totalRecharges = walletTx
     .filter(t => t.type === 'recharge' || t.type === 'limit_reset')
     .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
-  // Raw remaining limit before cap (actual balance, can exceed totalLimit / 200,000)
-  const rawRemaining = totalLimit - totalTransfersOut + totalRecharges;
+  // For shop lines: limit is strictly an outgoing counter (200k/month); deposits go to wallet.balance (liquidity), NOT limit!
+  const rawRemaining = isShop
+    ? (totalLimit - totalTransfersOut)
+    : (totalLimit - totalTransfersOut + totalRecharges);
   const remainingLimit = Math.max(0, rawRemaining);
-  const isOverBalanceCap = remainingLimit > totalLimit;
+  const isOverBalanceCap = isShop ? false : remainingLimit > totalLimit;
   const overBalanceAmount = isOverBalanceCap ? remainingLimit - totalLimit : 0;
 
-  const percentUsed = totalLimit > 0 ? Math.min(100, Math.max(0, ((totalTransfersOut - totalRecharges) / totalLimit) * 100)) : 0;
-  
+  const percentUsed = totalLimit > 0
+    ? Math.min(100, Math.max(0, ((isShop ? totalTransfersOut : (totalTransfersOut - totalRecharges)) / totalLimit) * 100))
+    : 0;
+
   // Today's specific transactions for daily transfer & recharge tracking (Strict local calendar day)
   const todayTx = walletTx.filter(t => {
     const txDateStr = t.date ? getLocalDateString(t.date) : (t.dateOnly || '');
@@ -312,7 +330,7 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
 
   // 1. Daily Transfer OUT tracking (Max 60,000 EGP / day)
   const todayTransfersOut = todayTx
-    .filter(t => t.type === 'transfer_out' || t.type === 'purchase_payment')
+    .filter(isOutgoingTransfer)
     .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const remainingDailyTransfer = Math.max(0, DAILY_TRANSFER_OUT_LIMIT - todayTransfersOut);
   const isDailyTransferExhausted = remainingDailyTransfer <= 0;
@@ -328,6 +346,12 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
   const maxAllowedDeposit = Infinity;
   const isDailyRechargeExhausted = false;
 
+  // Real spendable transfer amount for shop lines (bounded by actual liquidity, daily 60k, and monthly 200k)
+  const isBalanceEmpty = isShop ? actualBalance <= 0 : false;
+  const availableToTransfer = isShop
+    ? Math.max(0, Math.min(actualBalance, remainingDailyTransfer, remainingLimit))
+    : remainingLimit;
+
   // Status flags:
   // 1) RED / LOCKED: Limit is 0 or less (Exhausted / Ended - Wallet is locked!)
   const isExhausted = remainingLimit <= 0;
@@ -340,6 +364,10 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
   const resetInfo = getNextMonthResetInfo();
 
   return {
+    isShop,
+    actualBalance,
+    isBalanceEmpty,
+    availableToTransfer,
     totalLimit,
     totalTransfersOut,
     totalRecharges,

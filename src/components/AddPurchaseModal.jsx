@@ -250,7 +250,7 @@ export default function AddPurchaseModal() {
   // Outbound payment available balance & limit checks
   const chosenWalletObj = isPayingViaWallet ? shopWallets.find(w => w.id === selectedWalletId) : null;
   const chosenInstapayObj = isPayingViaInstapay ? instapayAccounts.find(a => a.id === selectedInstapayAccountId) : null;
-  const chosenWalletStats = chosenWalletObj ? calculateWalletStats(chosenWalletObj, transactions) : null;
+  const chosenWalletStats = chosenWalletObj ? calculateWalletStats({ ...chosenWalletObj, isShopWallet: true }, transactions) : null;
   const purchaseSourceAvailable =
     finalPaidAmount <= 0
       ? Infinity
@@ -267,7 +267,8 @@ export default function AddPurchaseModal() {
     ? 'الحساب البنكي'
     : 'كاش الدرج';
   const isPurchaseInsufficient = finalPaidAmount > 0 && finalPaidAmount > purchaseSourceAvailable;
-  const isPurchaseLimitExceeded = Boolean(isPayingViaWallet && chosenWalletStats && finalPaidAmount > 0 && finalPaidAmount > chosenWalletStats.remainingLimit);
+  const isPurchaseDailyExceeded = Boolean(isPayingViaWallet && chosenWalletStats && finalPaidAmount > 0 && finalPaidAmount > chosenWalletStats.remainingDailyTransfer);
+  const isPurchaseLimitExceeded = Boolean(isPayingViaWallet && chosenWalletStats && finalPaidAmount > 0 && (finalPaidAmount > chosenWalletStats.remainingLimit || isPurchaseDailyExceeded));
   const isPurchaseBlocked = isPurchaseInsufficient || isPurchaseLimitExceeded;
 
   // Handle adding an item to the invoice
@@ -395,7 +396,11 @@ export default function AddPurchaseModal() {
           showToast(`رصيد السيولة في خط ${walletObj.label} (${formatCurrency(wBal)}) لا يكفي لسداد المبلغ المطلوب (${formatCurrency(finalPaidAmount)})!`, 'error');
           return;
         }
-        const stats = calculateWalletStats(walletObj, transactions);
+        const stats = calculateWalletStats({ ...walletObj, isShopWallet: true }, transactions);
+        if (finalPaidAmount > stats.remainingDailyTransfer) {
+          showToast(`الحد اليومي لخط ${walletObj.label} المتبقي (${formatCurrency(stats.remainingDailyTransfer)} من 60 ألف) لا يكفي لسداد (${formatCurrency(finalPaidAmount)})!`, 'error');
+          return;
+        }
         if (finalPaidAmount > stats.remainingLimit) {
           showToast(`ليميت محفظة ${walletObj.label} المتبقي (${formatCurrency(stats.remainingLimit)}) لا يكفي لسداد المبلغ المطلوب (${formatCurrency(finalPaidAmount)})!`, 'error');
           return;
@@ -715,10 +720,10 @@ export default function AddPurchaseModal() {
                   required
                 >
                   {shopWallets.map(w => {
-                    const stats = calculateWalletStats(w, transactions);
+                    const stats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
                     return (
                       <option key={w.id} value={w.id}>
-                        {w.label} - ({formatPhone(w.phoneNumber)}) [الرصيد المتاح: {formatCurrency(stats.remainingLimit)}]
+                        {w.label} - ({formatPhone(w.phoneNumber)}) [رصيد السيولة: {formatCurrency(w.balance || 0)} | ليميت السحب: {formatCurrency(stats.remainingLimit)}]
                       </option>
                     );
                   })}
@@ -1332,10 +1337,10 @@ export default function AddPurchaseModal() {
                   required
                 >
                   {shopWallets.map(w => {
-                    const stats = calculateWalletStats(w, transactions);
+                    const stats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
                     return (
                       <option key={w.id} value={w.id}>
-                        {w.label} - ({formatPhone(w.phoneNumber)}) [الرصيد: {formatCurrency(w.balance || 0)} | الليميت المتاح: {formatCurrency(stats.remainingLimit)}]
+                        {w.label} - ({formatPhone(w.phoneNumber)}) [السيولة: {formatCurrency(w.balance || 0)} | متاح تحويل اليوم: {formatCurrency(stats.availableToTransfer)}]
                       </option>
                     );
                   })}
@@ -1408,9 +1413,13 @@ export default function AddPurchaseModal() {
                     <>
                       المبلغ المدفوع (<span className="font-mono font-black">{formatCurrency(finalPaidAmount)}</span>) أكبر من المتاح (<span className="font-mono font-black">{formatCurrency(purchaseSourceAvailable)}</span>). يمكنك اختيار حساب آخر أو تسجيل الفاتورة كـ <strong>سداد جزئي / آجل</strong>.
                     </>
+                  ) : isPurchaseDailyExceeded ? (
+                    <>
+                      المتبقي من الحد اليومي للتحويل من الخط (<span className="font-mono font-black">{formatCurrency(chosenWalletStats?.remainingDailyTransfer || 0)}</span> من أصل 60,000 ج.م) أقل من المبلغ المطلوب (<span className="font-mono font-black">{formatCurrency(finalPaidAmount)}</span>).
+                    </>
                   ) : (
                     <>
-                      المتبقي من ليميت المحفظة (<span className="font-mono font-black">{formatCurrency(chosenWalletStats?.remainingLimit || 0)}</span>) أقل من المبلغ المطلوب دفعه (<span className="font-mono font-black">{formatCurrency(finalPaidAmount)}</span>).
+                      المتبقي من الليميت الشهري للمحفظة (<span className="font-mono font-black">{formatCurrency(chosenWalletStats?.remainingLimit || 0)}</span>) أقل من المبلغ المطلوب دفعه (<span className="font-mono font-black">{formatCurrency(finalPaidAmount)}</span>).
                     </>
                   )}
                 </p>

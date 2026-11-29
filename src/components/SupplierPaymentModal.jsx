@@ -69,7 +69,7 @@ export default function SupplierPaymentModal() {
   const payAmt = Number(amount) || 0;
   const selectedWalletObj = paymentMethod === 'wallet' ? shopWallets.find(w => w.id === selectedWalletId) : null;
   const selectedInstapayObj = paymentMethod === 'instapay' ? instapayAccounts.find(a => a.id === selectedInstapayAccountId) : null;
-  const selectedWalletStats = selectedWalletObj ? calculateWalletStats(selectedWalletObj, transactions) : null;
+  const selectedWalletStats = selectedWalletObj ? calculateWalletStats({ ...selectedWalletObj, isShopWallet: true }, transactions) : null;
 
   const sourceAvailableBalance =
     paymentMethod === 'cash'
@@ -92,11 +92,17 @@ export default function SupplierPaymentModal() {
       : (selectedInstapayObj ? `حساب إنستاباي (${selectedInstapayObj.accountName})` : 'إنستاباي');
 
   const isInsufficientFunds = payAmt > 0 && payAmt > sourceAvailableBalance;
+  const isWalletDailyExceeded = Boolean(
+    paymentMethod === 'wallet' &&
+    selectedWalletStats &&
+    payAmt > 0 &&
+    payAmt > selectedWalletStats.remainingDailyTransfer
+  );
   const isWalletLimitExceeded = Boolean(
     paymentMethod === 'wallet' &&
     selectedWalletStats &&
     payAmt > 0 &&
-    payAmt > selectedWalletStats.remainingLimit
+    (payAmt > selectedWalletStats.remainingLimit || isWalletDailyExceeded)
   );
   const isMissingSubAccount =
     (paymentMethod === 'wallet' && shopWallets.length > 0 && !selectedWalletId) ||
@@ -119,6 +125,11 @@ export default function SupplierPaymentModal() {
 
     if (isInsufficientFunds) {
       showToast(`الرصيد المتاح في ${sourceLabel} (${formatCurrency(sourceAvailableBalance)}) أقل من المبلغ المطلوب (${formatCurrency(payAmt)})!`, 'error');
+      return;
+    }
+
+    if (isWalletDailyExceeded) {
+      showToast(`الحد اليومي لخط ${selectedWalletObj.label} المتبقي (${formatCurrency(selectedWalletStats.remainingDailyTransfer)} من 60 ألف) لا يكفي لسداد ${formatCurrency(payAmt)}!`, 'error');
       return;
     }
 
@@ -343,10 +354,10 @@ export default function SupplierPaymentModal() {
                 required
               >
                 {shopWallets.map(w => {
-                  const stats = calculateWalletStats(w, transactions);
+                  const stats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
                   return (
                     <option key={w.id} value={w.id}>
-                      {w.label} ({formatPhone(w.phoneNumber)}) - رصيد الخط: {formatCurrency(w.balance || 0)} | متبقي ليميت: {formatCurrency(stats.remainingLimit)}
+                      {w.label} ({formatPhone(w.phoneNumber)}) - رصيد السيولة: {formatCurrency(w.balance || 0)} | متاح تحويل اليوم: {formatCurrency(stats.availableToTransfer)}
                     </option>
                   );
                 })}
@@ -418,9 +429,13 @@ export default function SupplierPaymentModal() {
                     <>
                       المبلغ المطلوب سداده (<span className="font-mono font-black">{formatCurrency(payAmt)}</span>) أكبر من الرصيد المتاح حالياً (<span className="font-mono font-black">{formatCurrency(sourceAvailableBalance)}</span>) — ينقصك <span className="font-mono font-black">{formatCurrency(payAmt - sourceAvailableBalance)}</span>. يرجى تقليل المبلغ أو اختيار حساب آخر.
                     </>
+                  ) : isWalletDailyExceeded ? (
+                    <>
+                      المتبقي من الحد اليومي للخط (<span className="font-mono font-black">{formatCurrency(selectedWalletStats?.remainingDailyTransfer || 0)}</span> من 60 ألف) أقل من المبلغ المطلوب (<span className="font-mono font-black">{formatCurrency(payAmt)}</span>).
+                    </>
                   ) : (
                     <>
-                      المتبقي من الليميت (<span className="font-mono font-black">{formatCurrency(selectedWalletStats?.remainingLimit || 0)}</span>) أقل من المبلغ المطلوب (<span className="font-mono font-black">{formatCurrency(payAmt)}</span>).
+                      المتبقي من الليميت الشهري (<span className="font-mono font-black">{formatCurrency(selectedWalletStats?.remainingLimit || 0)}</span>) أقل من المبلغ المطلوب (<span className="font-mono font-black">{formatCurrency(payAmt)}</span>).
                     </>
                   )}
                 </p>

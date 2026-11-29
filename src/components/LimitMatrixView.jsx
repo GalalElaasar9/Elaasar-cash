@@ -32,7 +32,7 @@ export default function LimitMatrixView() {
   const allWallets = useMemo(() => {
     const list = [];
     (shopWallets || []).forEach(w => {
-      const stats = calculateWalletStats(w, transactions);
+      const stats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
       list.push({
         ...w,
         clientId: 'shop',
@@ -254,6 +254,18 @@ export default function LimitMatrixView() {
                   </div>
                 </div>
 
+                {/* Shop line actual liquidity tracker */}
+                {item.isShopWallet && (
+                  <div className="flex items-center justify-between text-[11px] bg-rose-50/80 dark:bg-rose-950/40 px-2.5 py-1.5 rounded-xl border border-rose-200/70 dark:border-rose-900/40">
+                    <span className="text-rose-800 dark:text-rose-300 font-bold">
+                      رصيد السيولة الفعلي بالخط:
+                    </span>
+                    <span className="font-black font-mono text-rose-700 dark:text-rose-200">
+                      {formatCurrency(item.balance || 0)}
+                    </span>
+                  </div>
+                )}
+
                 {/* Daily Limit Tracker */}
                 <div className="flex items-center justify-between text-[11px] bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-slate-200/60 dark:border-slate-700/60">
                   <span className="text-slate-500 dark:text-slate-400">
@@ -320,6 +332,15 @@ export default function LimitMatrixView() {
                     >
                       <Lock className="w-3.5 h-3.5 text-amber-600" />
                       <span>حد اليوم منتهي</span>
+                    </button>
+                  ) : item.isShopWallet && stats.isBalanceEmpty ? (
+                    <button
+                      disabled
+                      className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-bold text-xs cursor-not-allowed border border-slate-300 dark:border-slate-700 shadow-none"
+                      title="رصيد السيولة بالخط 0 ج.م — الليميت مجرد حد أقصى وليس رصيداً فعلياً"
+                    >
+                      <AlertCircle className="w-3.5 h-3.5 text-rose-500" />
+                      <span>لا توجد سيولة</span>
                     </button>
                   ) : (
                     <button

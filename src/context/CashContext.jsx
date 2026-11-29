@@ -43,6 +43,7 @@ export function CashProvider({ children }) {
     const loaded = storage.getShopWallets();
     return (loaded || []).map((w, idx) => ({
       ...w,
+      isShopWallet: true,
       balance: w.balance !== undefined ? Number(w.balance) || 0 : (idx === 0 ? 30000 : idx === 1 ? 20000 : idx === 2 ? 15000 : 5000)
     }));
   });
@@ -66,6 +67,7 @@ export function CashProvider({ children }) {
     setInventory(storage.getInventory());
     setShopWallets((storage.getShopWallets() || []).map((w, idx) => ({
       ...w,
+      isShopWallet: true,
       balance: w.balance !== undefined ? Number(w.balance) || 0 : (idx === 0 ? 30000 : idx === 1 ? 20000 : idx === 2 ? 15000 : 5000)
     })));
     setPurchases(storage.getPurchases());
@@ -207,8 +209,9 @@ export function CashProvider({ children }) {
           setInventory(storeMap.inventory);
         }
         if (Array.isArray(storeMap.shopWallets)) {
-          recordCloudSlice('shopWallets', storeMap.shopWallets);
-          setShopWallets(storeMap.shopWallets);
+          const normalizedWallets = storeMap.shopWallets.map(w => ({ ...w, isShopWallet: true }));
+          recordCloudSlice('shopWallets', normalizedWallets);
+          setShopWallets(normalizedWallets);
         }
         if (Array.isArray(storeMap.purchases)) {
           recordCloudSlice('purchases', storeMap.purchases);
@@ -1356,8 +1359,20 @@ export function CashProvider({ children }) {
     const numAmount = Number(amount);
     const stats = calculateWalletStats(wallet, transactions);
 
-    // Apply strict limit checks ONLY for shop personal lines (client limits relaxed as requested)
+    // Apply strict actual liquidity + daily/monthly limit checks for shop personal lines
+    // Note: Line limit (60k/day, 200k/month) is only a cap counter — actual money comes from wallet.balance (السيولة)
     if (isShopWallet) {
+      if (!skipBalanceSync) {
+        const walletBalance = Math.max(0, Number(wallet.balance) || 0);
+        if (numAmount > walletBalance) {
+          showToast(
+            `عفواً، رصيد السيولة الفعلي في خط (${wallet.label || wallet.phoneNumber}) هو (${formatCurrency(walletBalance)}) ولا يكفي لتحويل (${formatCurrency(numAmount)})! الليميت مجرد حد أقصى وليس رصيداً فعلياً.`,
+            'error'
+          );
+          return null;
+        }
+      }
+
       if (stats.isExhausted) {
         showToast('عفواً، هذا الرقم مقفل لاكتمال ليميت الـ 200,000 ج.م الشهري بالكامل!', 'error');
         return null;
@@ -1372,7 +1387,7 @@ export function CashProvider({ children }) {
       }
 
       if (numAmount > stats.remainingLimit) {
-        showToast('المبلغ المطلوب تحويله أكبر من الليميت المتاح لهذه المحفظة!', 'error');
+        showToast('المبلغ المطلوب تحويله أكبر من الليميت الشهري المتبقي لهذا الخط!', 'error');
         return null;
       }
     }
@@ -1449,10 +1464,18 @@ export function CashProvider({ children }) {
     // Celebrate and notify
     if (!skipBalanceSync) {
       triggerConfetti();
-      showToast(
-        `تم تسجيل التحويل بنجاح بقيمة ${formatCurrency(numAmount)} - المتبقي: ${formatCurrency(limitAfter)}`,
-        'success'
-      );
+      if (isShopWallet) {
+        const balanceAfter = Math.max(0, (Number(wallet.balance) || 0) - numAmount);
+        showToast(
+          `تم تسجيل التحويل بقيمة ${formatCurrency(numAmount)} من السيولة — الرصيد المتبقي بالخط: ${formatCurrency(balanceAfter)} | متبقي الليميت: ${formatCurrency(limitAfter)}`,
+          'success'
+        );
+      } else {
+        showToast(
+          `تم تسجيل التحويل بنجاح بقيمة ${formatCurrency(numAmount)} - المتبقي: ${formatCurrency(limitAfter)}`,
+          'success'
+        );
+      }
     }
 
     return newTx;
@@ -1514,7 +1537,8 @@ export function CashProvider({ children }) {
     const txTime = Math.max(nowTime, (settledTime || 0) + 1000);
     const dateObj = date ? new Date(date) : new Date(txTime);
     const dateOnly = getLocalDateString(dateObj);
-    const limitAfter = stats.remainingLimit + numAmount;
+    // For shop lines, monthly limit is only an outgoing transfer counter (not increased by recharging liquidity)
+    const limitAfter = isShopWallet ? stats.remainingLimit : (stats.remainingLimit + numAmount);
 
     const newTx = {
       id: `tx-rc-${Date.now()}`,
@@ -1982,20 +2006,12 @@ export function CashProvider({ children }) {
         );
       }
     } else {
-      // Shop Wallet Toast
-      const walletCap = wallet.totalLimit || 200000;
-      if (limitAfter > walletCap) {
-        const overAmount = limitAfter - walletCap;
-        showToast(
-          `تم شحن الرصيد بنجاح بقيمة ${formatCurrency(numAmount)} - ⚠️ تنبيه: إجمالي الرصيد تجاوز الليميت (${formatCurrency(limitAfter)}، زيادة ${formatCurrency(overAmount)})`,
-          'warning'
-        );
-      } else {
-        showToast(
-          `تم شحن الرصيد بنجاح بقيمة ${formatCurrency(numAmount)} - الرصيد الجديد: ${formatCurrency(limitAfter)}`,
-          'success'
-        );
-      }
+      // Shop Wallet Toast: report updated actual liquidity balance (balance), not limit
+      const newShopBal = Math.max(0, Number(wallet.balance) || 0) + numAmount;
+      showToast(
+        `تم شحن وتغذية رصيد السيولة في خط (${wallet.label || wallet.phoneNumber}) بمبلغ ${formatCurrency(numAmount)} — الرصيد الفعلي الجديد: ${formatCurrency(newShopBal)}`,
+        'success'
+      );
     }
 
     return newTx;
@@ -2083,6 +2099,24 @@ export function CashProvider({ children }) {
 
     const selectedShopWallet = !isPayToOtherClient && shopWalletId ? shopWallets.find(w => w.id === shopWalletId) : null;
     const selectedInstapayAcc = !isPayToOtherClient && instapayAccountId ? instapayAccounts.find(a => a.id === instapayAccountId) : null;
+
+    // Validate shop line liquidity & 60k/day + 200k/month limits when paying OUT to a creditor via Vodafone Cash
+    if (!isPayToOtherClient && isCreditorPayout && targetChannel === 'vodafoneCash' && selectedShopWallet) {
+      const wBal = Math.max(0, Number(selectedShopWallet.balance) || 0);
+      const wStats = calculateWalletStats({ ...selectedShopWallet, isShopWallet: true }, transactions);
+      if (treasuryAmt > wBal) {
+        showToast(`رصيد السيولة الفعلي في خط (${selectedShopWallet.label}) هو (${formatCurrency(wBal)}) ولا يكفي لصرف (${formatCurrency(treasuryAmt)})!`, 'error');
+        return null;
+      }
+      if (treasuryAmt > wStats.remainingDailyTransfer) {
+        showToast(`عفواً، يتجاوز الحد اليومي للتحويل من خط (${selectedShopWallet.label}) (المتبقي اليوم: ${formatCurrency(wStats.remainingDailyTransfer)})`, 'error');
+        return null;
+      }
+      if (treasuryAmt > wStats.remainingLimit) {
+        showToast(`عفواً، يتجاوز الليميت الشهري المتبقي لخط (${selectedShopWallet.label}) (${formatCurrency(wStats.remainingLimit)})`, 'error');
+        return null;
+      }
+    }
 
     const paymentSourceLabel = isPayToOtherClient
       ? `تسديد لعميل آخر (${recipient.name})`
@@ -2908,6 +2942,23 @@ export function CashProvider({ children }) {
       ? instapayAccounts.find(a => a.id === purchaseData.paidFromInstapayAccountId)
       : null;
 
+    if (paidAmount > 0 && paidChannel === 'vodafoneCash' && paidWalletObj) {
+      const wBal = Math.max(0, Number(paidWalletObj.balance) || 0);
+      const wStats = calculateWalletStats({ ...paidWalletObj, isShopWallet: true }, transactions);
+      if (paidAmount > wBal) {
+        showToast(`رصيد السيولة الفعلي في خط (${paidWalletObj.label}) هو (${formatCurrency(wBal)}) ولا يكفي لسداد (${formatCurrency(paidAmount)})!`, 'error');
+        return null;
+      }
+      if (paidAmount > wStats.remainingDailyTransfer) {
+        showToast(`المبلغ يتجاوز الحد اليومي المتاح لخط (${paidWalletObj.label}) (المتبقي اليوم: ${formatCurrency(wStats.remainingDailyTransfer)})!`, 'error');
+        return null;
+      }
+      if (paidAmount > wStats.remainingLimit) {
+        showToast(`المبلغ يتجاوز الليميت الشهري المتاح لخط (${paidWalletObj.label}) (المتبقي: ${formatCurrency(wStats.remainingLimit)})!`, 'error');
+        return null;
+      }
+    }
+
     const initialPayments = [];
     if (paidAmount > 0) {
       initialPayments.push({
@@ -3269,6 +3320,23 @@ export function CashProvider({ children }) {
 
     const selectedWalletObj = walletId ? shopWallets.find(w => w.id === walletId) : null;
     const selectedInstapayObj = instapayAccountId ? instapayAccounts.find(a => a.id === instapayAccountId) : null;
+
+    if (targetChannel === 'vodafoneCash' && selectedWalletObj) {
+      const wBal = Math.max(0, Number(selectedWalletObj.balance) || 0);
+      const wStats = calculateWalletStats({ ...selectedWalletObj, isShopWallet: true }, transactions);
+      if (payAmt > wBal) {
+        showToast(`رصيد السيولة الفعلي في خط (${selectedWalletObj.label}) هو (${formatCurrency(wBal)}) ولا يكفي لسداد (${formatCurrency(payAmt)})!`, 'error');
+        return false;
+      }
+      if (payAmt > wStats.remainingDailyTransfer) {
+        showToast(`المبلغ يتجاوز الحد اليومي المتاح لخط (${selectedWalletObj.label}) (المتبقي اليوم: ${formatCurrency(wStats.remainingDailyTransfer)})!`, 'error');
+        return false;
+      }
+      if (payAmt > wStats.remainingLimit) {
+        showToast(`المبلغ يتجاوز الليميت الشهري المتاح لخط (${selectedWalletObj.label}) (المتبقي: ${formatCurrency(wStats.remainingLimit)})!`, 'error');
+        return false;
+      }
+    }
 
     const foundPurchase = purchases.find(p => p.id === purchaseId);
     if (!foundPurchase) return false;

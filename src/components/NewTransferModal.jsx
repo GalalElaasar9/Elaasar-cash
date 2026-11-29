@@ -282,9 +282,9 @@ export default function NewTransferModal() {
     }
   };
 
-  const walletStats = currentWallet ? calculateWalletStats(currentWallet, transactions) : null;
+  const walletStats = currentWallet ? calculateWalletStats({ ...currentWallet, isShopWallet: isShopMode }, transactions) : null;
 
-  // Real-time limit math
+  // Real-time limit & actual liquidity math
   const numAmount = Number(amount) || 0;
   const isImmediateVodafone = recordClientRecharge && paymentType === 'immediate' && immediatePaymentMethod === 'vodafone_cash';
   const effectiveImmediateVodafonePaid = isImmediateVodafone
@@ -293,13 +293,17 @@ export default function NewTransferModal() {
   const immediateVodafoneDiff = isImmediateVodafone
     ? Math.max(0, Number((numAmount - effectiveImmediateVodafonePaid).toFixed(2)))
     : 0;
+  const walletLiquidity = isShopMode ? Math.max(0, Number(currentWallet?.balance) || 0) : null;
+  const liquidityAfter = isShopMode ? (walletLiquidity - numAmount) : 0;
+  const isBalanceEmpty = Boolean(isShopMode && walletLiquidity <= 0);
+  const isOverBalance = Boolean(isShopMode && numAmount > walletLiquidity);
   const currentRemaining = walletStats ? walletStats.remainingLimit : 0;
   const remainingAfter = currentRemaining - numAmount;
   const isOverLimit = numAmount > currentRemaining;
   const isLocked = walletStats ? walletStats.isLocked : false;
   const isDailyTransferExhausted = walletStats ? walletStats.isDailyTransferExhausted : false;
   const isOverDailyLimit = walletStats ? numAmount > walletStats.remainingDailyTransfer : false;
-  const isBlocked = isLocked || isDailyTransferExhausted || isOverDailyLimit || isOverLimit;
+  const isBlocked = isBalanceEmpty || isOverBalance || isLocked || isDailyTransferExhausted || isOverDailyLimit || isOverLimit;
 
   // InstaPay Account Math & Selection
   const selectedInstapayAcc = useMemo(() => {
@@ -441,6 +445,16 @@ export default function NewTransferModal() {
         getEgyptianPhoneError(cleanRecipient) || 'رقم المحول إليه غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً',
         'error'
       );
+      return;
+    }
+
+    if (isShopMode && isBalanceEmpty) {
+      showToast('رصيد السيولة الفعلي في هذا الخط (0 ج.م). الليميت مجرد حد أقصى وليس رصيداً فعلياً — يرجى تغذية الخط أولاً.', 'error');
+      return;
+    }
+
+    if (isShopMode && isOverBalance) {
+      showToast(`عفواً، المبلغ يتجاوز رصيد السيولة الفعلي المتاح في الخط (${formatCurrency(walletLiquidity)})!`, 'error');
       return;
     }
 
@@ -746,11 +760,12 @@ export default function NewTransferModal() {
                     required
                   >
                     {shopWallets.map(w => {
-                      const s = calculateWalletStats(w, transactions);
+                      const s = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
                       const carrier = getEgyptianCarrier(w.phoneNumber);
+                      const wBal = Math.max(0, Number(w.balance) || 0);
                       return (
                         <option key={w.id} value={w.id}>
-                          {w.phoneNumber} ({carrier?.name || 'شبكة'}) - {w.label || 'خط المحل'} {s.isLocked ? `[🔒 مقفول لتجاوز الليميت الشهري]` : s.isDailyTransferExhausted ? `[🔒 اكتمل حد اليوم 60 ألف]` : `(متاح للتحويل: ${formatCurrency(s.remainingLimit)})`}
+                          {w.phoneNumber} ({carrier?.name || 'شبكة'}) - {w.label || 'خط المحل'} {wBal <= 0 ? `[⚠️ لا توجد سيولة بالخط]` : s.isLocked ? `[🔒 مقفول لتجاوز الليميت الشهري]` : s.isDailyTransferExhausted ? `[🔒 اكتمل حد اليوم 60 ألف]` : `(السيولة: ${formatCurrency(wBal)} | متاح تحويل: ${formatCurrency(s.availableToTransfer)})`}
                         </option>
                       );
                     })}
@@ -804,57 +819,123 @@ export default function NewTransferModal() {
               </div>
             )}
 
-            {/* Live Calculation Banner - Deduct directly from limit & display remaining */}
+            {/* Live Calculation Banner - For shop lines, show ACTUAL LIQUIDITY balance + daily 60k & monthly 200k limits */}
             {walletStats && (
-              <div className="bg-slate-50 dark:bg-slate-800/80 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2">
-                <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-1 flex items-center justify-between">
-                  <span>الحساب المباشر لليميت المحفظة:</span>
+              <div className="bg-slate-50 dark:bg-slate-800/80 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5">
+                <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-1 flex flex-wrap items-center justify-between gap-1">
+                  <span>{isShopMode ? 'الرصيد الفعلي (السيولة) وحدود التحويل:' : 'الحساب المباشر لليميت المحفظة:'}</span>
                   <span className="font-mono text-slate-700 dark:text-slate-300">
-                    الليميت الكلي: {formatCurrency(walletStats.totalLimit)}
+                    الليميت الشهري: {formatCurrency(walletStats.totalLimit)}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-                  <div className="bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
-                    <span className="text-[10px] text-slate-400 block">الليميت الشهري المتبقي</span>
-                    <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200 font-mono">
-                      {formatCurrency(currentRemaining)}
-                    </span>
-                  </div>
-
-                  <div className="bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
-                    <span className="text-[10px] text-slate-400 block">متاح تحويله اليوم (من 60 ألف)</span>
-                    <span className={`text-xs sm:text-sm font-bold font-mono ${walletStats.isDailyTransferExhausted ? 'text-rose-600' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                      {formatCurrency(walletStats.remainingDailyTransfer)}
-                    </span>
-                  </div>
-
-                  <div className="bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
-                    <span className="text-[10px] text-rose-500 block">المبلغ المخصوم (-)</span>
-                    <span className="text-xs sm:text-sm font-black text-rose-600 dark:text-rose-400 font-mono">
-                      {numAmount > 0 ? formatCurrency(numAmount) : '0 ج.م'}
-                    </span>
-                  </div>
-
-                  <div className={`p-2 rounded-xl border transition-colors ${
-                    isOverLimit || isOverDailyLimit
-                      ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800'
-                      : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-800'
-                  }`}>
-                    <span className={`text-[10px] block font-bold ${
-                      isOverLimit || isOverDailyLimit ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
+                {isShopMode ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                    <div className={`p-2 rounded-xl border ${
+                      isBalanceEmpty || isOverBalance
+                        ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800'
+                        : 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/50'
                     }`}>
-                      المتبقي بعد الخصم
-                    </span>
-                    <span className={`text-xs sm:text-sm font-black font-mono ${
-                      isOverLimit || isOverDailyLimit ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'
-                    }`}>
-                      {formatCurrency(remainingAfter)}
-                    </span>
-                  </div>
-                </div>
+                      <span className="text-[10px] text-rose-600 dark:text-rose-400 font-bold block">رصيد السيولة الفعلي بالخط</span>
+                      <span className="text-xs sm:text-sm font-black text-rose-700 dark:text-rose-200 font-mono">
+                        {formatCurrency(walletLiquidity)}
+                      </span>
+                      {numAmount > 0 && (
+                        <span className={`text-[10px] block font-mono font-bold ${isOverBalance ? 'text-rose-600' : 'text-slate-500 dark:text-slate-400'}`}>
+                          بعد: {formatCurrency(liquidityAfter)}
+                        </span>
+                      )}
+                    </div>
 
-                {isLocked ? (
+                    <div className="bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
+                      <span className="text-[10px] text-slate-400 block">متاح اليوم (حد 60 ألف)</span>
+                      <span className={`text-xs sm:text-sm font-bold font-mono ${walletStats.isDailyTransferExhausted || isOverDailyLimit ? 'text-rose-600' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                        {formatCurrency(walletStats.remainingDailyTransfer)}
+                      </span>
+                    </div>
+
+                    <div className="bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
+                      <span className="text-[10px] text-slate-400 block">الليميت الشهري المتبقي</span>
+                      <span className={`text-xs sm:text-sm font-bold font-mono ${isOverLimit ? 'text-rose-600' : 'text-slate-800 dark:text-slate-200'}`}>
+                        {formatCurrency(currentRemaining)}
+                      </span>
+                      {numAmount > 0 && (
+                        <span className="text-[10px] block font-mono text-slate-400">
+                          بعد: {formatCurrency(remainingAfter)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className={`p-2 rounded-xl border transition-colors ${
+                      isBlocked
+                        ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800'
+                        : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-800'
+                    }`}>
+                      <span className={`text-[10px] block font-bold ${
+                        isBlocked ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
+                      }`}>
+                        متاح تحويله فعلياً الآن
+                      </span>
+                      <span className={`text-xs sm:text-sm font-black font-mono ${
+                        isBlocked ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'
+                      }`}>
+                        {formatCurrency(walletStats.availableToTransfer)}
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                    <div className="bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
+                      <span className="text-[10px] text-slate-400 block">الليميت الشهري المتبقي</span>
+                      <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200 font-mono">
+                        {formatCurrency(currentRemaining)}
+                      </span>
+                    </div>
+
+                    <div className="bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
+                      <span className="text-[10px] text-slate-400 block">متاح تحويله اليوم (من 60 ألف)</span>
+                      <span className={`text-xs sm:text-sm font-bold font-mono ${walletStats.isDailyTransferExhausted ? 'text-rose-600' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                        {formatCurrency(walletStats.remainingDailyTransfer)}
+                      </span>
+                    </div>
+
+                    <div className="bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
+                      <span className="text-[10px] text-rose-500 block">المبلغ المخصوم (-)</span>
+                      <span className="text-xs sm:text-sm font-black text-rose-600 dark:text-rose-400 font-mono">
+                        {numAmount > 0 ? formatCurrency(numAmount) : '0 ج.م'}
+                      </span>
+                    </div>
+
+                    <div className={`p-2 rounded-xl border transition-colors ${
+                      isOverLimit || isOverDailyLimit
+                        ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800'
+                        : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-800'
+                    }`}>
+                      <span className={`text-[10px] block font-bold ${
+                        isOverLimit || isOverDailyLimit ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
+                      }`}>
+                        المتبقي بعد الخصم
+                      </span>
+                      <span className={`text-xs sm:text-sm font-black font-mono ${
+                        isOverLimit || isOverDailyLimit ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'
+                      }`}>
+                        {formatCurrency(remainingAfter)}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {isShopMode && isBalanceEmpty ? (
+                  <div className="flex items-center gap-2 p-2.5 rounded-xl bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-200 text-xs font-bold border border-rose-300 dark:border-rose-800">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+                    <span>رصيد السيولة الفعلي في هذا الخط (0 ج.م). ليميت الخط مجرد رقم وحد أقصى للسحب وليس رصيداً فعلياً — يرجى شحن الخط بالسيولة أولاً.</span>
+                  </div>
+                ) : isShopMode && isOverBalance ? (
+                  <div className="flex items-center gap-2 p-2.5 rounded-xl bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-200 text-xs font-bold border border-rose-300 dark:border-rose-800">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+                    <span>المبلغ المطلوب ({formatCurrency(numAmount)}) أكبر من رصيد السيولة الفعلي المتاح بالخط ({formatCurrency(walletLiquidity)})!</span>
+                  </div>
+                ) : isLocked ? (
                   <div className="flex items-center gap-2 p-2.5 rounded-xl bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-200 text-xs font-bold border border-rose-300 dark:border-rose-800">
                     <Lock className="w-4 h-4 shrink-0 text-rose-600" />
                     <span>تم قفل هذا الرقم لتجاوز الحد الشهري (200,000 ج.م). لا يمكن إجراء تحويلات منه حتى 1/{walletStats.nextResetDateShort.split('/')[1]}!</span>
@@ -1521,6 +1602,16 @@ export default function NewTransferModal() {
                   <span>تأكيد وتحويل إنستاباي</span>
                 </>
               )
+            ) : isBalanceEmpty ? (
+              <>
+                <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
+                <span>لا توجد سيولة بالخط (معطل)</span>
+              </>
+            ) : isOverBalance ? (
+              <>
+                <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
+                <span>يتجاوز رصيد السيولة (معطل)</span>
+              </>
             ) : isLocked ? (
               <>
                 <Lock className="w-4 h-4 text-rose-500 shrink-0" />
