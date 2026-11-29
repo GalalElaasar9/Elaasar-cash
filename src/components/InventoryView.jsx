@@ -1666,31 +1666,19 @@ export default function InventoryView() {
                             ليميت مخصص
                           </span>
                         )}
-                        {stats.isOverBalanceCap && (
-                          <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-900/50 shrink-0 flex items-center gap-1">
-                            <AlertCircle className="w-2.5 h-2.5" />
-                            متجاوز الليميت (+{formatCurrency(stats.overBalanceAmount)})
-                          </span>
-                        )}
                         {stats.isLocked && (
                           <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300 border border-rose-200 dark:border-rose-900/50 shrink-0 flex items-center gap-1">
                             <Lock className="w-2.5 h-2.5" />
                             مقفول سحب (200 ألف)
                           </span>
                         )}
-                        {stats.isReceiveOverCap && (
-                          <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-900/50 shrink-0 flex items-center gap-1">
-                            <AlertCircle className="w-2.5 h-2.5" />
-                            تنبيه سيولة (+{formatCurrency(stats.overReceiveAmount)})
-                          </span>
-                        )}
                       </div>
 
-                      {/* Actual Liquidity Hero Balance */}
+                      {/* Actual Liquidity Hero Balance (shown ONCE cleanly) */}
                       <div className="text-left shrink-0">
                         <span className="text-[10px] font-medium text-slate-400 block leading-tight">رصيد السيولة بالخط</span>
                         <span
-                          className={`text-sm sm:text-lg font-black tracking-tight font-mono ${
+                          className={`text-base sm:text-lg font-black tracking-tight font-mono ${
                             stats.isBalanceEmpty
                               ? 'text-rose-600 dark:text-rose-400'
                               : 'text-emerald-600 dark:text-emerald-400'
@@ -1702,9 +1690,9 @@ export default function InventoryView() {
                     </div>
 
                     {/* Phone Number Display & Renewal Date */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3 bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl border border-slate-100 dark:border-slate-800">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3 bg-slate-50/80 dark:bg-slate-800/50 px-3 py-2 rounded-xl border border-slate-100 dark:border-slate-800">
                       <div className="flex items-center gap-2">
-                        <span className="text-base sm:text-lg font-black font-mono tracking-wider text-slate-900 dark:text-white" dir="ltr">
+                        <span className="text-sm sm:text-base font-black font-mono tracking-wider text-slate-900 dark:text-white" dir="ltr">
                           {formatPhone(wallet.phoneNumber)}
                         </span>
                         <button
@@ -1722,110 +1710,55 @@ export default function InventoryView() {
 
                       {/* Reset Date */}
                       <div className="flex items-center gap-1 text-[11px] text-slate-400 font-medium">
-                        <Calendar className="w-3 h-3 text-red-500 shrink-0" />
-                        <span>يتجدد في <strong className="text-slate-600 dark:text-slate-300">{stats.nextResetDateShort}</strong></span>
+                        <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span>يتجدد <strong className="text-slate-600 dark:text-slate-300">{stats.nextResetDateShort}</strong></span>
                       </div>
                     </div>
 
-                    {/* Live Balance Box (رصيد السيولة بالخط) */}
-                    <div className={`flex items-center justify-between text-xs px-3 py-2 rounded-xl border mb-2.5 ${
-                      stats.isBalanceEmpty
-                        ? 'bg-rose-100/70 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800'
-                        : 'bg-rose-50/80 dark:bg-rose-950/40 border-rose-200/80 dark:border-rose-900/40'
-                    }`}>
-                      <div>
-                        <span className="text-rose-800 dark:text-rose-300 font-bold flex items-center gap-1.5">
-                          <Coins className="w-3.5 h-3.5 text-rose-600" />
-                          <span>رصيد السيولة الفعلي بالخط:</span>
-                        </span>
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400 block pr-5">
-                          متاح للتحويل الفعلي الآن: <strong className="font-mono text-emerald-700 dark:text-emerald-300">{formatCurrency(stats.availableToTransfer)}</strong>
-                        </span>
-                      </div>
-                      <span className="font-black text-sm text-rose-700 dark:text-rose-200 font-mono">
-                        {formatCurrency(wallet.balance !== undefined ? wallet.balance : 0)}
-                      </span>
-                    </div>
-
-                    {/* Daily Transfer Limit & Remaining Box */}
-                    <div className="flex items-center justify-between text-[11px] bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-slate-200/60 dark:border-slate-700/60 mb-2">
-                      <span className="text-slate-500 dark:text-slate-400">
-                        تحويلات اليوم: <strong className={stats.isDailyTransferExhausted ? 'text-rose-600 dark:text-rose-400 font-bold' : 'text-slate-800 dark:text-slate-200'}>{formatCurrency(stats.todayTransfersOut)}</strong> / 60,000 ج.م
-                      </span>
-                      <span className={`font-bold font-mono ${stats.isDailyTransferExhausted ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                        {stats.isDailyTransferExhausted ? '🔒 اكتمل حد اليوم' : `متاح: ${formatCurrency(stats.remainingDailyTransfer)}`}
-                      </span>
-                    </div>
-
-                    {/* Monthly Incoming Liquidity Cap Tracker (Accepts > 200k with warning) */}
-                    <div className={`flex items-center justify-between text-[11px] px-2.5 py-1.5 rounded-xl border mb-2.5 ${
-                      stats.isReceiveOverCap
-                        ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-300 dark:border-amber-800/60'
-                        : 'bg-emerald-50/60 dark:bg-emerald-950/25 border-emerald-200/60 dark:border-emerald-900/40'
-                    }`}>
-                      <span className="text-slate-600 dark:text-slate-300">
-                        السيولة المستلمة بالشهر: <strong className="font-mono text-slate-900 dark:text-white">{formatCurrency(stats.totalMonthlyIncoming || 0)}</strong> / {formatCurrency(stats.monthlyReceiveLimit || 200000)}
-                      </span>
-                      <span className={`font-bold font-mono ${stats.isReceiveOverCap ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300'}`}>
-                        {stats.isReceiveOverCap ? `⚠️ زيادة +${formatCurrency(stats.overReceiveAmount)}` : `متاح بدون تنبيه: ${formatCurrency(stats.remainingIncomingLimit)}`}
-                      </span>
-                    </div>
-
-                    {/* Monthly Progress Bar of Limit (purely numerical counter) */}
-                    <div className="space-y-1.5 mb-4">
-                      <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                    {/* Calm Unified Limits Summary (no duplicate boxes) */}
+                    <div className="space-y-2.5 mb-4">
+                      {/* Daily outgoing row */}
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
                         <span>
-                          تم سحب/تحويل: <strong className="text-slate-800 dark:text-slate-200">{formatCurrency(stats.totalTransfersOut)}</strong>
+                          تحويلات اليوم: <strong className={`font-mono ${stats.isDailyTransferExhausted ? 'text-rose-600 dark:text-rose-400' : 'text-slate-700 dark:text-slate-200'}`}>{formatCurrency(stats.todayTransfersOut)}</strong> / 60,000 ج.م
                         </span>
-                        <span>
-                          متبقي من حد السحب ({formatCurrency(stats.totalLimit)}): <strong className="text-slate-800 dark:text-slate-200 font-mono">{formatCurrency(stats.remainingLimit)}</strong>
+                        <span className={`font-bold font-mono ${stats.isDailyTransferExhausted ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                          {stats.isDailyTransferExhausted ? 'اكتمل اليوم' : `متبقي: ${formatCurrency(stats.availableToTransfer)}`}
                         </span>
                       </div>
 
-                      <div className="w-full bg-slate-200 dark:bg-slate-700 h-2.5 rounded-full overflow-hidden p-0.5">
-                        <div
-                          className={`h-full rounded-full transition-all duration-500 ${
-                            isExhausted
-                              ? 'bg-rose-600'
-                              : isNear
-                              ? 'bg-amber-500'
-                              : 'bg-emerald-500'
-                          }`}
-                          style={{ width: `${Math.min(100, stats.percentUsed)}%` }}
-                        />
+                      {/* Monthly outgoing limit + subtle bar */}
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                          <span>
+                            المسحوب شهرياً: <strong className="font-mono text-slate-700 dark:text-slate-200">{formatCurrency(stats.totalTransfersOut)}</strong> / {formatCurrency(stats.totalLimit)}
+                          </span>
+                          <span className="font-mono text-slate-600 dark:text-slate-300 font-semibold">
+                            متبقي: {formatCurrency(stats.remainingLimit)}
+                          </span>
+                        </div>
+
+                        <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              isExhausted
+                                ? 'bg-rose-500'
+                                : isNear
+                                ? 'bg-amber-500'
+                                : 'bg-emerald-500'
+                            }`}
+                            style={{ width: `${Math.min(100, stats.percentUsed)}%` }}
+                          />
+                        </div>
                       </div>
 
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-400">
-                          نسبة الاستهلاك: {stats.percentUsed}%
-                        </span>
-                        {stats.isLocked ? (
-                          <span className="flex items-center gap-1 text-rose-600 dark:text-rose-400 font-bold">
-                            <Lock className="w-3 h-3" />
-                            الرقم مقفول لتجاوز الليميت الشهري
-                          </span>
-                        ) : stats.isDailyTransferExhausted ? (
-                          <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400 font-bold">
-                            <Lock className="w-3 h-3" />
-                            اكتمل الحد اليومي (60 ألف)
-                          </span>
-                        ) : isNear ? (
-                          <span className="flex items-center gap-1 text-amber-500 dark:text-amber-400 font-bold">
-                            <AlertCircle className="w-3.5 h-3.5" />
-                            اقترب من الحد الأقصى
-                          </span>
-                        ) : stats.isOverBalanceCap ? (
-                          <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400 font-bold">
-                            <AlertCircle className="w-3.5 h-3.5" />
-                            متجاوز الليميت المسموح
-                          </span>
-                        ) : (
-                          <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            الليميت متاح
-                          </span>
-                        )}
-                      </div>
+                      {/* Subtle alert only when monthly incoming liquidity exceeded 200k */}
+                      {stats.isReceiveOverCap && (
+                        <div className="flex items-center justify-between text-[11px] px-2.5 py-1.5 rounded-lg bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-amber-800 dark:text-amber-300 font-bold">
+                          <span>⚠️ سيولة مستلمة بالشهر: {formatCurrency(stats.totalMonthlyIncoming)}</span>
+                          <span className="font-mono">+{formatCurrency(stats.overReceiveAmount)}</span>
+                        </div>
+                      )}
                     </div>
 
                     {/* Action buttons for this shop line */}

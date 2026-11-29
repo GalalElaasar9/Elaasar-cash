@@ -256,18 +256,6 @@ export default function LimitMatrixView() {
                   </div>
                 </div>
 
-                {/* Shop line actual liquidity tracker */}
-                {item.isShopWallet && (
-                  <div className="flex items-center justify-between text-[11px] bg-rose-50/80 dark:bg-rose-950/40 px-2.5 py-1.5 rounded-xl border border-rose-200/70 dark:border-rose-900/40">
-                    <span className="text-rose-800 dark:text-rose-300 font-bold">
-                      رصيد السيولة الفعلي بالخط:
-                    </span>
-                    <span className="font-black font-mono text-rose-700 dark:text-rose-200">
-                      {formatCurrency(item.balance || 0)}
-                    </span>
-                  </div>
-                )}
-
                 {/* Daily Limit Tracker */}
                 <div className="flex items-center justify-between text-[11px] bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-slate-200/60 dark:border-slate-700/60">
                   <span className="text-slate-500 dark:text-slate-400">
