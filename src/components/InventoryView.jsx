@@ -1675,7 +1675,13 @@ export default function InventoryView() {
                         {stats.isLocked && (
                           <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300 border border-rose-200 dark:border-rose-900/50 shrink-0 flex items-center gap-1">
                             <Lock className="w-2.5 h-2.5" />
-                            الرقم مقفول
+                            مقفول سحب (200 ألف)
+                          </span>
+                        )}
+                        {stats.isReceiveExhausted && (
+                          <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300 border border-rose-200 dark:border-rose-900/50 shrink-0 flex items-center gap-1">
+                            <Lock className="w-2.5 h-2.5" />
+                            مكتمل استقبال (200 ألف)
                           </span>
                         )}
                       </div>
@@ -1744,12 +1750,22 @@ export default function InventoryView() {
                     </div>
 
                     {/* Daily Transfer Limit & Remaining Box */}
-                    <div className="flex items-center justify-between text-[11px] bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-slate-200/60 dark:border-slate-700/60 mb-2.5">
+                    <div className="flex items-center justify-between text-[11px] bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-slate-200/60 dark:border-slate-700/60 mb-2">
                       <span className="text-slate-500 dark:text-slate-400">
                         تحويلات اليوم: <strong className={stats.isDailyTransferExhausted ? 'text-rose-600 dark:text-rose-400 font-bold' : 'text-slate-800 dark:text-slate-200'}>{formatCurrency(stats.todayTransfersOut)}</strong> / 60,000 ج.م
                       </span>
                       <span className={`font-bold font-mono ${stats.isDailyTransferExhausted ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                         {stats.isDailyTransferExhausted ? '🔒 اكتمل حد اليوم' : `متاح: ${formatCurrency(stats.remainingDailyTransfer)}`}
+                      </span>
+                    </div>
+
+                    {/* Monthly Incoming Liquidity Cap Tracker (200k/month max receive) */}
+                    <div className="flex items-center justify-between text-[11px] bg-emerald-50/60 dark:bg-emerald-950/25 px-2.5 py-1.5 rounded-xl border border-emerald-200/60 dark:border-emerald-900/40 mb-2.5">
+                      <span className="text-slate-600 dark:text-slate-300">
+                        السيولة المستلمة بالشهر: <strong className="font-mono text-slate-900 dark:text-white">{formatCurrency(stats.totalMonthlyIncoming || 0)}</strong> / {formatCurrency(stats.monthlyReceiveLimit || 200000)}
+                      </span>
+                      <span className={`font-bold font-mono ${stats.isReceiveExhausted ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-300'}`}>
+                        {stats.isReceiveExhausted ? '🔒 لا يقبل سيولة' : `متاح استقبال: ${formatCurrency(stats.remainingIncomingLimit)}`}
                       </span>
                     </div>
 
@@ -1852,14 +1868,25 @@ export default function InventoryView() {
                       )}
 
                       {/* Recharge Balance Button */}
-                      <button
-                        onClick={() => handleShopRecharge(wallet)}
-                        className="btn-interactive shrink-0 h-9 sm:h-10 px-2.5 sm:px-3 flex items-center justify-center gap-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold border border-emerald-200 dark:border-emerald-800/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 shadow-xs"
-                        title="إضافة وشحن رصيد للخط (شحن واستقبال مفتوح)"
-                      >
-                        <ArrowDownToLine className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                        <span className="inline">شحن</span>
-                      </button>
+                      {stats.isReceiveExhausted ? (
+                        <button
+                          disabled
+                          className="shrink-0 h-9 sm:h-10 px-2.5 sm:px-3 flex items-center justify-center gap-1 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 text-xs font-bold border border-rose-200 dark:border-rose-800/60 cursor-not-allowed"
+                          title="هذا الخط استقبل الحد الأقصى للسيولة الشهرية (200,000 ج.م) — لا يقبل سيولة جديدة حتى 1 الشهر القادم"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                          <span className="inline">مكتمل (200 ألف)</span>
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => handleShopRecharge(wallet)}
+                          className="btn-interactive shrink-0 h-9 sm:h-10 px-2.5 sm:px-3 flex items-center justify-center gap-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold border border-emerald-200 dark:border-emerald-800/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 shadow-xs"
+                          title={`إضافة وشحن سيولة للخط (متبقي للاستقبال هذا الشهر: ${formatCurrency(stats.remainingIncomingLimit)})`}
+                        >
+                          <ArrowDownToLine className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          <span className="inline">شحن</span>
+                        </button>
+                      )}
 
                       {/* Edit limit / phone */}
                       <button

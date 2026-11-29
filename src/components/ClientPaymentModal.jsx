@@ -141,6 +141,8 @@ export default function ClientPaymentModal() {
   const isCreditorInsufficient = Boolean(isCreditor && rawInputAmount > 0 && rawInputAmount > creditorAvailableBalance);
   const isCreditorDailyOver = Boolean(isCreditor && isVodafoneCash && selectedWalletStats && rawInputAmount > selectedWalletStats.remainingDailyTransfer);
   const isCreditorMonthlyOver = Boolean(isCreditor && isVodafoneCash && selectedWalletStats && rawInputAmount > selectedWalletStats.remainingLimit);
+  const isCollectionReceiveOver = Boolean(!isCreditor && !isPayToOtherClient && isVodafoneCash && selectedWalletStats && rawInputAmount > 0 && rawInputAmount > selectedWalletStats.remainingIncomingLimit);
+  const isShopWalletActionBlocked = isCreditorInsufficient || isCreditorDailyOver || isCreditorMonthlyOver || isCollectionReceiveOver;
 
   // Real-time calculation based on effective credited amount
   const isPayingMore = currentBalance > 0 && effectiveAmount > currentBalance;
@@ -161,6 +163,10 @@ export default function ClientPaymentModal() {
     }
     if (isCreditorMonthlyOver) {
       showToast(`المبلغ يتجاوز الليميت الشهري المتبقي لخط ${selectedWalletObj.label} (${formatCurrency(selectedWalletStats.remainingLimit)})!`, 'error');
+      return;
+    }
+    if (isCollectionReceiveOver) {
+      showToast(`خط ${selectedWalletObj.label} لا يقبل سيولة أكثر من ${formatCurrency(selectedWalletStats.monthlyReceiveLimit)} في الشهر! المتبقي للاستقبال: ${formatCurrency(selectedWalletStats.remainingIncomingLimit)}`, 'error');
       return;
     }
     if (isPayToOtherClient && !selectedPayToClientId) {
@@ -982,7 +988,7 @@ export default function ClientPaymentModal() {
                   const stats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
                   return (
                     <option key={w.id} value={w.id}>
-                      {w.label || 'خط المحل'} ({w.phoneNumber}) - رصيد الخط: {formatCurrency(w.balance || 0)} | ليميت متاح: {formatCurrency(stats.remainingLimit)}
+                      {w.label || 'خط المحل'} ({w.phoneNumber}) - رصيد: {formatCurrency(w.balance || 0)} | {isCreditor ? `سحب شهري: ${formatCurrency(stats.remainingLimit)}` : `متاح استقبال: ${formatCurrency(stats.remainingIncomingLimit)}`}
                     </option>
                   );
                 })}
@@ -1251,6 +1257,21 @@ export default function ClientPaymentModal() {
           </div>
         )}
 
+        {isCollectionReceiveOver && (
+          <div
+            role="alert"
+            className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border-2 border-rose-400 dark:border-rose-700 text-rose-800 dark:text-rose-200 flex items-start gap-2.5 text-xs"
+          >
+            <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <div className="font-black">⚠️ خط ({selectedWalletObj?.label}) لا يقبل سيولة أكثر من 200,000 ج.م في الشهر!</div>
+              <p className="font-semibold">
+                المبلغ المدخل (<span className="font-mono font-black">{formatCurrency(rawInputAmount)}</span>) أكبر من المتبقي المسموح استقباله هذا الشهر على هذا الخط (<span className="font-mono font-black">{formatCurrency(selectedWalletStats?.remainingIncomingLimit || 0)}</span>).
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Action Buttons */}
         <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5">
           <button
@@ -1263,9 +1284,9 @@ export default function ClientPaymentModal() {
 
           <button
             type="submit"
-            disabled={!isValidAmount || isSubmitting || isCreditorInsufficient || (isPayToOtherClient && !selectedPayToClientId)}
+            disabled={!isValidAmount || isSubmitting || isShopWalletActionBlocked || (isPayToOtherClient && !selectedPayToClientId)}
             className={`btn-interactive flex items-center gap-1.5 px-6 py-2.5 text-xs font-bold rounded-xl text-white shadow-md transition-all ${
-              !isValidAmount || isSubmitting || isCreditorInsufficient || (isPayToOtherClient && !selectedPayToClientId)
+              !isValidAmount || isSubmitting || isShopWalletActionBlocked || (isPayToOtherClient && !selectedPayToClientId)
                 ? 'opacity-50 cursor-not-allowed bg-slate-400 shadow-none'
                 : isCreditor
                 ? 'bg-blue-600 hover:bg-blue-700 shadow-blue-600/30'

@@ -305,6 +305,17 @@ export default function NewTransferModal() {
   const isOverDailyLimit = walletStats ? numAmount > walletStats.remainingDailyTransfer : false;
   const isBlocked = isBalanceEmpty || isOverBalance || isLocked || isDailyTransferExhausted || isOverDailyLimit || isOverLimit;
 
+  // Check if receiving immediate Vodafone Cash payment into a shop wallet exceeds its 200k monthly receive cap
+  const immediateShopWalletObj = (recipientMode === 'client' && recordClientRecharge && paymentType === 'immediate' && immediatePaymentMethod === 'vodafone_cash' && immediateShopWalletId)
+    ? shopWallets.find(w => w.id === immediateShopWalletId)
+    : null;
+  const immediateShopWalletStats = immediateShopWalletObj
+    ? calculateWalletStats({ ...immediateShopWalletObj, isShopWallet: true }, transactions)
+    : null;
+  const isImmediateShopReceiveOver = Boolean(
+    immediateShopWalletStats && numAmount > 0 && numAmount > immediateShopWalletStats.remainingIncomingLimit
+  );
+
   // InstaPay Account Math & Selection
   const selectedInstapayAcc = useMemo(() => {
     return instapayAccounts.find(a => a.id === selectedInstapayAccountId) || (instapayAccounts.length > 0 ? instapayAccounts[0] : null);
@@ -338,6 +349,7 @@ export default function NewTransferModal() {
     selectedInstapayAcc &&
     numAmount > 0 &&
     !isInstapayOverBalance &&
+    !isImmediateShopReceiveOver &&
     (
       (recipientMode === 'unregistered' && recipientPhone.trim().length >= 3) ||
       (recipientMode === 'client' && recipientClientId)
@@ -350,6 +362,7 @@ export default function NewTransferModal() {
         selectedWalletId &&
         numAmount > 0 &&
         !isBlocked &&
+        !isImmediateShopReceiveOver &&
         cleanRecipient &&
         isRecipientValid &&
         (recipientMode === 'unregistered' || (recipientClientId && recipientWalletId))
@@ -1296,14 +1309,19 @@ export default function NewTransferModal() {
                                     <option value="">-- لا توجد خطوط محل مسجلة (سيتم الإيداع في إجمالي فودافون كاش فقط) --</option>
                                   )}
                                   {(shopWallets || []).map(w => {
-                                    const wStats = calculateWalletStats(w, transactions);
+                                    const wStats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
                                     return (
                                       <option key={w.id} value={w.id}>
-                                        {w.label || 'خط المحل'} ({w.phoneNumber}) - رصيد الخط: {formatCurrency(w.balance || 0)} | ليميت متاح: {formatCurrency(wStats.remainingLimit)}
+                                        {w.label || 'خط المحل'} ({w.phoneNumber}) - رصيد: {formatCurrency(w.balance || 0)} | متاح استقبال: {formatCurrency(wStats.remainingIncomingLimit)}
                                       </option>
                                     );
                                   })}
                                 </select>
+                                {isImmediateShopReceiveOver && (
+                                  <p className="text-[11px] font-black text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60 px-2.5 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800">
+                                    ⚠️ خط ({immediateShopWalletObj?.label}) لا يقبل سيولة أكثر من 200,000 ج.م في الشهر — المتبقي للاستقبال: {formatCurrency(immediateShopWalletStats?.remainingIncomingLimit || 0)}!
+                                  </p>
+                                )}
                               </div>
 
                               {immediateVodafoneDiff > 0 && (

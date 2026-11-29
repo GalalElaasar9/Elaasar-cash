@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, calculateWalletStats } from '../utils/formatters';
 import { 
   ShoppingBag, 
   X, 
@@ -26,6 +26,7 @@ export default function SellProductModal() {
     sellProductVariant,
     shopWallets = [],
     instapayAccounts = [],
+    transactions = [],
     askConfirm,
     showToast
   } = useCash();
@@ -355,11 +356,14 @@ export default function SellProductModal() {
               className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-red-300 dark:border-red-900 rounded-xl text-slate-900 dark:text-white"
             >
               <option value="">-- اختر خط فودافون كاش المستلم --</option>
-              {shopWallets.map(w => (
-                <option key={w.id} value={w.id}>
-                  {w.label} ({w.phoneNumber}) — رصيد: {formatCurrency(w.balance)}
-                </option>
-              ))}
+              {shopWallets.map(w => {
+                const wStats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
+                return (
+                  <option key={w.id} value={w.id}>
+                    {w.label} ({w.phoneNumber}) — رصيد: {formatCurrency(w.balance)} | متاح استقبال: {formatCurrency(wStats.remainingIncomingLimit)}
+                  </option>
+                );
+              })}
             </select>
           )}
 

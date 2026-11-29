@@ -57,9 +57,24 @@ export default function RechargeWalletModal() {
   const effectiveVodafonePaid = isImmediateVodafone ? Number((numAmount * 0.99).toFixed(2)) : numAmount;
   const vodafoneTaxDiff = isImmediateVodafone ? Math.max(0, Number((numAmount - effectiveVodafonePaid).toFixed(2))) : 0;
 
-  // Shop line actual liquidity balance calculations (limit is an outgoing transfer cap, NOT wallet balance)
+  // Shop line actual liquidity & 200k monthly incoming liquidity limit checks
   const currentShopBalance = isShopWallet ? Math.max(0, Number(wallet?.balance) || 0) : 0;
   const newBalance = isShopWallet ? (currentShopBalance + numAmount) : (stats ? (stats.remainingLimit + numAmount) : 0);
+  const remainingShopIncoming = isShopWallet ? (stats?.remainingIncomingLimit ?? 200000) : Infinity;
+  const isShopReceiveExhausted = Boolean(isShopWallet && remainingShopIncoming <= 0);
+  const isOverShopMonthlyReceive = Boolean(isShopWallet && numAmount > 0 && numAmount > remainingShopIncoming);
+
+  // When charging a client immediately via a shop Vodafone Cash line, also check that shop line's 200k monthly receive cap
+  const immediateShopWalletObj = (isClientWallet && paymentType === 'immediate' && paymentMethod === 'vodafone_cash' && selectedShopWalletId)
+    ? shopWallets.find(w => w.id === selectedShopWalletId)
+    : null;
+  const immediateShopWalletStats = immediateShopWalletObj
+    ? calculateWalletStats({ ...immediateShopWalletObj, isShopWallet: true }, transactions)
+    : null;
+  const isImmediateShopReceiveOver = Boolean(
+    immediateShopWalletStats && numAmount > 0 && numAmount > immediateShopWalletStats.remainingIncomingLimit
+  );
+
   const isOverMaxBalance = false;
   const overBalanceAmount = 0;
 
@@ -189,11 +204,13 @@ export default function RechargeWalletModal() {
 
             {/* Today's Total Recharges */}
             <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-              <span className="text-[10px] sm:text-[11px] text-slate-400 block font-medium">إجمالي تغذية اليوم:</span>
-              <span className="text-sm sm:text-base font-black text-emerald-600 dark:text-emerald-400 font-mono">
-                {formatCurrency(stats.todayRecharges)}
+              <span className="text-[10px] sm:text-[11px] text-slate-400 block font-medium">استقبال السيولة الشهري (من 200 ألف):</span>
+              <span className={`text-sm sm:text-base font-black font-mono ${isShopReceiveExhausted ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                {formatCurrency(stats.totalMonthlyIncoming ?? stats.todayRecharges)}
               </span>
-              <span className="text-[10px] text-slate-400 block">تضاف للسيولة وللخزينة مباشرة</span>
+              <span className="text-[10px] text-slate-400 block">
+                متبقي للاستقبال: <strong className={`font-mono ${isShopReceiveExhausted ? 'text-rose-600' : 'text-emerald-600 dark:text-emerald-400'}`}>{formatCurrency(remainingShopIncoming)}</strong>
+              </span>
             </div>
 
             {/* Monthly Outgoing Limit Info (purely counter, independent of liquidity) */}
@@ -286,6 +303,23 @@ export default function RechargeWalletModal() {
             </div>
             <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80 pr-6">
               إجمالي الشحن هذا الشهر لهذا الرقم سيصبح <strong className="font-mono text-slate-900 dark:text-white underline">{formatCurrency(newClientMonthTotal)}</strong> (زيادة بمقدار <strong className="font-mono">{formatCurrency(overClientMonthlyAmount)}</strong> عن الليميت الشهري 200 ألف). سيتم تسجيل الشحن بنجاح.
+            </p>
+          </div>
+        )}
+
+        {/* Blocking Alert if Shop Line Exceeds 200,000 Monthly Incoming Liquidity */}
+        {isShopWallet && (isShopReceiveExhausted || isOverShopMonthlyReceive) && (
+          <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border-2 border-rose-400 dark:border-rose-700 text-rose-800 dark:text-rose-200 text-xs font-bold space-y-1">
+            <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300 font-black">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+              <span>
+                {isShopReceiveExhausted
+                  ? `🔒 اكتمل الحد الأقصى لاستقبال السيولة الشهري (${formatCurrency(stats.monthlyReceiveLimit)})!`
+                  : `⚠️ المبلغ يتجاوز المتبقي من حد استقبال السيولة الشهري (${formatCurrency(remainingShopIncoming)})!`}
+              </span>
+            </div>
+            <p className="text-[11px] pr-6">
+              هذا الخط لا يقبل سيولة أكثر من <strong className="font-mono">{formatCurrency(stats.monthlyReceiveLimit)}</strong> في الشهر. المستلم هذا الشهر: <strong className="font-mono">{formatCurrency(stats.totalMonthlyIncoming || 0)}</strong> — المتبقي المسموح: <strong className="font-mono">{formatCurrency(remainingShopIncoming)}</strong>.
             </p>
           </div>
         )}
@@ -470,14 +504,19 @@ export default function RechargeWalletModal() {
                           <option value="">-- لا توجد خطوط محل مسجلة (سيتم الإيداع في إجمالي فودافون كاش فقط) --</option>
                         )}
                         {(shopWallets || []).map(w => {
-                          const wStats = calculateWalletStats(w, transactions);
+                          const wStats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
                           return (
                             <option key={w.id} value={w.id}>
-                              {w.label || 'خط المحل'} ({w.phoneNumber}) - رصيد الخط: {formatCurrency(w.balance || 0)} | ليميت متاح: {formatCurrency(wStats.remainingLimit)}
+                              {w.label || 'خط المحل'} ({w.phoneNumber}) - رصيد: {formatCurrency(w.balance || 0)} | متاح استقبال: {formatCurrency(wStats.remainingIncomingLimit)}
                             </option>
                           );
                         })}
                       </select>
+                      {isImmediateShopReceiveOver && (
+                        <p className="text-[11px] font-black text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60 px-2.5 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800">
+                          ⚠️ خط ({immediateShopWalletObj?.label}) لا يقبل سيولة أكثر من 200,000 ج.م في الشهر — المتبقي للاستقبال: {formatCurrency(immediateShopWalletStats?.remainingIncomingLimit || 0)}!
+                        </p>
+                      )}
                     </div>
 
                     {vodafoneTaxDiff > 0 && (
@@ -547,9 +586,9 @@ export default function RechargeWalletModal() {
           
           <button
             type="submit"
-            disabled={!isValidAmount || isSubmitting}
+            disabled={!isValidAmount || isSubmitting || isShopReceiveExhausted || isOverShopMonthlyReceive || isImmediateShopReceiveOver}
             className={`btn-interactive flex items-center gap-1.5 px-6 py-2.5 rounded-xl text-white font-bold text-xs sm:text-sm shadow-md transition-all ${
-              isValidAmount && !isSubmitting
+              isValidAmount && !isSubmitting && !isShopReceiveExhausted && !isOverShopMonthlyReceive && !isImmediateShopReceiveOver
                 ? hasWarning
                   ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-600/30 ring-1 ring-amber-500/40'
                   : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/30 ring-1 ring-emerald-500/40'
@@ -560,6 +599,8 @@ export default function RechargeWalletModal() {
             <span>
               {isSubmitting
                 ? 'جاري الإضافة...'
+                : isShopReceiveExhausted || isOverShopMonthlyReceive || isImmediateShopReceiveOver
+                ? 'تجاوز حد استقبال السيولة (200 ألف/شهر)'
                 : hasWarning
                 ? 'تأكيد شحن الرصيد (مع تنبيه التجاوز)'
                 : isClientWallet

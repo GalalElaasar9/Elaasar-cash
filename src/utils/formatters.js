@@ -290,12 +290,24 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
     t.isCreditorPayout &&
     t.paidChannel === 'vodafoneCash';
 
+  const isShopIncomingTx = (t) =>
+    isShop && (
+      (t.walletId === wallet.id && (t.type === 'recharge' || t.type === 'limit_reset')) ||
+      (t.shopWalletId === wallet.id && t.type === 'client_payment' && !t.isCreditorPayout && t.paidChannel === 'vodafoneCash') ||
+      (t.shopWalletId === wallet.id && t.type === 'product_sale' && (t.paidChannel === 'vodafoneCash' || t.paymentMethod === 'vodafone_cash'))
+    );
+
+  const getShopIncomingAmount = (t) =>
+    t.type === 'client_payment'
+      ? (Number(t.rawAmount) || Number(t.amount) || 0)
+      : (Number(t.amount) || 0);
+
   const isOutgoingTransfer = (t) =>
     t.type === 'transfer_out' || t.type === 'purchase_payment' || isShopCreditorPayout(t);
 
   // Filter all transactions for this wallet in the active monthly cycle
   const walletTx = transactions.filter(t => {
-    const belongsToWallet = t.walletId === wallet.id || isShopCreditorPayout(t);
+    const belongsToWallet = t.walletId === wallet.id || isShopCreditorPayout(t) || isShopIncomingTx(t);
     if (!belongsToWallet) return false;
     const txDateStr = t.date ? getLocalDateString(t.date) : (t.dateOnly || '');
     const txMonth = txDateStr.slice(0, 7);
@@ -306,9 +318,21 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
     .filter(isOutgoingTransfer)
     .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
-  const totalRecharges = walletTx
-    .filter(t => t.type === 'recharge' || t.type === 'limit_reset')
-    .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  const totalRecharges = isShop
+    ? walletTx.filter(isShopIncomingTx).reduce((sum, t) => sum + getShopIncomingAmount(t), 0)
+    : walletTx.filter(t => t.type === 'recharge' || t.type === 'limit_reset').reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+
+  // For shop lines: track total monthly incoming liquidity (capped at monthlyReceiveLimit = totalLimit / 200,000)
+  const extraMonthlyInflow = isShop && wallet?.monthlyInflowMonth === activeMonth
+    ? (Number(wallet?.monthlyInflowExtra) || 0)
+    : 0;
+  const monthlyReceiveLimit = totalLimit;
+  const totalMonthlyIncoming = isShop ? (totalRecharges + extraMonthlyInflow) : totalRecharges;
+  const remainingIncomingLimit = isShop ? Math.max(0, monthlyReceiveLimit - totalMonthlyIncoming) : Infinity;
+  const isReceiveExhausted = isShop && remainingIncomingLimit <= 0;
+  const percentIncomingUsed = isShop && monthlyReceiveLimit > 0
+    ? Math.min(100, Math.max(0, (totalMonthlyIncoming / monthlyReceiveLimit) * 100))
+    : 0;
 
   // For shop lines: limit is strictly an outgoing counter (200k/month); deposits go to wallet.balance (liquidity), NOT limit!
   const rawRemaining = isShop
@@ -335,16 +359,16 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
   const remainingDailyTransfer = Math.max(0, DAILY_TRANSFER_OUT_LIMIT - todayTransfersOut);
   const isDailyTransferExhausted = remainingDailyTransfer <= 0;
 
-  // 2. Daily Recharge / Deposit tracking (Open receiving, no daily limit)
-  const todayRecharges = todayTx
-    .filter(t => t.type === 'recharge' || t.type === 'limit_reset')
-    .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  // 2. Daily Recharge / Deposit tracking
+  const todayRecharges = isShop
+    ? todayTx.filter(isShopIncomingTx).reduce((sum, t) => sum + getShopIncomingAmount(t), 0)
+    : todayTx.filter(t => t.type === 'recharge' || t.type === 'limit_reset').reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const remainingDailyRecharge = Infinity;
   // Room in wallet to reach totalLimit (0 if already at or above cap)
-  const roomInWallet = Math.max(0, totalLimit - remainingLimit);
-  // Lines can accept recharge freely
-  const maxAllowedDeposit = Infinity;
-  const isDailyRechargeExhausted = false;
+  const roomInWallet = isShop ? remainingIncomingLimit : Math.max(0, totalLimit - remainingLimit);
+  // Shop lines can receive only up to remainingIncomingLimit (200k/month cap)
+  const maxAllowedDeposit = isShop ? remainingIncomingLimit : Infinity;
+  const isDailyRechargeExhausted = isShop ? isReceiveExhausted : false;
 
   // Real spendable transfer amount for shop lines (bounded by actual liquidity, daily 60k, and monthly 200k)
   const isBalanceEmpty = isShop ? actualBalance <= 0 : false;
@@ -388,11 +412,16 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
     remainingDailyTransfer, // 60,000 - todayTransfersOut
     isDailyTransferExhausted,
 
-    // Daily recharge stats (Open receiving)
+    // Daily recharge / Monthly incoming liquidity stats
     todayRecharges,
+    monthlyReceiveLimit,
+    totalMonthlyIncoming,
+    remainingIncomingLimit,
+    isReceiveExhausted,
+    percentIncomingUsed: Number(percentIncomingUsed.toFixed(1)),
     dailyRechargeLimit: null,
     remainingDailyRecharge: Infinity,
-    maxAllowedDeposit: Infinity,
+    maxAllowedDeposit,
     isDailyRechargeExhausted: false,
     maxWalletBalanceCap: MAX_WALLET_BALANCE_CAP, // 200,000
 

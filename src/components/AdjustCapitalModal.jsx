@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, calculateWalletStats } from '../utils/formatters';
 import { 
   DollarSign, 
   X, 
@@ -30,6 +30,7 @@ export default function AdjustCapitalModal() {
     treasury, 
     shopWallets = [],
     instapayAccounts = [],
+    transactions = [],
     updateTreasuryBalance, 
     transferBetweenTreasury, 
     depositToTreasury, 
@@ -381,11 +382,14 @@ export default function AdjustCapitalModal() {
                       className="w-full px-2.5 py-1.5 text-xs bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl font-bold text-rose-900 dark:text-rose-200"
                     >
                       <option value="">-- الإجمالي العام لخزينة فودافون كاش --</option>
-                      {shopWallets.map(w => (
-                        <option key={w.id} value={w.id}>
-                          {w.label} ({w.phoneNumber}) - الحالي: {formatCurrency(w.balance || 0)}
-                        </option>
-                      ))}
+                      {shopWallets.map(w => {
+                        const wStats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
+                        return (
+                          <option key={w.id} value={w.id}>
+                            {w.label} ({w.phoneNumber}) - الحالي: {formatCurrency(w.balance || 0)} | متاح استقبال: {formatCurrency(wStats.remainingIncomingLimit)}
+                          </option>
+                        );
+                      })}
                     </select>
                   )}
 
@@ -656,11 +660,14 @@ export default function AdjustCapitalModal() {
                     className="w-full px-3 py-2 text-xs bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl font-bold text-rose-900 dark:text-rose-200"
                   >
                     <option value="">-- الإجمالي العام لخزينة فودافون كاش --</option>
-                    {shopWallets.map(w => (
-                      <option key={w.id} value={w.id}>
-                        {w.label} ({w.phoneNumber}) - المتاح: {formatCurrency(w.balance || 0)}
-                      </option>
-                    ))}
+                    {shopWallets.map(w => {
+                      const wStats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
+                      return (
+                        <option key={w.id} value={w.id}>
+                          {w.label} ({w.phoneNumber}) - المتاح: {formatCurrency(w.balance || 0)} | {dwType === 'deposit' ? `متاح استقبال: ${formatCurrency(wStats.remainingIncomingLimit)}` : `سحب: ${formatCurrency(wStats.availableToTransfer)}`}
+                        </option>
+                      );
+                    })}
                   </select>
                 )}
 
