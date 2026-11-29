@@ -106,7 +106,7 @@ export default function InstantBalanceInventorySection() {
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-normal">
-              فوري: ماستر ومكنة تجزئة • مصاري: كورلكتور وماستر ومكنة تجزئة • أوباي: ماستر ومكنة تجزئة
+              فوري: ماستر ومكنة تجزئة • مصاري: ماستر ومكنة تجزئة • أوباي: كورلكتور وماستر ومكنة تجزئة
             </p>
           </div>
         </div>

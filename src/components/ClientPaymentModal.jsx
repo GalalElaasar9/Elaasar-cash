@@ -1,12 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
-import {
-  formatCurrency,
-  formatPhone,
-  formatTimeArabic,
-  getTodayString,
-  calculateWalletStats
-} from '../utils/formatters';
+import { formatCurrency, formatTimeArabic, getTodayString, calculateWalletStats } from '../utils/formatters';
 import { INSTANT_PROVIDERS } from '../utils/instantBalance';
 import {
   Wallet,
@@ -26,31 +20,21 @@ import {
   Store,
   Users,
   Search,
-  Zap,
-  ShieldCheck
+  Zap
 } from 'lucide-react';
 
 const CLASSIC_METHODS = [
-  { key: 'cash', label: 'نقدي (كاش)', Icon: Banknote, theme: 'emerald' },
-  { key: 'vodafone_cash', label: 'فودافون كاش', Icon: Smartphone, badge: '×0.99', theme: 'rose' },
-  { key: 'instapay', label: 'إنستاباي', Icon: CreditCard, theme: 'purple' },
-  { key: 'bank', label: 'تحويل بنكي', Icon: CreditCard, theme: 'blue' }
+  { key: 'cash', label: 'نقدي (كاش)', Icon: Banknote, activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-sm' },
+  { key: 'vodafone_cash', label: 'فودافون كاش', Icon: Smartphone, badge: '×0.99', activeClass: 'bg-rose-600 text-white border-rose-600 shadow-sm' },
+  { key: 'instapay', label: 'إنستاباي', Icon: CreditCard, activeClass: 'bg-purple-600 text-white border-purple-600 shadow-sm' },
+  { key: 'bank', label: 'تحويل بنكي', Icon: CreditCard, activeClass: 'bg-blue-600 text-white border-blue-600 shadow-sm' }
 ];
 
-const INSTANT_MASTER_METHODS = [
-  { key: 'fawry', label: 'فوري', theme: 'amber' },
-  { key: 'obay', label: 'أوباي', theme: 'emerald' },
-  { key: 'masary', label: 'مصاري', theme: 'cyan' }
+const INSTANT_METHODS = [
+  { key: 'fawry', label: 'فوري', activeClass: 'bg-amber-600 text-white border-amber-600 shadow-sm' },
+  { key: 'obay', label: 'أوباي', activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-sm' },
+  { key: 'masary', label: 'مصاري', activeClass: 'bg-teal-600 text-white border-teal-600 shadow-sm' }
 ];
-
-const METHOD_ACTIVE_STYLES = {
-  emerald: 'bg-emerald-600 text-white border-emerald-600 shadow-sm shadow-emerald-600/20',
-  rose: 'bg-rose-600 text-white border-rose-600 shadow-sm shadow-rose-600/20',
-  purple: 'bg-purple-600 text-white border-purple-600 shadow-sm shadow-purple-600/20',
-  blue: 'bg-blue-600 text-white border-blue-600 shadow-sm shadow-blue-600/20',
-  amber: 'bg-amber-500 text-white border-amber-500 shadow-sm shadow-amber-500/20',
-  cyan: 'bg-teal-600 text-white border-teal-600 shadow-sm shadow-teal-600/20'
-};
 
 export default function ClientPaymentModal() {
   const {
@@ -146,7 +130,6 @@ export default function ClientPaymentModal() {
   const isVodafoneCash = !isPayToOtherClient && paymentMethod === 'vodafone_cash';
   const isInstantMasterMethod = !isPayToOtherClient && ['fawry', 'obay', 'masary'].includes(paymentMethod);
 
-  // Filter strictly to master accounts (`numberType === 'master'`) for the selected provider
   const masterInstantAccounts = isInstantMasterMethod
     ? (instantBalanceAccounts || []).filter(
         acc => acc.provider === paymentMethod && acc.numberType === 'master'
@@ -159,7 +142,6 @@ export default function ClientPaymentModal() {
   // عند التسديد فودافون كاش يتم ضرب المبلغ المسدد المكتوب بالإنبوت في 0.99
   const effectiveAmount = isVodafoneCash ? (rawInputAmount * 0.99) : rawInputAmount;
   const isValidAmount = rawInputAmount > 0;
-
   const selectedPayToClient = isPayToOtherClient
     ? clients.find(c => c.id === selectedPayToClientId)
     : null;
@@ -203,7 +185,7 @@ export default function ClientPaymentModal() {
       : isVodafoneCash
       ? (selectedWalletObj ? `خط فودافون كاش (${selectedWalletObj.label})` : 'فودافون كاش')
       : isInstantMasterMethod
-      ? (selectedInstantAcc ? `${instantProviderLabel} ماستر (${selectedInstantAcc.label?.trim() || selectedInstantAcc.phoneNumber})` : `${instantProviderLabel} ماستر`)
+      ? (selectedInstantAcc ? `رصيد ${instantProviderLabel} (${selectedInstantAcc.label?.trim() || selectedInstantAcc.phoneNumber})` : `رصيد ${instantProviderLabel}`)
       : (selectedInstapayObj ? `حساب إنستاباي (${selectedInstapayObj.accountName})` : 'إنستاباي');
 
   const isMissingMasterAccount = Boolean(isInstantMasterMethod && !selectedInstantAcc);
@@ -232,7 +214,7 @@ export default function ClientPaymentModal() {
     if (!client || !isValidAmount) return;
 
     if (isMissingMasterAccount) {
-      showToast(`لا يوجد رقم ماستر محدد لخدمة ${instantProviderLabel}. أضف رقم ماستر أولاً.`, 'error');
+      showToast(`لا يوجد رقم ماستر مسجل لـ ${instantProviderLabel}. أضف رقم ماستر أولاً.`, 'error');
       return;
     }
     if (isCreditorInsufficient) {
@@ -647,653 +629,564 @@ export default function ClientPaymentModal() {
     bank: Number(treasury?.bankAccounts) || 0
   };
 
-  const getMasterStatsByProvider = (providerId) => {
-    const list = (instantBalanceAccounts || []).filter(
-      acc => acc.provider === providerId && acc.numberType === 'master'
-    );
-    const total = list.reduce((sum, acc) => sum + (Number(acc.balance) || 0), 0);
-    return { count: list.length, total };
-  };
-
-  const channelNamesMap = {
-    cash: 'كاش الدرج',
-    vodafone_cash: 'فودافون كاش',
-    instapay: 'إنستاباي',
-    bank: 'الحسابات البنكية',
-    fawry: 'فوري (ماستر)',
-    obay: 'أوباي (ماستر)',
-    masary: 'مصاري (ماستر)'
-  };
-
-  const activeChannelName = channelNamesMap[paymentMethod] || 'الخزينة';
-  const activeChannelBalance = isInstantMasterMethod
-    ? (selectedInstantAcc ? Number(selectedInstantAcc.balance) || 0 : 0)
-    : (classicBalances[paymentMethod] || 0);
+  const getMasterBalanceByProvider = (providerId) =>
+    (instantBalanceAccounts || [])
+      .filter(acc => acc.provider === providerId && acc.numberType === 'master')
+      .reduce((sum, acc) => sum + (Number(acc.balance) || 0), 0);
 
   return (
     <dialog
       ref={dialogRef}
       onClick={handleDialogClick}
       aria-labelledby="client-payment-title"
-      className="fixed inset-0 m-auto z-50 w-[95vw] max-w-4xl bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
+      className="fixed inset-0 m-auto z-50 w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
     >
-      <form onSubmit={handleSubmit} className="flex flex-col max-h-[90vh]">
-        {/* Header */}
-        <div
-          className={`px-5 sm:px-6 py-4 text-white flex items-center justify-between shrink-0 ${
-            isCreditor
-              ? 'bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700'
-              : 'bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700'
-          }`}
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2.5 rounded-2xl bg-white/15 backdrop-blur-md shrink-0">
-              {isCreditor ? <HandCoins className="w-5 h-5 text-white" /> : <Wallet className="w-5 h-5 text-white" />}
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 id="client-payment-title" className="text-base sm:text-lg font-bold truncate">
-                  {isCreditor ? 'صرف مستحقات عميل دائن' : 'تسجيل سداد مديونية عميل'}
-                </h2>
-                <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-white/20 font-bold">
-                  {client.name}
-                </span>
-              </div>
-              <p className="text-xs text-white/85 mt-0.5 truncate">
-                {isCreditor
-                  ? 'صرف من خزينة المحل أو خطوطه إلى العميل الدائن'
-                  : 'استلام دفعة من العميل أو تحويلها لعميل آخر'}
-              </p>
-            </div>
+      {/* Header */}
+      <div className={`p-5 text-white flex items-center justify-between transition-all ${
+        isCreditor
+          ? 'bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700'
+          : 'bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700'
+      }`}>
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 rounded-2xl bg-white/15 backdrop-blur-md">
+            {isCreditor ? <HandCoins className="w-5 h-5 text-white" /> : <Wallet className="w-5 h-5 text-white" />}
           </div>
-
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="hidden sm:block text-left bg-black/15 px-3.5 py-1.5 rounded-xl border border-white/15">
-              <span className="text-[10px] text-white/80 block">
-                {isCreditor ? 'المستحق للعميل' : 'المطلوب سداده'}
-              </span>
-              <span className="font-mono text-base font-black text-white" dir="ltr">
-                {formatCurrency(currentBalance)}
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 id="client-payment-title" className="text-base sm:text-lg font-bold">
+                {isCreditor ? 'صرف مستحقات عميل دائن' : 'تسجيل سداد لحساب العميل'}
+              </h2>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/20 font-black">
+                {isCreditor ? 'دائن' : 'مدين'}
               </span>
             </div>
-
-            <button
-              onClick={handleClose}
-              type="button"
-              className="p-2 text-white/80 hover:text-white rounded-xl hover:bg-white/10 transition-colors"
-              aria-label="إغلاق"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <p className="text-xs text-white/85 mt-0.5">
+              {isCreditor
+                ? 'صرف رصيد مستحق للعميل من حسابات المحل'
+                : 'تحصيل دفعة للمحل أو تحويلها لعميل آخر'}
+            </p>
           </div>
         </div>
 
-        {/* Body — Spacious 2-Column Layout on Desktop */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* RIGHT COLUMN (5 cols): Balance card on mobile, Amount, Date/Time, Notes */}
-            <div className="lg:col-span-5 space-y-4">
-              {/* Mobile balance summary (shown on small screens since header badge is sm:block) */}
-              <div className="sm:hidden p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex items-center justify-between">
-                <div>
-                  <span className="text-[11px] text-slate-500 block font-bold">
-                    {isCreditor ? 'الرصيد الدائن للعميل:' : 'المطلوب سداده حالياً:'}
-                  </span>
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">{client.name}</span>
-                </div>
-                <div className={`font-mono text-lg font-black ${isCreditor ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`} dir="ltr">
-                  {formatCurrency(currentBalance)}
-                </div>
-              </div>
+        <button
+          onClick={handleClose}
+          type="button"
+          className="p-1.5 text-white/80 hover:text-white rounded-xl hover:bg-white/10 transition-colors"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
 
-              {isCreditor && (
-                <div className="p-3 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 flex items-center gap-2.5 text-xs text-blue-900 dark:text-blue-200">
-                  <ArrowDownCircle className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span>يتم خصم المبلغ المصروف من رصيد العميل الدائن طرف المحل.</span>
-                </div>
-              )}
+      <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto">
+        {/* Client Balance Summary Box */}
+        <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 flex items-center justify-between">
+          <div>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-bold">العميل:</span>
+            <strong className="text-base font-black text-slate-900 dark:text-white">{client.name}</strong>
+          </div>
 
-              {/* Amount Input */}
-              <div className="p-4 rounded-2xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/70 space-y-3">
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                  {isCreditor ? 'المبلغ المصروف للعميل (ج.م) *' : 'مبلغ السداد المستلم (ج.م) *'}
-                </label>
-                <div className="relative">
-                  <input
-                    type="number"
-                    step="any"
-                    min="1"
-                    required
-                    autoFocus
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    placeholder="0"
-                    className="w-full pl-14 pr-4 py-3 text-2xl font-black font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-2xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-                  />
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 select-none">
-                    ج.م
-                  </span>
-                </div>
-
-                {/* Live Calculation Strip for Vodafone Cash × 0.99 */}
-                {isVodafoneCash && rawInputAmount > 0 && (
-                  <div className="flex items-center justify-between p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs">
-                    <span className="font-bold text-rose-800 dark:text-rose-200">الصافي (× 0.99):</span>
-                    <div className="font-mono font-bold text-rose-900 dark:text-rose-100 flex items-center gap-1.5" dir="ltr">
-                      <span className="text-[11px] opacity-80">{formatCurrency(rawInputAmount)} × 0.99 =</span>
-                      <span className="text-sm font-black text-rose-700 dark:text-rose-300 bg-white dark:bg-slate-800 px-2 py-0.5 rounded-lg border border-rose-200 dark:border-rose-800">
-                        {formatCurrency(effectiveAmount)}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Quick Presets */}
-                {currentBalance > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setAmount(String(currentBalance))}
-                      className="btn-interactive px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/70 dark:hover:bg-emerald-900/70 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
-                    >
-                      {isCreditor ? 'صرف الكل' : 'كامل المبلغ'} ({formatCurrency(currentBalance)})
-                    </button>
-                    {currentBalance > 200 && (
-                      <button
-                        type="button"
-                        onClick={() => setAmount(String(Math.round(currentBalance / 2)))}
-                        className="btn-interactive px-2.5 py-1 text-[11px] font-bold rounded-lg bg-white hover:bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
-                      >
-                        النصف
-                      </button>
-                    )}
-                    {['1000', '5000', '10000'].map((val) => (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() => setAmount(val)}
-                        className="btn-interactive px-2 py-1 text-[11px] font-bold rounded-lg bg-white hover:bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono"
-                      >
-                        {Number(val).toLocaleString('en-US')}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Date & Time */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1">
-                    <Calendar className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>التاريخ</span>
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                    className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>الوقت</span>
-                  </label>
-                  <input
-                    type="time"
-                    required
-                    value={time}
-                    onChange={(e) => setTime(e.target.value)}
-                    className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-                  />
-                </div>
-              </div>
-
-              {/* Notes */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                  ملاحظات العملية (اختياري)
-                </label>
-                <input
-                  type="text"
-                  placeholder={isCreditor ? 'مثال: صرف رصيد باليد، تحويل...' : 'مثال: استلمت في المحل، تحويل...'}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-                />
-              </div>
-
-              {/* Live Client Balance Outcome Preview */}
-              {isValidAmount && (
-                <div className="animate-in fade-in duration-200">
-                  {isCreditor ? (
-                    isPayingMore ? (
-                      <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-700 space-y-1 text-xs text-rose-900 dark:text-rose-200">
-                        <div className="font-black flex items-center gap-1.5 text-rose-700 dark:text-rose-300">
-                          <AlertCircle className="w-4 h-4 shrink-0" />
-                          <span>تجاوز الرصيد الدائن — سيتحول إلى مدين بـ {formatCurrency(excess)}</span>
-                        </div>
-                      </div>
-                    ) : isExactPayment ? (
-                      <div className="p-3 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 flex items-center gap-2 text-xs text-blue-800 dark:text-blue-200 font-bold">
-                        <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
-                        <span>صرف كامل المستحقات وتصفير الحساب (عميل عادي)</span>
-                      </div>
-                    ) : (
-                      <div className="p-3 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 flex items-center justify-between text-xs text-blue-900 dark:text-blue-200">
-                        <span className="font-bold">المتبقي للعميل الدائن:</span>
-                        <strong className="font-mono text-sm font-black" dir="ltr">{formatCurrency(remainingAfter)}</strong>
-                      </div>
-                    )
-                  ) : isPayingMore ? (
-                    <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 space-y-1 text-xs text-emerald-900 dark:text-emerald-200">
-                      <div className="font-black flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300">
-                        <Sparkles className="w-4 h-4 shrink-0" />
-                        <span>فائض سداد — سيتحول إلى دائن برصيد {formatCurrency(excess)}</span>
-                      </div>
-                    </div>
-                  ) : isExactPayment ? (
-                    <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-200 font-bold">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>سداد كامل المديونية وتصفير الحساب (عميل عادي)</span>
-                    </div>
-                  ) : (
-                    <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-center justify-between text-xs text-amber-900 dark:text-amber-200">
-                      <span className="font-bold">المتبقي على العميل بعد السداد:</span>
-                      <strong className="font-mono text-sm font-black" dir="ltr">{formatCurrency(remainingAfter)}</strong>
-                    </div>
-                  )}
-                </div>
-              )}
+          <div className="text-left">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-bold">
+              {isCreditor ? 'المستحق للعميل:' : 'المطلوب سداده:'}
+            </span>
+            <div className={`font-mono text-xl font-black ${
+              isCreditor ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+            }`} dir="ltr">
+              {formatCurrency(currentBalance)}
             </div>
+          </div>
+        </div>
 
-            {/* LEFT COLUMN (7 cols): Destination & Payment Method */}
-            <div className="lg:col-span-7 space-y-4">
-              {/* Destination Segmented Control (for debtors) */}
-              {!isCreditor && (
-                <div className="p-1 rounded-2xl bg-slate-100 dark:bg-slate-800 grid grid-cols-2 gap-1 border border-slate-200 dark:border-slate-700">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentDestination('shop')}
-                    className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                      paymentDestination === 'shop'
-                        ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                    }`}
-                  >
-                    <Store className="w-3.5 h-3.5" />
-                    <span>تسديد لخزينة وحسابات المحل</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentDestination('other_client')}
-                    className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                      paymentDestination === 'other_client'
-                        ? 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-400 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                    }`}
-                  >
-                    <Users className="w-3.5 h-3.5" />
-                    <span>تحويل السداد لعميل آخر</span>
-                  </button>
-                </div>
+        {/* Input: Payment Amount */}
+        <div>
+          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+            {isCreditor ? 'المبلغ المصروف للعميل (ج.م) *' : 'مبلغ السداد المستلم (ج.م) *'}
+          </label>
+          <div className="relative">
+            <input
+              type="number"
+              step="any"
+              min="1"
+              required
+              autoFocus
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="مثال: 10000"
+              className="w-full pl-14 pr-4 py-3 text-lg font-black font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-2xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+            />
+            <span className="absolute left-4 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 select-none">
+              ج.م
+            </span>
+          </div>
+
+          {/* Live Calculation Strip for Vodafone Cash */}
+          {isVodafoneCash && rawInputAmount > 0 && (
+            <div className="flex items-center justify-between p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs mt-2">
+              <div className="flex items-center gap-1.5 text-rose-800 dark:text-rose-200">
+                <Smartphone className="w-4 h-4 text-rose-600 shrink-0" />
+                <span className="font-bold">الصافي (× 0.99):</span>
+              </div>
+              <div className="font-mono font-bold text-rose-900 dark:text-rose-100 flex items-center gap-1.5" dir="ltr">
+                <span>{formatCurrency(rawInputAmount)} × 0.99 =</span>
+                <span className="text-sm font-black text-rose-700 dark:text-rose-300 bg-white dark:bg-slate-800 px-2 py-0.5 rounded-lg border border-rose-200 dark:border-rose-800 shadow-2xs">
+                  {formatCurrency(effectiveAmount)}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Quick Selection Buttons */}
+          {currentBalance > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 mt-2">
+              <button
+                type="button"
+                onClick={() => setAmount(String(currentBalance))}
+                className="btn-interactive px-2.5 py-1 text-xs font-bold rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
+              >
+                {isCreditor ? `كامل الرصيد (${formatCurrency(currentBalance)})` : `كامل المبلغ (${formatCurrency(currentBalance)})`}
+              </button>
+
+              {currentBalance > 200 && (
+                <button
+                  type="button"
+                  onClick={() => setAmount(String(Math.round(currentBalance / 2)))}
+                  className="btn-interactive px-2.5 py-1 text-xs font-bold rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                >
+                  نصف المبلغ ({formatCurrency(Math.round(currentBalance / 2))})
+                </button>
               )}
 
-              {/* Pay To Other Client Panel */}
-              {isPayToOtherClient ? (
-                <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 space-y-3">
-                  <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
-                    لن يدخل المبلغ خزينة المحل — سيتم ترحيله كمديونية على العميل المختار أدناه.
-                  </p>
-                  <div className="relative">
-                    <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={payToSearch}
-                      onChange={(e) => setPayToSearch(e.target.value)}
-                      placeholder="ابحث باسم العميل أو رقم المحفظة..."
-                      className="w-full pl-3 pr-9 py-2.5 text-xs bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 rounded-xl text-slate-900 dark:text-white"
-                    />
-                  </div>
-                  <select
-                    value={selectedPayToClientId}
-                    onChange={(e) => setSelectedPayToClientId(e.target.value)}
-                    className="w-full px-3 py-2.5 text-xs font-bold bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 rounded-xl text-slate-800 dark:text-slate-200"
-                  >
-                    <option value="">-- اختر العميل المسدد له --</option>
-                    {filteredPayToClients.map(c => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} {c.clientType ? `(${c.clientType})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                  {selectedPayToClient && (
-                    <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-amber-200 dark:border-amber-800 text-xs font-bold text-amber-900 dark:text-amber-200">
-                      بعد التأكيد: يصبح <strong>{selectedPayToClient.name}</strong> مديناً للمحل بمبلغ {formatCurrency(effectiveAmount || 0)}
-                    </div>
-                  )}
+              {['1000', '5000', '10000'].map((val) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setAmount(val)}
+                  className="btn-interactive px-2.5 py-1 text-xs font-bold rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                >
+                  {Number(val).toLocaleString('en-US')} ج.م
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Date and Time Fields */}
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1">
+              <Calendar className="w-3.5 h-3.5 text-emerald-600" />
+              <span>التاريخ</span>
+            </label>
+            <input
+              type="date"
+              required
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1">
+              <Clock className="w-3.5 h-3.5 text-emerald-600" />
+              <span>الوقت</span>
+            </label>
+            <input
+              type="time"
+              required
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+              className="w-full px-3 py-2 text-xs font-semibold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+            />
+          </div>
+        </div>
+
+        {!isCreditor && (
+          <div className="space-y-2.5">
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+              جهة التسديد
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setPaymentDestination('shop')}
+                className={`p-2.5 rounded-xl text-xs font-bold border flex flex-col items-center justify-center gap-1 transition-all ${
+                  paymentDestination === 'shop'
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <Store className="w-4 h-4" />
+                <span>تسديد للمحل</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentDestination('other_client')}
+                className={`p-2.5 rounded-xl text-xs font-bold border flex flex-col items-center justify-center gap-1 transition-all ${
+                  paymentDestination === 'other_client'
+                    ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <Users className="w-4 h-4" />
+                <span>تسديد لعميل آخر</span>
+              </button>
+            </div>
+            {isPayToOtherClient && (
+              <div className="p-3 rounded-2xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 space-y-2">
+                <p className="text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                  الفلوس مش هتدخل الخزينة؛ العميل المسدد له هيبقى مدين بالمبلغ للمحل.
+                </p>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={payToSearch}
+                    onChange={(e) => setPayToSearch(e.target.value)}
+                    placeholder="ابحث باسم العميل أو رقم المحفظة..."
+                    className="w-full pl-3 pr-9 py-2 text-xs bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-900 rounded-xl text-slate-900 dark:text-white"
+                  />
                 </div>
-              ) : (
-                <div className="space-y-3.5">
-                  {/* Group 1: Classic Treasury Methods */}
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                        خزائن المحل الرئيسية
-                      </span>
-                      <span className="text-[10px] text-slate-400 font-semibold">تحديث فوري</span>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {CLASSIC_METHODS.map(({ key, label, Icon, badge, theme }) => {
-                        const active = paymentMethod === key;
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => handleSelectMethod(key)}
-                            className={`p-2.5 rounded-2xl text-xs font-bold border flex flex-col items-center justify-center gap-1 transition-all ${
-                              active
-                                ? METHOD_ACTIVE_STYLES[theme]
-                                : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
-                            }`}
-                          >
-                            <div className="flex items-center gap-1">
-                              <Icon className="w-3.5 h-3.5 shrink-0" />
-                              <span className="truncate">{label}</span>
-                              {badge && (
-                                <span
-                                  className={`text-[9px] px-1 rounded font-mono font-black ${
-                                    active ? 'bg-black/20 text-white' : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
-                                  }`}
-                                  dir="ltr"
-                                >
-                                  {badge}
-                                </span>
-                              )}
-                            </div>
-                            <span
-                              className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full ${
-                                active ? 'bg-black/20 text-white' : 'text-slate-500 dark:text-slate-400 bg-slate-200/70 dark:bg-slate-700/80'
-                              }`}
-                            >
-                              {formatCurrency(classicBalances[key])}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                <select
+                  value={selectedPayToClientId}
+                  onChange={(e) => setSelectedPayToClientId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-900 rounded-xl text-slate-800 dark:text-slate-200"
+                >
+                  <option value="">-- اختر العميل المسدد له --</option>
+                  {filteredPayToClients.map(c => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} {c.clientType ? `(${c.clientType})` : ''}
+                    </option>
+                  ))}
+                </select>
+                {selectedPayToClient && (
+                  <div className="text-[11px] font-bold text-amber-800 dark:text-amber-200">
+                    سيصبح {selectedPayToClient.name} مديناً بمبلغ {formatCurrency(effectiveAmount || 0)}
                   </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
-                  {/* Group 2: Instant Balance Master Lines (فوري / أوباي / مصاري) */}
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                        <Zap className="w-3.5 h-3.5 text-teal-600" />
-                        <span>فوري / أوباي / مصاري</span>
-                      </span>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 font-bold">
-                        الأرقام الماستر فقط
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      {INSTANT_MASTER_METHODS.map(({ key, label, theme }) => {
-                        const active = paymentMethod === key;
-                        const stats = getMasterStatsByProvider(key);
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => handleSelectMethod(key)}
-                            className={`p-2.5 rounded-2xl text-xs font-bold border flex flex-col items-center justify-center gap-1 transition-all ${
-                              active
-                                ? METHOD_ACTIVE_STYLES[theme]
-                                : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
-                            }`}
-                          >
-                            <div className="flex items-center gap-1.5">
-                              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                              <span>{label}</span>
-                            </div>
-                            <span
-                              className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full ${
-                                active
-                                  ? 'bg-black/20 text-white'
-                                  : stats.count > 0
-                                  ? 'text-teal-700 dark:text-teal-300 bg-teal-100/70 dark:bg-teal-950/60'
-                                  : 'text-slate-400 bg-slate-200/60 dark:bg-slate-700'
-                              }`}
-                            >
-                              {stats.count > 0 ? `${stats.count} ماستر • ${formatCurrency(stats.total)}` : 'لا يوجد ماستر'}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+        {/* Payment Method Selector */}
+        {!isPayToOtherClient && (
+          <div className="space-y-2.5">
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+              طريقة الدفع
+            </label>
 
-                  {/* Contextual Selector: Vodafone Cash Shop Lines */}
-                  {paymentMethod === 'vodafone_cash' && (
-                    <div className="p-3.5 rounded-2xl bg-rose-50/60 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-bold text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
-                          <Store className="w-3.5 h-3.5 text-rose-600" />
-                          <span>{isCreditor ? 'اختر خط المحل المحول منه:' : 'اختر خط المحل المستلم:'}</span>
-                        </label>
-                        <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400">
-                          {shopWallets?.length || 0} خط
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {CLASSIC_METHODS.map(({ key, label, Icon, badge, activeClass }) => {
+                const active = paymentMethod === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => handleSelectMethod(key)}
+                    className={`p-2.5 rounded-xl text-xs font-bold border flex flex-col items-center justify-center gap-1 transition-all ${
+                      active
+                        ? activeClass
+                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1">
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{label}</span>
+                      {badge && (
+                        <span
+                          className={`text-[9px] px-1 rounded font-mono font-black ${
+                            active ? 'bg-black/20 text-white' : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                          }`}
+                          dir="ltr"
+                        >
+                          {badge}
                         </span>
-                      </div>
-                      <select
-                        value={selectedShopWalletId}
-                        onChange={(e) => setSelectedShopWalletId(e.target.value)}
-                        className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-rose-500/40"
-                      >
-                        {(shopWallets || []).length === 0 && (
-                          <option value="">-- لا توجد خطوط محل مسجلة --</option>
-                        )}
-                        {(shopWallets || []).map(w => {
-                          const stats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
-                          return (
-                            <option key={w.id} value={w.id}>
-                              {w.label || 'خط المحل'} ({w.phoneNumber}) — رصيد: {formatCurrency(w.balance || 0)} | {isCreditor ? `متاح تحويل: ${formatCurrency(stats.remainingLimit)}` : `متاح استقبال: ${formatCurrency(stats.remainingIncomingLimit)}`}
-                            </option>
-                          );
-                        })}
-                      </select>
-                    </div>
-                  )}
-
-                  {/* Contextual Selector: InstaPay Account */}
-                  {paymentMethod === 'instapay' && (
-                    <div className="p-3.5 rounded-2xl bg-purple-50/60 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-900/50 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
-                          <CreditCard className="w-3.5 h-3.5 text-purple-600" />
-                          <span>{isCreditor ? 'اختر حساب إنستاباي المحول منه:' : 'اختر حساب إنستاباي المستلم:'}</span>
-                        </label>
-                        <span className="text-[10px] font-bold text-purple-700 dark:text-purple-300">
-                          {instapayAccounts?.length || 0} حساب
-                        </span>
-                      </div>
-                      <select
-                        value={selectedInstapayAccountId}
-                        onChange={(e) => setSelectedInstapayAccountId(e.target.value)}
-                        className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-900 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500/40"
-                      >
-                        {(instapayAccounts || []).map(acc => (
-                          <option key={acc.id} value={acc.id}>
-                            {acc.accountName} - ({acc.handle}) [المتاح: {formatCurrency(acc.balance || 0)}] {acc.isDefault ? '★ افتراضي' : ''}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                  {/* Contextual Selector: Master Numbers ONLY for فوري / أوباي / مصاري */}
-                  {isInstantMasterMethod && (
-                    <div className="p-3.5 rounded-2xl bg-teal-50/60 dark:bg-teal-950/25 border border-teal-200 dark:border-teal-800/60 space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-bold text-teal-900 dark:text-teal-200 flex items-center gap-1.5">
-                          <ShieldCheck className="w-4 h-4 text-teal-600" />
-                          <span>
-                            {isCreditor
-                              ? `اختر رقم ${instantProviderLabel} الماستر المحول منه:`
-                              : `اختر رقم ${instantProviderLabel} الماستر المستلم:`}
-                          </span>
-                        </label>
-                        <span className="text-[10px] font-bold text-teal-700 dark:text-teal-300">
-                          {masterInstantAccounts.length} رقم ماستر
-                        </span>
-                      </div>
-
-                      {masterInstantAccounts.length === 0 ? (
-                        <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-xs font-bold text-amber-900 dark:text-amber-200 flex items-start gap-2">
-                          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                          <div>
-                            <p>لا توجد أرقام ماستر مسجلة لـ {instantProviderLabel} حتى الآن.</p>
-                            <p className="text-[11px] font-normal text-amber-800/90 dark:text-amber-300/80 mt-0.5">
-                              أضف رقماً بنوع <strong>ماستر</strong> من قسم المخزون ← رصيد فوري ومصاري وأوباي.
-                            </p>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-0.5">
-                          {masterInstantAccounts.map(acc => {
-                            const isSelected = selectedInstantAcc?.id === acc.id;
-                            return (
-                              <button
-                                key={acc.id}
-                                type="button"
-                                onClick={() => setSelectedInstantAccountId(acc.id)}
-                                className={`text-right p-2.5 rounded-xl border transition-all flex items-center justify-between gap-2 ${
-                                  isSelected
-                                    ? 'bg-teal-600 text-white border-teal-600 shadow-xs'
-                                    : 'bg-white dark:bg-slate-900 border-teal-200/80 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-teal-400'
-                                }`}
-                              >
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold ${
-                                      isSelected
-                                        ? 'bg-white/20 text-white'
-                                        : 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300'
-                                    }`}>
-                                      ماستر
-                                    </span>
-                                    <span className="text-xs font-bold truncate">
-                                      {acc.label?.trim() || instantProviderLabel}
-                                    </span>
-                                  </div>
-                                  <div className={`font-mono text-xs font-bold mt-1 ${isSelected ? 'text-white/95' : 'text-slate-600 dark:text-slate-300'}`} dir="ltr">
-                                    {formatPhone(acc.phoneNumber) || acc.phoneNumber}
-                                  </div>
-                                </div>
-
-                                <div className="text-left shrink-0">
-                                  <span className={`text-[10px] block ${isSelected ? 'text-white/80' : 'text-slate-400'}`}>الرصيد</span>
-                                  <span className="font-mono text-xs font-black" dir="ltr">
-                                    {formatCurrency(acc.balance || 0)}
-                                  </span>
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
                       )}
                     </div>
-                  )}
+                    <span className={`text-[10px] font-mono font-bold px-1.5 rounded-full ${
+                      active ? 'bg-black/20 text-white' : 'text-slate-500 dark:text-slate-400 bg-slate-200/60 dark:bg-slate-700'
+                    }`}>
+                      {formatCurrency(classicBalances[key])}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
-                  {/* Compact Treasury / Account Live Impact Banner */}
-                  <div className={`p-3 rounded-2xl border flex items-center justify-between gap-3 text-xs ${
+            {/* فوري / أوباي / مصاري (الأرقام الماستر فقط) */}
+            <div className="grid grid-cols-3 gap-2">
+              {INSTANT_METHODS.map(({ key, label, activeClass }) => {
+                const active = paymentMethod === key;
+                const providerBal = getMasterBalanceByProvider(key);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => handleSelectMethod(key)}
+                    className={`p-2.5 rounded-xl text-xs font-bold border flex flex-col items-center justify-center gap-1 transition-all ${
+                      active
+                        ? activeClass
+                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <Zap className="w-3.5 h-3.5" />
+                      <span>{label}</span>
+                    </div>
+                    <span className={`text-[10px] font-mono font-bold px-1.5 rounded-full ${
+                      active ? 'bg-black/20 text-white' : 'text-slate-500 dark:text-slate-400 bg-slate-200/60 dark:bg-slate-700'
+                    }`}>
+                      {formatCurrency(providerBal)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Shop Line Selector for Vodafone Cash */}
+            {paymentMethod === 'vodafone_cash' && (
+              <div className="p-3 rounded-2xl bg-rose-50/70 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
+                    <Store className="w-3.5 h-3.5 text-rose-600" />
+                    <span>{isCreditor ? 'خط فودافون كاش المحول منه:' : 'خط فودافون كاش المستلم:'}</span>
+                  </label>
+                  <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                    {shopWallets?.length || 0} خط
+                  </span>
+                </div>
+                <select
+                  value={selectedShopWalletId}
+                  onChange={(e) => setSelectedShopWalletId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-rose-500/50"
+                >
+                  {(shopWallets || []).length === 0 && (
+                    <option value="">-- لا توجد خطوط محل مسجلة --</option>
+                  )}
+                  {(shopWallets || []).map(w => {
+                    const stats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
+                    return (
+                      <option key={w.id} value={w.id}>
+                        {w.label || 'خط المحل'} ({w.phoneNumber}) - رصيد: {formatCurrency(w.balance || 0)} | {isCreditor ? `سحب شهري: ${formatCurrency(stats.remainingLimit)}` : `متاح استقبال: ${formatCurrency(stats.remainingIncomingLimit)}`}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
+
+            {/* InstaPay Account Selector */}
+            {paymentMethod === 'instapay' && (
+              <div className="p-3 rounded-2xl bg-purple-50/70 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-900/50 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
+                    <CreditCard className="w-3.5 h-3.5 text-purple-600" />
+                    <span>{isCreditor ? 'حساب إنستاباي المحول منه:' : 'حساب إنستاباي المستلم:'}</span>
+                  </label>
+                  <span className="text-[10px] font-bold text-purple-700 dark:text-purple-300">
+                    {instapayAccounts?.length || 0} حساب
+                  </span>
+                </div>
+                <select
+                  value={selectedInstapayAccountId}
+                  onChange={(e) => setSelectedInstapayAccountId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-900 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+                >
+                  {(instapayAccounts || []).map(acc => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.accountName} - ({acc.handle}) [المتاح: {formatCurrency(acc.balance || 0)}] {acc.isDefault ? '★ افتراضي' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* Master Account Select Dropdown for فوري / أوباي / مصاري */}
+            {isInstantMasterMethod && (
+              <div className="p-3 rounded-2xl bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-900/50 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-teal-900 dark:text-teal-200 flex items-center gap-1.5">
+                    <Zap className="w-3.5 h-3.5 text-teal-600" />
+                    <span>{isCreditor ? `رقم ${instantProviderLabel} الماستر المحول منه:` : `رقم ${instantProviderLabel} الماستر المستلم:`}</span>
+                  </label>
+                  <span className="text-[10px] font-bold text-teal-700 dark:text-teal-300">
+                    {masterInstantAccounts.length} ماستر
+                  </span>
+                </div>
+                <select
+                  value={selectedInstantAcc?.id || ''}
+                  onChange={(e) => setSelectedInstantAccountId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-teal-200 dark:border-teal-900 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/50"
+                >
+                  {masterInstantAccounts.length === 0 ? (
+                    <option value="">-- لا توجد أرقام ماستر مسجلة لـ {instantProviderLabel} --</option>
+                  ) : (
+                    masterInstantAccounts.map(acc => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.label?.trim() ? `${acc.label} ` : ''}{acc.phoneNumber} (ماستر) — رصيد: {formatCurrency(acc.balance || 0)}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+            )}
+
+            {/* Channel Balance Live Strip */}
+            {(() => {
+              const chName = isInstantMasterMethod
+                ? `رصيد ${instantProviderLabel}`
+                : paymentMethod === 'cash'
+                ? 'كاش الدرج'
+                : paymentMethod === 'vodafone_cash'
+                ? 'فودافون كاش'
+                : paymentMethod === 'instapay'
+                ? 'إنستاباي'
+                : 'الحسابات البنكية';
+              const chBal = isInstantMasterMethod
+                ? (selectedInstantAcc ? Number(selectedInstantAcc.balance) || 0 : getMasterBalanceByProvider(paymentMethod))
+                : (classicBalances[paymentMethod] || 0);
+              const isShort = isCreditor && rawInputAmount > chBal;
+
+              return (
+                <div className="space-y-1.5">
+                  <div className={`p-3 rounded-2xl border flex items-center justify-between text-xs ${
                     isCreditor
                       ? 'bg-rose-50/50 dark:bg-rose-950/20 border-rose-200/80 dark:border-rose-900/40'
                       : 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-900/40'
                   }`}>
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-2">
                       <Coins className={`w-4 h-4 shrink-0 ${isCreditor ? 'text-rose-600' : 'text-emerald-600'}`} />
-                      <span className="text-slate-700 dark:text-slate-300 leading-relaxed">
+                      <span className="text-slate-700 dark:text-slate-300">
                         {isCreditor ? (
-                          <>سيتم صرف <b className="text-rose-600 font-mono font-black">{rawInputAmount > 0 ? formatCurrency(rawInputAmount) : '0 ج.م'}</b> وخصمها من <b>{creditorSourceLabel}</b></>
+                          <>خصم <b className="text-rose-600 font-mono font-black">{rawInputAmount > 0 ? formatCurrency(rawInputAmount) : '0 ج.م'}</b> من <b>{chName}</b></>
                         ) : (
-                          <>سيتم تحصيل <b className="text-emerald-600 font-mono font-black">{rawInputAmount > 0 ? formatCurrency(rawInputAmount) : '0 ج.م'}</b> وإيداعها في <b>{isInstantMasterMethod ? creditorSourceLabel : activeChannelName}</b></>
+                          <>إيداع <b className="text-emerald-600 font-mono font-black">{rawInputAmount > 0 ? formatCurrency(rawInputAmount) : '0 ج.م'}</b> في <b>{chName}</b></>
                         )}
                       </span>
                     </div>
-                    <div className="text-left shrink-0">
-                      <span className="text-[10px] text-slate-400 block">الرصيد الحالي</span>
+                    <div className="text-right shrink-0">
+                      <span className="text-[10px] text-slate-400 block">{chName}</span>
                       <span className="text-xs font-mono font-black text-slate-800 dark:text-slate-200" dir="ltr">
-                        {formatCurrency(activeChannelBalance)}
+                        {formatCurrency(chBal)}
                       </span>
                     </div>
                   </div>
 
-                  {/* Validation & Soft Warnings */}
-                  {isCreditorInsufficient && (
-                    <div role="alert" className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 flex items-start gap-2 text-xs">
-                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                      <div>
-                        <strong className="block">الرصيد المتاح في {creditorSourceLabel} غير كافٍ للصرف</strong>
-                        <span>المطلوب ({formatCurrency(rawInputAmount)}) أكبر من المتاح ({formatCurrency(creditorAvailableBalance)}).</span>
-                      </div>
-                    </div>
-                  )}
-
-                  {isCollectionReceiveOver && (
-                    <div role="alert" className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 flex items-start gap-2 text-xs">
-                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                      <div>
-                        <strong className="block">تنبيه: خط ({selectedWalletObj?.label}) سيتجاوز 200,000 ج.م سيولة</strong>
-                        <span>سيتم قبول التحصيل وحفظ العملية مع التنبيه.</span>
-                      </div>
+                  {isShort && (
+                    <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-[11px] font-bold text-amber-800 dark:text-amber-200 flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                      <span>الرصيد المتاح في {chName} ({formatCurrency(chBal)}) أقل من المطلوب صرفه ({formatCurrency(rawInputAmount)}).</span>
                     </div>
                   )}
                 </div>
-              )}
-            </div>
+              );
+            })()}
           </div>
+        )}
+
+        {/* Notes */}
+        <div>
+          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+            ملاحظات (اختياري)
+          </label>
+          <input
+            type="text"
+            placeholder={isCreditor ? 'مثال: صرف باليد، تحويل...' : 'مثال: استلمت باليد، تحويل...'}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+          />
         </div>
 
-        {/* Sticky Footer Action Bar */}
-        <div className="px-5 sm:px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/95 flex items-center justify-between gap-3 shrink-0">
-          <div className="hidden sm:flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-            {isValidAmount ? (
-              <span>
-                الصافي المسجل بالحساب:{' '}
-                <strong className="font-mono text-slate-900 dark:text-white">{formatCurrency(effectiveAmount)}</strong>
-              </span>
+        {/* Live Calculation Summary Box */}
+        {isValidAmount && (
+          <div className="animate-in fade-in duration-200">
+            {isCreditor ? (
+              isPayingMore ? (
+                <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-700 space-y-1 text-xs text-rose-900 dark:text-rose-200">
+                  <div className="flex items-center gap-2 text-rose-800 dark:text-rose-300 font-black">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>تجاوز الرصيد الدائن — سيتحول إلى مدين بمبلغ {formatCurrency(excess)}</span>
+                  </div>
+                </div>
+              ) : isExactPayment ? (
+                <div className="p-3 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-300 dark:border-blue-800 flex items-center gap-2 text-xs text-blue-800 dark:text-blue-200 font-bold">
+                  <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span>صرف كامل المستحقات وتصفير الحساب (عميل عادي)</span>
+                </div>
+              ) : (
+                <div className="p-3 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-300 dark:border-blue-800 flex items-center justify-between text-xs text-blue-900 dark:text-blue-200">
+                  <span className="font-bold">المتبقي للعميل الدائن:</span>
+                  <strong className="font-mono text-base font-black text-blue-800 dark:text-blue-200" dir="ltr">
+                    {formatCurrency(remainingAfter)}
+                  </strong>
+                </div>
+              )
+            ) : isPayingMore ? (
+              <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-700 space-y-1 text-xs text-emerald-900 dark:text-emerald-200">
+                <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-black">
+                  <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>فائض سداد — سيتحول إلى دائن بمبلغ {formatCurrency(excess)}</span>
+                </div>
+              </div>
+            ) : isExactPayment ? (
+              <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-200 font-bold">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>سداد كامل المطلوب وتصفير الحساب (عميل عادي)</span>
+              </div>
             ) : (
-              <span>أدخل المبلغ واختر طريقة السداد للمتابعة</span>
+              <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 flex items-center justify-between text-xs text-amber-900 dark:text-amber-200">
+                <span className="font-bold">المتبقي على العميل بعد السداد:</span>
+                <strong className="font-mono text-base font-black text-amber-800 dark:text-amber-200" dir="ltr">
+                  {formatCurrency(remainingAfter)}
+                </strong>
+              </div>
             )}
           </div>
+        )}
 
-          <div className="flex items-center gap-2.5 mr-auto">
-            <button
-              type="button"
-              onClick={handleClose}
-              className="btn-interactive px-4 py-2.5 text-xs font-bold rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
-            >
-              إلغاء
-            </button>
-
-            <button
-              type="submit"
-              disabled={!isValidAmount || isSubmitting || isShopWalletActionBlocked || (isPayToOtherClient && !selectedPayToClientId)}
-              className={`btn-interactive flex items-center gap-1.5 px-6 py-2.5 text-xs font-bold rounded-xl text-white shadow-md transition-all ${
-                !isValidAmount || isSubmitting || isShopWalletActionBlocked || (isPayToOtherClient && !selectedPayToClientId)
-                  ? 'opacity-50 cursor-not-allowed bg-slate-400 shadow-none'
-                  : isCreditor
-                  ? 'bg-blue-600 hover:bg-blue-700 shadow-blue-600/30'
-                  : isPayToOtherClient
-                  ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-600/30'
-                  : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/30'
-              }`}
-            >
-              {isCreditor ? <ArrowDownCircle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
-              <span>{isCreditor ? 'تأكيد وصرف المبلغ للعميل' : isPayToOtherClient ? 'تأكيد التسديد لعميل آخر' : 'تأكيد وتسجيل السداد'}</span>
-            </button>
+        {/* Validation Alerts */}
+        {isCreditorInsufficient && (
+          <div role="alert" className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 flex items-start gap-2 text-xs">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <span>الرصيد المتاح في {creditorSourceLabel} ({formatCurrency(creditorAvailableBalance)}) أقل من المبلغ المطلوب ({formatCurrency(rawInputAmount)}).</span>
           </div>
+        )}
+
+        {isCollectionReceiveOver && (
+          <div role="alert" className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 flex items-start gap-2 text-xs">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>تنبيه: خط ({selectedWalletObj?.label}) سيتجاوز 200,000 ج.م سيولة وسيتم حفظ العملية مع التنبيه.</span>
+          </div>
+        )}
+
+        {/* Action Buttons */}
+        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5">
+          <button
+            type="button"
+            onClick={handleClose}
+            className="btn-interactive px-4 py-2.5 text-xs font-bold rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+          >
+            إلغاء
+          </button>
+
+          <button
+            type="submit"
+            disabled={!isValidAmount || isSubmitting || isShopWalletActionBlocked || (isPayToOtherClient && !selectedPayToClientId)}
+            className={`btn-interactive flex items-center gap-1.5 px-6 py-2.5 text-xs font-bold rounded-xl text-white shadow-md transition-all ${
+              !isValidAmount || isSubmitting || isShopWalletActionBlocked || (isPayToOtherClient && !selectedPayToClientId)
+                ? 'opacity-50 cursor-not-allowed bg-slate-400 shadow-none'
+                : isCreditor
+                ? 'bg-blue-600 hover:bg-blue-700 shadow-blue-600/30'
+                : isPayToOtherClient
+                ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-600/30'
+                : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/30'
+            }`}
+          >
+            {isCreditor ? <ArrowDownCircle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+            <span>{isCreditor ? 'تأكيد وصرف المبلغ' : isPayToOtherClient ? 'تأكيد التسديد لعميل آخر' : 'تأكيد وتسجيل السداد'}</span>
+          </button>
         </div>
       </form>
     </dialog>

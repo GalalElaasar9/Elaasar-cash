@@ -4,7 +4,7 @@ import {
   cleanEgyptianPhone,
   isValidEgyptianPhone,
   getEgyptianPhoneError,
-  getEgyptianCarrier
+  getEgyptianNetworkName
 } from '../utils/formatters';
 import {
   INSTANT_PROVIDER_ORDER,
@@ -85,7 +85,7 @@ export default function AddInstantBalanceModal() {
 
   const types = getInstantProviderTypes(provider);
   const clean = cleanEgyptianPhone(phoneNumber);
-  const carrier = getEgyptianCarrier(phoneNumber);
+  const carrier = getEgyptianNetworkName(phoneNumber);
   const phoneError = phoneNumber.length >= 3 ? getEgyptianPhoneError(phoneNumber) : null;
   const isPhoneValid = isValidEgyptianPhone(phoneNumber);
 

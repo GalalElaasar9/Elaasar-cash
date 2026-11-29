@@ -7,12 +7,12 @@ export const INSTANT_PROVIDERS = {
   masary: {
     id: 'masary',
     label: 'مصاري',
-    types: ['collector', 'master', 'retail_machine']
+    types: ['master', 'retail_machine']
   },
   obay: {
     id: 'obay',
     label: 'أوباي',
-    types: ['master', 'retail_machine']
+    types: ['collector', 'master', 'retail_machine']
   }
 };
 

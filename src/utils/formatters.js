@@ -112,6 +112,27 @@ export function getEgyptianCarrier(phone) {
 }
 
 /**
+ * Returns the Egyptian telecom network name without wallet "كاش" suffix
+ */
+export function getEgyptianNetworkName(phone) {
+  if (!phone) return null;
+  const clean = cleanEgyptianPhone(phone);
+  if (clean.length < 3) return null;
+  switch (clean.slice(0, 3)) {
+    case '010':
+      return { name: 'خط فودافون', code: '010' };
+    case '011':
+      return { name: 'خط اتصالات', code: '011' };
+    case '012':
+      return { name: 'خط أورنج', code: '012' };
+    case '015':
+      return { name: 'خط وي (WE)', code: '015' };
+    default:
+      return null;
+  }
+}
+
+/**
  * Builds an official direct WhatsApp Web/Mobile link:
  * - Automatically ensures Egyptian international prefix 20 (e.g. 010... -> 2010...)
  * - Encodes message text safely
