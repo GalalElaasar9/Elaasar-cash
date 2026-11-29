@@ -353,12 +353,13 @@ export default function ClientCard({ client }) {
     }
   };
 
-  // Selected time range for client total recharges: 'today' | 'month' | 'all'
+  // Selected time range for client total recharges: 'all' (default so past days' unpaid debts never vanish) | 'month' | 'today'
   const [timeRange, setTimeRange] = useState(() => {
     try {
-      return localStorage.getItem(`elaasar_client_timerange_${client.id}`) || 'today';
+      const saved = localStorage.getItem(`elaasar_client_timerange_${client.id}`);
+      return saved || 'all';
     } catch {
-      return 'today';
+      return 'all';
     }
   });
 
@@ -406,8 +407,13 @@ export default function ClientCard({ client }) {
   const handleSetClientType = (type) => {
     if (type === 'دائن') return; // العميل لا يتحول إلى دائن يدوياً، بل فقط عندما يسدد مبلغاً أكبر من دينه
     if (type === effectiveClientType) return;
-    if (type === 'عادي' && remainingDebt > 0) {
-      showToast(`لا يمكن التحويل لحساب عادي لوجود مديونية مستحقة غير مسددة (${formatCurrency(remainingDebt)})`, 'warning');
+    if (type === 'عادي' && (remainingDebt > 0 || hasExcessDebt || effectiveClientType === 'مدين')) {
+      showToast(
+        remainingDebt > 0
+          ? `لا يمكن التحويل لحساب عادي لوجود مديونية مستحقة غير مسددة (${formatCurrency(remainingDebt)})`
+          : 'العميل مدين — يجب سداد كامل حسابه من زر السداد ليتحول تلقائياً إلى عادي',
+        'warning'
+      );
       return;
     }
     if (type === 'مدين' && remainingDebt <= 0) {
@@ -691,6 +697,16 @@ export default function ClientCard({ client }) {
   let commissionAmount = 0;
   let effectiveMode = commissionMode;
 
+  const applyCommission = (rawBase) => {
+    if (isValidFactor && rawBase > 0) {
+      if (factorNum >= 0.5) {
+        return rawBase * factorNum;
+      }
+      return commissionMode === 'deduct' ? rawBase * (1 - factorNum) : rawBase * (1 + factorNum);
+    }
+    return rawBase;
+  };
+
   if (isValidFactor && baseAmount > 0) {
     if (factorNum >= 0.5) {
       finalAmount = baseAmount * factorNum;
@@ -707,7 +723,7 @@ export default function ClientCard({ client }) {
     }
   }
 
-  // Active Client Payments (only payments occurring after effectiveCutoff)
+  // Active Client Payments (only payments occurring after effectiveCutoff and not already settled immediately)
   const clientPayments = useMemo(() => {
     return transactions.filter(t => 
       (t.clientId === client.id || t.customerId === client.id) && 
@@ -716,6 +732,11 @@ export default function ClientCard({ client }) {
       (effectiveCutoff === 0 || new Date(t.date).getTime() > effectiveCutoff)
     );
   }, [transactions, client.id, effectiveCutoff]);
+
+  const allPaidAmount = useMemo(() => {
+    const calcNet = (tx) => tx.isCreditorPayout ? -Number(tx.amount) : Number(tx.amount);
+    return clientPayments.reduce((sum, t) => sum + calcNet(t), 0);
+  }, [clientPayments]);
 
   const paidAmount = useMemo(() => {
     const todayKey = getTodayString();
@@ -732,8 +753,8 @@ export default function ClientCard({ client }) {
         .filter(t => (t.dateOnly || t.date || '').slice(0, 7) === currentMonthKey)
         .reduce((sum, t) => sum + calcNet(t), 0);
     }
-    return clientPayments.reduce((sum, t) => sum + calcNet(t), 0);
-  }, [clientPayments, timeRange]);
+    return allPaidAmount;
+  }, [clientPayments, timeRange, allPaidAmount]);
 
   if (hasExcessDebt) {
     commissionAmount = 0;
@@ -745,6 +766,10 @@ export default function ClientCard({ client }) {
     finalAmount = 0; // العميل الدائن لا يُطلب منه دين
   }
 
+  // ALWAYS compute real debt/credit across ALL days in active cycle (never truncated to today)
+  const overallAllRecharges = clientStats.all;
+  const overallFinalAmount = applyCommission(overallAllRecharges);
+
   let remainingDebt = 0;
   let creditExcess = 0;
   let isSettled = false;
@@ -755,7 +780,7 @@ export default function ClientCard({ client }) {
       .filter(t => !t.isCreditorPayout)
       .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
-    const initialDebt = clientExcessDebt + baseAmount;
+    const initialDebt = clientExcessDebt + overallAllRecharges;
     const activeExcessDebt = Math.max(0, initialDebt - postPayments);
     remainingDebt = activeExcessDebt;
     creditExcess = 0;
@@ -767,7 +792,7 @@ export default function ClientCard({ client }) {
       .filter(t => t.isCreditorPayout)
       .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
-    const activeCredit = clientExcessCredit - postPayouts - baseAmount;
+    const activeCredit = clientExcessCredit - postPayouts - overallAllRecharges;
     if (activeCredit > 0) {
       creditExcess = activeCredit;
       remainingDebt = 0;
@@ -788,26 +813,32 @@ export default function ClientCard({ client }) {
       finalAmount = Math.abs(activeCredit);
     }
   } else if (clientType === 'عادي') {
-    if (baseAmount === 0) {
+    if (overallAllRecharges === 0 && allPaidAmount === 0) {
       remainingDebt = 0;
       creditExcess = 0;
       isSettled = true;
       effectiveClientType = 'عادي';
       finalAmount = 0;
     } else {
-      const net = finalAmount - paidAmount;
-      remainingDebt = net > 0 ? net : 0;
-      creditExcess = net < 0 ? Math.abs(net) : 0;
-      isSettled = net === 0;
+      const overallNet = overallFinalAmount - allPaidAmount;
+      remainingDebt = overallNet > 0 ? overallNet : 0;
+      creditExcess = overallNet < 0 ? Math.abs(overallNet) : 0;
+      isSettled = overallNet === 0;
       effectiveClientType = creditExcess > 0 ? 'دائن' : (remainingDebt > 0 ? 'مدين' : 'عادي');
+      if (timeRange !== 'all' && baseAmount === 0 && overallAllRecharges > 0) {
+        finalAmount = overallFinalAmount;
+      }
     }
   } else {
-    // Standard مدين
-    const net = finalAmount - paidAmount;
-    remainingDebt = net > 0 ? net : 0;
-    creditExcess = net < 0 ? Math.abs(net) : 0;
-    isSettled = net === 0 && (finalAmount > 0 || paidAmount !== 0);
+    // Standard مدين — always carry forward unpaid balance across all days!
+    const overallNet = overallFinalAmount - allPaidAmount;
+    remainingDebt = overallNet > 0 ? overallNet : 0;
+    creditExcess = overallNet < 0 ? Math.abs(overallNet) : 0;
+    isSettled = overallNet === 0 && (overallFinalAmount > 0 || allPaidAmount !== 0);
     effectiveClientType = creditExcess > 0 ? 'دائن' : (remainingDebt > 0 ? 'مدين' : (clientType || 'مدين'));
+    if (timeRange !== 'all' && baseAmount === 0 && overallAllRecharges > 0) {
+      finalAmount = overallFinalAmount;
+    }
   }
 
   const handleOpenPayment = () => {
@@ -1023,16 +1054,16 @@ ${balanceLine}
                   <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-[11px] font-bold border border-slate-200/80 dark:border-slate-700">
                     <button
                       type="button"
-                      disabled={remainingDebt > 0}
+                      disabled={remainingDebt > 0 || hasExcessDebt || effectiveClientType === 'مدين'}
                       onClick={() => handleSetClientType('عادي')}
                       className={`px-2 py-0.5 rounded-md transition-all ${
                         effectiveClientType === 'عادي'
                           ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-2xs font-black'
-                          : remainingDebt > 0
+                          : (remainingDebt > 0 || hasExcessDebt || effectiveClientType === 'مدين')
                           ? 'text-slate-400 opacity-40 cursor-not-allowed'
                           : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
                       }`}
-                      title={remainingDebt > 0 ? 'لا يمكن التحويل لحساب عادي لوجود مديونية مستحقة' : 'عميل عادي (حساب خالص)'}
+                      title={(remainingDebt > 0 || hasExcessDebt || effectiveClientType === 'مدين') ? 'مقفل: يتحول العميل إلى عادي تلقائياً عند سداد كل ما عليه' : 'عميل عادي (حساب خالص)'}
                     >
                       عادي
                     </button>

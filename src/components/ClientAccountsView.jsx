@@ -1266,8 +1266,13 @@ export default function ClientAccountsView({ onNavigateToClients }) {
     const currentEffective = account?.effectiveClientType || client.clientType || 'مدين';
     if (type === currentEffective) return;
 
-    if (type === 'عادي' && account && account.remainingDebt > 0) {
-      showToast(`لا يمكن التحويل لحساب عادي لوجود مديونية مستحقة غير مسددة (${formatCurrency(account.remainingDebt)})`, 'warning');
+    if (type === 'عادي' && account && (account.remainingDebt > 0 || account.hasExcessDebt || currentEffective === 'مدين')) {
+      showToast(
+        account.remainingDebt > 0
+          ? `لا يمكن التحويل لحساب عادي لوجود مديونية مستحقة غير مسددة (${formatCurrency(account.remainingDebt)})`
+          : 'العميل مدين — يجب سداد كامل حسابه من زر السداد ليتحول تلقائياً إلى عادي',
+        'warning'
+      );
       return;
     }
 
@@ -2254,18 +2259,18 @@ ${balanceLine}
                                 <div className="flex items-center gap-0.5 bg-slate-200/90 dark:bg-slate-800 p-0.5 rounded-lg text-[10px] font-bold">
                                   <button
                                     type="button"
-                                    disabled={item.remainingDebt > 0}
+                                    disabled={item.remainingDebt > 0 || item.hasExcessDebt || (item.effectiveClientType || item.clientType) === 'مدين'}
                                     onClick={() => handleSetClientType(client, 'عادي')}
                                     className={`px-1.5 py-0.5 rounded text-[10px] font-black transition-all ${
                                       (item.effectiveClientType || item.clientType) === 'عادي'
                                         ? 'bg-blue-600 text-white shadow-2xs cursor-default'
-                                        : item.remainingDebt > 0
+                                        : (item.remainingDebt > 0 || item.hasExcessDebt || (item.effectiveClientType || item.clientType) === 'مدين')
                                         ? 'text-slate-400 dark:text-slate-600 opacity-40 cursor-not-allowed'
                                         : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
                                     }`}
                                     title={
-                                      item.remainingDebt > 0
-                                        ? 'لا يمكن التحويل لحساب عادي لوجود مديونية مستحقة غير مسددة'
+                                      (item.remainingDebt > 0 || item.hasExcessDebt || (item.effectiveClientType || item.clientType) === 'مدين')
+                                        ? 'مقفل: يتحول العميل إلى عادي تلقائياً بمجرد سداد كامل المديونية'
                                         : 'تحديد كـ عادي (حساب خالص)'
                                     }
                                   >

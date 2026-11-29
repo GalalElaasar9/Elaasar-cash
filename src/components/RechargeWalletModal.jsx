@@ -1,18 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
-import { formatCurrency, formatNumber, formatPhone, calculateWalletStats } from '../utils/formatters';
-import { ArrowDownToLine, X, AlertTriangle, CheckCircle2, ShieldCheck, Wallet, Clock, Banknote, Smartphone, Landmark } from 'lucide-react';
+import { formatCurrency, formatPhone, calculateWalletStats } from '../utils/formatters';
+import { ArrowDownToLine, X, AlertTriangle, CheckCircle2, ShieldCheck, Wallet, Clock, Banknote, Smartphone, Landmark, Store, CreditCard } from 'lucide-react';
 
 export default function RechargeWalletModal() {
-  const { activeModal, setActiveModal, modalData, addRecharge, transactions, shopWallets = [], instapayAccounts = [] } = useCash();
+  const { activeModal, setActiveModal, modalData, addRecharge, transactions, shopWallets = [], instapayAccounts = [], treasury = {} } = useCash();
   const dialogRef = useRef(null);
 
   const [amount, setAmount] = useState('');
   const [notes, setNotes] = useState('');
   const [paymentType, setPaymentType] = useState('deferred'); // 'immediate' | 'deferred'
   const [paymentMethod, setPaymentMethod] = useState('cash'); // 'cash' | 'instapay' | 'bank' | 'vodafone_cash'
-  const [vodafonePaidInput, setVodafonePaidInput] = useState('');
-  const [vodafoneCustomEdited, setVodafoneCustomEdited] = useState(false);
   const [selectedShopWalletId, setSelectedShopWalletId] = useState('');
   const [selectedInstapayId, setSelectedInstapayId] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -31,8 +29,6 @@ export default function RechargeWalletModal() {
       setNotes('');
       setPaymentType('deferred');
       setPaymentMethod('cash');
-      setVodafonePaidInput('');
-      setVodafoneCustomEdited(false);
       setSelectedShopWalletId(shopWallets?.[0]?.id || '');
       setSelectedInstapayId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
     } else {
@@ -46,8 +42,6 @@ export default function RechargeWalletModal() {
     setNotes('');
     setPaymentType('deferred');
     setPaymentMethod('cash');
-    setVodafonePaidInput('');
-    setVodafoneCustomEdited(false);
   };
 
   const handleDialogClick = (e) => {
@@ -60,10 +54,7 @@ export default function RechargeWalletModal() {
   const isShopWallet = Boolean(modalData?.isShopWallet || wallet?.isShopWallet);
   const isClientWallet = !isShopWallet;
   const isImmediateVodafone = isClientWallet && paymentType === 'immediate' && paymentMethod === 'vodafone_cash';
-  const rawVodafonePaid = isImmediateVodafone
-    ? (vodafoneCustomEdited && vodafonePaidInput !== '' ? (Number(vodafonePaidInput) || 0) : numAmount)
-    : numAmount;
-  const effectiveVodafonePaid = isImmediateVodafone ? Number((rawVodafonePaid * 0.99).toFixed(2)) : numAmount;
+  const effectiveVodafonePaid = isImmediateVodafone ? Number((numAmount * 0.99).toFixed(2)) : numAmount;
   const vodafoneTaxDiff = isImmediateVodafone ? Math.max(0, Number((numAmount - effectiveVodafonePaid).toFixed(2))) : 0;
 
   // Shop line balance calculations
@@ -99,7 +90,7 @@ export default function RechargeWalletModal() {
         notes,
         paymentType: isClientWallet ? paymentType : 'deferred',
         paymentMethod: isClientWallet && paymentType === 'immediate' ? paymentMethod : 'cash',
-        rawPaidAmount: isImmediateVodafone ? rawVodafonePaid : numAmount,
+        rawPaidAmount: numAmount,
         paidAmount: isImmediateVodafone ? effectiveVodafonePaid : numAmount,
         shopWalletId: paymentMethod === 'vodafone_cash' ? selectedShopWalletId : null,
         instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayId : null
@@ -354,112 +345,180 @@ export default function RechargeWalletModal() {
             </div>
 
             {paymentType === 'immediate' ? (
-              <div className="space-y-2 pt-1 animate-fadeIn">
+              <div className="space-y-2.5 pt-1 animate-fadeIn">
                 <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 block">
-                  طريقة التحصيل الفوري إلى الخزينة:
+                  طريقة التحصيل الفوري (مرتبطة برأس المال وخطوط المحل):
                 </span>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                  {[
-                    { id: 'cash', label: 'كاش الدرج', icon: Banknote },
-                    { id: 'vodafone_cash', label: 'فودافون كاش', icon: Smartphone },
-                    { id: 'instapay', label: 'إنستاباي', icon: Wallet },
-                    { id: 'bank', label: 'تحويل بنكي', icon: Landmark }
-                  ].map((m) => {
-                    const Icon = m.icon;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setPaymentMethod(m.id)}
-                        className={`py-1.5 px-2 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 transition-all ${
-                          paymentMethod === m.id
-                            ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border-emerald-500'
-                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('cash')}
+                    className={`p-2 rounded-xl text-xs font-bold border flex flex-col items-center justify-center gap-1 transition-all ${
+                      paymentMethod === 'cash'
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1">
+                      <Banknote className="w-3.5 h-3.5" />
+                      <span>نقدي (كاش)</span>
+                    </div>
+                    <span className={`text-[10px] font-mono font-bold px-1.5 py-0.2 rounded-full ${
+                      paymentMethod === 'cash' ? 'bg-black/20 text-white' : 'text-slate-500 bg-slate-100 dark:bg-slate-800'
+                    }`}>
+                      {formatCurrency(treasury?.drawerCash || 0)}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('vodafone_cash')}
+                    className={`p-2 rounded-xl text-xs font-bold border flex flex-col items-center justify-center gap-1 transition-all ${
+                      paymentMethod === 'vodafone_cash'
+                        ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1">
+                      <Smartphone className="w-3.5 h-3.5" />
+                      <span>فودافون كاش</span>
+                      <span
+                        className={`text-[9px] px-1 rounded font-mono font-black ${
+                          paymentMethod === 'vodafone_cash' ? 'bg-black/20 text-white' : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
                         }`}
+                        dir="ltr"
                       >
-                        <Icon className="w-3 h-3 shrink-0" />
-                        <span>{m.label}</span>
-                      </button>
-                    );
-                  })}
+                        ×0.99
+                      </span>
+                    </div>
+                    <span className={`text-[10px] font-mono font-bold px-1.5 py-0.2 rounded-full ${
+                      paymentMethod === 'vodafone_cash' ? 'bg-black/20 text-white' : 'text-slate-500 bg-slate-100 dark:bg-slate-800'
+                    }`}>
+                      {formatCurrency(treasury?.vodafoneCash || 0)}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('instapay')}
+                    className={`p-2 rounded-xl text-xs font-bold border flex flex-col items-center justify-center gap-1 transition-all ${
+                      paymentMethod === 'instapay'
+                        ? 'bg-purple-600 text-white border-purple-600 shadow-sm'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1">
+                      <CreditCard className="w-3.5 h-3.5" />
+                      <span>إنستاباي</span>
+                    </div>
+                    <span className={`text-[10px] font-mono font-bold px-1.5 py-0.2 rounded-full ${
+                      paymentMethod === 'instapay' ? 'bg-black/20 text-white' : 'text-slate-500 bg-slate-100 dark:bg-slate-800'
+                    }`}>
+                      {formatCurrency(treasury?.instapay || 0)}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('bank')}
+                    className={`p-2 rounded-xl text-xs font-bold border flex flex-col items-center justify-center gap-1 transition-all ${
+                      paymentMethod === 'bank'
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1">
+                      <Landmark className="w-3.5 h-3.5" />
+                      <span>تحويل بنكي</span>
+                    </div>
+                    <span className={`text-[10px] font-mono font-bold px-1.5 py-0.2 rounded-full ${
+                      paymentMethod === 'bank' ? 'bg-black/20 text-white' : 'text-slate-500 bg-slate-100 dark:bg-slate-800'
+                    }`}>
+                      {formatCurrency(treasury?.bankAccounts || 0)}
+                    </span>
+                  </button>
                 </div>
+
+                {/* Live Calculation Strip for Vodafone Cash + Shop Wallet Selector (exact match to ClientPaymentModal) */}
                 {paymentMethod === 'vodafone_cash' && (
-                  <div className="space-y-2 p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60">
-                    {shopWallets.length > 0 && (
+                  <div className="space-y-2">
+                    {numAmount > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs">
+                        <div className="flex items-center gap-1.5 text-rose-800 dark:text-rose-200">
+                          <Smartphone className="w-4 h-4 text-rose-600 shrink-0" />
+                          <span className="font-bold">حساب فودافون كاش (المبلغ المدخل × 0.99):</span>
+                        </div>
+                        <div className="font-mono font-bold text-rose-900 dark:text-rose-100 flex items-center gap-1.5" dir="ltr">
+                          <span>{formatCurrency(numAmount)} × 0.99</span>
+                          <span>=</span>
+                          <span className="text-sm font-black text-rose-700 dark:text-rose-300 bg-white dark:bg-slate-800 px-2 py-0.5 rounded-lg border border-rose-200 dark:border-rose-800">
+                            {formatCurrency(effectiveVodafonePaid)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="p-3 rounded-2xl bg-rose-50/70 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-bold text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
+                          <Store className="w-3.5 h-3.5 text-rose-600" />
+                          <span>اختر خط فودافون كاش المستلم (يضاف للخط ولإجمالي فودافون كاش):</span>
+                        </label>
+                        <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                          {shopWallets?.length || 0} خط مسجل
+                        </span>
+                      </div>
                       <select
                         value={selectedShopWalletId}
                         onChange={(e) => setSelectedShopWalletId(e.target.value)}
-                        className="w-full px-3 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-white"
+                        className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-rose-500/50"
                       >
-                        {shopWallets.map(w => (
-                          <option key={w.id} value={w.id}>
-                            {w.label} ({w.phoneNumber})
-                          </option>
-                        ))}
-                      </select>
-                    )}
-
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="text-[11px] font-bold text-rose-800 dark:text-rose-300">
-                          المبلغ المحول فودافون كاش (تُخصم ضريبة 1% × 0.99):
-                        </label>
-                        {numAmount > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setVodafoneCustomEdited(true);
-                              setVodafonePaidInput(String(Math.ceil(numAmount / 0.99)));
-                            }}
-                            className="text-[10px] font-black text-rose-600 dark:text-rose-400 hover:underline shrink-0"
-                          >
-                            تغطية الضريبة ({formatNumber(Math.ceil(numAmount / 0.99))})
-                          </button>
+                        {(shopWallets || []).length === 0 && (
+                          <option value="">-- لا توجد خطوط محل مسجلة (سيتم الإيداع في إجمالي فودافون كاش فقط) --</option>
                         )}
-                      </div>
-                      <input
-                        type="number"
-                        min="1"
-                        step="any"
-                        value={vodafoneCustomEdited ? vodafonePaidInput : amount}
-                        onChange={(e) => {
-                          setVodafoneCustomEdited(true);
-                          setVodafonePaidInput(e.target.value);
-                        }}
-                        placeholder={amount || '0'}
-                        className="w-full px-3 py-1.5 text-xs font-black font-mono bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-800 rounded-lg text-slate-900 dark:text-white"
-                      />
+                        {(shopWallets || []).map(w => {
+                          const wStats = calculateWalletStats(w, transactions);
+                          return (
+                            <option key={w.id} value={w.id}>
+                              {w.label || 'خط المحل'} ({w.phoneNumber}) - رصيد الخط: {formatCurrency(w.balance || 0)} | ليميت متاح: {formatCurrency(wStats.remainingLimit)}
+                            </option>
+                          );
+                        })}
+                      </select>
                     </div>
 
-                    {rawVodafonePaid > 0 && (
-                      <div className="text-[11px] font-bold text-rose-900 dark:text-rose-200 space-y-0.5">
-                        <div className="flex items-center justify-between">
-                          <span>الصافي المحتسب بعد الضريبة (× 0.99):</span>
-                          <strong className="font-mono text-emerald-700 dark:text-emerald-400">
-                            {formatCurrency(effectiveVodafonePaid)}
-                          </strong>
-                        </div>
-                        {vodafoneTaxDiff > 0 && (
-                          <p className="text-[10px] text-amber-700 dark:text-amber-400">
-                            ⚠️ سيتبقى فرق الضريبة ({formatCurrency(vodafoneTaxDiff)}) مقيداً على حساب العميل الآجل.
-                          </p>
-                        )}
-                      </div>
+                    {vodafoneTaxDiff > 0 && (
+                      <p className="text-[11px] text-amber-700 dark:text-amber-400 font-bold bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1.5 rounded-xl">
+                        ⚠️ سيتبقى فرق ضريبة فودافون كاش ({formatCurrency(vodafoneTaxDiff)}) مقيداً على حساب العميل للسداد لاحقاً.
+                      </p>
                     )}
                   </div>
                 )}
+
                 {paymentMethod === 'instapay' && instapayAccounts.length > 0 && (
-                  <select
-                    value={selectedInstapayId}
-                    onChange={(e) => setSelectedInstapayId(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-white"
-                  >
-                    {instapayAccounts.map(a => (
-                      <option key={a.id} value={a.id}>
-                        {a.accountName} ({a.handle})
-                      </option>
-                    ))}
-                  </select>
+                  <div className="p-3 rounded-2xl bg-purple-50/70 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-900/50 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
+                        <CreditCard className="w-3.5 h-3.5 text-purple-600" />
+                        <span>اختر حساب إنستاباي المستلم:</span>
+                      </label>
+                      <span className="text-[10px] font-bold text-purple-700 dark:text-purple-300">
+                        {instapayAccounts.length} حساب مسجل
+                      </span>
+                    </div>
+                    <select
+                      value={selectedInstapayId}
+                      onChange={(e) => setSelectedInstapayId(e.target.value)}
+                      className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-900 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+                    >
+                      {instapayAccounts.map(acc => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.accountName} - ({acc.handle}) [المتاح: {formatCurrency(acc.balance || 0)}] {acc.isDefault ? '★ افتراضي' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 )}
               </div>
             ) : (
