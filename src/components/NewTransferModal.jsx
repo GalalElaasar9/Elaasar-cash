@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useCash } from '../context/CashContext';
 import { 
   formatCurrency, 
+  formatNumber,
   formatPhone, 
   calculateWalletStats, 
   getTodayString,
@@ -29,7 +30,10 @@ import {
   UserCheck,
   CreditCard,
   Zap,
-  Coins
+  Coins,
+  Banknote,
+  Landmark,
+  Wallet
 } from 'lucide-react';
 
 export default function NewTransferModal() {
@@ -64,6 +68,11 @@ export default function NewTransferModal() {
   const [clientSearch, setClientSearch] = useState('');
   const [recordClientRecharge, setRecordClientRecharge] = useState(true);
   const [paymentType, setPaymentType] = useState('immediate'); // 'immediate' | 'deferred'
+  const [immediatePaymentMethod, setImmediatePaymentMethod] = useState('cash'); // 'cash' | 'vodafone_cash' | 'instapay' | 'bank'
+  const [immediateShopWalletId, setImmediateShopWalletId] = useState('');
+  const [immediateInstapayId, setImmediateInstapayId] = useState('');
+  const [vodafonePaidInput, setVodafonePaidInput] = useState('');
+  const [vodafoneCustomEdited, setVodafoneCustomEdited] = useState(false);
   const [transactionCode, setTransactionCode] = useState('');
   const [fee, setFee] = useState('');
   const [notes, setNotes] = useState('');
@@ -98,7 +107,12 @@ export default function NewTransferModal() {
       setRecipientWalletId('');
       setClientSearch('');
       setRecordClientRecharge(true);
-    setPaymentType('immediate');
+      setPaymentType('immediate');
+      setImmediatePaymentMethod('cash');
+      setImmediateShopWalletId(shopWallets?.[0]?.id || '');
+      setImmediateInstapayId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
+      setVodafonePaidInput('');
+      setVodafoneCustomEdited(false);
 
       const isShop = Boolean(modalData?.isShopWallet || modalData?.clientId === 'shop');
       if (isShop) {
@@ -191,6 +205,9 @@ export default function NewTransferModal() {
     setClientSearch('');
     setRecordClientRecharge(true);
     setPaymentType('immediate');
+    setImmediatePaymentMethod('cash');
+    setVodafonePaidInput('');
+    setVodafoneCustomEdited(false);
     setNotes('');
     setFee('');
   };
@@ -274,6 +291,16 @@ export default function NewTransferModal() {
 
   // Real-time limit math
   const numAmount = Number(amount) || 0;
+  const isImmediateVodafone = recordClientRecharge && paymentType === 'immediate' && immediatePaymentMethod === 'vodafone_cash';
+  const rawImmediateVodafonePaid = isImmediateVodafone
+    ? (vodafoneCustomEdited && vodafonePaidInput !== '' ? (Number(vodafonePaidInput) || 0) : numAmount)
+    : numAmount;
+  const effectiveImmediateVodafonePaid = isImmediateVodafone
+    ? Number((rawImmediateVodafonePaid * 0.99).toFixed(2))
+    : numAmount;
+  const immediateVodafoneDiff = isImmediateVodafone
+    ? Math.max(0, Number((numAmount - effectiveImmediateVodafonePaid).toFixed(2)))
+    : 0;
   const currentRemaining = walletStats ? walletStats.remainingLimit : 0;
   const remainingAfter = currentRemaining - numAmount;
   const isOverLimit = numAmount > currentRemaining;
@@ -376,6 +403,11 @@ export default function NewTransferModal() {
           recipientWalletId: isTransferToClient ? selectedRecipientWallet?.id : null,
           recordClientRecharge: isTransferToClient && recordClientRecharge,
           paymentType,
+          immediatePaymentMethod,
+          immediateRawPaidAmount: isImmediateVodafone ? rawImmediateVodafonePaid : numAmount,
+          immediatePaidAmount: isImmediateVodafone ? effectiveImmediateVodafonePaid : numAmount,
+          immediateShopWalletId: immediatePaymentMethod === 'vodafone_cash' ? immediateShopWalletId : null,
+          immediateInstapayAccountId: immediatePaymentMethod === 'instapay' ? immediateInstapayId : null,
           transactionCode,
           notes: notes.trim(),
           date: customDate ? new Date(customDate).toISOString() : new Date().toISOString()
@@ -463,15 +495,14 @@ export default function NewTransferModal() {
           walletId: selectedRecipientWallet.id,
           amount: numAmount,
           paymentType, // 'immediate' or 'deferred'
+          paymentMethod: paymentType === 'immediate' ? immediatePaymentMethod : 'cash',
+          rawPaidAmount: isImmediateVodafone ? rawImmediateVodafonePaid : numAmount,
+          paidAmount: isImmediateVodafone ? effectiveImmediateVodafonePaid : numAmount,
+          shopWalletId: immediatePaymentMethod === 'vodafone_cash' ? immediateShopWalletId : null,
+          instapayAccountId: immediatePaymentMethod === 'instapay' ? immediateInstapayId : null,
           notes: `${paymentType === 'deferred' ? '(آجل) ' : ''}شحن محول من خط المحل (${currentWallet?.phoneNumber || 'خط المحل'}) - كود ${transactionCode || tx?.transactionCode || ''}`.trim(),
           date: customDate ? new Date(customDate).toISOString() : new Date().toISOString()
         });
-        showToast(
-          paymentType === 'deferred'
-            ? `تم تسجيل الشحن آجل (${formatCurrency(numAmount)}) على حساب "${selectedRecipientClient.name}" — سيسدد لاحقاً!`
-            : `تم خصم ${formatCurrency(numAmount)} من خط المحل وشحن رصيد العميل "${selectedRecipientClient.name}" بنجاح!`,
-          paymentType === 'deferred' ? 'warning' : 'success'
-        );
       }
 
       handleClose();
@@ -1029,8 +1060,8 @@ export default function NewTransferModal() {
 
                   {/* ✅ Payment Type: Pay Now vs Deferred */}
                   {recordClientRecharge && (
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    <div className="space-y-2.5">
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
                         طريقة سداد العميل
                       </label>
                       <div className="grid grid-cols-2 gap-2">
@@ -1044,7 +1075,7 @@ export default function NewTransferModal() {
                           }`}
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>دفع فوري (نقدي)</span>
+                          <span>دفع فوري في وقتها</span>
                         </button>
                         <button
                           type="button"
@@ -1059,7 +1090,110 @@ export default function NewTransferModal() {
                           <span>آجل (سيسدد لاحقاً)</span>
                         </button>
                       </div>
-                      {paymentType === 'deferred' && (
+
+                      {paymentType === 'immediate' ? (
+                        <div className="space-y-2 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                          <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 block">
+                            قناة التحصيل الفوري:
+                          </span>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                            {[
+                              { id: 'cash', label: 'كاش الدرج', icon: Banknote },
+                              { id: 'vodafone_cash', label: 'فودافون كاش', icon: Smartphone },
+                              { id: 'instapay', label: 'إنستاباي', icon: Wallet },
+                              { id: 'bank', label: 'تحويل بنكي', icon: Landmark }
+                            ].map((m) => {
+                              const Icon = m.icon;
+                              return (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  onClick={() => setImmediatePaymentMethod(m.id)}
+                                  className={`py-1.5 px-2 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 transition-all ${
+                                    immediatePaymentMethod === m.id
+                                      ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border-emerald-500'
+                                      : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                                  }`}
+                                >
+                                  <Icon className="w-3 h-3 shrink-0" />
+                                  <span>{m.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {immediatePaymentMethod === 'vodafone_cash' && (
+                            <div className="space-y-1.5 p-2 rounded-lg bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60">
+                              {shopWallets.length > 0 && (
+                                <select
+                                  value={immediateShopWalletId}
+                                  onChange={(e) => setImmediateShopWalletId(e.target.value)}
+                                  className="w-full px-2.5 py-1.5 text-[11px] font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-white"
+                                >
+                                  {shopWallets.map(w => (
+                                    <option key={w.id} value={w.id}>{w.label} ({w.phoneNumber})</option>
+                                  ))}
+                                </select>
+                              )}
+
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-[11px] font-bold text-rose-800 dark:text-rose-300">
+                                  المبلغ المحول فودافون كاش (× 0.99 ضريبة):
+                                </label>
+                                {numAmount > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setVodafoneCustomEdited(true);
+                                      setVodafonePaidInput(String(Math.ceil(numAmount / 0.99)));
+                                    }}
+                                    className="text-[10px] font-black text-rose-600 hover:underline shrink-0"
+                                  >
+                                    تغطية الضريبة ({formatNumber(Math.ceil(numAmount / 0.99))})
+                                  </button>
+                                )}
+                              </div>
+                              <input
+                                type="number"
+                                min="1"
+                                step="any"
+                                value={vodafoneCustomEdited ? vodafonePaidInput : amount}
+                                onChange={(e) => {
+                                  setVodafoneCustomEdited(true);
+                                  setVodafonePaidInput(e.target.value);
+                                }}
+                                placeholder={amount || '0'}
+                                className="w-full px-2.5 py-1 text-xs font-black font-mono bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-800 rounded-lg text-slate-900 dark:text-white"
+                              />
+                              {rawImmediateVodafonePaid > 0 && (
+                                <div className="text-[11px] font-bold flex items-center justify-between text-rose-900 dark:text-rose-200">
+                                  <span>الصافي المحتسب للعميل (× 0.99):</span>
+                                  <strong className="font-mono text-emerald-700 dark:text-emerald-400">
+                                    {formatCurrency(effectiveImmediateVodafonePaid)}
+                                  </strong>
+                                </div>
+                              )}
+                              {immediateVodafoneDiff > 0 && (
+                                <p className="text-[10px] text-amber-700 dark:text-amber-400 font-bold">
+                                  ⚠️ سيتبقى فرق الضريبة ({formatCurrency(immediateVodafoneDiff)}) على حساب العميل الآجل.
+                                </p>
+                              )}
+                            </div>
+                          )}
+
+                          {immediatePaymentMethod === 'instapay' && instapayAccounts.length > 0 && (
+                            <select
+                              value={immediateInstapayId}
+                              onChange={(e) => setImmediateInstapayId(e.target.value)}
+                              className="w-full px-2.5 py-1.5 text-[11px] font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-white"
+                            >
+                              {instapayAccounts.map(a => (
+                                <option key={a.id} value={a.id}>{a.accountName} ({a.handle})</option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
+                      ) : (
                         <p className="text-[11px] text-amber-600 dark:text-amber-400 font-bold flex items-center gap-1 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 rounded-lg">
                           ⚠️ سيُقيَّد المبلغ كدين مؤجل على العميل ويمكنه السداد لاحقاً من جزئية الحساب
                         </p>

@@ -1073,6 +1073,10 @@ export function CashProvider({ children }) {
     recordClientRecharge = false,
     paymentType = 'deferred',
     immediatePaymentMethod = 'cash',
+    immediatePaidAmount = null,
+    immediateRawPaidAmount = null,
+    immediateShopWalletId = null,
+    immediateInstapayAccountId = null,
     transactionCode,
     notes = '',
     date = null
@@ -1161,6 +1165,10 @@ export function CashProvider({ children }) {
         amount: numAmount,
         paymentType,
         paymentMethod: immediatePaymentMethod,
+        paidAmount: immediatePaidAmount,
+        rawPaidAmount: immediateRawPaidAmount,
+        shopWalletId: immediateShopWalletId,
+        instapayAccountId: immediateInstapayAccountId,
         notes: `${paymentType === 'immediate' ? '(سداد فوري) ' : ''}شحن رصيد محول من إنستاباي المحل (${acc.accountName}) - كود ${code}`,
         date: dateObj.toISOString()
       });
@@ -1350,7 +1358,8 @@ export function CashProvider({ children }) {
     paymentMethod = 'cash',
     shopWalletId = null,
     instapayAccountId = null,
-    paidAmount = null
+    paidAmount = null,
+    rawPaidAmount = null
   }) => {
     const { client, wallet, isShopWallet } = findWalletAndClient(walletId);
     if (!wallet) {
@@ -1365,6 +1374,18 @@ export function CashProvider({ children }) {
     }
 
     const isImmediateClientPayment = !isShopWallet && client && paymentType === 'immediate';
+    const isVodafoneCashPay = isImmediateClientPayment && (paymentMethod === 'vodafone_cash' || paymentMethod === 'wallet');
+    const rawImmediatePaid = isImmediateClientPayment
+      ? (Number(rawPaidAmount) > 0 ? Number(rawPaidAmount) : (Number(paidAmount) > 0 ? Number(paidAmount) : numAmount))
+      : 0;
+    const effectiveImmediatePaid = isImmediateClientPayment
+      ? (Number(paidAmount) > 0
+          ? Number(paidAmount)
+          : (isVodafoneCashPay ? Number((rawImmediatePaid * 0.99).toFixed(2)) : rawImmediatePaid))
+      : 0;
+    // Only mark as settled on-the-spot if the effective credited payment covers the exact recharge amount;
+    // otherwise (e.g. 1% Vodafone Cash tax shortfall or overpayment), keep both active so the exact difference carries onto client's account!
+    const isFullySettledOnSpot = isImmediateClientPayment && Math.abs(effectiveImmediatePaid - numAmount) < 0.01;
     const stats = calculateWalletStats(wallet, transactions);
 
     let clientSettledAt = client?.settledAt;
@@ -1402,7 +1423,7 @@ export function CashProvider({ children }) {
       date: dateObj.toISOString(),
       dateOnly,
       time: formatTimeArabic(dateObj),
-      isSettled: isImmediateClientPayment
+      isSettled: isFullySettledOnSpot
     };
 
     if (isShopWallet && !skipBalanceSync && numAmount > 0) {
@@ -1439,7 +1460,9 @@ export function CashProvider({ children }) {
 
     if (!isShopWallet && client && isImmediateClientPayment) {
       // ✅ Immediate Payment Mode ("يسد المبلغ في وقتها")
-      const paidAmt = Number(paidAmount) > 0 ? Number(paidAmount) : numAmount;
+      // For Vodafone Cash: effectivePaid = rawImmediatePaid * 0.99 (1% tax), treasury receives rawImmediatePaid
+      const paidAmt = effectiveImmediatePaid;
+      const treasuryAmt = rawImmediatePaid;
       const channelMap = {
         cash: 'drawerCash',
         vodafone_cash: 'vodafoneCash',
@@ -1465,18 +1488,18 @@ export function CashProvider({ children }) {
 
       if (targetChannel === 'vodafoneCash' && selectedShopWallet) {
         setShopWallets(prev => prev.map(w =>
-          w.id === selectedShopWallet.id ? { ...w, balance: (Number(w.balance) || 0) + paidAmt } : w
+          w.id === selectedShopWallet.id ? { ...w, balance: (Number(w.balance) || 0) + treasuryAmt } : w
         ));
       }
       if (targetChannel === 'instapay' && selectedInstapayAcc) {
         setInstapayAccounts(prev => prev.map(acc =>
-          acc.id === selectedInstapayAcc.id ? { ...acc, balance: (Number(acc.balance) || 0) + paidAmt } : acc
+          acc.id === selectedInstapayAcc.id ? { ...acc, balance: (Number(acc.balance) || 0) + treasuryAmt } : acc
         ));
       }
 
       setTreasury(prev => ({
         ...prev,
-        [targetChannel]: (Number(prev[targetChannel]) || 0) + paidAmt,
+        [targetChannel]: (Number(prev[targetChannel]) || 0) + treasuryAmt,
         lastUpdated: new Date().toISOString(),
         history: [
           {
@@ -1484,9 +1507,11 @@ export function CashProvider({ children }) {
             date: dateObj.toISOString(),
             type: 'client_collection',
             channel: targetChannel,
-            amount: paidAmt,
+            amount: treasuryAmt,
             isIncrease: true,
-            notes: `تحصيل فوري عند شحن رصيد العميل (${client.name}) -> ${paymentSourceLabel}`
+            notes: isVodafoneCashPay
+              ? `تحصيل فوري فودافون كاش عند شحن العميل (${client.name}): ${formatCurrency(treasuryAmt)} (صافي المحتسب × 0.99 = ${formatCurrency(paidAmt)}) -> ${paymentSourceLabel}`
+              : `تحصيل فوري عند شحن رصيد العميل (${client.name}) -> ${paymentSourceLabel}`
           },
           ...(prev.history || [])
         ]
@@ -1500,16 +1525,18 @@ export function CashProvider({ children }) {
         type: 'client_payment',
         isCreditorPayout: false,
         isImmediateRechargePayment: true,
-        isSettled: true,
+        isSettled: isFullySettledOnSpot,
         amount: paidAmt,
-        rawAmount: paidAmt,
+        rawAmount: treasuryAmt,
         paymentMethod: paymentMethod || 'cash',
         paidChannel: targetChannel,
         shopWalletId: selectedShopWallet?.id || null,
         instapayAccountId: selectedInstapayAcc?.id || null,
         paymentSourceLabel,
         notes: notes.trim()
-          ? `سداد فوري عند الشحن (${wallet.phoneNumber}) - ${notes.trim()}`
+          ? `${notes.trim()} (${isVodafoneCashPay ? `فودافون كاش ${formatCurrency(treasuryAmt)} × 0.99 = ${formatCurrency(paidAmt)}` : `سداد فوري ${wallet.phoneNumber}`})`
+          : isVodafoneCashPay
+          ? `سداد فوري فودافون كاش عند الشحن (${formatCurrency(treasuryAmt)} × 0.99 = ${formatCurrency(paidAmt)})`
           : `سداد فوري عند الشحن للرقم ${wallet.phoneNumber}`,
         date: dateObj.toISOString(),
         dateOnly,
@@ -1520,22 +1547,32 @@ export function CashProvider({ children }) {
       setTransactions(prev => [immediatePayTx, ...prev]);
       realtime.addTransaction(immediatePayTx);
 
+      const diffRemaining = Math.max(0, Number((numAmount - paidAmt).toFixed(2)));
       const currentClientType = client.clientType || storage.getScopedMeta(`elaasar_client_type_${client.id}`) || 'عادي';
+      const nextClientType = (!isFullySettledOnSpot && diffRemaining > 0) ? 'مدين' : currentClientType;
+
+      if (!isFullySettledOnSpot && diffRemaining > 0 && currentClientType === 'عادي') {
+        updateClient(client.id, { clientType: 'مدين' });
+        storage.setScopedMeta(`elaasar_client_type_${client.id}`, 'مدين');
+      }
+
       archiveClientCycle({
         clientId: client.id,
         clientName: client.name,
-        cycleType: 'شحن رصيد وسداد فوري في وقته',
+        cycleType: isVodafoneCashPay ? 'شحن رصيد وسداد فودافون كاش (× 0.99)' : 'شحن رصيد وسداد فوري في وقته',
         operationCategory: 'recharge',
         rechargeAmount: numAmount,
         amountPaid: paidAmt,
-        rawAmount: paidAmt,
+        rawAmount: treasuryAmt,
         debtBefore: 0,
         creditBefore: 0,
-        excessAmount: 0,
-        finalBalance: 0,
-        resultingType: currentClientType,
+        excessAmount: paidAmt > numAmount ? Number((paidAmt - numAmount).toFixed(2)) : 0,
+        finalBalance: diffRemaining,
+        resultingType: nextClientType,
         paymentMethod: paymentMethod || 'cash',
-        notes: notes.trim()
+        notes: isVodafoneCashPay
+          ? `شحن ${formatCurrency(numAmount)} وسداد فودافون كاش (${formatCurrency(treasuryAmt)} × 0.99 = ${formatCurrency(paidAmt)})${diffRemaining > 0 ? ` — متبقي فرق ضريبة ${formatCurrency(diffRemaining)}` : ''}`
+          : notes.trim()
           ? `${notes.trim()} (شحن وسداد فوري ${formatCurrency(paidAmt)} عبر ${paymentSourceLabel})`
           : `شحن رصيد للرقم ${wallet.phoneNumber} وسداد المبلغ فوراً في وقته (${paymentSourceLabel})`,
         date: dateObj.toISOString(),
@@ -1559,7 +1596,9 @@ export function CashProvider({ children }) {
         );
       } else {
         showToast(
-          `تم شحن ${formatCurrency(numAmount)} للعميل (${client.name}) وتحصيل المبلغ فوراً (${paymentSourceLabel})!`,
+          isVodafoneCashPay
+            ? `تم شحن ${formatCurrency(numAmount)} وسداد فودافون كاش (${formatCurrency(treasuryAmt)} × 0.99 = ${formatCurrency(paidAmt)})!`
+            : `تم شحن ${formatCurrency(numAmount)} للعميل (${client.name}) وتحصيل المبلغ فوراً (${paymentSourceLabel})!`,
           'success'
         );
       }

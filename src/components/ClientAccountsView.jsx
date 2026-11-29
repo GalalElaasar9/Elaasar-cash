@@ -67,8 +67,8 @@ export default function ClientAccountsView({ onNavigateToClients }) {
     archiveClientCycle
   } = useCash();
 
-  // Selected time range for recharges: 'today' | 'month' | 'all'
-  const [timeRange, setTimeRange] = useState('today');
+  // Selected time range for activity display: 'all' (default: shows all open balances from yesterday & today) | 'month' | 'today'
+  const [timeRange, setTimeRange] = useState('all');
   // Selected account type tab: 'مدين' (default) | 'دائن' | 'عادي' | 'أرشيف'
   const [accountTypeTab, setAccountTypeTab] = useState('مدين');
   const [searchQuery, setSearchQuery] = useState('');
@@ -379,7 +379,28 @@ export default function ClientAccountsView({ onNavigateToClients }) {
         return true;
       });
 
-      // 6. Balance & Status Resolution
+      // Active ALL unsettled cycle transactions (ignores timeRange so previous days' unpaid debt NEVER disappears at midnight!)
+      const clientAllActiveRechargesTx = transactions.filter(t =>
+        walletIds.has(t.walletId) &&
+        (t.type === 'recharge' || t.type === 'limit_reset') &&
+        isTxInActiveCycle(t)
+      );
+
+      // Helper: apply client's commission factor cleanly to any base recharge amount
+      const applyCommission = (rawBase) => {
+        if (isValidFactor && rawBase > 0) {
+          if (factorNum >= 0.5) {
+            return rawBase * factorNum;
+          }
+          return commissionMode === 'deduct' ? rawBase * (1 - factorNum) : rawBase * (1 + factorNum);
+        }
+        return rawBase;
+      };
+
+      const overallFinalAmount = applyCommission(clientAllRecharges);
+      const overallPostRecharges = clientAllActiveRechargesTx.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+
+      // 6. Balance & Status Resolution (ALWAYS computed on full cumulative active cycle, NOT truncated to today!)
       let remainingDebt = 0;
       let creditAmount = 0;
       let isSettled = false;
@@ -397,10 +418,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
           .filter(t => !t.isCreditorPayout)
           .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
-        const postRecharges = clientTxList
-          .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-
-        const initialDebt = clientExcessDebt + postRecharges;
+        const initialDebt = clientExcessDebt + overallPostRecharges;
         const currentExcessDebt = Math.max(0, initialDebt - postPayments);
         remainingDebt = currentExcessDebt;
         creditAmount = 0;
@@ -418,10 +436,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
           .filter(t => t.isCreditorPayout)
           .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
-        const postRecharges = clientTxList
-          .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-
-        const activeCredit = clientExcessCredit - postPayouts - postRecharges;
+        const activeCredit = clientExcessCredit - postPayouts - overallPostRecharges;
         if (activeCredit > 0) {
           creditAmount = activeCredit;
           remainingDebt = 0;
@@ -457,29 +472,33 @@ export default function ClientAccountsView({ onNavigateToClients }) {
           effectivePaidAmount = postPayouts;
         }
       } else if (clientType === 'عادي') {
-        if (baseAmount === 0) {
+        if (clientAllRecharges === 0 && clientAllPayments === 0) {
           remainingDebt = 0;
           creditAmount = 0;
           isSettled = true;
           effectiveClientType = 'عادي';
           activeFinalAmount = 0;
         } else {
-          const netBalance = finalAmount - paidAmount;
-          remainingDebt = netBalance > 0 ? netBalance : 0;
-          creditAmount = netBalance < 0 ? Math.abs(netBalance) : 0;
-          isSettled = netBalance === 0;
+          const overallNetBalance = overallFinalAmount - clientAllPayments;
+          remainingDebt = overallNetBalance > 0 ? overallNetBalance : 0;
+          creditAmount = overallNetBalance < 0 ? Math.abs(overallNetBalance) : 0;
+          isSettled = overallNetBalance === 0;
           effectiveClientType = creditAmount > 0 ? 'دائن' : (remainingDebt > 0 ? 'مدين' : 'عادي');
-          activeFinalAmount = finalAmount;
+          activeFinalAmount = timeRange === 'all' ? overallFinalAmount : finalAmount;
         }
       } else {
-        // Standard مدين
-        const grossRequired = finalAmount;
-        const netBalance = grossRequired - paidAmount;
-        remainingDebt = netBalance > 0 ? netBalance : 0;
-        creditAmount = netBalance < 0 ? Math.abs(netBalance) : 0;
-        isSettled = netBalance === 0 && (grossRequired > 0 || paidAmount !== 0);
+        // Standard مدين — debt from yesterday/earlier carries forward until actually paid!
+        const overallNetBalance = overallFinalAmount - clientAllPayments;
+        remainingDebt = overallNetBalance > 0 ? overallNetBalance : 0;
+        creditAmount = overallNetBalance < 0 ? Math.abs(overallNetBalance) : 0;
+        isSettled = overallNetBalance === 0 && (overallFinalAmount > 0 || clientAllPayments !== 0);
         effectiveClientType = creditAmount > 0 ? 'دائن' : (remainingDebt > 0 ? 'مدين' : (clientType || 'مدين'));
-        activeFinalAmount = finalAmount;
+        activeFinalAmount = timeRange === 'all' ? overallFinalAmount : (finalAmount > 0 ? finalAmount : overallFinalAmount);
+        if (timeRange !== 'all' && baseAmount === 0 && clientAllRecharges > 0) {
+          effectiveBaseAmount = clientAllRecharges;
+          effectivePaidAmount = clientAllPayments;
+          effectiveCommissionAmount = Math.abs(clientAllRecharges - overallFinalAmount);
+        }
       }
 
       return {
@@ -2430,7 +2449,7 @@ ${balanceLine}
                           ) : (
                             <div>
                               <div className="font-mono text-lg font-black text-rose-700 dark:text-rose-300" dir="ltr">
-                                {formatCurrency(item.finalAmount)}
+                                {formatCurrency(item.remainingDebt)}
                               </div>
                               <span className="text-[10px] text-slate-500 dark:text-slate-400 block mt-0.5">
                                 مطلوب سداده بالكامل

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
-import { formatCurrency, formatPhone, calculateWalletStats } from '../utils/formatters';
+import { formatCurrency, formatNumber, formatPhone, calculateWalletStats } from '../utils/formatters';
 import { ArrowDownToLine, X, AlertTriangle, CheckCircle2, ShieldCheck, Wallet, Clock, Banknote, Smartphone, Landmark } from 'lucide-react';
 
 export default function RechargeWalletModal() {
@@ -11,6 +11,8 @@ export default function RechargeWalletModal() {
   const [notes, setNotes] = useState('');
   const [paymentType, setPaymentType] = useState('deferred'); // 'immediate' | 'deferred'
   const [paymentMethod, setPaymentMethod] = useState('cash'); // 'cash' | 'instapay' | 'bank' | 'vodafone_cash'
+  const [vodafonePaidInput, setVodafonePaidInput] = useState('');
+  const [vodafoneCustomEdited, setVodafoneCustomEdited] = useState(false);
   const [selectedShopWalletId, setSelectedShopWalletId] = useState('');
   const [selectedInstapayId, setSelectedInstapayId] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -29,6 +31,8 @@ export default function RechargeWalletModal() {
       setNotes('');
       setPaymentType('deferred');
       setPaymentMethod('cash');
+      setVodafonePaidInput('');
+      setVodafoneCustomEdited(false);
       setSelectedShopWalletId(shopWallets?.[0]?.id || '');
       setSelectedInstapayId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
     } else {
@@ -42,6 +46,8 @@ export default function RechargeWalletModal() {
     setNotes('');
     setPaymentType('deferred');
     setPaymentMethod('cash');
+    setVodafonePaidInput('');
+    setVodafoneCustomEdited(false);
   };
 
   const handleDialogClick = (e) => {
@@ -53,6 +59,12 @@ export default function RechargeWalletModal() {
   const numAmount = Number(amount) || 0;
   const isShopWallet = Boolean(modalData?.isShopWallet || wallet?.isShopWallet);
   const isClientWallet = !isShopWallet;
+  const isImmediateVodafone = isClientWallet && paymentType === 'immediate' && paymentMethod === 'vodafone_cash';
+  const rawVodafonePaid = isImmediateVodafone
+    ? (vodafoneCustomEdited && vodafonePaidInput !== '' ? (Number(vodafonePaidInput) || 0) : numAmount)
+    : numAmount;
+  const effectiveVodafonePaid = isImmediateVodafone ? Number((rawVodafonePaid * 0.99).toFixed(2)) : numAmount;
+  const vodafoneTaxDiff = isImmediateVodafone ? Math.max(0, Number((numAmount - effectiveVodafonePaid).toFixed(2))) : 0;
 
   // Shop line balance calculations
   const newBalance = stats ? (stats.remainingLimit + numAmount) : 0;
@@ -87,6 +99,8 @@ export default function RechargeWalletModal() {
         notes,
         paymentType: isClientWallet ? paymentType : 'deferred',
         paymentMethod: isClientWallet && paymentType === 'immediate' ? paymentMethod : 'cash',
+        rawPaidAmount: isImmediateVodafone ? rawVodafonePaid : numAmount,
+        paidAmount: isImmediateVodafone ? effectiveVodafonePaid : numAmount,
         shopWalletId: paymentMethod === 'vodafone_cash' ? selectedShopWalletId : null,
         instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayId : null
       });
@@ -369,18 +383,70 @@ export default function RechargeWalletModal() {
                     );
                   })}
                 </div>
-                {paymentMethod === 'vodafone_cash' && shopWallets.length > 0 && (
-                  <select
-                    value={selectedShopWalletId}
-                    onChange={(e) => setSelectedShopWalletId(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-white"
-                  >
-                    {shopWallets.map(w => (
-                      <option key={w.id} value={w.id}>
-                        {w.label} ({w.phoneNumber})
-                      </option>
-                    ))}
-                  </select>
+                {paymentMethod === 'vodafone_cash' && (
+                  <div className="space-y-2 p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60">
+                    {shopWallets.length > 0 && (
+                      <select
+                        value={selectedShopWalletId}
+                        onChange={(e) => setSelectedShopWalletId(e.target.value)}
+                        className="w-full px-3 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-white"
+                      >
+                        {shopWallets.map(w => (
+                          <option key={w.id} value={w.id}>
+                            {w.label} ({w.phoneNumber})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] font-bold text-rose-800 dark:text-rose-300">
+                          المبلغ المحول فودافون كاش (تُخصم ضريبة 1% × 0.99):
+                        </label>
+                        {numAmount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVodafoneCustomEdited(true);
+                              setVodafonePaidInput(String(Math.ceil(numAmount / 0.99)));
+                            }}
+                            className="text-[10px] font-black text-rose-600 dark:text-rose-400 hover:underline shrink-0"
+                          >
+                            تغطية الضريبة ({formatNumber(Math.ceil(numAmount / 0.99))})
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="number"
+                        min="1"
+                        step="any"
+                        value={vodafoneCustomEdited ? vodafonePaidInput : amount}
+                        onChange={(e) => {
+                          setVodafoneCustomEdited(true);
+                          setVodafonePaidInput(e.target.value);
+                        }}
+                        placeholder={amount || '0'}
+                        className="w-full px-3 py-1.5 text-xs font-black font-mono bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-800 rounded-lg text-slate-900 dark:text-white"
+                      />
+                    </div>
+
+                    {rawVodafonePaid > 0 && (
+                      <div className="text-[11px] font-bold text-rose-900 dark:text-rose-200 space-y-0.5">
+                        <div className="flex items-center justify-between">
+                          <span>الصافي المحتسب بعد الضريبة (× 0.99):</span>
+                          <strong className="font-mono text-emerald-700 dark:text-emerald-400">
+                            {formatCurrency(effectiveVodafonePaid)}
+                          </strong>
+                        </div>
+                        {vodafoneTaxDiff > 0 && (
+                          <p className="text-[10px] text-amber-700 dark:text-amber-400">
+                            ⚠️ سيتبقى فرق الضريبة ({formatCurrency(vodafoneTaxDiff)}) مقيداً على حساب العميل الآجل.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
                 {paymentMethod === 'instapay' && instapayAccounts.length > 0 && (
                   <select
