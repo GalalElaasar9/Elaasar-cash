@@ -1,14 +1,18 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
 import { formatCurrency, formatPhone, calculateWalletStats } from '../utils/formatters';
-import { ArrowDownToLine, X, AlertTriangle, CheckCircle2, ShieldCheck, Wallet } from 'lucide-react';
+import { ArrowDownToLine, X, AlertTriangle, CheckCircle2, ShieldCheck, Wallet, Clock, Banknote, Smartphone, Landmark } from 'lucide-react';
 
 export default function RechargeWalletModal() {
-  const { activeModal, setActiveModal, modalData, addRecharge, transactions } = useCash();
+  const { activeModal, setActiveModal, modalData, addRecharge, transactions, shopWallets = [], instapayAccounts = [] } = useCash();
   const dialogRef = useRef(null);
 
   const [amount, setAmount] = useState('');
   const [notes, setNotes] = useState('');
+  const [paymentType, setPaymentType] = useState('deferred'); // 'immediate' | 'deferred'
+  const [paymentMethod, setPaymentMethod] = useState('cash'); // 'cash' | 'instapay' | 'bank' | 'vodafone_cash'
+  const [selectedShopWalletId, setSelectedShopWalletId] = useState('');
+  const [selectedInstapayId, setSelectedInstapayId] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const wallet = modalData?.wallet;
@@ -23,15 +27,21 @@ export default function RechargeWalletModal() {
       if (!dialog.open) dialog.showModal();
       setAmount('');
       setNotes('');
+      setPaymentType('deferred');
+      setPaymentMethod('cash');
+      setSelectedShopWalletId(shopWallets?.[0]?.id || '');
+      setSelectedInstapayId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
     } else {
       if (dialog.open) dialog.close();
     }
-  }, [activeModal, wallet]);
+  }, [activeModal, wallet, shopWallets, instapayAccounts]);
 
   const handleClose = () => {
     setActiveModal(null);
     setAmount('');
     setNotes('');
+    setPaymentType('deferred');
+    setPaymentMethod('cash');
   };
 
   const handleDialogClick = (e) => {
@@ -74,7 +84,11 @@ export default function RechargeWalletModal() {
       const res = addRecharge({
         walletId: wallet.id,
         amount: numAmount,
-        notes
+        notes,
+        paymentType: isClientWallet ? paymentType : 'deferred',
+        paymentMethod: isClientWallet && paymentType === 'immediate' ? paymentMethod : 'cash',
+        shopWalletId: paymentMethod === 'vodafone_cash' ? selectedShopWalletId : null,
+        instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayId : null
       });
       if (res) {
         handleClose();
@@ -119,7 +133,7 @@ export default function RechargeWalletModal() {
       </div>
 
       {/* Form Content */}
-      <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4">
+      <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto">
         
         {/* Rules & Status Summary Cards */}
         {isClientWallet ? (
@@ -289,6 +303,104 @@ export default function RechargeWalletModal() {
             <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80 pr-6">
               إجمالي الرصيد سيصبح <strong className="font-mono text-slate-900 dark:text-white underline">{formatCurrency(newBalance)}</strong> (زيادة بمقدار <strong className="font-mono">{formatCurrency(overBalanceAmount)}</strong> عن الليميت المسموح). سيتم تسجيل الرصيد بنجاح.
             </p>
+          </div>
+        )}
+
+        {/* Pay Now vs Deferred Option (Client Recharges Only) */}
+        {isClientWallet && (
+          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 space-y-3">
+            <label className="block text-xs font-black text-slate-800 dark:text-slate-100">
+              حالة سداد العميل لهذا الشحن:
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setPaymentType('immediate')}
+                className={`py-2.5 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                  paymentType === 'immediate'
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm shadow-emerald-600/25'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-emerald-50/50'
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>سداد في وقتها (فوري)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentType('deferred')}
+                className={`py-2.5 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                  paymentType === 'deferred'
+                    ? 'bg-amber-500 text-white border-amber-500 shadow-sm shadow-amber-500/25'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-amber-50/50'
+                }`}
+              >
+                <Clock className="w-4 h-4 shrink-0" />
+                <span>آجل (سيسدد لاحقاً)</span>
+              </button>
+            </div>
+
+            {paymentType === 'immediate' ? (
+              <div className="space-y-2 pt-1 animate-fadeIn">
+                <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 block">
+                  طريقة التحصيل الفوري إلى الخزينة:
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {[
+                    { id: 'cash', label: 'كاش الدرج', icon: Banknote },
+                    { id: 'vodafone_cash', label: 'فودافون كاش', icon: Smartphone },
+                    { id: 'instapay', label: 'إنستاباي', icon: Wallet },
+                    { id: 'bank', label: 'تحويل بنكي', icon: Landmark }
+                  ].map((m) => {
+                    const Icon = m.icon;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setPaymentMethod(m.id)}
+                        className={`py-1.5 px-2 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 transition-all ${
+                          paymentMethod === m.id
+                            ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border-emerald-500'
+                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        <Icon className="w-3 h-3 shrink-0" />
+                        <span>{m.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {paymentMethod === 'vodafone_cash' && shopWallets.length > 0 && (
+                  <select
+                    value={selectedShopWalletId}
+                    onChange={(e) => setSelectedShopWalletId(e.target.value)}
+                    className="w-full px-3 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-white"
+                  >
+                    {shopWallets.map(w => (
+                      <option key={w.id} value={w.id}>
+                        {w.label} ({w.phoneNumber})
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {paymentMethod === 'instapay' && instapayAccounts.length > 0 && (
+                  <select
+                    value={selectedInstapayId}
+                    onChange={(e) => setSelectedInstapayId(e.target.value)}
+                    className="w-full px-3 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-white"
+                  >
+                    {instapayAccounts.map(a => (
+                      <option key={a.id} value={a.id}>
+                        {a.accountName} ({a.handle})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            ) : (
+              <p className="text-[11px] text-amber-700 dark:text-amber-400 font-bold bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1.5 rounded-lg">
+                سيُقيد المبلغ كآجل في كشف حساب العميل ويمكنه السداد لاحقاً.
+              </p>
+            )}
           </div>
         )}
 

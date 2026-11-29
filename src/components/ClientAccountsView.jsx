@@ -338,10 +338,11 @@ export default function ClientAccountsView({ onNavigateToClients }) {
         }
       }
 
-      // 5. Active Client Payments (only payments occurring after effectiveCutoff)
+      // 5. Active Client Payments (only payments occurring after effectiveCutoff and not already settled immediately)
       const clientPayments = transactions.filter(t => 
         (t.clientId === client.id || t.customerId === client.id) && 
         t.type === 'client_payment' &&
+        !t.isSettled &&
         (effectiveCutoff === 0 || new Date(t.date).getTime() > effectiveCutoff)
       );
 

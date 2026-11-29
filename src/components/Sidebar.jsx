@@ -24,7 +24,8 @@ import {
   UserPlus,
   ShoppingBag,
   Coins,
-  LogOut
+  LogOut,
+  Truck
 } from 'lucide-react';
 
 export default function Sidebar({
@@ -43,7 +44,8 @@ export default function Sidebar({
     todayTransactions,
     lowStockProductsCount,
     totalTrashCount,
-    purchases
+    purchases,
+    suppliers
   } = useCash();
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
@@ -52,6 +54,13 @@ export default function Sidebar({
   const navItems = [
     { id: 'clients', label: 'دليل العملاء', shortLabel: 'العملاء', icon: Wallet },
     { id: 'accounts', label: 'حسابات العملاء', shortLabel: 'الحسابات', icon: FileSpreadsheet, isEmerald: true },
+    { 
+      id: 'suppliers', 
+      label: 'حسابات الموردين', 
+      shortLabel: 'الموردين', 
+      icon: Truck,
+      badge: suppliers?.length > 0 ? suppliers.length : null
+    },
     { 
       id: 'daily', 
       label: 'دفتر اليومية الشامل', 
@@ -622,9 +631,9 @@ export default function Sidebar({
             );
           })}
 
-          {/* More Menu Button for secondary sections (purchases, matrix, inbound, reports, trash) */}
+          {/* More Menu Button for secondary sections (suppliers, purchases, matrix, inbound, reports, trash) */}
           {(() => {
-            const isMoreActive = ['purchases', 'matrix', 'inbound', 'reports', 'trash'].includes(activeTab);
+            const isMoreActive = ['suppliers', 'purchases', 'matrix', 'inbound', 'reports', 'trash'].includes(activeTab);
             return (
               <button
                 type="button"

@@ -9,7 +9,7 @@ import {
 import { Smartphone, X, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export default function AddWalletModal() {
-  const { activeModal, setActiveModal, modalData, addWallet, addShopWallet, showToast } = useCash();
+  const { activeModal, setActiveModal, modalData, clients = [], shopWallets = [], addWallet, addShopWallet, showToast } = useCash();
   const dialogRef = useRef(null);
 
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -38,19 +38,38 @@ export default function AddWalletModal() {
     setActiveModal(null);
   };
 
+  const clean = cleanEgyptianPhone(phoneNumber);
   const carrier = getEgyptianCarrier(phoneNumber);
   const phoneError = phoneNumber.length >= 3 ? getEgyptianPhoneError(phoneNumber) : null;
   const isPhoneValid = isValidEgyptianPhone(phoneNumber);
 
+  // Live duplicate detection (same client / other client / shop wallet)
+  const currentClient = !isShopWallet && modalData?.clientId
+    ? clients.find(c => c.id === modalData.clientId)
+    : null;
+  const isDuplicateSameClient = Boolean(
+    isPhoneValid &&
+    currentClient?.wallets?.some(w => cleanEgyptianPhone(w.phoneNumber) === clean)
+  );
+  const duplicateOtherClient = isPhoneValid && !isDuplicateSameClient
+    ? clients.find(c => c.id !== modalData?.clientId && (c.wallets || []).some(w => cleanEgyptianPhone(w.phoneNumber) === clean))
+    : null;
+  const duplicateShopWallet = isPhoneValid && isShopWallet
+    ? shopWallets.find(w => cleanEgyptianPhone(w.phoneNumber) === clean)
+    : null;
+
   const handleSubmit = (e) => {
     e.preventDefault();
-    const clean = cleanEgyptianPhone(phoneNumber);
     if (!isValidEgyptianPhone(clean)) {
       showToast(getEgyptianPhoneError(clean) || 'يجب أن يبدأ الرقم بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً', 'error');
       return;
     }
 
     if (isShopWallet) {
+      if (duplicateShopWallet) {
+        showToast(`⚠️ تنبيه: رقم خط المحل (${clean}) مكرر ومسجل بالفعل!`, 'error');
+        return;
+      }
       addShopWallet({
         phoneNumber: clean,
         label: label || 'خط المحل',
@@ -63,13 +82,24 @@ export default function AddWalletModal() {
 
     if (!modalData?.clientId) return;
 
-    addWallet(modalData.clientId, {
+    if (isDuplicateSameClient) {
+      showToast(`⚠️ تنبيه: الرقم (${clean}) مكرر ومسجل بالفعل لنفس العميل "${currentClient?.name}"!`, 'error');
+      return;
+    }
+    if (duplicateOtherClient) {
+      showToast(`⚠️ تنبيه: الرقم (${clean}) مكرر ومسجل بالفعل للعميل "${duplicateOtherClient.name}"!`, 'error');
+      return;
+    }
+
+    const added = addWallet(modalData.clientId, {
       phoneNumber: clean,
       label: label || 'محفظة جديدة',
       totalLimit: Number(totalLimit) || 200000
     });
 
-    handleClose();
+    if (added) {
+      handleClose();
+    }
   };
 
   if (activeModal !== 'addWallet') return null;
@@ -146,11 +176,23 @@ export default function AddWalletModal() {
               <span>{phoneError}</span>
             </p>
           )}
-          {isPhoneValid && (
+          {isPhoneValid && !isDuplicateSameClient && !duplicateOtherClient && !duplicateShopWallet && (
             <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold mt-1 flex items-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               <span>رقم مصري صحيح ({carrier?.name})</span>
             </p>
+          )}
+          {(isDuplicateSameClient || duplicateOtherClient || duplicateShopWallet) && (
+            <div className="mt-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] font-black flex items-start gap-2 animate-fadeIn">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+              <span>
+                {isDuplicateSameClient
+                  ? `⚠️ تنبيه: هذا الرقم (${clean}) مكرر ومسجل بالفعل لنفس العميل (${currentClient?.name})!`
+                  : duplicateShopWallet
+                  ? `⚠️ تنبيه: هذا الرقم (${clean}) مكرر ومسجل بالفعل ضمن خطوط المحل!`
+                  : `⚠️ تنبيه: هذا الرقم (${clean}) مكرر ومسجل بالفعل للعميل "${duplicateOtherClient?.name}"!`}
+              </span>
+            </div>
           )}
         </div>
 

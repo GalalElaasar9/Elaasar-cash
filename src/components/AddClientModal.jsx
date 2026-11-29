@@ -9,7 +9,7 @@ import {
 import { UserPlus, X, Plus, Trash2, Smartphone, CheckCircle2, AlertCircle, MessageCircle } from 'lucide-react';
 
 export default function AddClientModal() {
-  const { activeModal, setActiveModal, addClient, showToast } = useCash();
+  const { activeModal, setActiveModal, addClient, showToast, clients } = useCash();
   const dialogRef = useRef(null);
 
   const [name, setName] = useState('');
@@ -90,6 +90,27 @@ export default function AddClientModal() {
         'error'
       );
       return;
+    }
+
+    // ✅ Check for duplicates within the form itself
+    const newPhones = filledWallets.map(w => w.phoneNumber);
+    const uniqueNewPhones = new Set(newPhones);
+    if (uniqueNewPhones.size !== newPhones.length) {
+      showToast('⚠️ لا يمكن إضافة نفس الرقم مرتين في نفس العميل!', 'error');
+      return;
+    }
+
+    // ✅ Check for duplicate phone numbers across all existing clients
+    const allExistingPhones = (clients || []).flatMap(c => (c.wallets || []).map(w => w.phoneNumber));
+    for (let i = 0; i < filledWallets.length; i++) {
+      if (allExistingPhones.includes(filledWallets[i].phoneNumber)) {
+        const owner = clients.find(c => (c.wallets || []).some(w => w.phoneNumber === filledWallets[i].phoneNumber));
+        showToast(
+          `⚠️ الرقم ${filledWallets[i].phoneNumber} مكرر! مسجل بالفعل للعميل "${owner?.name || 'عميل آخر'}"`,
+          'error'
+        );
+        return;
+      }
     }
 
     addClient({
@@ -266,10 +287,15 @@ export default function AddClientModal() {
 
           <div className="space-y-3">
             {wallets.map((wallet, idx) => {
+              const cleanVal = cleanEgyptianPhone(wallet.phoneNumber);
               const carrier = getEgyptianCarrier(wallet.phoneNumber);
               const isValid = isValidEgyptianPhone(wallet.phoneNumber);
               const hasInput = wallet.phoneNumber.length > 0;
               const hasError = hasInput && !isValid && wallet.phoneNumber.length >= 3;
+              const isDupInForm = isValid && wallets.some((other, oIdx) => oIdx !== idx && cleanEgyptianPhone(other.phoneNumber) === cleanVal);
+              const dupOwner = isValid && !isDupInForm
+                ? (clients || []).find(c => (c.wallets || []).some(w => cleanEgyptianPhone(w.phoneNumber) === cleanVal))
+                : null;
 
               return (
                 <div
@@ -337,6 +363,16 @@ export default function AddClientModal() {
                       />
                     </div>
                   </div>
+                  {(isDupInForm || dupOwner) && (
+                    <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] font-black flex items-center gap-1.5 animate-fadeIn">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-600" />
+                      <span>
+                        {isDupInForm
+                          ? `⚠️ تنبيه: الرقم (${cleanVal}) مكرر في صف آخر لنفس العميل!`
+                          : `⚠️ تنبيه: الرقم (${cleanVal}) مكرر ومسجل بالفعل للعميل "${dupOwner?.name}"!`}
+                      </span>
+                    </div>
+                  )}
                 </div>
               );
             })}

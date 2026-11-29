@@ -17,6 +17,7 @@ const STORAGE_KEYS = {
   INSTAPAY_ACCOUNTS: 'elaasar_cash_instapay_accounts_v1',
   DAILY_AUDITS: 'elaasar_cash_daily_audits_v1',
   DAILY_OPENING_BALANCES: 'elaasar_cash_daily_opening_balances_v1',
+  SUPPLIERS: 'elaasar_cash_suppliers_v1',
 };
 
 // Generates today's date string and some earlier timestamps
@@ -1586,7 +1587,8 @@ const SCOPED_DATA_KEYS = [
   STORAGE_KEYS.TREASURY,
   STORAGE_KEYS.INSTAPAY_ACCOUNTS,
   STORAGE_KEYS.DAILY_AUDITS,
-  STORAGE_KEYS.DAILY_OPENING_BALANCES
+  STORAGE_KEYS.DAILY_OPENING_BALANCES,
+  STORAGE_KEYS.SUPPLIERS
 ];
 
 export const storage = {
@@ -1890,6 +1892,28 @@ export const storage = {
     }
   },
 
+  // ===================== SUPPLIERS =====================
+  getSuppliers() {
+    try {
+      const data = localStorage.getItem(getScopedStorageKey(STORAGE_KEYS.SUPPLIERS));
+      if (data === null) return [];
+      const parsed = JSON.parse(data);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      console.error('Error reading suppliers from storage:', e);
+      return [];
+    }
+  },
+
+  saveSuppliers(suppliers) {
+    if (!activeUserId) return;
+    try {
+      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.SUPPLIERS), JSON.stringify(suppliers || []));
+    } catch (e) {
+      console.error('Error saving suppliers:', e);
+    }
+  },
+
   getDailyAudits() {
     try {
       const data = localStorage.getItem(getScopedStorageKey(STORAGE_KEYS.DAILY_AUDITS));
@@ -1932,9 +1956,57 @@ export const storage = {
     }
   },
 
-  exportFullBackup(clients, transactions, inventory, trash, shopWallets, clientArchives = [], purchases = [], treasury = null, instapayAccounts = [], dailyAudits = [], dailyOpeningBalances = []) {
+  // User-scoped lightweight metadata helpers (never shared across Firebase accounts)
+  getScopedMeta(key, defaultValue = null) {
+    try {
+      const val = localStorage.getItem(getScopedStorageKey(key));
+      return val !== null ? val : defaultValue;
+    } catch {
+      return defaultValue;
+    }
+  },
+
+  setScopedMeta(key, value) {
+    if (!activeUserId) return;
+    try {
+      localStorage.setItem(getScopedStorageKey(key), String(value));
+    } catch (e) {
+      console.error('Error saving scoped meta:', e);
+    }
+  },
+
+  removeScopedMeta(key) {
+    if (!activeUserId) return;
+    try {
+      localStorage.removeItem(getScopedStorageKey(key));
+    } catch (e) {
+      console.error('Error removing scoped meta:', e);
+    }
+  },
+
+  getLedger() {
+    try {
+      const data = localStorage.getItem(getScopedStorageKey('elaasar_cash_inbound_items_v2'));
+      if (!data) return [];
+      const parsed = JSON.parse(data);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  },
+
+  saveLedger(entries) {
+    if (!activeUserId) return;
+    try {
+      localStorage.setItem(getScopedStorageKey('elaasar_cash_inbound_items_v2'), JSON.stringify(entries || []));
+    } catch (e) {
+      console.error('Error saving ledger:', e);
+    }
+  },
+
+  exportFullBackup(clients, transactions, inventory, trash, shopWallets, clientArchives = [], purchases = [], treasury = null, instapayAccounts = [], dailyAudits = [], dailyOpeningBalances = [], suppliers = []) {
     const backup = {
-      version: '4.0',
+      version: '4.1',
       system: 'Elaasar Cash & Mobile Shop Management System',
       exportDate: new Date().toISOString(),
       clients,
@@ -1947,7 +2019,8 @@ export const storage = {
       treasury: treasury || EMPTY_TREASURY,
       instapayAccounts: instapayAccounts || [],
       dailyAudits: dailyAudits || [],
-      dailyOpeningBalances: dailyOpeningBalances || []
+      dailyOpeningBalances: dailyOpeningBalances || [],
+      suppliers: suppliers || []
     };
     
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
@@ -2002,7 +2075,8 @@ export const storage = {
       treasury: EMPTY_TREASURY,
       instapayAccounts: [],
       dailyAudits: [],
-      dailyOpeningBalances: []
+      dailyOpeningBalances: [],
+      suppliers: []
     };
   }
 };

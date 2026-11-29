@@ -17,15 +17,18 @@ export async function syncUserProfile(user) {
     const nowIso = new Date().toISOString();
     const providerId = user.providerData?.[0]?.providerId || 'password';
     const docRef = doc(db, 'users', user.uid);
-    await setDoc(docRef, {
+    const payload = {
       uid: user.uid,
-      email: user.email || '',
-      displayName: user.displayName || '',
+      displayName: (user.displayName || '').slice(0, 120),
       photoURL: user.photoURL || '',
       provider: providerId,
       updatedAt: nowIso,
       lastLoginAt: nowIso
-    }, { merge: true });
+    };
+    if (user.email && user.email.includes('@')) {
+      payload.email = user.email;
+    }
+    await setDoc(docRef, payload, { merge: true });
   } catch (err) {
     // Non-fatal if Firestore API is still being enabled by project owner
     console.warn('User profile sync skipped:', err?.code || err?.message);

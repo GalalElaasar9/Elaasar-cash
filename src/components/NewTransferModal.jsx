@@ -63,6 +63,7 @@ export default function NewTransferModal() {
   const [recipientWalletId, setRecipientWalletId] = useState('');
   const [clientSearch, setClientSearch] = useState('');
   const [recordClientRecharge, setRecordClientRecharge] = useState(true);
+  const [paymentType, setPaymentType] = useState('immediate'); // 'immediate' | 'deferred'
   const [transactionCode, setTransactionCode] = useState('');
   const [fee, setFee] = useState('');
   const [notes, setNotes] = useState('');
@@ -97,6 +98,7 @@ export default function NewTransferModal() {
       setRecipientWalletId('');
       setClientSearch('');
       setRecordClientRecharge(true);
+    setPaymentType('immediate');
 
       const isShop = Boolean(modalData?.isShopWallet || modalData?.clientId === 'shop');
       if (isShop) {
@@ -188,6 +190,7 @@ export default function NewTransferModal() {
     setRecipientWalletId('');
     setClientSearch('');
     setRecordClientRecharge(true);
+    setPaymentType('immediate');
     setNotes('');
     setFee('');
   };
@@ -372,6 +375,7 @@ export default function NewTransferModal() {
           recipientClientName: isTransferToClient ? selectedRecipientClient.name : null,
           recipientWalletId: isTransferToClient ? selectedRecipientWallet?.id : null,
           recordClientRecharge: isTransferToClient && recordClientRecharge,
+          paymentType,
           transactionCode,
           notes: notes.trim(),
           date: customDate ? new Date(customDate).toISOString() : new Date().toISOString()
@@ -458,12 +462,15 @@ export default function NewTransferModal() {
         addRecharge({
           walletId: selectedRecipientWallet.id,
           amount: numAmount,
-          notes: `شحن محول من خط المحل (${currentWallet?.phoneNumber || 'خط المحل'}) - كود ${transactionCode || tx?.transactionCode || ''}`.trim(),
+          paymentType, // 'immediate' or 'deferred'
+          notes: `${paymentType === 'deferred' ? '(آجل) ' : ''}شحن محول من خط المحل (${currentWallet?.phoneNumber || 'خط المحل'}) - كود ${transactionCode || tx?.transactionCode || ''}`.trim(),
           date: customDate ? new Date(customDate).toISOString() : new Date().toISOString()
         });
         showToast(
-          `تم خصم ${formatCurrency(numAmount)} من خط المحل وشحن رصيد العميل "${selectedRecipientClient.name}" بنجاح!`,
-          'success'
+          paymentType === 'deferred'
+            ? `تم تسجيل الشحن آجل (${formatCurrency(numAmount)}) على حساب "${selectedRecipientClient.name}" — سيسدد لاحقاً!`
+            : `تم خصم ${formatCurrency(numAmount)} من خط المحل وشحن رصيد العميل "${selectedRecipientClient.name}" بنجاح!`,
+          paymentType === 'deferred' ? 'warning' : 'success'
         );
       }
 
@@ -1002,7 +1009,7 @@ export default function NewTransferModal() {
 
               {/* Option to automatically record as recharge in client's account */}
               {selectedRecipientClient && (
-                <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between">
+                <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/80 space-y-3">
                   <label className="flex items-center gap-2 cursor-pointer select-none">
                     <input
                       type="checkbox"
@@ -1019,9 +1026,46 @@ export default function NewTransferModal() {
                       </span>
                     </div>
                   </label>
-                  <span className="hidden sm:inline-flex text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shrink-0">
-                    تحديث كشف الحساب
-                  </span>
+
+                  {/* ✅ Payment Type: Pay Now vs Deferred */}
+                  {recordClientRecharge && (
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                        طريقة سداد العميل
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPaymentType('immediate')}
+                          className={`py-2 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                            paymentType === 'immediate'
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                              : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>دفع فوري (نقدي)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPaymentType('deferred')}
+                          className={`py-2 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                            paymentType === 'deferred'
+                              ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
+                              : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>آجل (سيسدد لاحقاً)</span>
+                        </button>
+                      </div>
+                      {paymentType === 'deferred' && (
+                        <p className="text-[11px] text-amber-600 dark:text-amber-400 font-bold flex items-center gap-1 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 rounded-lg">
+                          ⚠️ سيُقيَّد المبلغ كدين مؤجل على العميل ويمكنه السداد لاحقاً من جزئية الحساب
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

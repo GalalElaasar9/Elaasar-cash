@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { storage } from '../utils/storage';
 import { 
   formatCurrency, 
   formatNumber, 
@@ -56,7 +57,7 @@ export default function InboundCalculatorView() {
   // 1. Shift Session State (Active day vs Closed)
   const [shiftSession, setShiftSession] = useState(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY_SHIFT);
+      const saved = storage.getScopedMeta(STORAGE_KEY_SHIFT);
       if (saved) return JSON.parse(saved);
 
       // Default initial shift for today so the user can immediately use it
@@ -87,7 +88,7 @@ export default function InboundCalculatorView() {
   // 2. Archived Days (History of closed shifts)
   const [archivedDays, setArchivedDays] = useState(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY_ARCHIVE);
+      const saved = storage.getScopedMeta(STORAGE_KEY_ARCHIVE);
       if (saved) return JSON.parse(saved);
       return [];
     } catch {
@@ -98,7 +99,7 @@ export default function InboundCalculatorView() {
   // 3. Inbound items list for the current active shift
   const [items, setItems] = useState(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY_ITEMS);
+      const saved = storage.getScopedMeta(STORAGE_KEY_ITEMS);
       if (saved) return JSON.parse(saved);
       return [];
     } catch {
@@ -109,7 +110,7 @@ export default function InboundCalculatorView() {
   // 4. Commission & calculation config
   const [config, setConfig] = useState(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY_CONFIG);
+      const saved = storage.getScopedMeta(STORAGE_KEY_CONFIG);
       if (saved) return JSON.parse(saved);
       return {
         commissionType: 'percentage', // 'percentage' | 'perThousand' | 'fixed'
@@ -149,9 +150,9 @@ export default function InboundCalculatorView() {
   useEffect(() => {
     try {
       if (shiftSession) {
-        localStorage.setItem(STORAGE_KEY_SHIFT, JSON.stringify(shiftSession));
+        storage.setScopedMeta(STORAGE_KEY_SHIFT, JSON.stringify(shiftSession));
       } else {
-        localStorage.removeItem(STORAGE_KEY_SHIFT);
+        storage.removeScopedMeta(STORAGE_KEY_SHIFT);
       }
     } catch (e) {
       console.error(e);
@@ -161,7 +162,7 @@ export default function InboundCalculatorView() {
   // Persist archived days
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY_ARCHIVE, JSON.stringify(archivedDays));
+      storage.setScopedMeta(STORAGE_KEY_ARCHIVE, JSON.stringify(archivedDays));
     } catch (e) {
       console.error(e);
     }
@@ -170,7 +171,7 @@ export default function InboundCalculatorView() {
   // Persist items to localStorage
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(items));
+      storage.setScopedMeta(STORAGE_KEY_ITEMS, JSON.stringify(items));
     } catch (e) {
       console.error(e);
     }
@@ -179,7 +180,7 @@ export default function InboundCalculatorView() {
   // Persist config to localStorage
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY_CONFIG, JSON.stringify(config));
+      storage.setScopedMeta(STORAGE_KEY_CONFIG, JSON.stringify(config));
     } catch (e) {
       console.error(e);
     }
@@ -345,16 +346,16 @@ export default function InboundCalculatorView() {
       try {
         let currentArchive = [];
         try {
-          const raw = localStorage.getItem(STORAGE_KEY_ARCHIVE);
+          const raw = storage.getScopedMeta(STORAGE_KEY_ARCHIVE);
           if (raw) currentArchive = JSON.parse(raw);
           if (!Array.isArray(currentArchive)) currentArchive = [];
         } catch {
           currentArchive = [];
         }
         const updatedArchive = [closedShift, ...currentArchive];
-        localStorage.setItem(STORAGE_KEY_ARCHIVE, JSON.stringify(updatedArchive));
-        localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify([]));
-        localStorage.setItem(STORAGE_KEY_SHIFT, JSON.stringify(nextShiftState));
+        storage.setScopedMeta(STORAGE_KEY_ARCHIVE, JSON.stringify(updatedArchive));
+        storage.setScopedMeta(STORAGE_KEY_ITEMS, JSON.stringify([]));
+        storage.setScopedMeta(STORAGE_KEY_SHIFT, JSON.stringify(nextShiftState));
         window.dispatchEvent(new Event('storage'));
       } catch (storageErr) {
         console.error('LocalStorage write error in handleConfirmEndDay:', storageErr);

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
 import { 
   storage, 
   INITIAL_DEMO_INVENTORY, 
@@ -7,7 +7,8 @@ import {
   INITIAL_DEMO_TREASURY,
   INITIAL_INSTAPAY_ACCOUNTS,
   INITIAL_DEMO_DAILY_AUDITS,
-  INITIAL_DEMO_DAILY_OPENING_BALANCES
+  INITIAL_DEMO_DAILY_OPENING_BALANCES,
+  EMPTY_TREASURY
 } from '../utils/storage';
 import { 
   calculateWalletStats, 
@@ -24,17 +25,8 @@ import confetti from 'canvas-confetti';
 import { useAuth } from './AuthContext';
 import { realtime } from '../services/realtimeService';
 import { 
-  subscribeToClients, 
-  subscribeToTransactions, 
-  subscribeToInventory,
-  syncClientToCloud,
-  deleteClientFromCloud,
-  syncTransactionToCloud,
-  deleteTransactionFromCloud,
-  syncProductToCloud,
-  deleteProductFromCloud,
-  uploadAllLocalDataToCloud,
   subscribeToUserStore,
+  saveUserStoreDoc,
   uploadAllUserStoreData
 } from '../firebase/firestoreService';
 
@@ -58,13 +50,43 @@ export function CashProvider({ children }) {
   const [instapayAccounts, setInstapayAccounts] = useState(() => storage.getInstapayAccounts());
   const [dailyAudits, setDailyAudits] = useState(() => storage.getDailyAudits());
   const [dailyOpeningBalances, setDailyOpeningBalances] = useState(() => storage.getDailyOpeningBalances());
+  const [suppliers, setSuppliers] = useState(() => storage.getSuppliers());
   const [theme, setTheme] = useState(() => storage.getTheme());
+
+  // ✅ Per-user data isolation: reload all state from scoped storage when user switches
+  // This fires AFTER AuthContext sets the active scope, so storage.getX() returns the
+  // correct user's data. Without this, switching accounts would show the previous user's data.
+  useEffect(() => {
+    if (!currentUser?.uid) return;
+    // Storage scope is already set by AuthContext before this fires
+    setClients(storage.getClients());
+    setTransactions(storage.getTransactions());
+    setInventory(storage.getInventory());
+    setShopWallets((storage.getShopWallets() || []).map((w, idx) => ({
+      ...w,
+      balance: w.balance !== undefined ? Number(w.balance) || 0 : (idx === 0 ? 30000 : idx === 1 ? 20000 : idx === 2 ? 15000 : 5000)
+    })));
+    setPurchases(storage.getPurchases());
+    setTreasury(storage.getTreasury());
+    setInstapayAccounts(storage.getInstapayAccounts());
+    setDailyAudits(storage.getDailyAudits());
+    setDailyOpeningBalances(storage.getDailyOpeningBalances());
+    setSuppliers(storage.getSuppliers());
+  }, [currentUser?.uid]);
   const [selectedDate, setSelectedDate] = useState(getTodayString());
   const [toast, setToast] = useState(null);
-  const [backendStatus, setBackendStatus] = useState('connecting'); // 'connected' | 'connecting' | 'disconnected'
+  const [backendStatus, setBackendStatus] = useState('disconnected'); // 'connected' | 'connecting' | 'disconnected'
+  const cloudHydratedRef = useRef(false);
+  const lastSyncedJsonRef = useRef({});
 
-  // Connect to local Node.js WebSocket backend & Database
+  // Connect to local Node.js WebSocket backend ONLY when no Firebase account is active
+  // (Prevents local server db.json from leaking one email's data into another email)
   useEffect(() => {
+    if (currentUser?.uid) {
+      setBackendStatus('disconnected');
+      return;
+    }
+
     realtime.connect();
 
     const unsubStatus = realtime.onStatusChange((status) => {
@@ -80,25 +102,10 @@ export function CashProvider({ children }) {
       if (type === 'INITIAL_STATE' && payload) {
         if (Array.isArray(payload.clients) && payload.clients.length > 0) {
           setClients(payload.clients);
-        } else {
-          // If server database is brand new and empty, seed it with current local data!
-          const curClients = storage.getClients();
-          const curTx = storage.getTransactions();
-          const curInv = storage.getInventory();
-          if (curClients.length > 0 || curInv.length > 0) {
-            realtime.syncAll({
-              clients: curClients,
-              transactions: curTx,
-              inventory: curInv,
-              inboundLedger: storage.getLedger()
-            });
-          }
         }
-
         if (Array.isArray(payload.transactions) && payload.transactions.length > 0) {
           setTransactions(payload.transactions);
         }
-
         if (Array.isArray(payload.inventory) && payload.inventory.length > 0) {
           setInventory(payload.inventory);
         }
@@ -158,38 +165,94 @@ export function CashProvider({ children }) {
       unsubStatus();
       unsubMessage();
     };
-  }, []);
+  }, [currentUser?.uid]);
 
-  // Real-time Firestore Subscriptions (per-user, not per-shopId)
+  // Real-time Per-User Firestore Subscriptions (strictly isolated under users/{uid}/store)
   useEffect(() => {
-    if (!currentUser?.uid) return;
+    const uid = currentUser?.uid;
+    if (!uid) {
+      cloudHydratedRef.current = false;
+      lastSyncedJsonRef.current = {};
+      return;
+    }
 
+    cloudHydratedRef.current = false;
+    lastSyncedJsonRef.current = {};
     setSyncStatus('syncing');
-    const uid = currentUser.uid;
 
-    const unsub = subscribeToUserStore(uid, (storeMap) => {
-      if (Array.isArray(storeMap.clients) && storeMap.clients.length > 0)
-        setClients(storeMap.clients);
-      if (Array.isArray(storeMap.transactions))
-        setTransactions(storeMap.transactions);
-      if (Array.isArray(storeMap.inventory) && storeMap.inventory.length > 0)
-        setInventory(storeMap.inventory);
-      if (Array.isArray(storeMap.shopWallets) && storeMap.shopWallets.length > 0)
-        setShopWallets(storeMap.shopWallets);
-      if (Array.isArray(storeMap.purchases))
-        setPurchases(storeMap.purchases);
-      if (Array.isArray(storeMap.instapayAccounts))
-        setInstapayAccounts(storeMap.instapayAccounts);
-      if (Array.isArray(storeMap.dailyAudits))
-        setDailyAudits(storeMap.dailyAudits);
-      if (Array.isArray(storeMap.dailyOpeningBalances))
-        setDailyOpeningBalances(storeMap.dailyOpeningBalances);
-      if (storeMap.treasury && typeof storeMap.treasury === 'object')
-        setTreasury(storeMap.treasury);
-      if (Array.isArray(storeMap.clientArchives))
-        setClientArchives(storeMap.clientArchives);
-      setSyncStatus('live');
-    });
+    const unsub = subscribeToUserStore(
+      uid,
+      (storeMap) => {
+        const recordCloudSlice = (key, val) => {
+          try {
+            lastSyncedJsonRef.current[key] = JSON.stringify(val);
+          } catch {
+            // ignore serialization failure
+          }
+        };
+
+        if (Array.isArray(storeMap.clients)) {
+          recordCloudSlice('clients', storeMap.clients);
+          setClients(storeMap.clients);
+        }
+        if (Array.isArray(storeMap.transactions)) {
+          recordCloudSlice('transactions', storeMap.transactions);
+          setTransactions(storeMap.transactions);
+        }
+        if (Array.isArray(storeMap.inventory)) {
+          recordCloudSlice('inventory', storeMap.inventory);
+          setInventory(storeMap.inventory);
+        }
+        if (Array.isArray(storeMap.shopWallets)) {
+          recordCloudSlice('shopWallets', storeMap.shopWallets);
+          setShopWallets(storeMap.shopWallets);
+        }
+        if (Array.isArray(storeMap.purchases)) {
+          recordCloudSlice('purchases', storeMap.purchases);
+          setPurchases(storeMap.purchases);
+        }
+        if (storeMap.treasury && typeof storeMap.treasury === 'object') {
+          recordCloudSlice('treasury', storeMap.treasury);
+          setTreasury(storeMap.treasury);
+        }
+        if (Array.isArray(storeMap.instapayAccounts)) {
+          recordCloudSlice('instapayAccounts', storeMap.instapayAccounts);
+          setInstapayAccounts(storeMap.instapayAccounts);
+        }
+        if (Array.isArray(storeMap.dailyAudits)) {
+          recordCloudSlice('dailyAudits', storeMap.dailyAudits);
+          setDailyAudits(storeMap.dailyAudits);
+        }
+        if (Array.isArray(storeMap.dailyOpeningBalances)) {
+          recordCloudSlice('dailyOpeningBalances', storeMap.dailyOpeningBalances);
+          setDailyOpeningBalances(storeMap.dailyOpeningBalances);
+        }
+        if (Array.isArray(storeMap.clientArchives)) {
+          recordCloudSlice('clientArchives', storeMap.clientArchives);
+          setClientArchives(storeMap.clientArchives);
+        }
+        if (Array.isArray(storeMap.dismissedArchiveIds)) {
+          recordCloudSlice('dismissedArchiveIds', storeMap.dismissedArchiveIds);
+          setDismissedArchiveIds(new Set(storeMap.dismissedArchiveIds));
+        }
+        if (storeMap.trash && typeof storeMap.trash === 'object') {
+          recordCloudSlice('trash', storeMap.trash);
+          setTrash(storeMap.trash);
+        }
+        if (Array.isArray(storeMap.suppliers)) {
+          recordCloudSlice('suppliers', storeMap.suppliers);
+          setSuppliers(storeMap.suppliers);
+        }
+
+        cloudHydratedRef.current = true;
+        setSyncStatus('live');
+      },
+      () => {
+        // Still allow local work if Firestore API is disabled or offline
+        cloudHydratedRef.current = true;
+        setSyncStatus('offline');
+      }
+    );
 
     return () => unsub();
   }, [currentUser?.uid]);
@@ -207,6 +270,9 @@ export function CashProvider({ children }) {
       dailyAudits,
       dailyOpeningBalances,
       clientArchives,
+      dismissedArchiveIds: Array.from(dismissedArchiveIds || []),
+      trash,
+      suppliers,
       inboundLedger: storage.getLedger()
     });
   };
@@ -316,6 +382,96 @@ export function CashProvider({ children }) {
   useEffect(() => {
     storage.saveDailyOpeningBalances(dailyOpeningBalances);
   }, [dailyOpeningBalances]);
+
+  // Sync suppliers to localStorage
+  useEffect(() => {
+    storage.saveSuppliers(suppliers);
+  }, [suppliers]);
+
+  // ✅ Automatic per-user Cloud Firestore sync (debounced) across all 13 slices
+  // Ensures any change on laptop/PC immediately syncs to the signed-in email's phone & vice versa!
+  useEffect(() => {
+    const uid = currentUser?.uid;
+    if (!uid || !cloudHydratedRef.current) return;
+
+    const timer = setTimeout(async () => {
+      const slices = {
+        clients,
+        transactions,
+        inventory,
+        shopWallets,
+        purchases,
+        treasury,
+        instapayAccounts,
+        dailyAudits,
+        dailyOpeningBalances,
+        clientArchives,
+        dismissedArchiveIds: Array.from(dismissedArchiveIds || []),
+        trash,
+        suppliers
+      };
+
+      const isNonEmpty = (key, val) => {
+        if (lastSyncedJsonRef.current[key] !== undefined) return true; // already in cloud -> sync updates even if emptied
+        if (Array.isArray(val)) return val.length > 0;
+        if (key === 'trash') return (val.clients?.length || val.wallets?.length || val.products?.length) > 0;
+        if (key === 'treasury') {
+          return (Number(val.drawerCash) || 0) !== 0 ||
+            (Number(val.vodafoneCash) || 0) !== 0 ||
+            (Number(val.instapay) || 0) !== 0 ||
+            (Number(val.bankAccounts) || 0) !== 0 ||
+            (val.history?.length || 0) > 0;
+        }
+        return false;
+      };
+
+      const changedEntries = [];
+      for (const [key, val] of Object.entries(slices)) {
+        let serialized = '';
+        try {
+          serialized = JSON.stringify(val);
+        } catch {
+          continue;
+        }
+        if (serialized !== lastSyncedJsonRef.current[key] && isNonEmpty(key, val)) {
+          changedEntries.push([key, val, serialized]);
+        }
+      }
+
+      if (changedEntries.length === 0) return;
+
+      try {
+        setSyncStatus('syncing');
+        await Promise.all(
+          changedEntries.map(async ([key, val, serialized]) => {
+            await saveUserStoreDoc(uid, key, val);
+            lastSyncedJsonRef.current[key] = serialized;
+          })
+        );
+        setSyncStatus('live');
+      } catch (err) {
+        console.warn('Auto Firestore slice sync failed:', err?.code || err?.message);
+        setSyncStatus('offline');
+      }
+    }, 450);
+
+    return () => clearTimeout(timer);
+  }, [
+    currentUser?.uid,
+    clients,
+    transactions,
+    inventory,
+    shopWallets,
+    purchases,
+    treasury,
+    instapayAccounts,
+    dailyAudits,
+    dailyOpeningBalances,
+    clientArchives,
+    dismissedArchiveIds,
+    trash,
+    suppliers
+  ]);
 
   // Sync theme
   useEffect(() => {
@@ -445,11 +601,7 @@ export function CashProvider({ children }) {
       wallets: []
     };
 
-    try {
-      localStorage.setItem(`elaasar_client_type_${newClient.id}`, finalType);
-    } catch (e) {
-      console.error(e);
-    }
+    storage.setScopedMeta(`elaasar_client_type_${newClient.id}`, finalType);
 
     if (Array.isArray(wallets) && wallets.length > 0) {
       wallets.forEach((w, idx) => {
@@ -479,7 +631,6 @@ export function CashProvider({ children }) {
 
     setClients(prev => [newClient, ...prev]);
     realtime.saveClient(newClient);
-    if (currentUser && shopId) syncClientToCloud(shopId, newClient);
     showToast(`تمت إضافة العميل "${newClient.name}" بنجاح!`);
     return newClient;
   };
@@ -489,7 +640,6 @@ export function CashProvider({ children }) {
       const next = prev.map(c => (c.id === clientId ? { ...c, ...updatedFields } : c));
       const updated = next.find(c => c.id === clientId);
       if (updated) realtime.saveClient(updated);
-      if (currentUser && shopId && updated) syncClientToCloud(shopId, updated);
       return next;
     });
     showToast('تم تحديث بيانات العميل بنجاح');
@@ -511,7 +661,6 @@ export function CashProvider({ children }) {
 
     setClients(prev => prev.filter(c => c.id !== clientId));
     realtime.deleteClient(clientId);
-    if (currentUser && shopId) deleteClientFromCloud(shopId, clientId);
     showToast(`تم نقل العميل "${client.name}" إلى سلة المحذوفات`, 'info');
   };
 
@@ -522,6 +671,21 @@ export function CashProvider({ children }) {
       showToast(getEgyptianPhoneError(cleanPhone) || 'رقم المحفظة غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً', 'error');
       return null;
     }
+
+    // ✅ Duplicate check on the same client first, then across other clients
+    const targetClient = clients.find(c => c.id === clientId);
+    if (targetClient?.wallets?.some(w => cleanEgyptianPhone(w.phoneNumber) === cleanPhone)) {
+      showToast(`⚠️ تنبيه: الرقم (${cleanPhone}) مكرر ومسجل بالفعل لنفس العميل "${targetClient.name}"!`, 'error');
+      return null;
+    }
+    const otherOwner = clients.find(
+      c => c.id !== clientId && (c.wallets || []).some(w => cleanEgyptianPhone(w.phoneNumber) === cleanPhone)
+    );
+    if (otherOwner) {
+      showToast(`⚠️ تنبيه: الرقم (${cleanPhone}) مكرر ومسجل بالفعل للعميل "${otherOwner.name}"!`, 'error');
+      return null;
+    }
+
     const cleanLimit = Number(totalLimit) || 200000;
 
     const newWallet = {
@@ -544,7 +708,6 @@ export function CashProvider({ children }) {
       });
       const updated = next.find(c => c.id === clientId);
       if (updated) realtime.saveClient(updated);
-      if (currentUser && shopId && updated) syncClientToCloud(shopId, updated);
       return next;
     });
 
@@ -558,8 +721,22 @@ export function CashProvider({ children }) {
       const cleanPhone = cleanEgyptianPhone(fieldsToUpdate.phoneNumber);
       if (!isValidEgyptianPhone(cleanPhone)) {
         showToast(getEgyptianPhoneError(cleanPhone) || 'رقم المحفظة غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً', 'error');
-        return;
+        return false;
       }
+
+      const targetClient = clients.find(c => c.id === clientId);
+      if (targetClient?.wallets?.some(w => w.id !== walletId && cleanEgyptianPhone(w.phoneNumber) === cleanPhone)) {
+        showToast(`⚠️ تنبيه: الرقم (${cleanPhone}) مكرر ومسجل بالفعل لنفس العميل "${targetClient.name}"!`, 'error');
+        return false;
+      }
+      const otherOwner = clients.find(
+        c => c.id !== clientId && (c.wallets || []).some(w => cleanEgyptianPhone(w.phoneNumber) === cleanPhone)
+      );
+      if (otherOwner) {
+        showToast(`⚠️ تنبيه: الرقم (${cleanPhone}) مكرر ومسجل بالفعل للعميل "${otherOwner.name}"!`, 'error');
+        return false;
+      }
+
       fieldsToUpdate.phoneNumber = cleanPhone;
     }
 
@@ -577,10 +754,10 @@ export function CashProvider({ children }) {
       });
       const updated = next.find(c => c.id === clientId);
       if (updated) realtime.saveClient(updated);
-      if (currentUser && shopId && updated) syncClientToCloud(shopId, updated);
       return next;
     });
     showToast('تم تحديث بيانات المحفظة والليميت');
+    return true;
   };
 
   const deleteWallet = (clientId, walletId) => {
@@ -612,7 +789,6 @@ export function CashProvider({ children }) {
       });
       const updated = next.find(c => c.id === clientId);
       if (updated) realtime.saveClient(updated);
-      if (currentUser && shopId && updated) syncClientToCloud(shopId, updated);
       return next;
     });
     showToast(`تم نقل المحفظة (${wallet.phoneNumber}) إلى سلة المحذوفات`, 'info');
@@ -895,6 +1071,8 @@ export function CashProvider({ children }) {
     recipientClientName = null,
     recipientWalletId = null,
     recordClientRecharge = false,
+    paymentType = 'deferred',
+    immediatePaymentMethod = 'cash',
     transactionCode,
     notes = '',
     date = null
@@ -975,26 +1153,55 @@ export function CashProvider({ children }) {
 
     setTransactions(prev => [newTx, ...prev]);
     realtime.addTransaction(newTx);
-    if (currentUser && shopId) syncTransactionToCloud(shopId, newTx);
 
     // 4. If recorded as Client Recharge
     if (recordClientRecharge && recipientClientId && recipientWalletId) {
       addRecharge({
         walletId: recipientWalletId,
         amount: numAmount,
-        notes: `شحن رصيد آجل محول من إنستاباي المحل (${acc.accountName}) - كود ${code}`,
+        paymentType,
+        paymentMethod: immediatePaymentMethod,
+        notes: `${paymentType === 'immediate' ? '(سداد فوري) ' : ''}شحن رصيد محول من إنستاباي المحل (${acc.accountName}) - كود ${code}`,
         date: dateObj.toISOString()
       });
-      showToast(`تم خصم ${formatCurrency(numAmount)} من حساب إنستاباي وشحن رصيد العميل "${recipientClientName}" بنجاح!`, 'success');
+      showToast(
+        paymentType === 'immediate'
+          ? `تم التحويل من إنستاباي وشحن رصيد "${recipientClientName}" مع تسجيل السداد الفوري في الخزينة!`
+          : `تم خصم ${formatCurrency(numAmount)} من حساب إنستاباي وشحن رصيد العميل "${recipientClientName}" (آجل)!`,
+        'success'
+      );
     } else if (recordClientRecharge && recipientClientId && !recipientWalletId) {
       const client = clients.find(c => c.id === recipientClientId);
       if (client) {
-        updateClient(client.id, {
-          clientType: 'مدين',
-          excessDebt: (Number(client.excessDebt) || 0) + numAmount,
-          excessDebtDate: dateObj.toISOString()
-        });
-        showToast(`تم خصم ${formatCurrency(numAmount)} من إنستاباي وزيادة مديونية العميل "${client.name}" آجل!`, 'success');
+        if (paymentType === 'immediate') {
+          const chMap = { cash: 'drawerCash', instapay: 'instapay', bank: 'bankAccounts', vodafone_cash: 'vodafoneCash' };
+          const ch = chMap[immediatePaymentMethod] || 'drawerCash';
+          setTreasury(prev => ({
+            ...prev,
+            [ch]: (Number(prev[ch]) || 0) + numAmount,
+            lastUpdated: new Date().toISOString(),
+            history: [
+              {
+                id: `mov-${Date.now()}-insta-imm`,
+                date: dateObj.toISOString(),
+                type: 'client_collection',
+                channel: ch,
+                amount: numAmount,
+                isIncrease: true,
+                notes: `سداد فوري من العميل (${client.name}) مقابل تحويل إنستاباي`
+              },
+              ...(prev.history || [])
+            ]
+          }));
+          showToast(`تم التحويل من إنستاباي واستلام السداد الفوري من "${client.name}"!`, 'success');
+        } else {
+          updateClient(client.id, {
+            clientType: 'مدين',
+            excessDebt: (Number(client.excessDebt) || 0) + numAmount,
+            excessDebtDate: dateObj.toISOString()
+          });
+          showToast(`تم خصم ${formatCurrency(numAmount)} من إنستاباي وزيادة مديونية العميل "${client.name}" آجل!`, 'success');
+        }
       }
     } else {
       showToast(`تم إتمام تحويل إنستاباي بقيمة ${formatCurrency(numAmount)} بنجاح!`, 'success');
@@ -1118,11 +1325,6 @@ export function CashProvider({ children }) {
 
     setTransactions(prev => [newTx, ...prev]);
     realtime.addTransaction(newTx);
-    if (currentUser && shopId) {
-      syncTransactionToCloud(shopId, newTx);
-      const parentClient = clients.find(c => c.id === client?.id);
-      if (parentClient) syncClientToCloud(shopId, parentClient);
-    }
 
     // Celebrate and notify
     if (!skipBalanceSync) {
@@ -1137,7 +1339,19 @@ export function CashProvider({ children }) {
   };
 
   // Recharge / Add balance to wallet (Open receiving, no daily limit)
-  const addRecharge = ({ walletId, amount, notes = '', date = null, skipBalanceSync = false }) => {
+  // Supports paymentType: 'deferred' (آجل على العميل) | 'immediate' (سداد فوري في وقتها)
+  const addRecharge = ({
+    walletId,
+    amount,
+    notes = '',
+    date = null,
+    skipBalanceSync = false,
+    paymentType = 'deferred',
+    paymentMethod = 'cash',
+    shopWalletId = null,
+    instapayAccountId = null,
+    paidAmount = null
+  }) => {
     const { client, wallet, isShopWallet } = findWalletAndClient(walletId);
     if (!wallet) {
       showToast('المحفظة غير موجودة', 'error');
@@ -1150,6 +1364,7 @@ export function CashProvider({ children }) {
       return null;
     }
 
+    const isImmediateClientPayment = !isShopWallet && client && paymentType === 'immediate';
     const stats = calculateWalletStats(wallet, transactions);
 
     let clientSettledAt = client?.settledAt;
@@ -1180,11 +1395,14 @@ export function CashProvider({ children }) {
       amount: numAmount,
       limitAfter,
       transactionCode: `RC-${Math.floor(100000 + Math.random() * 900000)}`,
-      notes: notes.trim() || 'إضافة وشحن رصيد للمحفظة',
+      paymentType: isShopWallet ? 'shop' : paymentType,
+      paidImmediately: isImmediateClientPayment,
+      paymentMethod: isImmediateClientPayment ? paymentMethod : undefined,
+      notes: notes.trim() || (isImmediateClientPayment ? `شحن رصيد وسداد فوري في وقته (${wallet.phoneNumber})` : 'إضافة وشحن رصيد للمحفظة'),
       date: dateObj.toISOString(),
       dateOnly,
       time: formatTimeArabic(dateObj),
-      isSettled: false
+      isSettled: isImmediateClientPayment
     };
 
     if (isShopWallet && !skipBalanceSync && numAmount > 0) {
@@ -1216,13 +1434,137 @@ export function CashProvider({ children }) {
 
     setTransactions(prev => [newTx, ...prev]);
     realtime.addTransaction(newTx);
-    if (currentUser && shopId) {
-      syncTransactionToCloud(shopId, newTx);
-      const parentClient = clients.find(c => c.id === client?.id);
-      if (parentClient) syncClientToCloud(shopId, parentClient);
-    }
 
     triggerConfetti();
+
+    if (!isShopWallet && client && isImmediateClientPayment) {
+      // ✅ Immediate Payment Mode ("يسد المبلغ في وقتها")
+      const paidAmt = Number(paidAmount) > 0 ? Number(paidAmount) : numAmount;
+      const channelMap = {
+        cash: 'drawerCash',
+        vodafone_cash: 'vodafoneCash',
+        wallet: 'vodafoneCash',
+        instapay: 'instapay',
+        bank: 'bankAccounts'
+      };
+      const targetChannel = channelMap[paymentMethod] || 'drawerCash';
+      const selectedShopWallet = shopWalletId ? shopWallets.find(w => w.id === shopWalletId) : null;
+      const selectedInstapayAcc = instapayAccountId ? instapayAccounts.find(a => a.id === instapayAccountId) : null;
+
+      const paymentSourceLabel = selectedInstapayAcc
+        ? `إنستاباي (${selectedInstapayAcc.accountName})`
+        : selectedShopWallet
+        ? `فودافون كاش (${selectedShopWallet.label || selectedShopWallet.phoneNumber})`
+        : targetChannel === 'vodafoneCash'
+        ? 'فودافون كاش'
+        : targetChannel === 'instapay'
+        ? 'إنستاباي'
+        : targetChannel === 'bankAccounts'
+        ? 'تحويل بنكي'
+        : 'كاش بالدرج';
+
+      if (targetChannel === 'vodafoneCash' && selectedShopWallet) {
+        setShopWallets(prev => prev.map(w =>
+          w.id === selectedShopWallet.id ? { ...w, balance: (Number(w.balance) || 0) + paidAmt } : w
+        ));
+      }
+      if (targetChannel === 'instapay' && selectedInstapayAcc) {
+        setInstapayAccounts(prev => prev.map(acc =>
+          acc.id === selectedInstapayAcc.id ? { ...acc, balance: (Number(acc.balance) || 0) + paidAmt } : acc
+        ));
+      }
+
+      setTreasury(prev => ({
+        ...prev,
+        [targetChannel]: (Number(prev[targetChannel]) || 0) + paidAmt,
+        lastUpdated: new Date().toISOString(),
+        history: [
+          {
+            id: `mov-${Date.now()}-rc-imm`,
+            date: dateObj.toISOString(),
+            type: 'client_collection',
+            channel: targetChannel,
+            amount: paidAmt,
+            isIncrease: true,
+            notes: `تحصيل فوري عند شحن رصيد العميل (${client.name}) -> ${paymentSourceLabel}`
+          },
+          ...(prev.history || [])
+        ]
+      }));
+
+      const immediatePayTx = {
+        id: `tx-pay-${Date.now()}-imm`,
+        clientId: client.id,
+        customerId: client.id,
+        customerName: client.name,
+        type: 'client_payment',
+        isCreditorPayout: false,
+        isImmediateRechargePayment: true,
+        isSettled: true,
+        amount: paidAmt,
+        rawAmount: paidAmt,
+        paymentMethod: paymentMethod || 'cash',
+        paidChannel: targetChannel,
+        shopWalletId: selectedShopWallet?.id || null,
+        instapayAccountId: selectedInstapayAcc?.id || null,
+        paymentSourceLabel,
+        notes: notes.trim()
+          ? `سداد فوري عند الشحن (${wallet.phoneNumber}) - ${notes.trim()}`
+          : `سداد فوري عند الشحن للرقم ${wallet.phoneNumber}`,
+        date: dateObj.toISOString(),
+        dateOnly,
+        time: formatTimeArabic(dateObj),
+        transactionCode: `PAY-${Math.floor(100000 + Math.random() * 900000)}`
+      };
+
+      setTransactions(prev => [immediatePayTx, ...prev]);
+      realtime.addTransaction(immediatePayTx);
+
+      const currentClientType = client.clientType || storage.getScopedMeta(`elaasar_client_type_${client.id}`) || 'عادي';
+      archiveClientCycle({
+        clientId: client.id,
+        clientName: client.name,
+        cycleType: 'شحن رصيد وسداد فوري في وقته',
+        operationCategory: 'recharge',
+        rechargeAmount: numAmount,
+        amountPaid: paidAmt,
+        rawAmount: paidAmt,
+        debtBefore: 0,
+        creditBefore: 0,
+        excessAmount: 0,
+        finalBalance: 0,
+        resultingType: currentClientType,
+        paymentMethod: paymentMethod || 'cash',
+        notes: notes.trim()
+          ? `${notes.trim()} (شحن وسداد فوري ${formatCurrency(paidAmt)} عبر ${paymentSourceLabel})`
+          : `شحن رصيد للرقم ${wallet.phoneNumber} وسداد المبلغ فوراً في وقته (${paymentSourceLabel})`,
+        date: dateObj.toISOString(),
+        dateOnly,
+        time: formatTimeArabic(dateObj),
+        walletPhone: wallet.phoneNumber,
+        walletLabel: wallet.label,
+        transactionId: newTx.id,
+        isClosedCycle: false
+      });
+
+      const newDailyTotal = stats.todayRecharges + numAmount;
+      const newMonthTotal = stats.totalRecharges + numAmount;
+      if (newDailyTotal > 60000 || newMonthTotal > (wallet.totalLimit || 200000)) {
+        const warnings = [];
+        if (newDailyTotal > 60000) warnings.push(`تجاوز الحد اليومي (${formatCurrency(newDailyTotal)} من 60 ألف)`);
+        if (newMonthTotal > (wallet.totalLimit || 200000)) warnings.push(`تجاوز الليميت الشهري (${formatCurrency(newMonthTotal)} من 200 ألف)`);
+        showToast(
+          `تم الشحن والسداد الفوري (${formatCurrency(paidAmt)}) بنجاح - ⚠️ تنبيه: ${warnings.join(' و ')}`,
+          'warning'
+        );
+      } else {
+        showToast(
+          `تم شحن ${formatCurrency(numAmount)} للعميل (${client.name}) وتحصيل المبلغ فوراً (${paymentSourceLabel})!`,
+          'success'
+        );
+      }
+      return newTx;
+    }
 
     if (!isShopWallet && client) {
       // 1. Resolve client excess credit (رصيد دائن سابق ناتج عن سداد بزيادة)
@@ -1633,10 +1975,6 @@ export function CashProvider({ children }) {
 
     setTransactions(prev => [newTx, ...prev]);
     realtime.addTransaction(newTx);
-    if (currentUser && shopId) {
-      syncTransactionToCloud(shopId, newTx);
-      syncClientToCloud(shopId, client);
-    }
 
     triggerConfetti();
     return newTx;
@@ -1780,7 +2118,6 @@ export function CashProvider({ children }) {
 
     setTransactions(prev => prev.filter(t => t.id !== txId));
     realtime.deleteTransaction(txId);
-    if (currentUser && shopId) deleteTransactionFromCloud(shopId, txId);
 
     if (tx.type === 'client_payment') {
       const treasuryAmt = Number(tx.rawAmount) || Number(tx.amount) || 0;
@@ -1835,7 +2172,6 @@ export function CashProvider({ children }) {
           });
           const updated = next.find(p => p.id === tx.productId);
           if (updated) realtime.saveProduct(updated);
-          if (currentUser && shopId && updated) syncProductToCloud(shopId, updated);
           return next;
         });
       }
@@ -1944,7 +2280,6 @@ export function CashProvider({ children }) {
 
     setInventory(prev => [newProduct, ...prev]);
     realtime.saveProduct(newProduct);
-    if (currentUser && shopId) syncProductToCloud(shopId, newProduct);
     showToast(`تمت إضافة "${newProduct.name}" بإجمالي ${newProduct.totalQuantity} قطع بنجاح!`);
     return newProduct;
   };
@@ -1966,7 +2301,6 @@ export function CashProvider({ children }) {
       });
       const updated = next.find(p => p.id === productId);
       if (updated) realtime.saveProduct(updated);
-      if (currentUser && shopId && updated) syncProductToCloud(shopId, updated);
       return next;
     });
     showToast('تم تحديث بيانات الصنف بنجاح');
@@ -1988,7 +2322,6 @@ export function CashProvider({ children }) {
 
     setInventory(prev => prev.filter(p => p.id !== productId));
     realtime.deleteProduct(productId);
-    if (currentUser && shopId) deleteProductFromCloud(shopId, productId);
     showToast(`تم نقل "${prod.name}" إلى سلة المحذوفات`, 'info');
   };
 
@@ -2080,7 +2413,6 @@ export function CashProvider({ children }) {
       });
       const updated = next.find(p => p.id === productId);
       if (updated) realtime.saveProduct(updated);
-      if (currentUser && shopId && updated) syncProductToCloud(shopId, updated);
       return next;
     });
 
@@ -2158,9 +2490,6 @@ export function CashProvider({ children }) {
 
     setTransactions(prev => [saleTx, ...prev]);
     realtime.addTransaction(saleTx);
-    if (currentUser && shopId) {
-      syncTransactionToCloud(shopId, saleTx);
-    }
 
     showToast(`تم تسجيل بيع (${qtyToDeduct}) قطعة [لون: ${colorName}] بقيمة ${formatCurrency(totalSaleAmount)} وإضافتها لرأس المال`);
 
@@ -2216,7 +2545,6 @@ export function CashProvider({ children }) {
       });
       const updated = next.find(p => p.id === productId);
       if (updated) realtime.saveProduct(updated);
-      if (currentUser && shopId && updated) syncProductToCloud(shopId, updated);
       return next;
     });
 
@@ -2344,7 +2672,6 @@ export function CashProvider({ children }) {
             };
             updatedList[existingIdx] = updatedProd;
             realtime.saveProduct(updatedProd);
-            if (currentUser && shopId) syncProductToCloud(shopId, updatedProd);
           } else {
             const targetColor = item.color || 'افتراضي';
             const brandNewProd = {
@@ -2364,7 +2691,6 @@ export function CashProvider({ children }) {
             };
             updatedList.unshift(brandNewProd);
             realtime.saveProduct(brandNewProd);
-            if (currentUser && shopId) syncProductToCloud(shopId, brandNewProd);
           }
         });
         return updatedList;
@@ -3296,12 +3622,13 @@ export function CashProvider({ children }) {
     setTreasury(empty.treasury || { drawerCash: 0, vodafoneCash: 0, instapay: 0, bankAccounts: 0, history: [] });
     setDailyAudits([]);
     setDailyOpeningBalances([]);
+    setSuppliers([]);
     showToast('تم مسح جميع البيانات بنجاح', 'info');
   };
 
   // Export data
   const handleExport = () => {
-    storage.exportFullBackup(clients, transactions, inventory, trash, shopWallets, clientArchives, purchases, treasury, instapayAccounts, dailyAudits, dailyOpeningBalances);
+    storage.exportFullBackup(clients, transactions, inventory, trash, shopWallets, clientArchives, purchases, treasury, instapayAccounts, dailyAudits, dailyOpeningBalances, suppliers);
     showToast('تم تصدير النسخة الاحتياطية بنجاح');
   };
 
@@ -3339,6 +3666,9 @@ export function CashProvider({ children }) {
     }
     if (Array.isArray(backupData.clientArchives)) {
       setClientArchives(backupData.clientArchives);
+    }
+    if (Array.isArray(backupData.suppliers)) {
+      setSuppliers(backupData.suppliers);
     }
     showToast('تم استيراد البيانات بنجاح');
     return true;
@@ -3389,7 +3719,6 @@ export function CashProvider({ children }) {
         });
         const updated = next.find(c => c.id === clientId);
         if (updated) realtime.saveClient(updated);
-        if (currentUser && shopId && updated) syncClientToCloud(shopId, updated);
         return next;
       });
     } else {
@@ -3416,7 +3745,6 @@ export function CashProvider({ children }) {
       }
       setClients(prev => [clientToRestore, ...prev]);
       realtime.saveClient(clientToRestore);
-      if (currentUser && shopId) syncClientToCloud(shopId, clientToRestore);
     }
 
     triggerConfetti();
@@ -3436,7 +3764,6 @@ export function CashProvider({ children }) {
     const { deletedAt, ...cleanClient } = client;
     setClients(prev => [cleanClient, ...prev]);
     realtime.saveClient(cleanClient);
-    if (currentUser && shopId) syncClientToCloud(shopId, cleanClient);
 
     triggerConfetti();
     showToast(`تمت استعادة العميل "${client.name}" بكافة محافظه بنجاح!`, 'success');
@@ -3455,7 +3782,6 @@ export function CashProvider({ children }) {
     const { deletedAt, ...cleanProduct } = product;
     setInventory(prev => [cleanProduct, ...prev]);
     realtime.saveProduct(cleanProduct);
-    if (currentUser && shopId) syncProductToCloud(shopId, cleanProduct);
 
     triggerConfetti();
     showToast(`تمت استعادة الصنف "${product.name}" إلى المخزون بنجاح!`, 'success');
@@ -3711,6 +4037,7 @@ export function CashProvider({ children }) {
       const clientPayments = (transactions || []).filter(t =>
         (t.clientId === client.id || t.customerId === client.id) &&
         t.type === 'client_payment' &&
+        !t.isSettled &&
         (effectiveCutoff === 0 || new Date(t.date).getTime() > effectiveCutoff)
       );
 
@@ -3733,6 +4060,162 @@ export function CashProvider({ children }) {
   }, [clients, transactions]);
 
   const totalCapitalNetWorth = totalLiquidCash + totalInventoryCost + clientsTotalReceivables - totalSupplierDebt;
+
+  // ===================== SUPPLIERS CRUD =====================
+  const addSupplier = (supplierData) => {
+    const cleanPhone = supplierData.phone ? cleanEgyptianPhone(supplierData.phone) : '';
+    const cleanWhatsapp = supplierData.whatsappPhone
+      ? cleanEgyptianPhone(supplierData.whatsappPhone)
+      : cleanPhone;
+    const newSupplier = {
+      id: `supplier-${Date.now()}`,
+      name: (supplierData.name || '').trim(),
+      phone: cleanPhone,
+      whatsappPhone: cleanWhatsapp,
+      notes: (supplierData.notes || '').trim(),
+      createdAt: new Date().toISOString(),
+      transfers: [],
+      payments: []
+    };
+    setSuppliers(prev => [newSupplier, ...prev]);
+    triggerConfetti();
+    showToast(`تمت إضافة المورد "${newSupplier.name}" بنجاح`, 'success');
+    return newSupplier;
+  };
+
+  const updateSupplier = (supplierId, updatedFields) => {
+    setSuppliers(prev =>
+      prev.map(s => (s.id === supplierId ? { ...s, ...updatedFields } : s))
+    );
+    showToast('تم تحديث بيانات المورد بنجاح', 'success');
+  };
+
+  const deleteSupplier = (supplierId) => {
+    setSuppliers(prev => prev.filter(s => s.id !== supplierId));
+    showToast('تم حذف المورد بنجاح', 'info');
+  };
+
+  const addSupplierTransfer = (supplierId, transferData) => {
+    const supplier = suppliers.find(s => s.id === supplierId);
+    if (!supplier) {
+      showToast('المورد غير موجود', 'error');
+      return null;
+    }
+
+    const numAmount = Number(transferData.amount) || 0;
+    if (numAmount <= 0) {
+      showToast('يرجى إدخال مبلغ شحن صحيح أكبر من 0', 'error');
+      return null;
+    }
+
+    const dateObj = transferData.date ? new Date(transferData.date) : new Date();
+    const dateOnly = getLocalDateString(dateObj);
+    const timeStr = formatTimeArabic(dateObj);
+
+    const record = {
+      id: `str-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      supplierId,
+      supplierName: supplier.name,
+      amount: numAmount,
+      clientId: transferData.clientId || null,
+      clientName: transferData.recipientName || transferData.clientName || '',
+      walletId: transferData.walletId || null,
+      recipientPhone: cleanEgyptianPhone(transferData.recipientPhone || '') || (transferData.recipientPhone || ''),
+      recipientName: transferData.recipientName || transferData.clientName || 'عميل',
+      transactionCode: (transferData.transactionCode || `SUP-${Math.floor(100000 + Math.random() * 900000)}`).trim(),
+      paymentStatus: transferData.paymentStatus || 'deferred', // 'deferred' (آجل للمورد) | 'paid' (مدفوع للمورد)
+      alsoRecordedOnClient: Boolean(transferData.alsoRecordOnClient && transferData.walletId),
+      clientPaymentType: transferData.clientPaymentType || 'deferred',
+      notes: (transferData.notes || '').trim(),
+      date: dateObj.toISOString(),
+      dateOnly,
+      time: timeStr,
+      createdAt: new Date().toISOString()
+    };
+
+    setSuppliers(prev =>
+      prev.map(s =>
+        s.id === supplierId
+          ? { ...s, transfers: [record, ...(s.transfers || [])] }
+          : s
+      )
+    );
+
+    // Optional: also record this recharge directly on the client's wallet/account with supplier attribution!
+    if (transferData.alsoRecordOnClient && transferData.walletId) {
+      addRecharge({
+        walletId: transferData.walletId,
+        amount: numAmount,
+        paymentType: transferData.clientPaymentType || 'deferred',
+        paymentMethod: transferData.clientImmediateMethod || 'cash',
+        notes: `شحن بواسطة المورد (${supplier.name}) - كود ${record.transactionCode}${record.notes ? ` - ${record.notes}` : ''}`,
+        date: dateObj.toISOString()
+      });
+    } else {
+      triggerConfetti();
+    }
+
+    showToast(
+      `تم تسجيل شحن بمبلغ ${formatCurrency(numAmount)} باسم المورد "${supplier.name}" للعميل "${record.recipientName}"!`,
+      'success'
+    );
+    return record;
+  };
+
+  const deleteSupplierTransfer = (supplierId, transferId) => {
+    setSuppliers(prev =>
+      prev.map(s =>
+        s.id === supplierId
+          ? { ...s, transfers: (s.transfers || []).filter(t => t.id !== transferId) }
+          : s
+      )
+    );
+    showToast('تم حذف سجل التحويل من أرشيف المورد', 'info');
+  };
+
+  const addSupplierPayment = (supplierId, { amount, paymentMethod = 'cash', notes = '', date = null }) => {
+    const supplier = suppliers.find(s => s.id === supplierId);
+    if (!supplier) return null;
+    const numAmount = Number(amount) || 0;
+    if (numAmount <= 0) {
+      showToast('يرجى إدخال مبلغ سداد صحيح أكبر من 0', 'error');
+      return null;
+    }
+
+    const dateObj = date ? new Date(date) : new Date();
+    const payRecord = {
+      id: `spay-${Date.now()}`,
+      supplierId,
+      amount: numAmount,
+      paymentMethod,
+      notes: notes.trim() || 'سداد دفعة من حساب المورد',
+      date: dateObj.toISOString(),
+      dateOnly: getLocalDateString(dateObj),
+      time: formatTimeArabic(dateObj)
+    };
+
+    setSuppliers(prev =>
+      prev.map(s =>
+        s.id === supplierId
+          ? { ...s, payments: [payRecord, ...(s.payments || [])] }
+          : s
+      )
+    );
+    triggerConfetti();
+    showToast(`تم تسجيل سداد بمبلغ ${formatCurrency(numAmount)} للمورد "${supplier.name}"`, 'success');
+    return payRecord;
+  };
+
+  const deleteSupplierPayment = (supplierId, paymentId) => {
+    setSuppliers(prev =>
+      prev.map(s =>
+        s.id === supplierId
+          ? { ...s, payments: (s.payments || []).filter(p => p.id !== paymentId) }
+          : s
+      )
+    );
+    showToast('تم حذف دفعة السداد', 'info');
+  };
 
   return (
     <CashContext.Provider
@@ -3873,7 +4356,17 @@ export function CashProvider({ children }) {
         emptyTrash,
         walletsTrashCount,
         productsTrashCount,
-        totalTrashCount
+        totalTrashCount,
+
+        // Suppliers Accounts & Charging
+        suppliers,
+        addSupplier,
+        updateSupplier,
+        deleteSupplier,
+        addSupplierTransfer,
+        deleteSupplierTransfer,
+        addSupplierPayment,
+        deleteSupplierPayment
       }}
     >
       {children}

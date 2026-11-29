@@ -64,7 +64,7 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [syncStatus, setSyncStatus] = useState('offline'); // 'live' | 'syncing' | 'offline' | 'unconfigured'
   const [isConfigured, setIsConfigured] = useState(() => isFirebaseConfigured());
-  const [shopId, setShopId] = useState(() => localStorage.getItem('elaasar_shop_id') || 'elaasar_main');
+  const [shopId, setShopId] = useState('');
 
   // Listen to Auth state
   useEffect(() => {
@@ -97,12 +97,12 @@ export function AuthProvider({ children }) {
         storage.setActiveUserScope(user.uid, user.email);
         setCurrentUser(user);
         setShopId(user.uid);
-        localStorage.setItem('elaasar_shop_id', user.uid);
         setSyncStatus('live');
         syncUserProfile(user);
       } else {
         storage.setActiveUserScope(null, '');
         setCurrentUser(null);
+        setShopId('');
         setSyncStatus('offline');
       }
       setLoading(false);
@@ -202,6 +202,7 @@ export function AuthProvider({ children }) {
     }
     storage.setActiveUserScope(null, '');
     setCurrentUser(null);
+    setShopId('');
     setSyncStatus('offline');
   };
 
