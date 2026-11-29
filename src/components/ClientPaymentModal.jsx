@@ -141,8 +141,8 @@ export default function ClientPaymentModal() {
   const isCreditorInsufficient = Boolean(isCreditor && rawInputAmount > 0 && rawInputAmount > creditorAvailableBalance);
   const isCreditorDailyOver = Boolean(isCreditor && isVodafoneCash && selectedWalletStats && rawInputAmount > selectedWalletStats.remainingDailyTransfer);
   const isCreditorMonthlyOver = Boolean(isCreditor && isVodafoneCash && selectedWalletStats && rawInputAmount > selectedWalletStats.remainingLimit);
-  const isCollectionReceiveOver = Boolean(!isCreditor && !isPayToOtherClient && isVodafoneCash && selectedWalletStats && rawInputAmount > 0 && rawInputAmount > selectedWalletStats.remainingIncomingLimit);
-  const isShopWalletActionBlocked = isCreditorInsufficient || isCreditorDailyOver || isCreditorMonthlyOver || isCollectionReceiveOver;
+  const isCollectionReceiveOver = Boolean(!isCreditor && !isPayToOtherClient && isVodafoneCash && selectedWalletStats && rawInputAmount > 0 && (rawInputAmount > selectedWalletStats.remainingIncomingLimit || ((Number(selectedWalletObj?.balance) || 0) + rawInputAmount) > (selectedWalletStats.monthlyReceiveLimit || 200000)));
+  const isShopWalletActionBlocked = isCreditorInsufficient || isCreditorDailyOver || isCreditorMonthlyOver;
 
   // Real-time calculation based on effective credited amount
   const isPayingMore = currentBalance > 0 && effectiveAmount > currentBalance;
@@ -163,10 +163,6 @@ export default function ClientPaymentModal() {
     }
     if (isCreditorMonthlyOver) {
       showToast(`المبلغ يتجاوز الليميت الشهري المتبقي لخط ${selectedWalletObj.label} (${formatCurrency(selectedWalletStats.remainingLimit)})!`, 'error');
-      return;
-    }
-    if (isCollectionReceiveOver) {
-      showToast(`خط ${selectedWalletObj.label} لا يقبل سيولة أكثر من ${formatCurrency(selectedWalletStats.monthlyReceiveLimit)} في الشهر! المتبقي للاستقبال: ${formatCurrency(selectedWalletStats.remainingIncomingLimit)}`, 'error');
       return;
     }
     if (isPayToOtherClient && !selectedPayToClientId) {
@@ -1260,13 +1256,13 @@ export default function ClientPaymentModal() {
         {isCollectionReceiveOver && (
           <div
             role="alert"
-            className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border-2 border-rose-400 dark:border-rose-700 text-rose-800 dark:text-rose-200 flex items-start gap-2.5 text-xs"
+            className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border-2 border-amber-400 dark:border-amber-700 text-amber-900 dark:text-amber-200 flex items-start gap-2.5 text-xs"
           >
-            <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div className="space-y-0.5">
-              <div className="font-black">⚠️ خط ({selectedWalletObj?.label}) لا يقبل سيولة أكثر من 200,000 ج.م في الشهر!</div>
+              <div className="font-black">⚠️ تنبيه: خط ({selectedWalletObj?.label}) سيتجاوز 200,000 ج.م سيولة!</div>
               <p className="font-semibold">
-                المبلغ المدخل (<span className="font-mono font-black">{formatCurrency(rawInputAmount)}</span>) أكبر من المتبقي المسموح استقباله هذا الشهر على هذا الخط (<span className="font-mono font-black">{formatCurrency(selectedWalletStats?.remainingIncomingLimit || 0)}</span>).
+                المبلغ المدخل (<span className="font-mono font-black">{formatCurrency(rawInputAmount)}</span>) سيجعل الخط يتجاوز حد الـ 200,000 ج.م سيولة. سيتم قبول التحصيل وحفظ العملية مع التنبيه.
               </p>
             </div>
           </div>

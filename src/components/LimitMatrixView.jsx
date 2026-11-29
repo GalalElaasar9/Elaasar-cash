@@ -239,17 +239,19 @@ export default function LimitMatrixView() {
                   </div>
 
                   <div className="text-left">
-                    <span className="text-[10px] text-slate-400 block">الحد المتبقي</span>
+                    <span className="text-[10px] text-slate-400 block">{item.isShopWallet ? 'رصيد السيولة الفعلي' : 'الحد المتبقي'}</span>
                     <span
                       className={`text-lg font-black tracking-tight ${
-                        isExhausted
+                        item.isShopWallet
+                          ? (stats.isBalanceEmpty ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400')
+                          : isExhausted
                           ? 'text-rose-600 dark:text-rose-400'
                           : isNear
                           ? 'text-amber-500 dark:text-amber-400'
                           : 'text-emerald-600 dark:text-emerald-400'
                       }`}
                     >
-                      {formatCurrency(stats.remainingLimit)}
+                      {formatCurrency(item.isShopWallet ? (item.balance || 0) : stats.remainingLimit)}
                     </span>
                   </div>
                 </div>
@@ -352,13 +354,15 @@ export default function LimitMatrixView() {
                     </button>
                   )}
 
-                  <button
-                    onClick={() => handleRechargeWallet(item)}
-                    className="btn-interactive px-2.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-xs font-bold border border-emerald-200 dark:border-emerald-800/60"
-                    title="شحن رصيد للمحفظة"
-                  >
-                    <ArrowDownToLine className="w-3.5 h-3.5" />
-                  </button>
+                  {!item.isShopWallet && (
+                    <button
+                      onClick={() => handleRechargeWallet(item)}
+                      className="btn-interactive px-2.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-xs font-bold border border-emerald-200 dark:border-emerald-800/60"
+                      title="شحن رصيد للمحفظة"
+                    >
+                      <ArrowDownToLine className="w-3.5 h-3.5" />
+                    </button>
+                  )}
 
                   <button
                     onClick={() => handleEditLimit(item)}

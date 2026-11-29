@@ -330,6 +330,8 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
   const totalMonthlyIncoming = isShop ? (totalRecharges + extraMonthlyInflow) : totalRecharges;
   const remainingIncomingLimit = isShop ? Math.max(0, monthlyReceiveLimit - totalMonthlyIncoming) : Infinity;
   const isReceiveExhausted = isShop && remainingIncomingLimit <= 0;
+  const isReceiveOverCap = isShop && totalMonthlyIncoming > monthlyReceiveLimit;
+  const overReceiveAmount = isReceiveOverCap ? (totalMonthlyIncoming - monthlyReceiveLimit) : 0;
   const percentIncomingUsed = isShop && monthlyReceiveLimit > 0
     ? Math.min(100, Math.max(0, (totalMonthlyIncoming / monthlyReceiveLimit) * 100))
     : 0;
@@ -418,6 +420,8 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
     totalMonthlyIncoming,
     remainingIncomingLimit,
     isReceiveExhausted,
+    isReceiveOverCap,
+    overReceiveAmount,
     percentIncomingUsed: Number(percentIncomingUsed.toFixed(1)),
     dailyRechargeLimit: null,
     remainingDailyRecharge: Infinity,

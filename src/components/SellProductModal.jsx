@@ -350,21 +350,39 @@ export default function SellProductModal() {
           </div>
 
           {paymentMethod === 'vodafone_cash' && shopWallets.length > 0 && (
-            <select
-              value={selectedWalletId}
-              onChange={(e) => setSelectedWalletId(e.target.value)}
-              className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-red-300 dark:border-red-900 rounded-xl text-slate-900 dark:text-white"
-            >
-              <option value="">-- اختر خط فودافون كاش المستلم --</option>
-              {shopWallets.map(w => {
-                const wStats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
-                return (
-                  <option key={w.id} value={w.id}>
-                    {w.label} ({w.phoneNumber}) — رصيد: {formatCurrency(w.balance)} | متاح استقبال: {formatCurrency(wStats.remainingIncomingLimit)}
-                  </option>
-                );
-              })}
-            </select>
+            <>
+              <select
+                value={selectedWalletId}
+                onChange={(e) => setSelectedWalletId(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-red-300 dark:border-red-900 rounded-xl text-slate-900 dark:text-white"
+              >
+                <option value="">-- اختر خط فودافون كاش المستلم --</option>
+                {shopWallets.map(w => {
+                  const wStats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
+                  return (
+                    <option key={w.id} value={w.id}>
+                      {w.label} ({w.phoneNumber}) — رصيد: {formatCurrency(w.balance)} | متاح استقبال: {formatCurrency(wStats.remainingIncomingLimit)}
+                    </option>
+                  );
+                })}
+              </select>
+              {(() => {
+                const selW = shopWallets.find(w => w.id === selectedWalletId);
+                const saleAmt = effectiveUnitPrice * quantity;
+                if (!selW || !(saleAmt > 0)) return null;
+                const selStats = calculateWalletStats({ ...selW, isShopWallet: true }, transactions);
+                const nextBal = (Number(selW.balance) || 0) + saleAmt;
+                if (saleAmt > selStats.remainingIncomingLimit || nextBal > (selStats.monthlyReceiveLimit || 200000)) {
+                  return (
+                    <div className="mt-2 p-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[11px] font-bold flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <span>⚠️ تنبيه: خط ({selW.label}) سيتجاوز 200,000 ج.م سيولة بعد استلام المبلغ. سيتم تسجيل البيع مع التنبيه.</span>
+                    </div>
+                  );
+                }
+                return null;
+              })()}
+            </>
           )}
 
           {paymentMethod === 'instapay' && instapayAccounts.length > 0 && (

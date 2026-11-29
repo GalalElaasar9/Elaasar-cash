@@ -305,7 +305,7 @@ export default function NewTransferModal() {
   const isOverDailyLimit = walletStats ? numAmount > walletStats.remainingDailyTransfer : false;
   const isBlocked = isBalanceEmpty || isOverBalance || isLocked || isDailyTransferExhausted || isOverDailyLimit || isOverLimit;
 
-  // Check if receiving immediate Vodafone Cash payment into a shop wallet exceeds its 200k monthly receive cap
+  // Check if receiving immediate Vodafone Cash payment into a shop wallet exceeds 200k (warning only, allowed)
   const immediateShopWalletObj = (recipientMode === 'client' && recordClientRecharge && paymentType === 'immediate' && immediatePaymentMethod === 'vodafone_cash' && immediateShopWalletId)
     ? shopWallets.find(w => w.id === immediateShopWalletId)
     : null;
@@ -313,7 +313,7 @@ export default function NewTransferModal() {
     ? calculateWalletStats({ ...immediateShopWalletObj, isShopWallet: true }, transactions)
     : null;
   const isImmediateShopReceiveOver = Boolean(
-    immediateShopWalletStats && numAmount > 0 && numAmount > immediateShopWalletStats.remainingIncomingLimit
+    immediateShopWalletStats && numAmount > 0 && (numAmount > immediateShopWalletStats.remainingIncomingLimit || ((Number(immediateShopWalletObj?.balance) || 0) + numAmount) > (immediateShopWalletStats.monthlyReceiveLimit || 200000))
   );
 
   // InstaPay Account Math & Selection
@@ -349,7 +349,6 @@ export default function NewTransferModal() {
     selectedInstapayAcc &&
     numAmount > 0 &&
     !isInstapayOverBalance &&
-    !isImmediateShopReceiveOver &&
     (
       (recipientMode === 'unregistered' && recipientPhone.trim().length >= 3) ||
       (recipientMode === 'client' && recipientClientId)
@@ -362,7 +361,6 @@ export default function NewTransferModal() {
         selectedWalletId &&
         numAmount > 0 &&
         !isBlocked &&
-        !isImmediateShopReceiveOver &&
         cleanRecipient &&
         isRecipientValid &&
         (recipientMode === 'unregistered' || (recipientClientId && recipientWalletId))
@@ -1318,8 +1316,8 @@ export default function NewTransferModal() {
                                   })}
                                 </select>
                                 {isImmediateShopReceiveOver && (
-                                  <p className="text-[11px] font-black text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60 px-2.5 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800">
-                                    ⚠️ خط ({immediateShopWalletObj?.label}) لا يقبل سيولة أكثر من 200,000 ج.م في الشهر — المتبقي للاستقبال: {formatCurrency(immediateShopWalletStats?.remainingIncomingLimit || 0)}!
+                                  <p className="text-[11px] font-black text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/60 px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700">
+                                    ⚠️ تنبيه: خط ({immediateShopWalletObj?.label}) سيتجاوز حد الـ 200,000 ج.م سيولة! يمكنك الاستمرار وإتمام العملية مع التنبيه.
                                   </p>
                                 )}
                               </div>

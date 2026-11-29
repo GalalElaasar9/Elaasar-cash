@@ -4,12 +4,14 @@ import {
   cleanEgyptianPhone, 
   isValidEgyptianPhone, 
   getEgyptianPhoneError, 
-  getEgyptianCarrier 
+  getEgyptianCarrier,
+  calculateWalletStats,
+  formatCurrency
 } from '../utils/formatters';
 import { Edit2, X, RefreshCw, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export default function EditLimitModal() {
-  const { activeModal, setActiveModal, modalData, clients = [], updateWallet, updateShopWallet, showToast } = useCash();
+  const { activeModal, setActiveModal, modalData, clients = [], transactions = [], updateWallet, updateShopWallet, showToast } = useCash();
   const dialogRef = useRef(null);
 
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -228,24 +230,40 @@ export default function EditLimitModal() {
           )}
         </div>
 
-        {isShopWallet && (
-          <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              رصيد السيولة الحالي بالخط (ج.م)
-            </label>
-            <input
-              type="number"
-              min="0"
-              step="any"
-              value={balance}
-              onChange={(e) => setBalance(e.target.value)}
-              className="w-full px-3.5 py-2 text-lg font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-rose-600 dark:text-rose-400"
-            />
-            <p className="text-[11px] text-slate-400 mt-1">
-              أي تعديل هنا يُحدّث إجمالي فودافون كاش في رأس المال تلقائياً.
-            </p>
-          </div>
-        )}
+        {isShopWallet && (() => {
+          const cap = Number(totalLimit) || 200000;
+          const numBal = Math.max(0, Number(balance) || 0);
+          const oldBal = Math.max(0, Number(modalData?.wallet?.balance) || 0);
+          const diff = Math.max(0, numBal - oldBal);
+          const wStats = modalData?.wallet ? calculateWalletStats({ ...modalData.wallet, totalLimit: cap, isShopWallet: true }, transactions) : null;
+          const isOverCap = numBal > cap || (wStats && diff > 0 && diff > wStats.remainingIncomingLimit);
+          return (
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                رصيد السيولة الحالي بالخط (ج.م)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={balance}
+                onChange={(e) => setBalance(e.target.value)}
+                className="w-full px-3.5 py-2 text-lg font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-rose-600 dark:text-rose-400"
+              />
+              <p className="text-[11px] text-slate-400 mt-1">
+                أي تعديل هنا يُحدّث إجمالي فودافون كاش في رأس المال تلقائياً.
+              </p>
+              {isOverCap && (
+                <div className="mt-2 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 text-[11px] font-bold flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                  <span>
+                    ⚠️ تنبيه: السيولة المدخلة تتجاوز حد الـ {formatCurrency(cap)} على الخط. سيتم قبول التعديل وحفظه مع التنبيه.
+                  </span>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
           <button

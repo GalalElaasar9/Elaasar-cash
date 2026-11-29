@@ -277,13 +277,13 @@ export default function AddPurchaseModal() {
     purchaseType === 'cash_liquidity' &&
     targetLiquidityStats &&
     numPurchasedCash > 0 &&
-    numPurchasedCash > targetLiquidityStats.remainingIncomingLimit
+    (numPurchasedCash > targetLiquidityStats.remainingIncomingLimit || ((Number(targetLiquidityWalletObj?.balance) || 0) + numPurchasedCash) > (targetLiquidityStats.monthlyReceiveLimit || 200000))
   );
 
   const isPurchaseInsufficient = finalPaidAmount > 0 && finalPaidAmount > purchaseSourceAvailable;
   const isPurchaseDailyExceeded = Boolean(isPayingViaWallet && chosenWalletStats && finalPaidAmount > 0 && finalPaidAmount > chosenWalletStats.remainingDailyTransfer);
   const isPurchaseLimitExceeded = Boolean(isPayingViaWallet && chosenWalletStats && finalPaidAmount > 0 && (finalPaidAmount > chosenWalletStats.remainingLimit || isPurchaseDailyExceeded));
-  const isPurchaseBlocked = isPurchaseInsufficient || isPurchaseLimitExceeded || isTargetLiquidityOverCap;
+  const isPurchaseBlocked = isPurchaseInsufficient || isPurchaseLimitExceeded;
 
   // Handle adding an item to the invoice
   const handleAddItem = () => {
@@ -745,6 +745,14 @@ export default function AddPurchaseModal() {
                 <p className="text-[11px] text-slate-500 mt-1">
                   💡 سيتم تسجيل حركة توريد لهذا الخط وتحديث رصيد فودافون كاش في الخزينة فورياً.
                 </p>
+                {isTargetLiquidityOverCap && (
+                  <div className="mt-2 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[11px] font-bold flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>
+                      ⚠️ تنبيه: هذا الخط ({targetLiquidityWalletObj?.label}) سيتجاوز حد الـ 200,000 ج.م سيولة! يمكنك الاستمرار وإتمام العملية مع التنبيه.
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Purchased Cash Amount & Actual Paid Cost */}
@@ -1418,18 +1426,12 @@ export default function AddPurchaseModal() {
               <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
               <div className="space-y-0.5">
                 <div className="font-black">
-                  {isTargetLiquidityOverCap
-                    ? `⚠️ خط (${targetLiquidityWalletObj?.label}) لا يقبل سيولة أكثر من 200,000 ج.م في الشهر!`
-                    : isPurchaseInsufficient
+                  {isPurchaseInsufficient
                     ? `⚠️ الرصيد المتاح في ${purchaseSourceLabel} غير كافٍ لسداد هذه الفاتورة!`
                     : `⚠️ ليميت خط ${chosenWalletObj?.label} المتبقي غير كافٍ!`}
                 </div>
                 <p className="font-semibold">
-                  {isTargetLiquidityOverCap ? (
-                    <>
-                      مبلغ التغذية المطلوب (<span className="font-mono font-black">{formatCurrency(numPurchasedCash)}</span>) أكبر من المتبقي المسموح استقباله على الخط هذا الشهر (<span className="font-mono font-black">{formatCurrency(targetLiquidityStats?.remainingIncomingLimit || 0)}</span> من أصل {formatCurrency(targetLiquidityStats?.monthlyReceiveLimit || 200000)}).
-                    </>
-                  ) : isPurchaseInsufficient ? (
+                  {isPurchaseInsufficient ? (
                     <>
                       المبلغ المدفوع (<span className="font-mono font-black">{formatCurrency(finalPaidAmount)}</span>) أكبر من المتاح (<span className="font-mono font-black">{formatCurrency(purchaseSourceAvailable)}</span>). يمكنك اختيار حساب آخر أو تسجيل الفاتورة كـ <strong>سداد جزئي / آجل</strong>.
                     </>

@@ -246,6 +246,14 @@ export default function AddWalletModal() {
             <p className="text-[11px] text-slate-400 mt-1">
               يُضاف تلقائياً إلى إجمالي فودافون كاش في خزينة رأس المال.
             </p>
+            {(Number(initialBalance) || 0) > (Number(totalLimit) || 200000) && (
+              <div className="mt-2 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 text-[11px] font-bold flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                <span>
+                  ⚠️ تنبيه: السيولة المدخلة ({Number(initialBalance).toLocaleString('en-US')} ج.م) أكبر من الحد الشهري للخط ({(Number(totalLimit) || 200000).toLocaleString('en-US')} ج.م). سيتم قبول المبلغ وإضافة الخط مع التنبيه.
+                </span>
+              </div>
+            )}
           </div>
         )}
 

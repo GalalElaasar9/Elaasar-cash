@@ -431,6 +431,22 @@ export default function AdjustCapitalModal() {
                   className="w-full px-3 py-2.5 text-sm sm:text-base bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-black text-amber-600 focus:outline-none"
                   required
                 />
+                {toChannel === 'vodafoneCash' && toSubAccountId && (Number(transferAmount) || 0) > 0 && (() => {
+                  const destW = shopWallets.find(w => w.id === toSubAccountId);
+                  if (!destW) return null;
+                  const destStats = calculateWalletStats({ ...destW, isShopWallet: true }, transactions);
+                  const amtNum = Number(transferAmount) || 0;
+                  const newDestBal = (Number(destW.balance) || 0) + amtNum;
+                  if (amtNum > destStats.remainingIncomingLimit || newDestBal > (destStats.monthlyReceiveLimit || 200000)) {
+                    return (
+                      <div className="mt-2 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[11px] font-bold flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <span>⚠️ تنبيه: خط ({destW.label}) سيتجاوز حد الـ 200,000 ج.م سيولة (الرصيد سيصبح {formatCurrency(newDestBal)}). يمكن المتابعة مع التنبيه.</span>
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
 
               {/* Notes */}
@@ -573,6 +589,21 @@ export default function AdjustCapitalModal() {
                 </div>
               </div>
 
+              {selectedChannel === 'vodafoneCash' && adjustSubAccountId && (() => {
+                const targetW = shopWallets.find(w => w.id === adjustSubAccountId);
+                if (!targetW) return null;
+                const cap = Number(targetW.totalLimit) || 200000;
+                if (newBalNum > cap) {
+                  return (
+                    <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[11px] font-bold flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <span>⚠️ تنبيه: رصيد السيولة الجديد لخط ({targetW.label}) يتجاوز {formatCurrency(cap)}. يمكن حفظ التسوية مع التنبيه.</span>
+                    </div>
+                  );
+                }
+                return null;
+              })()}
+
               {/* Reason */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
@@ -704,6 +735,22 @@ export default function AdjustCapitalModal() {
                   }`}
                   required
                 />
+                {dwType === 'deposit' && dwChannel === 'vodafoneCash' && dwSubAccountId && (Number(dwAmount) || 0) > 0 && (() => {
+                  const destW = shopWallets.find(w => w.id === dwSubAccountId);
+                  if (!destW) return null;
+                  const destStats = calculateWalletStats({ ...destW, isShopWallet: true }, transactions);
+                  const amtNum = Number(dwAmount) || 0;
+                  const newDestBal = (Number(destW.balance) || 0) + amtNum;
+                  if (amtNum > destStats.remainingIncomingLimit || newDestBal > (destStats.monthlyReceiveLimit || 200000)) {
+                    return (
+                      <div className="mt-2 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[11px] font-bold flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <span>⚠️ تنبيه: إيداع هذا المبلغ سيجعل خط ({destW.label}) يتجاوز 200,000 ج.م سيولة (الرصيد سيصبح {formatCurrency(newDestBal)}). سيتم الإيداع مع التنبيه.</span>
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
 
               {/* Notes */}
