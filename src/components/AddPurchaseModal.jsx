@@ -116,6 +116,10 @@ export default function AddPurchaseModal() {
   const [purchasedCashAmount, setPurchasedCashAmount] = useState('');
   const [cashCostAmount, setCashCostAmount] = useState('');
   const [isCustomCost, setIsCustomCost] = useState(false);
+  // Commission for cash_liquidity (شراء رصيد فودافون كاش)
+  const [cashCommissionMode, setCashCommissionMode] = useState('none'); // 'none'|'add'|'deduct'
+  const [cashCommissionValue, setCashCommissionValue] = useState('');
+  const [cashCommissionType, setCashCommissionType] = useState('amount'); // 'amount'|'percent'
 
   // General Expense Specific State
   const [expenseCategory, setExpenseCategory] = useState('other');
@@ -192,6 +196,9 @@ export default function AddPurchaseModal() {
       setSelectedInstapayAccountId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
       setSelectedInstantAccountId('');
       setCustomPaidAmount('');
+      setCashCommissionMode('none');
+      setCashCommissionValue('');
+      setCashCommissionType('amount');
     } else {
       if (dialog.open) dialog.close();
     }
@@ -220,10 +227,22 @@ export default function AddPurchaseModal() {
     return sum + (q * c);
   }, 0);
 
+  // Commission calculation for cash_liquidity purchases
+  const rawCashCost = purchaseType === 'cash_liquidity' ? (Number(cashCostAmount) || Number(purchasedCashAmount) || 0) : 0;
+  const cashCommissionNum = purchaseType === 'cash_liquidity' ? (Number(cashCommissionValue) || 0) : 0;
+  const cashCommissionAmt = purchaseType === 'cash_liquidity' && cashCommissionMode !== 'none' && cashCommissionNum > 0
+    ? (cashCommissionType === 'percent' ? (rawCashCost * cashCommissionNum / 100) : cashCommissionNum)
+    : 0;
+  const effectiveCashCostAmount = purchaseType === 'cash_liquidity'
+    ? (cashCommissionMode === 'add' ? rawCashCost + cashCommissionAmt
+      : cashCommissionMode === 'deduct' ? Math.max(0, rawCashCost - cashCommissionAmt)
+      : rawCashCost)
+    : 0;
+
   const totalInvoiceAmount = purchaseType === 'inventory_goods' 
     ? calculatedGoodsTotal 
     : purchaseType === 'cash_liquidity'
-    ? (Number(cashCostAmount) || Number(purchasedCashAmount) || 0)
+    ? effectiveCashCostAmount
     : (Number(expenseAmount) || 0);
 
   // Calculate paid and remaining based on paymentMethod
@@ -525,6 +544,11 @@ export default function AddPurchaseModal() {
       paidFromWalletId: isPayingViaWallet ? selectedWalletId : null,
       paidFromInstapayAccountId: isPayingViaInstapay ? selectedInstapayAccountId : null,
       paidFromInstantAccountId: isPayingViaInstant ? selectedInstantAccountId : null,
+      cashCommissionMode: purchaseType === 'cash_liquidity' ? cashCommissionMode : 'none',
+      cashCommissionValue: purchaseType === 'cash_liquidity' ? cashCommissionNum : 0,
+      cashCommissionType: purchaseType === 'cash_liquidity' ? cashCommissionType : 'amount',
+      cashCommissionAmt: purchaseType === 'cash_liquidity' ? cashCommissionAmt : 0,
+      rawCashCost: purchaseType === 'cash_liquidity' ? rawCashCost : 0,
       updateInventory: purchaseType === 'inventory_goods' ? updateInventory : false,
       notes: notes.trim()
     };
@@ -879,6 +903,84 @@ export default function AddPurchaseModal() {
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* Commission Section for cash_liquidity */}
+              <div className="p-3 bg-amber-50/60 dark:bg-amber-950/20 rounded-xl border border-amber-200 dark:border-amber-900/50 space-y-2">
+                <label className="block text-xs font-bold text-amber-900 dark:text-amber-200">
+                  عمولة التوريد / الشحن (اختياري):
+                </label>
+                <div className="flex gap-1.5">
+                  {[
+                    { v: 'none', label: 'بدون عمولة' },
+                    { v: 'add', label: 'إضافة عمولة' },
+                    { v: 'deduct', label: 'خصم عمولة' }
+                  ].map(opt => (
+                    <button
+                      key={opt.v}
+                      type="button"
+                      onClick={() => setCashCommissionMode(opt.v)}
+                      className={`flex-1 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
+                        cashCommissionMode === opt.v
+                          ? 'bg-amber-500 text-white border-amber-500'
+                          : 'bg-white dark:bg-slate-900 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {cashCommissionMode !== 'none' && (
+                  <div className="flex gap-2 items-center">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={cashCommissionValue}
+                      onChange={(e) => setCashCommissionValue(e.target.value)}
+                      placeholder={cashCommissionType === 'percent' ? 'نسبة %' : 'مبلغ ج.م'}
+                      className="flex-1 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 rounded-xl focus:outline-none font-bold"
+                    />
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setCashCommissionType('amount')}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
+                          cashCommissionType === 'amount'
+                            ? 'bg-amber-500 text-white border-amber-500'
+                            : 'bg-white dark:bg-slate-900 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        ج.م
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCashCommissionType('percent')}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
+                          cashCommissionType === 'percent'
+                            ? 'bg-amber-500 text-white border-amber-500'
+                            : 'bg-white dark:bg-slate-900 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        %
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {cashCommissionMode !== 'none' && rawCashCost > 0 && cashCommissionNum > 0 && (
+                  <div className="p-2 rounded-xl bg-amber-100 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-[11px] font-bold text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2">
+                    <span>
+                      {formatCurrency(rawCashCost)}
+                      {cashCommissionMode === 'deduct' ? ' − ' : ' + '}
+                      {formatCurrency(cashCommissionAmt)} عمولة
+                    </span>
+                    <span className="font-black text-amber-700 dark:text-amber-300">
+                      = {formatCurrency(effectiveCashCostAmount)} التكلفة الفعلية
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           )}

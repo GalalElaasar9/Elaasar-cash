@@ -3233,7 +3233,9 @@ export function CashProvider({ children }) {
         instantBalanceAccountId: paidInstantObj?.id || null,
         instantBalanceAccountLabel: paidInstantObj ? (paidInstantObj.label || paidInstantObj.phoneNumber) : null,
         notes: isLiquidity 
-          ? 'سداد قيمة شراء رصيد كاش' 
+          ? (purchaseData.cashCommissionMode && purchaseData.cashCommissionMode !== 'none' && purchaseData.cashCommissionAmt > 0
+              ? `سداد قيمة شراء رصيد كاش — ${purchaseData.cashCommissionMode === 'add' ? 'إضافة' : 'خصم'} عمولة ${formatCurrency(purchaseData.cashCommissionAmt)} (التكلفة الأصلية: ${formatCurrency(purchaseData.rawCashCost || totalAmount)})`
+              : 'سداد قيمة شراء رصيد كاش')
           : (isGoods ? 'دفعة أولى عند استلام فاتورة الشراء' : 'سداد قيمة المصروف')
       });
     }
@@ -3262,6 +3264,9 @@ export function CashProvider({ children }) {
       paidFromInstapayAccountName: paidInstapayObj?.accountName || null,
       paidFromInstantAccountId: paidInstantObj?.id || null,
       paidFromInstantAccountLabel: paidInstantObj ? (paidInstantObj.label || paidInstantObj.phoneNumber) : null,
+      cashCommissionMode: isLiquidity ? (purchaseData.cashCommissionMode || 'none') : 'none',
+      cashCommissionAmt: isLiquidity ? (Number(purchaseData.cashCommissionAmt) || 0) : 0,
+      rawCashCost: isLiquidity ? (Number(purchaseData.rawCashCost) || 0) : 0,
       notes: (purchaseData.notes || '').trim(),
       updateInventory: !!purchaseData.updateInventory,
       payments: initialPayments,
