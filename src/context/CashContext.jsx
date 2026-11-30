@@ -4884,11 +4884,21 @@ export function CashProvider({ children }) {
     const dateOnly = getLocalDateString(dateObj);
     const timeStr = formatTimeArabic(dateObj);
 
+    const commMode = transferData.commissionMode || 'none';
+    const commAmt = Number(transferData.commissionAmt) || 0;
+    const rawAmt = transferData.rawAmount != null ? Number(transferData.rawAmount) : numAmount;
+    const commNote = commMode !== 'none' && commAmt > 0
+      ? ` — ${commMode === 'add' ? 'إضافة' : 'خصم'} عمولة ${formatCurrency(commAmt)}`
+      : '';
+
     const record = {
       id: `str-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
       supplierId,
       supplierName: supplier.name,
       amount: numAmount,
+      rawAmount: rawAmt,
+      commissionMode: commMode,
+      commissionAmt: commAmt,
       clientId: transferData.clientId || null,
       clientName: transferData.recipientName || transferData.clientName || '',
       walletId: transferData.walletId || null,
@@ -4898,7 +4908,7 @@ export function CashProvider({ children }) {
       paymentStatus: transferData.paymentStatus || 'deferred', // 'deferred' (آجل للمورد) | 'paid' (مدفوع للمورد)
       alsoRecordedOnClient: Boolean(transferData.alsoRecordOnClient && transferData.walletId),
       clientPaymentType: transferData.clientPaymentType || 'deferred',
-      notes: (transferData.notes || '').trim(),
+      notes: ((transferData.notes || '').trim() + commNote).trim(),
       date: dateObj.toISOString(),
       dateOnly,
       time: timeStr,
@@ -4928,7 +4938,7 @@ export function CashProvider({ children }) {
     }
 
     showToast(
-      `تم تسجيل شحن بمبلغ ${formatCurrency(numAmount)} باسم المورد "${supplier.name}" للعميل "${record.recipientName}"!`,
+      `تم تسجيل شحن بمبلغ ${formatCurrency(numAmount)}${commNote} باسم المورد "${supplier.name}" للعميل "${record.recipientName}"!`,
       'success'
     );
     return record;

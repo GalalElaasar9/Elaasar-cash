@@ -91,6 +91,9 @@ export default function SuppliersView() {
   const [alsoRecordOnClient, setAlsoRecordOnClient] = useState(true);
   const [clientPaymentType, setClientPaymentType] = useState('deferred'); // 'immediate' | 'deferred'
   const [chargeNotes, setChargeNotes] = useState('');
+  const [chargeCommissionMode, setChargeCommissionMode] = useState('none'); // 'none'|'add'|'deduct'
+  const [chargeCommissionValue, setChargeCommissionValue] = useState('');
+  const [chargeCommissionType, setChargeCommissionType] = useState('amount'); // 'amount'|'percent'
   const chargeDialogRef = useRef(null);
 
   // Pay Supplier Modal
@@ -373,6 +376,9 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
     setAlsoRecordOnClient(true);
     setClientPaymentType('deferred');
     setChargeNotes('');
+    setChargeCommissionMode('none');
+    setChargeCommissionValue('');
+    setChargeCommissionType('amount');
     setShowChargeModal(true);
   };
 
@@ -439,8 +445,22 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       }
     }
 
+    // Calculate commission
+    const chargeCommNum = Number(chargeCommissionValue) || 0;
+    const chargeCommAmt = chargeCommissionMode !== 'none' && chargeCommNum > 0
+      ? (chargeCommissionType === 'percent' ? (numAmt * chargeCommNum / 100) : chargeCommNum)
+      : 0;
+    const effectiveChargeAmt = chargeCommissionMode === 'deduct'
+      ? Math.max(0, numAmt - chargeCommAmt)
+      : chargeCommissionMode === 'add'
+      ? numAmt + chargeCommAmt
+      : numAmt;
+
     addSupplierTransfer(chargeSupplierId, {
-      amount: numAmt,
+      amount: effectiveChargeAmt,
+      rawAmount: numAmt,
+      commissionMode: chargeCommissionMode,
+      commissionAmt: chargeCommAmt,
       clientId,
       clientName: recipientName,
       walletId,
@@ -1220,6 +1240,58 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                   className="w-full px-3.5 py-2.5 text-sm font-mono font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
                 />
               </div>
+            </div>
+
+            {/* Commission Section */}
+            <div className="p-3 bg-rose-50/60 dark:bg-rose-950/20 rounded-xl border border-rose-200 dark:border-rose-900/50 space-y-2">
+              <label className="block text-xs font-bold text-rose-900 dark:text-rose-200">
+                عمولة الشحن (اختياري):
+              </label>
+              <div className="flex gap-1.5">
+                {[{ v: 'none', label: 'بدون عمولة' }, { v: 'add', label: 'إضافة عمولة' }, { v: 'deduct', label: 'خصم عمولة' }].map(opt => (
+                  <button key={opt.v} type="button" onClick={() => setChargeCommissionMode(opt.v)}
+                    className={`flex-1 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
+                      chargeCommissionMode === opt.v
+                        ? 'bg-rose-500 text-white border-rose-500'
+                        : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                    }`}>
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {chargeCommissionMode !== 'none' && (
+                <div className="flex gap-2 items-center">
+                  <input type="number" min="0" step="any" value={chargeCommissionValue}
+                    onChange={(e) => setChargeCommissionValue(e.target.value)}
+                    placeholder={chargeCommissionType === 'percent' ? 'نسبة %' : 'مبلغ ج.م'}
+                    className="flex-1 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 rounded-xl focus:outline-none font-bold"
+                  />
+                  <div className="flex gap-1">
+                    {[{ t: 'amount', l: 'ج.م' }, { t: 'percent', l: '%' }].map(({ t, l }) => (
+                      <button key={t} type="button" onClick={() => setChargeCommissionType(t)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
+                          chargeCommissionType === t
+                            ? 'bg-rose-500 text-white border-rose-500'
+                            : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                        }`}>
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {chargeCommissionMode !== 'none' && Number(chargeAmount) > 0 && Number(chargeCommissionValue) > 0 && (() => {
+                const raw = Number(chargeAmount) || 0;
+                const commNum = Number(chargeCommissionValue) || 0;
+                const commAmt = chargeCommissionType === 'percent' ? (raw * commNum / 100) : commNum;
+                const eff = chargeCommissionMode === 'deduct' ? Math.max(0, raw - commAmt) : raw + commAmt;
+                return (
+                  <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-[11px] font-bold text-rose-900 dark:text-rose-200 flex items-center justify-between">
+                    <span>{formatCurrency(raw)} {chargeCommissionMode === 'deduct' ? '−' : '+'} {formatCurrency(commAmt)} عمولة</span>
+                    <span className="font-black">= {formatCurrency(eff)} المسجّل للمورد</span>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Supplier Payment Status */}
