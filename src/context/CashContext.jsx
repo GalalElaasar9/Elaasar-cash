@@ -2867,7 +2867,8 @@ export function CashProvider({ children }) {
     const {
       paymentMethod = 'cash',
       shopWalletId = null,
-      instapayAccountId = null
+      instapayAccountId = null,
+      instantBalanceAccountId = null
     } = paymentOptions || {};
 
     const prod = inventory.find(p => p.id === productId);
@@ -2904,17 +2905,24 @@ export function CashProvider({ children }) {
     const unitCost = Number(prod.costPrice) || 0;
     const totalProfit = totalSaleAmount - (unitCost * qtyToDeduct);
 
+    const INSTANT_METHODS = ['fawry', 'obay', 'masary'];
+    const isInstant = INSTANT_METHODS.includes(paymentMethod);
+
     const channelMap = {
       cash: 'drawerCash',
       vodafone_cash: 'vodafoneCash',
       instapay: 'instapay',
-      bank: 'bankAccounts'
+      bank: 'bankAccounts',
+      fawry: 'instantBalance',
+      obay: 'instantBalance',
+      masary: 'instantBalance'
     };
     const channelLabels = {
       drawerCash: 'كاش الدرج',
       vodafoneCash: 'فودافون كاش',
       instapay: 'إنستاباي',
-      bankAccounts: 'الحساب البنكي'
+      bankAccounts: 'الحساب البنكي',
+      instantBalance: 'رصيد فوري'
     };
     const paidChannel = channelMap[paymentMethod] || 'drawerCash';
     const selectedWallet = paidChannel === 'vodafoneCash' && shopWalletId
@@ -2922,6 +2930,9 @@ export function CashProvider({ children }) {
       : null;
     const selectedInsta = paidChannel === 'instapay' && instapayAccountId
       ? instapayAccounts.find(a => a.id === instapayAccountId)
+      : null;
+    const selectedInstant = isInstant && instantBalanceAccountId
+      ? instantBalanceAccounts.find(a => a.id === instantBalanceAccountId)
       : null;
 
     if (paidChannel === 'vodafoneCash' && shopWallets.length > 0 && shopWalletId && !selectedWallet) {
@@ -2970,31 +2981,59 @@ export function CashProvider({ children }) {
         setInstapayAccounts(prev => prev.map(a =>
           a.id === selectedInsta.id ? { ...a, balance: (Number(a.balance) || 0) + totalSaleAmount } : a
         ));
+      } else if (selectedInstant) {
+        setInstantBalanceAccounts(prev => prev.map(a =>
+          a.id === selectedInstant.id ? { ...a, balance: (Number(a.balance) || 0) + totalSaleAmount } : a
+        ));
       }
 
+      const instantLabel = paymentMethod === 'fawry' ? 'فوري' : paymentMethod === 'obay' ? 'أوباي' : paymentMethod === 'masary' ? 'مصاري' : '';
       const channelDesc = selectedInsta
         ? `${channelLabels[paidChannel]} (${selectedInsta.accountName})`
         : selectedWallet
         ? `${channelLabels[paidChannel]} (${selectedWallet.label})`
-        : channelLabels[paidChannel];
+        : selectedInstant
+        ? `${instantLabel} (${selectedInstant.label || selectedInstant.phoneNumber})`
+        : (channelLabels[paidChannel] || paidChannel);
 
-      setTreasury(prev => ({
-        ...prev,
-        [paidChannel]: (Number(prev[paidChannel]) || 0) + totalSaleAmount,
-        lastUpdated: new Date().toISOString(),
-        history: [
-          {
-            id: `mov-${Date.now()}-sale`,
-            date: new Date().toISOString(),
-            type: 'product_sale',
-            channel: paidChannel,
-            amount: totalSaleAmount,
-            isIncrease: true,
-            notes: `مبيعات: (${qtyToDeduct}) ${prod.name} [${colorName}] -> ${channelDesc}`
-          },
-          ...(prev.history || [])
-        ]
-      }));
+      setTreasury(prev => {
+        // For instant balance, don't update treasury sub-channel
+        if (paidChannel === 'instantBalance') {
+          return {
+            ...prev,
+            lastUpdated: new Date().toISOString(),
+            history: [
+              {
+                id: `mov-${Date.now()}-sale`,
+                date: new Date().toISOString(),
+                type: 'product_sale',
+                channel: paidChannel,
+                amount: totalSaleAmount,
+                isIncrease: true,
+                notes: `مبيعات: (${qtyToDeduct}) ${prod.name} [${colorName}] -> ${channelDesc}`
+              },
+              ...(prev.history || [])
+            ]
+          };
+        }
+        return {
+          ...prev,
+          [paidChannel]: (Number(prev[paidChannel]) || 0) + totalSaleAmount,
+          lastUpdated: new Date().toISOString(),
+          history: [
+            {
+              id: `mov-${Date.now()}-sale`,
+              date: new Date().toISOString(),
+              type: 'product_sale',
+              channel: paidChannel,
+              amount: totalSaleAmount,
+              isIncrease: true,
+              notes: `مبيعات: (${qtyToDeduct}) ${prod.name} [${colorName}] -> ${channelDesc}`
+            },
+            ...(prev.history || [])
+          ]
+        };
+      });
     }
 
     triggerConfetti();
@@ -3022,6 +3061,7 @@ export function CashProvider({ children }) {
       paidChannel,
       shopWalletId: selectedWallet?.id || null,
       instapayAccountId: selectedInsta?.id || null,
+      instantBalanceAccountId: selectedInstant?.id || null,
       customerName: custName,
       transactionCode: `DEV-${Math.floor(100000 + Math.random() * 900000)}`,
       notes: notes.trim()
@@ -3122,7 +3162,10 @@ export function CashProvider({ children }) {
       cash: 'drawerCash',
       wallet: 'vodafoneCash',
       instapay: 'instapay',
-      bank: 'bankAccounts'
+      bank: 'bankAccounts',
+      fawry: 'instantBalance',
+      obay: 'instantBalance',
+      masary: 'instantBalance'
     };
     const paidChannel = purchaseData.paidChannel || channelMap[purchaseData.paymentMethod] || 'drawerCash';
     const purchasedCashAmount = isLiquidity 
@@ -3135,6 +3178,17 @@ export function CashProvider({ children }) {
     const paidInstapayObj = purchaseData.paidFromInstapayAccountId
       ? instapayAccounts.find(a => a.id === purchaseData.paidFromInstapayAccountId)
       : null;
+    const paidInstantObj = purchaseData.paidFromInstantAccountId
+      ? instantBalanceAccounts.find(a => a.id === purchaseData.paidFromInstantAccountId)
+      : null;
+
+    if (paidAmount > 0 && paidChannel === 'instantBalance' && paidInstantObj) {
+      const instBal = Math.max(0, Number(paidInstantObj.balance) || 0);
+      if (paidAmount > instBal) {
+        showToast(`رصيد حساب ${paidInstantObj.label || paidInstantObj.phoneNumber} (${formatCurrency(instBal)}) لا يكفي لسداد (${formatCurrency(paidAmount)})!`, 'error');
+        return null;
+      }
+    }
 
     if (paidAmount > 0 && paidChannel === 'vodafoneCash' && paidWalletObj) {
       const wBal = Math.max(0, Number(paidWalletObj.balance) || 0);
@@ -3176,6 +3230,8 @@ export function CashProvider({ children }) {
         walletLabel: paidWalletObj ? `${paidWalletObj.label} (${paidWalletObj.phoneNumber})` : null,
         instapayAccountId: paidInstapayObj?.id || null,
         instapayAccountName: paidInstapayObj?.accountName || null,
+        instantBalanceAccountId: paidInstantObj?.id || null,
+        instantBalanceAccountLabel: paidInstantObj ? (paidInstantObj.label || paidInstantObj.phoneNumber) : null,
         notes: isLiquidity 
           ? 'سداد قيمة شراء رصيد كاش' 
           : (isGoods ? 'دفعة أولى عند استلام فاتورة الشراء' : 'سداد قيمة المصروف')
@@ -3204,6 +3260,8 @@ export function CashProvider({ children }) {
       paidFromWalletLabel: paidWalletObj ? `${paidWalletObj.label} (${paidWalletObj.phoneNumber})` : null,
       paidFromInstapayAccountId: paidInstapayObj?.id || null,
       paidFromInstapayAccountName: paidInstapayObj?.accountName || null,
+      paidFromInstantAccountId: paidInstantObj?.id || null,
+      paidFromInstantAccountLabel: paidInstantObj ? (paidInstantObj.label || paidInstantObj.phoneNumber) : null,
       notes: (purchaseData.notes || '').trim(),
       updateInventory: !!purchaseData.updateInventory,
       payments: initialPayments,
@@ -3298,6 +3356,15 @@ export function CashProvider({ children }) {
       ));
     }
 
+    // 2C. If paid via instant balance account (فوري/أوباي/مصاري), deduct from that account
+    if (paidAmount > 0 && paidChannel === 'instantBalance' && paidInstantObj) {
+      setInstantBalanceAccounts(prev => prev.map(acc =>
+        acc.id === paidInstantObj.id
+          ? { ...acc, balance: Math.max(0, (Number(acc.balance) || 0) - paidAmount) }
+          : acc
+      ));
+    }
+
     // 3. If cash_liquidity, recharge target shop wallet so limit & balance increase
     if (isLiquidity && purchasedCashAmount > 0 && purchaseData.targetWalletId) {
       setShopWallets(prev => prev.map(w => 
@@ -3326,13 +3393,16 @@ export function CashProvider({ children }) {
         bankAccounts: 'الحسابات البنكية'
       };
 
-      const sourceDetail = paidInstapayObj
+      const instantMethodLabel = purchaseData.paymentMethod === 'fawry' ? 'فوري' : purchaseData.paymentMethod === 'obay' ? 'أوباي' : purchaseData.paymentMethod === 'masary' ? 'مصاري' : '';
+      const sourceDetail = paidInstantObj
+        ? `${instantMethodLabel} (${paidInstantObj.label || paidInstantObj.phoneNumber})`
+        : paidInstapayObj
         ? `حساب إنستاباي (${paidInstapayObj.accountName})`
         : paidWalletObj
         ? `خط فودافون كاش (${paidWalletObj.label})`
         : (channelNames[paidChannel] || paidChannel);
 
-      if (paidAmount > 0 && paidChannel && nextTreasury[paidChannel] !== undefined) {
+      if (paidAmount > 0 && paidChannel && paidChannel !== 'instantBalance' && nextTreasury[paidChannel] !== undefined) {
         const curBal = Number(nextTreasury[paidChannel]) || 0;
         nextTreasury[paidChannel] = Math.max(0, curBal - paidAmount);
 
@@ -3344,6 +3414,17 @@ export function CashProvider({ children }) {
           amount: paidAmount,
           isIncrease: false,
           notes: `خصم سداد فاتورة ${isLiquidity ? 'شراء رصيد كاش' : (isGoods ? 'مشتريات بضاعة' : 'مصروف')}: ${invoiceNumber} من ${sourceDetail} (${newPurchase.supplierName})`
+        });
+      } else if (paidAmount > 0 && paidChannel === 'instantBalance') {
+        // Log history only — balance tracked per instant account
+        newHistory.unshift({
+          id: `mov-${Date.now()}-deduct`,
+          date: purchaseData.date || new Date().toISOString(),
+          type: 'purchase_deduction',
+          channel: paidChannel,
+          amount: paidAmount,
+          isIncrease: false,
+          notes: `خصم سداد فاتورة ${isGoods ? 'مشتريات بضاعة' : 'مصروف'}: ${invoiceNumber} من ${sourceDetail} (${newPurchase.supplierName})`
         });
       }
 
@@ -3507,6 +3588,7 @@ export function CashProvider({ children }) {
     paidChannel = null,
     walletId = null,
     instapayAccountId = null,
+    instantBalanceAccountId = null,
     notes = ''
   }) => {
     const payAmt = Number(amount) || 0;
@@ -3519,12 +3601,16 @@ export function CashProvider({ children }) {
       cash: 'drawerCash',
       wallet: 'vodafoneCash',
       instapay: 'instapay',
-      bank: 'bankAccounts'
+      bank: 'bankAccounts',
+      fawry: 'instantBalance',
+      obay: 'instantBalance',
+      masary: 'instantBalance'
     };
     const targetChannel = paidChannel || channelMap[paymentMethod] || 'drawerCash';
 
     const selectedWalletObj = walletId ? shopWallets.find(w => w.id === walletId) : null;
     const selectedInstapayObj = instapayAccountId ? instapayAccounts.find(a => a.id === instapayAccountId) : null;
+    const selectedInstantObj = instantBalanceAccountId ? instantBalanceAccounts.find(a => a.id === instantBalanceAccountId) : null;
 
     if (targetChannel === 'vodafoneCash' && selectedWalletObj) {
       const wBal = Math.max(0, Number(selectedWalletObj.balance) || 0);
@@ -3539,6 +3625,14 @@ export function CashProvider({ children }) {
       }
       if (payAmt > wStats.remainingLimit) {
         showToast(`المبلغ يتجاوز الليميت الشهري المتاح لخط (${selectedWalletObj.label}) (المتبقي: ${formatCurrency(wStats.remainingLimit)})!`, 'error');
+        return false;
+      }
+    }
+
+    if (targetChannel === 'instantBalance' && selectedInstantObj) {
+      const instBal = Math.max(0, Number(selectedInstantObj.balance) || 0);
+      if (payAmt > instBal) {
+        showToast(`رصيد حساب ${selectedInstantObj.label || selectedInstantObj.phoneNumber} (${formatCurrency(instBal)}) لا يكفي لسداد (${formatCurrency(payAmt)})!`, 'error');
         return false;
       }
     }
@@ -3562,6 +3656,8 @@ export function CashProvider({ children }) {
         walletLabel: selectedWalletObj ? `${selectedWalletObj.label} (${selectedWalletObj.phoneNumber})` : null,
         instapayAccountId: selectedInstapayObj?.id || null,
         instapayAccountName: selectedInstapayObj?.accountName || null,
+        instantBalanceAccountId: selectedInstantObj?.id || null,
+        instantBalanceAccountLabel: selectedInstantObj ? (selectedInstantObj.label || selectedInstantObj.phoneNumber) : null,
         notes: notes || 'سداد دفعة من الحساب الآجل للمورد'
       };
 
@@ -3601,7 +3697,36 @@ export function CashProvider({ children }) {
       ));
     }
 
+    if (targetChannel === 'instantBalance' && selectedInstantObj) {
+      setInstantBalanceAccounts(prev => prev.map(acc =>
+        acc.id === selectedInstantObj.id
+          ? { ...acc, balance: Math.max(0, (Number(acc.balance) || 0) - payAmt) }
+          : acc
+      ));
+    }
+
     setTreasury(prev => {
+      if (targetChannel === 'instantBalance') {
+        // Don't deduct from treasury for instant balance — balance is tracked per-account
+        const sourceDetail = selectedInstantObj
+          ? `${paymentMethod === 'fawry' ? 'فوري' : paymentMethod === 'obay' ? 'أوباي' : 'مصاري'} (${selectedInstantObj.label || selectedInstantObj.phoneNumber})`
+          : paymentMethod;
+        const newHistoryRecord = {
+          id: `mov-${Date.now()}`,
+          date: new Date().toISOString(),
+          type: 'supplier_payment',
+          channel: targetChannel,
+          amount: payAmt,
+          isIncrease: false,
+          notes: `سداد دفعة آجل للمورد: ${foundPurchase.supplierName} (فاتورة ${foundPurchase.invoiceNumber}) من ${sourceDetail}`
+        };
+        return {
+          ...prev,
+          lastUpdated: new Date().toISOString(),
+          history: [newHistoryRecord, ...(prev.history || [])]
+        };
+      }
+
       const curBal = Number(prev[targetChannel]) || 0;
       const channelNames = {
         drawerCash: 'كاش الدرج والخزينة',

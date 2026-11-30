@@ -12,12 +12,15 @@ import {
   Wallet, 
   CheckCircle2, 
   Building2, 
-  Clock, 
   FileText,
   Smartphone,
   Landmark,
-  AlertTriangle
+  AlertTriangle,
+  Percent,
+  Minus,
+  Plus
 } from 'lucide-react';
+import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 
 export default function SupplierPaymentModal() {
   const { 
@@ -26,6 +29,7 @@ export default function SupplierPaymentModal() {
     modalData, 
     shopWallets = [], 
     instapayAccounts = [],
+    instantBalanceAccounts = [],
     treasury = {},
     transactions, 
     recordSupplierPayment, 
@@ -36,10 +40,15 @@ export default function SupplierPaymentModal() {
   const purchase = modalData?.purchase;
 
   const [amount, setAmount] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('cash'); // 'cash' | 'instapay' | 'bank' | 'wallet'
+  const [paymentMethod, setPaymentMethod] = useState('cash');
   const [selectedWalletId, setSelectedWalletId] = useState('');
   const [selectedInstapayAccountId, setSelectedInstapayAccountId] = useState('');
+  const [selectedInstantAccountId, setSelectedInstantAccountId] = useState('');
   const [notes, setNotes] = useState('');
+  // Commission states (for wallet/vodafone cash)
+  const [commissionMode, setCommissionMode] = useState('none'); // 'none'|'add'|'deduct'
+  const [commissionValue, setCommissionValue] = useState('');
+  const [commissionType, setCommissionType] = useState('amount'); // 'amount'|'percent'
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -53,7 +62,11 @@ export default function SupplierPaymentModal() {
         setPaymentMethod('cash');
         setSelectedWalletId(shopWallets?.[0]?.id || '');
         setSelectedInstapayAccountId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
+        setSelectedInstantAccountId('');
         setNotes('');
+        setCommissionMode('none');
+        setCommissionValue('');
+        setCommissionType('amount');
       }
     } else {
       if (dialog.open) dialog.close();
@@ -67,9 +80,20 @@ export default function SupplierPaymentModal() {
   if (activeModal !== 'supplierPayment' || !purchase) return null;
 
   const payAmt = Number(amount) || 0;
+  const isInstant = isInstantMethodKey(paymentMethod);
   const selectedWalletObj = paymentMethod === 'wallet' ? shopWallets.find(w => w.id === selectedWalletId) : null;
   const selectedInstapayObj = paymentMethod === 'instapay' ? instapayAccounts.find(a => a.id === selectedInstapayAccountId) : null;
+  const selectedInstantObj = isInstant ? instantBalanceAccounts.find(a => a.id === selectedInstantAccountId) : null;
   const selectedWalletStats = selectedWalletObj ? calculateWalletStats({ ...selectedWalletObj, isShopWallet: true }, transactions) : null;
+
+  // Commission calculation (wallet only)
+  const commissionNum = paymentMethod === 'wallet' ? (Number(commissionValue) || 0) : 0;
+  const commissionAmt = paymentMethod === 'wallet' && commissionMode !== 'none'
+    ? (commissionType === 'percent' ? (payAmt * commissionNum / 100) : commissionNum)
+    : 0;
+  const effectivePayAmt = paymentMethod === 'wallet'
+    ? (commissionMode === 'deduct' ? Math.max(0, payAmt - commissionAmt) : commissionMode === 'add' ? payAmt + commissionAmt : payAmt)
+    : payAmt;
 
   const sourceAvailableBalance =
     paymentMethod === 'cash'
@@ -80,6 +104,8 @@ export default function SupplierPaymentModal() {
       ? (selectedWalletObj ? (Number(selectedWalletObj.balance) || 0) : (Number(treasury?.vodafoneCash) || 0))
       : paymentMethod === 'instapay'
       ? (selectedInstapayObj ? (Number(selectedInstapayObj.balance) || 0) : (Number(treasury?.instapay) || 0))
+      : isInstant && selectedInstantObj
+      ? (Number(selectedInstantObj.balance) || 0)
       : 0;
 
   const sourceLabel =
@@ -89,26 +115,33 @@ export default function SupplierPaymentModal() {
       ? 'الحساب البنكي'
       : paymentMethod === 'wallet'
       ? (selectedWalletObj ? `خط فودافون كاش (${selectedWalletObj.label})` : 'فودافون كاش')
-      : (selectedInstapayObj ? `حساب إنستاباي (${selectedInstapayObj.accountName})` : 'إنستاباي');
+      : paymentMethod === 'instapay'
+      ? (selectedInstapayObj ? `حساب إنستاباي (${selectedInstapayObj.accountName})` : 'إنستاباي')
+      : isInstant
+      ? (paymentMethod === 'fawry' ? 'فوري' : paymentMethod === 'obay' ? 'أوباي' : 'مصاري')
+      : paymentMethod;
 
-  const isInsufficientFunds = payAmt > 0 && payAmt > sourceAvailableBalance;
+  // Use effectivePayAmt for balance check on wallet (after commission)
+  const amtToCheck = paymentMethod === 'wallet' ? effectivePayAmt : payAmt;
+  const isInsufficientFunds = amtToCheck > 0 && amtToCheck > sourceAvailableBalance;
   const isWalletDailyExceeded = Boolean(
     paymentMethod === 'wallet' &&
     selectedWalletStats &&
-    payAmt > 0 &&
-    payAmt > selectedWalletStats.remainingDailyTransfer
+    effectivePayAmt > 0 &&
+    effectivePayAmt > selectedWalletStats.remainingDailyTransfer
   );
   const isWalletLimitExceeded = Boolean(
     paymentMethod === 'wallet' &&
     selectedWalletStats &&
-    payAmt > 0 &&
-    (payAmt > selectedWalletStats.remainingLimit || isWalletDailyExceeded)
+    effectivePayAmt > 0 &&
+    (effectivePayAmt > selectedWalletStats.remainingLimit || isWalletDailyExceeded)
   );
   const isMissingSubAccount =
     (paymentMethod === 'wallet' && shopWallets.length > 0 && !selectedWalletId) ||
     (paymentMethod === 'instapay' && instapayAccounts.length > 0 && !selectedInstapayAccountId);
+  const isMissingInstantAccount = isInstant && getMasterAccountsForProvider(instantBalanceAccounts, paymentMethod).length > 0 && !selectedInstantAccountId;
   const isOverRemainingDebt = payAmt > (Number(purchase.remainingAmount) || 0);
-  const isSubmitDisabled = payAmt <= 0 || isOverRemainingDebt || isInsufficientFunds || isWalletLimitExceeded || isMissingSubAccount;
+  const isSubmitDisabled = payAmt <= 0 || isOverRemainingDebt || isInsufficientFunds || isWalletLimitExceeded || isMissingSubAccount || isMissingInstantAccount;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -123,28 +156,8 @@ export default function SupplierPaymentModal() {
       return;
     }
 
-    if (isInsufficientFunds) {
-      showToast(`الرصيد المتاح في ${sourceLabel} (${formatCurrency(sourceAvailableBalance)}) أقل من المبلغ المطلوب (${formatCurrency(payAmt)})!`, 'error');
-      return;
-    }
-
-    if (isWalletDailyExceeded) {
-      showToast(`الحد اليومي لخط ${selectedWalletObj.label} المتبقي (${formatCurrency(selectedWalletStats.remainingDailyTransfer)} من 60 ألف) لا يكفي لسداد ${formatCurrency(payAmt)}!`, 'error');
-      return;
-    }
-
-    if (isWalletLimitExceeded) {
-      showToast(`ليميت محفظة ${selectedWalletObj.label} المتبقي (${formatCurrency(selectedWalletStats.remainingLimit)}) لا يكفي لسداد ${formatCurrency(payAmt)}!`, 'error');
-      return;
-    }
-
-    if (paymentMethod === 'wallet' && !selectedWalletId && shopWallets.length > 0) {
-      showToast('يرجى اختيار خط ومحفظة المحل للتحويل منها', 'error');
-      return;
-    }
-
-    if (paymentMethod === 'instapay' && instapayAccounts.length > 0 && !selectedInstapayAccountId) {
-      showToast('يرجى اختيار حساب إنستاباي للتحويل منه', 'error');
+    if (isMissingInstantAccount) {
+      showToast('يرجى اختيار حساب ماستر لإتمام السداد', 'error');
       return;
     }
 
@@ -152,15 +165,19 @@ export default function SupplierPaymentModal() {
       cash: 'drawerCash',
       wallet: 'vodafoneCash',
       instapay: 'instapay',
-      bank: 'bankAccounts'
+      bank: 'bankAccounts',
+      fawry: 'instantBalance',
+      obay: 'instantBalance',
+      masary: 'instantBalance'
     };
 
     const success = recordSupplierPayment(purchase.id, {
-      amount: payAmt,
+      amount: paymentMethod === 'wallet' ? effectivePayAmt : payAmt,
       paymentMethod,
       paidChannel: channelMap[paymentMethod] || 'drawerCash',
       walletId: paymentMethod === 'wallet' ? selectedWalletId : null,
       instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayAccountId : null,
+      instantBalanceAccountId: isInstant ? selectedInstantAccountId : null,
       notes: notes.trim()
     });
 
@@ -168,6 +185,21 @@ export default function SupplierPaymentModal() {
       handleClose();
     }
   };
+
+  const methodBtn = (key, label, icon, colorClass, activeColorClass) => (
+    <button
+      type="button"
+      onClick={() => setPaymentMethod(key)}
+      className={`p-2.5 rounded-xl border text-center transition-all ${
+        paymentMethod === key
+          ? `${activeColorClass} font-black ring-2`
+          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
+      }`}
+    >
+      {icon}
+      <span className="text-xs block font-bold">{label}</span>
+    </button>
+  );
 
   return (
     <dialog
@@ -334,14 +366,28 @@ export default function SupplierPaymentModal() {
                 <span className="text-[10px] font-mono text-slate-400 block mt-0.5">{formatCurrency(treasury?.vodafoneCash || 0)}</span>
               </button>
             </div>
+
+            {/* Instant Balance picker (فوري / أوباي / مصاري) */}
+            <div className="mt-2">
+              <InstantMasterPicker
+                paymentMethod={paymentMethod}
+                onSelectMethod={(key, defaultId) => {
+                  setPaymentMethod(key);
+                  if (defaultId) setSelectedInstantAccountId(defaultId);
+                }}
+                selectedAccountId={selectedInstantAccountId}
+                onSelectAccountId={setSelectedInstantAccountId}
+                accounts={instantBalanceAccounts}
+              />
+            </div>
           </div>
 
-          {/* Wallet selection if wallet method selected */}
+          {/* Wallet selection */}
           {paymentMethod === 'wallet' && (
-            <div className="p-3 bg-rose-50/50 dark:bg-rose-950/30 rounded-xl border border-rose-200/80 dark:border-rose-900/50 space-y-2">
+            <div className="p-3 bg-rose-50/50 dark:bg-rose-950/30 rounded-xl border border-rose-200/80 dark:border-rose-900/50 space-y-3">
               <div className="flex items-center justify-between">
                 <label className="block text-xs font-bold text-rose-900 dark:text-rose-200">
-                  اختر خط فودافون كاش المحول منه (يخصم من الخط ومن إجمالي فودافون كاش):
+                  اختر خط فودافون كاش المحوّل منه:
                 </label>
                 <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400">
                   {shopWallets.length} خط
@@ -362,15 +408,94 @@ export default function SupplierPaymentModal() {
                   );
                 })}
               </select>
+
+              {/* Commission Section */}
+              <div className="border-t border-rose-200/60 dark:border-rose-900/50 pt-2 space-y-2">
+                <label className="block text-xs font-bold text-rose-900 dark:text-rose-200">
+                  عمولة (اختياري):
+                </label>
+                <div className="flex gap-1.5">
+                  {[
+                    { v: 'none', label: 'بدون' },
+                    { v: 'add', label: 'إضافة' },
+                    { v: 'deduct', label: 'خصم' }
+                  ].map(opt => (
+                    <button
+                      key={opt.v}
+                      type="button"
+                      onClick={() => setCommissionMode(opt.v)}
+                      className={`flex-1 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
+                        commissionMode === opt.v
+                          ? 'bg-rose-500 text-white border-rose-500'
+                          : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {commissionMode !== 'none' && (
+                  <div className="flex gap-2 items-center">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={commissionValue}
+                      onChange={(e) => setCommissionValue(e.target.value)}
+                      placeholder={commissionType === 'percent' ? 'نسبة %' : 'مبلغ ج.م'}
+                      className="flex-1 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 rounded-xl focus:outline-none font-bold"
+                    />
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setCommissionType('amount')}
+                        className={`px-2 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
+                          commissionType === 'amount'
+                            ? 'bg-rose-500 text-white border-rose-500'
+                            : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                        }`}
+                      >
+                        ج.م
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCommissionType('percent')}
+                        className={`px-2 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
+                          commissionType === 'percent'
+                            ? 'bg-rose-500 text-white border-rose-500'
+                            : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                        }`}
+                      >
+                        %
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Commission summary strip */}
+                {commissionMode !== 'none' && payAmt > 0 && commissionNum > 0 && (
+                  <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-[11px] font-bold text-rose-900 dark:text-rose-200 flex items-center justify-between gap-2">
+                    <span>
+                      {formatCurrency(payAmt)}
+                      {commissionMode === 'deduct' ? <Minus className="w-3 h-3 inline mx-1 text-rose-600" /> : <Plus className="w-3 h-3 inline mx-1 text-rose-600" />}
+                      {formatCurrency(commissionAmt)} عمولة
+                    </span>
+                    <span className="font-black text-rose-700 dark:text-rose-300">
+                      = {formatCurrency(effectivePayAmt)} المخصوم
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
-          {/* InstaPay Account selection if instapay method selected */}
+          {/* InstaPay Account selection */}
           {paymentMethod === 'instapay' && (
             <div className="p-3 bg-purple-50/50 dark:bg-purple-950/30 rounded-xl border border-purple-200/80 dark:border-purple-900/50 space-y-2">
               <div className="flex items-center justify-between">
                 <label className="block text-xs font-bold text-purple-900 dark:text-purple-200">
-                  اختر حساب إنستاباي المحول منه (يخصم من الحساب ومن إجمالي إنستاباي):
+                  اختر حساب إنستاباي المحوّل منه:
                 </label>
                 <span className="text-[10px] font-bold text-purple-600 dark:text-purple-400">
                   {instapayAccounts.length} حساب
@@ -427,15 +552,15 @@ export default function SupplierPaymentModal() {
                 <p className="font-semibold leading-relaxed">
                   {isInsufficientFunds ? (
                     <>
-                      المبلغ المطلوب سداده (<span className="font-mono font-black">{formatCurrency(payAmt)}</span>) أكبر من الرصيد المتاح حالياً (<span className="font-mono font-black">{formatCurrency(sourceAvailableBalance)}</span>) — ينقصك <span className="font-mono font-black">{formatCurrency(payAmt - sourceAvailableBalance)}</span>. يرجى تقليل المبلغ أو اختيار حساب آخر.
+                      المبلغ المطلوب سداده (<span className="font-mono font-black">{formatCurrency(amtToCheck)}</span>) أكبر من الرصيد المتاح حالياً (<span className="font-mono font-black">{formatCurrency(sourceAvailableBalance)}</span>) — ينقصك <span className="font-mono font-black">{formatCurrency(amtToCheck - sourceAvailableBalance)}</span>. يرجى تقليل المبلغ أو اختيار حساب آخر.
                     </>
                   ) : isWalletDailyExceeded ? (
                     <>
-                      المتبقي من الحد اليومي للخط (<span className="font-mono font-black">{formatCurrency(selectedWalletStats?.remainingDailyTransfer || 0)}</span> من 60 ألف) أقل من المبلغ المطلوب (<span className="font-mono font-black">{formatCurrency(payAmt)}</span>).
+                      المتبقي من الحد اليومي للخط (<span className="font-mono font-black">{formatCurrency(selectedWalletStats?.remainingDailyTransfer || 0)}</span> من 60 ألف) أقل من المبلغ المطلوب (<span className="font-mono font-black">{formatCurrency(effectivePayAmt)}</span>).
                     </>
                   ) : (
                     <>
-                      المتبقي من الليميت الشهري (<span className="font-mono font-black">{formatCurrency(selectedWalletStats?.remainingLimit || 0)}</span>) أقل من المبلغ المطلوب (<span className="font-mono font-black">{formatCurrency(payAmt)}</span>).
+                      المتبقي من الليميت الشهري (<span className="font-mono font-black">{formatCurrency(selectedWalletStats?.remainingLimit || 0)}</span>) أقل من المبلغ المطلوب (<span className="font-mono font-black">{formatCurrency(effectivePayAmt)}</span>).
                     </>
                   )}
                 </p>

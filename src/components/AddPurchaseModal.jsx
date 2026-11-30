@@ -33,6 +33,7 @@ import {
   ShieldCheck,
   Percent
 } from 'lucide-react';
+import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 
 const GOODS_CATEGORIES = [
   { id: 'phones', label: 'أجهزة هواتف ذكية' },
@@ -66,6 +67,7 @@ export default function AddPurchaseModal() {
     inventory, 
     shopWallets = [], 
     instapayAccounts = [],
+    instantBalanceAccounts = [],
     treasury = {},
     transactions,
     addPurchase, 
@@ -125,6 +127,7 @@ export default function AddPurchaseModal() {
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [selectedWalletId, setSelectedWalletId] = useState('');
   const [selectedInstapayAccountId, setSelectedInstapayAccountId] = useState('');
+  const [selectedInstantAccountId, setSelectedInstantAccountId] = useState('');
   const [selectedPaidChannel, setSelectedPaidChannel] = useState('drawerCash');
   const [customPaidAmount, setCustomPaidAmount] = useState('');
 
@@ -187,6 +190,7 @@ export default function AddPurchaseModal() {
       setSelectedPaidChannel('drawerCash');
       setSelectedWalletId(shopWallets?.[0]?.id || '');
       setSelectedInstapayAccountId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
+      setSelectedInstantAccountId('');
       setCustomPaidAmount('');
     } else {
       if (dialog.open) dialog.close();
@@ -205,7 +209,7 @@ export default function AddPurchaseModal() {
 
     if (newType === 'cash_liquidity') {
       if (!supplierName.trim()) setSupplierName('موزع فودافون كاش المعتمد');
-      if (paymentMethod === 'wallet') setPaymentMethod('cash');
+      if (paymentMethod === 'wallet' || isInstantMethodKey(paymentMethod)) setPaymentMethod('cash');
     }
   };
 
@@ -224,7 +228,7 @@ export default function AddPurchaseModal() {
 
   // Calculate paid and remaining based on paymentMethod
   let finalPaidAmount = 0;
-  if (paymentMethod === 'cash' || paymentMethod === 'wallet' || paymentMethod === 'instapay' || paymentMethod === 'bank') {
+  if (paymentMethod === 'cash' || paymentMethod === 'wallet' || paymentMethod === 'instapay' || paymentMethod === 'bank' || isInstantMethodKey(paymentMethod)) {
     finalPaidAmount = totalInvoiceAmount;
   } else if (paymentMethod === 'credit') {
     finalPaidAmount = 0;
@@ -238,7 +242,10 @@ export default function AddPurchaseModal() {
     cash: 'drawerCash',
     wallet: 'vodafoneCash',
     instapay: 'instapay',
-    bank: 'bankAccounts'
+    bank: 'bankAccounts',
+    fawry: 'instantBalance',
+    obay: 'instantBalance',
+    masary: 'instantBalance'
   };
   const effectivePaidChannel = paymentMethod === 'partial' 
     ? selectedPaidChannel 
@@ -246,6 +253,8 @@ export default function AddPurchaseModal() {
 
   const isPayingViaWallet = (paymentMethod === 'wallet' || (paymentMethod === 'partial' && selectedPaidChannel === 'vodafoneCash')) && purchaseType !== 'cash_liquidity';
   const isPayingViaInstapay = paymentMethod === 'instapay' || (paymentMethod === 'partial' && selectedPaidChannel === 'instapay');
+  const isPayingViaInstant = isInstantMethodKey(paymentMethod) && purchaseType !== 'cash_liquidity';
+  const chosenInstantObj = isPayingViaInstant ? instantBalanceAccounts.find(a => a.id === selectedInstantAccountId) : null;
 
   // Outbound payment available balance & limit checks
   const chosenWalletObj = isPayingViaWallet ? shopWallets.find(w => w.id === selectedWalletId) : null;
@@ -258,6 +267,8 @@ export default function AddPurchaseModal() {
       ? (chosenWalletObj ? (Number(chosenWalletObj.balance) || 0) : (Number(treasury?.vodafoneCash) || 0))
       : isPayingViaInstapay
       ? (chosenInstapayObj ? (Number(chosenInstapayObj.balance) || 0) : (Number(treasury?.instapay) || 0))
+      : isPayingViaInstant && chosenInstantObj
+      ? (Number(chosenInstantObj.balance) || 0)
       : (Number(treasury?.[effectivePaidChannel]) || 0);
   const purchaseSourceLabel = isPayingViaWallet
     ? (chosenWalletObj ? `خط فودافون كاش (${chosenWalletObj.label})` : 'فودافون كاش')
@@ -438,6 +449,22 @@ export default function AddPurchaseModal() {
       }
     }
 
+    // Check Instant Balance account if paying via فوري / أوباي / مصاري
+    if (isPayingViaInstant && finalPaidAmount > 0) {
+      if (!selectedInstantAccountId) {
+        showToast('يرجى اختيار حساب ماستر لإتمام السداد', 'error');
+        return;
+      }
+      const accObj = instantBalanceAccounts.find(a => a.id === selectedInstantAccountId);
+      if (accObj) {
+        const aBal = Number(accObj.balance) || 0;
+        if (finalPaidAmount > aBal) {
+          showToast(`الرصيد المتاح في حساب ${accObj.label || accObj.phoneNumber} (${formatCurrency(aBal)}) لا يكفي لسداد (${formatCurrency(finalPaidAmount)})!`, 'error');
+          return;
+        }
+      }
+    }
+
     // Target wallet object for liquidity
     const targetWalletObj = shopWallets.find(w => w.id === targetWalletId);
 
@@ -497,6 +524,7 @@ export default function AddPurchaseModal() {
       paidChannel: effectivePaidChannel,
       paidFromWalletId: isPayingViaWallet ? selectedWalletId : null,
       paidFromInstapayAccountId: isPayingViaInstapay ? selectedInstapayAccountId : null,
+      paidFromInstantAccountId: isPayingViaInstant ? selectedInstantAccountId : null,
       updateInventory: purchaseType === 'inventory_goods' ? updateInventory : false,
       notes: notes.trim()
     };
@@ -1232,6 +1260,22 @@ export default function AddPurchaseModal() {
                 <span className="text-[10px] opacity-75">دين على المحل</span>
               </button>
             </div>
+
+            {/* Instant Balance picker (فوري / أوباي / مصاري) - not for cash_liquidity */}
+            {purchaseType !== 'cash_liquidity' && (
+              <div className="mt-2">
+                <InstantMasterPicker
+                  paymentMethod={paymentMethod}
+                  onSelectMethod={(key, defaultId) => {
+                    setPaymentMethod(key);
+                    if (defaultId) setSelectedInstantAccountId(defaultId);
+                  }}
+                  selectedAccountId={selectedInstantAccountId}
+                  onSelectAccountId={setSelectedInstantAccountId}
+                  accounts={instantBalanceAccounts}
+                />
+              </div>
+            )}
 
             {/* Partial Payment Amount and Channel Input */}
             {paymentMethod === 'partial' && (

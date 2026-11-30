@@ -17,6 +17,7 @@ import {
   TrendingDown,
   TrendingUp
 } from 'lucide-react';
+import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 
 export default function SellProductModal() {
   const {
@@ -26,6 +27,7 @@ export default function SellProductModal() {
     sellProductVariant,
     shopWallets = [],
     instapayAccounts = [],
+    instantBalanceAccounts = [],
     transactions = [],
     askConfirm,
     showToast
@@ -41,6 +43,7 @@ export default function SellProductModal() {
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [selectedWalletId, setSelectedWalletId] = useState('');
   const [selectedInstapayId, setSelectedInstapayId] = useState('');
+  const [selectedInstantAccountId, setSelectedInstantAccountId] = useState('');
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -105,6 +108,12 @@ export default function SellProductModal() {
       return;
     }
 
+    const isInstant = isInstantMethodKey(paymentMethod);
+    if (isInstant && getMasterAccountsForProvider(instantBalanceAccounts, paymentMethod).length > 0 && !selectedInstantAccountId) {
+      showToast('يرجى اختيار حساب ماستر لاستلام المبلغ', 'error');
+      return;
+    }
+
     if (isLossSale) {
       const confirmed = await askConfirm({
         title: '⚠️ تحذير: البيع بأقل من سعر الشراء (خسارة)',
@@ -126,7 +135,8 @@ export default function SellProductModal() {
       {
         paymentMethod,
         shopWalletId: paymentMethod === 'vodafone_cash' ? selectedWalletId : null,
-        instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayId : null
+        instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayId : null,
+        instantBalanceAccountId: isInstantMethodKey(paymentMethod) ? selectedInstantAccountId : null
       }
     );
 
@@ -348,6 +358,18 @@ export default function SellProductModal() {
               </button>
             ))}
           </div>
+
+          {/* Instant Balance picker (فوري / أوباي / مصاري) */}
+          <InstantMasterPicker
+            paymentMethod={paymentMethod}
+            onSelectMethod={(key, defaultId) => {
+              setPaymentMethod(key);
+              if (defaultId) setSelectedInstantAccountId(defaultId);
+            }}
+            selectedAccountId={selectedInstantAccountId}
+            onSelectAccountId={setSelectedInstantAccountId}
+            accounts={instantBalanceAccounts}
+          />
 
           {paymentMethod === 'vodafone_cash' && shopWallets.length > 0 && (
             <>
