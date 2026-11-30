@@ -37,13 +37,19 @@ import {
   Calendar,
   AlertCircle,
   Banknote,
-  ArrowUpDown
+  ArrowUpDown,
+  DollarSign,
+  Landmark,
+  Wallet,
+  Minus
 } from 'lucide-react';
+import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 
 export default function SuppliersView() {
   const {
     suppliers = [],
     clients = [],
+    instantBalanceAccounts = [],
     addSupplier,
     updateSupplier,
     deleteSupplier,
@@ -93,6 +99,10 @@ export default function SuppliersView() {
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('cash');
   const [payNotes, setPayNotes] = useState('');
+  const [paySelectedInstantAccountId, setPaySelectedInstantAccountId] = useState('');
+  const [payCommissionMode, setPayCommissionMode] = useState('none'); // 'none'|'add'|'deduct'
+  const [payCommissionValue, setPayCommissionValue] = useState('');
+  const [payCommissionType, setPayCommissionType] = useState('amount'); // 'amount'|'percent'
   const payDialogRef = useRef(null);
 
   // Per-Supplier Archive Sheet / Modal
@@ -452,6 +462,10 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
     setPayAmount(sup.netBalance > 0 ? String(sup.netBalance) : '');
     setPayMethod('cash');
     setPayNotes('');
+    setPaySelectedInstantAccountId('');
+    setPayCommissionMode('none');
+    setPayCommissionValue('');
+    setPayCommissionType('amount');
     setShowPayModal(true);
   };
 
@@ -463,9 +477,26 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       showToast('يرجى إدخال مبلغ سداد صحيح أكبر من 0', 'error');
       return;
     }
+    const isInstant = isInstantMethodKey(payMethod);
+    if (isInstant && getMasterAccountsForProvider(instantBalanceAccounts, payMethod).length > 0 && !paySelectedInstantAccountId) {
+      showToast('يرجى اختيار حساب ماستر لإتمام السداد', 'error');
+      return;
+    }
+    // Commission calc (vodafone_cash only)
+    const commNum = payMethod === 'vodafone_cash' ? (Number(payCommissionValue) || 0) : 0;
+    const commAmt = payMethod === 'vodafone_cash' && payCommissionMode !== 'none' && commNum > 0
+      ? (payCommissionType === 'percent' ? (amt * commNum / 100) : commNum)
+      : 0;
+    const effectiveAmt = payMethod === 'vodafone_cash'
+      ? (payCommissionMode === 'deduct' ? Math.max(0, amt - commAmt) : payCommissionMode === 'add' ? amt + commAmt : amt)
+      : amt;
     addSupplierPayment(paySupplier.id, {
-      amount: amt,
+      amount: effectiveAmt,
+      rawAmount: amt,
       paymentMethod: payMethod,
+      instantBalanceAccountId: isInstant ? paySelectedInstantAccountId : null,
+      commissionMode: payMethod === 'vodafone_cash' ? payCommissionMode : 'none',
+      commissionAmt: payMethod === 'vodafone_cash' ? commAmt : 0,
       notes: payNotes.trim()
     });
     setShowPayModal(false);
@@ -1257,92 +1288,176 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       )}
 
       {/* MODAL 3: Record Payment to Supplier */}
-      {showPayModal && paySupplier && (
-        <dialog
-          ref={payDialogRef}
-          onClick={(e) => e.target === payDialogRef.current && setShowPayModal(false)}
-          className="fixed inset-x-0 bottom-0 sm:inset-0 sm:m-auto z-50 w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
-        >
-          <div className="p-5 bg-gradient-to-r from-emerald-600 to-teal-700 text-white flex items-center justify-between">
-            <div>
-              <h3 className="text-base font-black">تسجيل سداد للمورد: {paySupplier.name}</h3>
-              <p className="text-xs text-emerald-100 mt-0.5">
-                المستحق حالياً: <strong className="font-mono">{formatCurrency(paySupplier.netBalance)}</strong>
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowPayModal(false)}
-              className="p-1.5 text-white/80 hover:text-white rounded-xl hover:bg-white/10"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+      {showPayModal && paySupplier && (() => {
+        const payAmt = Number(payAmount) || 0;
+        const isInstant = isInstantMethodKey(payMethod);
+        const commNum = payMethod === 'vodafone_cash' ? (Number(payCommissionValue) || 0) : 0;
+        const commAmt = payMethod === 'vodafone_cash' && payCommissionMode !== 'none' && commNum > 0
+          ? (payCommissionType === 'percent' ? (payAmt * commNum / 100) : commNum)
+          : 0;
+        const effectiveAmt = payMethod === 'vodafone_cash'
+          ? (payCommissionMode === 'deduct' ? Math.max(0, payAmt - commAmt) : payCommissionMode === 'add' ? payAmt + commAmt : payAmt)
+          : payAmt;
+        const isMissingInstant = isInstant && getMasterAccountsForProvider(instantBalanceAccounts, payMethod).length > 0 && !paySelectedInstantAccountId;
+        const isDisabled = payAmt <= 0 || isMissingInstant;
+        return (
+          <dialog
+            ref={payDialogRef}
+            onClick={(e) => e.target === payDialogRef.current && setShowPayModal(false)}
+            className="fixed inset-x-0 bottom-0 sm:inset-0 sm:m-auto z-50 w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
+          >
+            <div className="flex flex-col max-h-[90vh]">
+              {/* Header */}
+              <div className="p-5 bg-gradient-to-r from-emerald-600 to-teal-700 text-white flex items-center justify-between shrink-0">
+                <div>
+                  <h3 className="text-base font-black">تسجيل سداد للمورد: {paySupplier.name}</h3>
+                  <p className="text-xs text-emerald-100 mt-0.5">
+                    المستحق حالياً: <strong className="font-mono">{formatCurrency(paySupplier.netBalance)}</strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPayModal(false)}
+                  className="p-1.5 text-white/80 hover:text-white rounded-xl hover:bg-white/10"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
 
-          <form onSubmit={handleSubmitPaySupplier} className="p-5 space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                المبلغ المسدد (ج.م) *
-              </label>
-              <input
-                type="number"
-                min="1"
-                step="any"
-                required
-                autoFocus
-                value={payAmount}
-                onChange={(e) => setPayAmount(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-lg font-black font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
-              />
-            </div>
+              {/* Form */}
+              <form onSubmit={handleSubmitPaySupplier} className="p-5 space-y-4 overflow-y-auto">
+                {/* Amount */}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">المبلغ المسدد (ج.م) *</label>
+                    {paySupplier.netBalance > 0 && (
+                      <button type="button" onClick={() => setPayAmount(String(paySupplier.netBalance))}
+                        className="text-[11px] text-emerald-600 font-black hover:underline">
+                        سداد كامل ({formatCurrency(paySupplier.netBalance)})
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="number" min="1" step="any" required autoFocus
+                    value={payAmount}
+                    onChange={(e) => setPayAmount(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-lg font-black font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                  />
+                </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                طريقة السداد
-              </label>
-              <select
-                value={payMethod}
-                onChange={(e) => setPayMethod(e.target.value)}
-                className="w-full px-3.5 py-2 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
-              >
-                <option value="cash">نقدي (كاش)</option>
-                <option value="vodafone_cash">فودافون كاش</option>
-                <option value="instapay">إنستاباي</option>
-                <option value="bank">تحويل بنكي</option>
-              </select>
-            </div>
+                {/* Payment Method Grid */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">طريقة السداد</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { key: 'cash', label: 'نقدي (كاش)', Icon: Banknote, color: 'emerald' },
+                      { key: 'vodafone_cash', label: 'فودافون كاش', Icon: Smartphone, color: 'rose' },
+                      { key: 'instapay', label: 'إنستاباي', Icon: CreditCard, color: 'purple' },
+                      { key: 'bank', label: 'تحويل بنكي', Icon: CreditCard, color: 'cyan' },
+                    ].map(({ key, label, Icon, color }) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setPayMethod(key)}
+                        className={`p-2.5 rounded-xl border text-center transition-all ${
+                          payMethod === key
+                            ? `border-${color}-500 bg-${color}-50 dark:bg-${color}-950/40 text-${color}-700 dark:text-${color}-300 font-black ring-2 ring-${color}-500/20`
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 mx-auto mb-1" />
+                        <span className="text-xs block font-bold">{label}</span>
+                      </button>
+                    ))}
+                  </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                ملاحظات (اختياري)
-              </label>
-              <input
-                type="text"
-                placeholder="مثال: تسوية حساب اليوم..."
-                value={payNotes}
-                onChange={(e) => setPayNotes(e.target.value)}
-                className="w-full px-3.5 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
-              />
-            </div>
+                  {/* Instant Balance Picker */}
+                  <div className="mt-2">
+                    <InstantMasterPicker
+                      paymentMethod={payMethod}
+                      onSelectMethod={(key, defaultId) => {
+                        setPayMethod(key);
+                        if (defaultId) setPaySelectedInstantAccountId(defaultId);
+                      }}
+                      selectedAccountId={paySelectedInstantAccountId}
+                      onSelectAccountId={setPaySelectedInstantAccountId}
+                      accounts={instantBalanceAccounts}
+                    />
+                  </div>
+                </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => setShowPayModal(false)}
-                className="px-4 py-2 text-xs font-bold text-slate-500"
-              >
-                إلغاء
-              </button>
-              <button
-                type="submit"
-                className="btn-interactive px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black shadow-md"
-              >
-                تأكيد السداد
-              </button>
+                {/* Commission (vodafone_cash only) */}
+                {payMethod === 'vodafone_cash' && (
+                  <div className="p-3 bg-rose-50/60 dark:bg-rose-950/20 rounded-xl border border-rose-200 dark:border-rose-900/50 space-y-2">
+                    <label className="block text-xs font-bold text-rose-900 dark:text-rose-200">عمولة (اختياري):</label>
+                    <div className="flex gap-1.5">
+                      {[{ v: 'none', label: 'بدون' }, { v: 'add', label: 'إضافة' }, { v: 'deduct', label: 'خصم' }].map(opt => (
+                        <button key={opt.v} type="button" onClick={() => setPayCommissionMode(opt.v)}
+                          className={`flex-1 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
+                            payCommissionMode === opt.v
+                              ? 'bg-rose-500 text-white border-rose-500'
+                              : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                          }`}>
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    {payCommissionMode !== 'none' && (
+                      <div className="flex gap-2 items-center">
+                        <input type="number" min="0" step="any" value={payCommissionValue}
+                          onChange={(e) => setPayCommissionValue(e.target.value)}
+                          placeholder={payCommissionType === 'percent' ? 'نسبة %' : 'مبلغ ج.م'}
+                          className="flex-1 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 rounded-xl focus:outline-none font-bold"
+                        />
+                        <div className="flex gap-1">
+                          {[{ t: 'amount', l: 'ج.م' }, { t: 'percent', l: '%' }].map(({ t, l }) => (
+                            <button key={t} type="button" onClick={() => setPayCommissionType(t)}
+                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
+                                payCommissionType === t
+                                  ? 'bg-rose-500 text-white border-rose-500'
+                                  : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                              }`}>
+                              {l}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {payCommissionMode !== 'none' && payAmt > 0 && commNum > 0 && (
+                      <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-[11px] font-bold text-rose-900 dark:text-rose-200 flex items-center justify-between">
+                        <span>{formatCurrency(payAmt)} {payCommissionMode === 'deduct' ? '−' : '+'} {formatCurrency(commAmt)} عمولة</span>
+                        <span className="font-black">= {formatCurrency(effectiveAmt)} المسدد</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Notes */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">ملاحظات (اختياري)</label>
+                  <input type="text" placeholder="مثال: تسوية حساب اليوم..."
+                    value={payNotes} onChange={(e) => setPayNotes(e.target.value)}
+                    className="w-full px-3.5 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
+                  <button type="button" onClick={() => setShowPayModal(false)}
+                    className="px-4 py-2 text-xs font-bold text-slate-500">
+                    إلغاء
+                  </button>
+                  <button type="submit" disabled={isDisabled}
+                    className={`btn-interactive px-6 py-2.5 rounded-xl text-white text-xs sm:text-sm font-black shadow-md ${
+                      isDisabled ? 'bg-slate-400 opacity-50 cursor-not-allowed shadow-none' : 'bg-emerald-600 hover:bg-emerald-700'
+                    }`}>
+                    تأكيد السداد
+                  </button>
+                </div>
+              </form>
             </div>
-          </form>
-        </dialog>
-      )}
+          </dialog>
+        );
+      })()}
 
       {/* MODAL 4: Per-Supplier Completed Transfers Archive & WhatsApp Statement */}
       {activeArchiveSupplier && createPortal(

@@ -4945,7 +4945,7 @@ export function CashProvider({ children }) {
     showToast('تم حذف سجل التحويل من أرشيف المورد', 'info');
   };
 
-  const addSupplierPayment = (supplierId, { amount, paymentMethod = 'cash', notes = '', date = null }) => {
+  const addSupplierPayment = (supplierId, { amount, rawAmount = null, paymentMethod = 'cash', instantBalanceAccountId = null, commissionMode = 'none', commissionAmt = 0, notes = '', date = null }) => {
     const supplier = suppliers.find(s => s.id === supplierId);
     if (!supplier) return null;
     const numAmount = Number(amount) || 0;
@@ -4954,13 +4954,40 @@ export function CashProvider({ children }) {
       return null;
     }
 
+    // Deduct from instant balance account if instant method used
+    const INSTANT_KEYS = ['fawry', 'obay', 'masary'];
+    if (INSTANT_KEYS.includes(paymentMethod) && instantBalanceAccountId) {
+      const instObj = instantBalanceAccounts.find(a => a.id === instantBalanceAccountId);
+      if (instObj) {
+        const instBal = Math.max(0, Number(instObj.balance) || 0);
+        if (numAmount > instBal) {
+          showToast(`رصيد حساب ${instObj.label || instObj.phoneNumber} (${formatCurrency(instBal)}) لا يكفي لسداد (${formatCurrency(numAmount)})!`, 'error');
+          return null;
+        }
+        setInstantBalanceAccounts(prev => prev.map(a =>
+          a.id === instantBalanceAccountId
+            ? { ...a, balance: (Number(a.balance) || 0) - numAmount }
+            : a
+        ));
+      }
+    }
+
     const dateObj = date ? new Date(date) : new Date();
+    const instantObj = instantBalanceAccountId ? instantBalanceAccounts.find(a => a.id === instantBalanceAccountId) : null;
+    const commissionNote = commissionMode !== 'none' && commissionAmt > 0
+      ? ` — ${commissionMode === 'add' ? 'إضافة' : 'خصم'} عمولة ${formatCurrency(commissionAmt)}`
+      : '';
     const payRecord = {
       id: `spay-${Date.now()}`,
       supplierId,
       amount: numAmount,
+      rawAmount: rawAmount || numAmount,
       paymentMethod,
-      notes: notes.trim() || 'سداد دفعة من حساب المورد',
+      instantBalanceAccountId: instantObj?.id || null,
+      instantBalanceAccountLabel: instantObj ? (instantObj.label || instantObj.phoneNumber) : null,
+      commissionMode,
+      commissionAmt,
+      notes: (notes.trim() || 'سداد دفعة من حساب المورد') + commissionNote,
       date: dateObj.toISOString(),
       dateOnly: getLocalDateString(dateObj),
       time: formatTimeArabic(dateObj)
