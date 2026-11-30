@@ -1595,6 +1595,7 @@ ${balanceLine}
                               {/* Quick Actions */}
                               <td className="py-3 px-3 text-center">
                                 <div className="flex items-center justify-center gap-1.5">
+                                  {!wallet.isShopWallet && (
                                   <button
                                     onClick={() => handleRechargeWallet(wallet)}
                                     className="btn-interactive inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-bold text-xs shadow-xs shadow-emerald-600/20"
@@ -1603,11 +1604,12 @@ ${balanceLine}
                                     <ArrowDownToLine className="w-3.5 h-3.5" />
                                     <span>شحن</span>
                                   </button>
+                                  )}
 
                                   <button
                                     onClick={() => handleEditWallet(wallet)}
                                     className="p-1.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition-colors shadow-xs"
-                                    title="تعديل اسم أو ليميت المحفظة"
+                                    title="تعديل اسم المحفظة"
                                   >
                                     <Edit2 className="w-3.5 h-3.5" />
                                   </button>
@@ -1791,24 +1793,24 @@ ${balanceLine}
                           </button>
                         </div>
 
-                        {/* Daily Recharge Tracker (Rule 1: 60,000 EGP / day with warning) */}
+                        {/* Daily Liquidity / Recharge Tracker */}
                         <div className="flex items-center justify-between text-[11px] bg-slate-100/90 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-slate-200/60 dark:border-slate-700/60 mb-2">
                           <span className="text-slate-500 dark:text-slate-400">
-                            شحن اليوم: <strong className={stats.isClientDailyOver ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-800 dark:text-slate-200'}>{formatCurrency(stats.todayRecharges)}</strong> / 60,000 ج.م
+                            {wallet.isShopWallet ? 'استقبال اليوم:' : 'شحن اليوم:'} <strong className={stats.isClientDailyOver ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-800 dark:text-slate-200'}>{formatCurrency(stats.todayRecharges)}</strong> / 60,000 ج.م
                           </span>
                           <span className={`font-bold font-mono ${stats.isClientDailyOver ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                             {stats.isClientDailyOver ? `تجاوز (+${formatCurrency(stats.clientDailyOverAmount)})` : `متبقي: ${formatCurrency(stats.remainingClientDaily)}`}
                           </span>
                         </div>
 
-                        {/* Monthly Recharge Tracker (Rule 2: 200,000 EGP / month with warning) */}
+                        {/* Monthly Liquidity / Recharge Tracker */}
                         <div className="space-y-1 mb-3 bg-white dark:bg-slate-900/60 p-2.5 rounded-xl border border-slate-200/70 dark:border-slate-750">
                           <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
                             <span>
-                              شحن الشهر: <strong className={stats.isClientMonthlyOver ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-800 dark:text-slate-200'}>{formatCurrency(stats.totalRecharges)}</strong>
+                              {wallet.isShopWallet ? 'استقبال الشهر:' : 'شحن الشهر:'} <strong className={stats.isClientMonthlyOver ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-800 dark:text-slate-200'}>{formatCurrency(stats.totalRecharges)}</strong>
                             </span>
                             <span>
-                              الليميت الشهري: <strong className="text-slate-800 dark:text-slate-200">{formatCurrency(stats.clientMonthlyLimit)}</strong>
+                              {wallet.isShopWallet ? 'حد الاستقبال (مرجعي):' : 'الليميت الشهري:'} <strong className="text-slate-800 dark:text-slate-200">{formatCurrency(stats.clientMonthlyLimit)}</strong>
                             </span>
                           </div>
                           <div className="w-full bg-slate-200 dark:bg-slate-700 h-2 rounded-full overflow-hidden">
@@ -1821,19 +1823,22 @@ ${balanceLine}
                           </div>
                           <div className="flex items-center justify-between text-[10px]">
                             <span className="text-slate-400">
-                              نسبة الشحن: {((stats.totalRecharges / stats.clientMonthlyLimit) * 100).toFixed(0)}%
+                              نسبة الاستقبال: {((stats.totalRecharges / stats.clientMonthlyLimit) * 100).toFixed(0)}%
                             </span>
                             <span className={`font-bold ${stats.isClientMonthlyOver ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                               {stats.isClientMonthlyOver
                                 ? `تجاوز بمقدار ${formatCurrency(stats.clientMonthlyOverAmount)}`
+                                : wallet.isShopWallet
+                                ? `متبقي للاستقبال: ${formatCurrency(stats.remainingClientMonthly)}`
                                 : `متبقي للشحن: ${formatCurrency(stats.remainingClientMonthly)}`}
                             </span>
                           </div>
                         </div>
 
-                        {/* Action buttons for this wallet - Recharge balance only as requested */}
+                        {/* Action buttons for this wallet */}
                         <div className="flex items-center justify-between gap-1.5 sm:gap-2 pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
-                          {/* Direct Recharge Button (الخط يتشحن له رصيد فقط) */}
+                          {/* Direct Recharge Button — only for client lines, not shop lines */}
+                          {!wallet.isShopWallet && (
                           <button
                             onClick={() => handleRechargeWallet(wallet)}
                             className="btn-interactive flex-1 min-w-0 h-9 sm:h-10 flex items-center justify-center gap-1.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-bold text-xs shadow-sm shadow-emerald-600/25 whitespace-nowrap"
@@ -1842,12 +1847,13 @@ ${balanceLine}
                             <ArrowDownToLine className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">شحن رصيد</span>
                           </button>
+                          )}
 
                           {/* Edit Phone / Label */}
                           <button
                             onClick={() => handleEditWallet(wallet)}
                             className="btn-interactive shrink-0 h-9 sm:h-10 px-2 sm:px-2.5 flex items-center justify-center gap-1 rounded-xl bg-white dark:bg-slate-700/80 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200/90 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-600 shadow-xs"
-                            title="تعديل اسم أو ليميت المحفظة"
+                            title="تعديل اسم المحفظة"
                           >
                             <Edit2 className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
                             <span className="hidden xl:inline">تعديل</span>

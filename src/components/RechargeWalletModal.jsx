@@ -228,22 +228,20 @@ export default function RechargeWalletModal() {
               </span>
             </div>
 
-            {/* Monthly Outgoing Limit Info (purely counter, independent of liquidity) */}
+            {/* Monthly Outgoing Limit Info (reference number only — not deducted from actual liquidity balance) */}
             <div className={`col-span-2 p-3 rounded-2xl border flex items-center justify-between text-xs transition-colors ${
               stats.isLocked
                 ? 'bg-rose-50/60 dark:bg-rose-950/20 border-rose-200 dark:border-rose-800/50'
-                : 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-800/40'
+                : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200/80 dark:border-slate-700/60'
             }`}>
               <div className="flex items-center gap-2">
-                <ShieldCheck className={`w-4 h-4 shrink-0 ${stats.isLocked ? 'text-rose-600' : 'text-emerald-600'}`} />
-                <span className="text-slate-700 dark:text-slate-300 font-bold">
-                  حد السحب الشهري للخط: {formatCurrency(stats.totalLimit || 200000)}
+                <ShieldCheck className={`w-4 h-4 shrink-0 ${stats.isLocked ? 'text-rose-600' : 'text-slate-400'}`} />
+                <span className="text-slate-600 dark:text-slate-400 font-medium">
+                  رقم الليميت (مرجعي فقط): <strong className="text-slate-800 dark:text-slate-200 font-mono">{formatCurrency(stats.totalLimit || 200000)}</strong>
                 </span>
               </div>
-              <div className="flex items-center gap-1 font-bold">
-                <span className={stats.isLocked ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-300'}>
-                  متبقي ليميت سحب: <strong className="font-mono">{formatCurrency(stats.remainingLimit)}</strong>
-                </span>
+              <div className="flex items-center gap-1 text-[11px] text-slate-400 font-medium">
+                <span>الليميت ليس رصيداً فعلياً — الذي ينخصم هو السيولة</span>
               </div>
             </div>
           </div>
