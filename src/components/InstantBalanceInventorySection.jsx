@@ -303,17 +303,33 @@ export default function InstantBalanceInventorySection() {
               )}
 
               <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                {/* Recharge button — takes most space */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalData({ account: acc, defaultTab: 'recharge' });
+                    setActiveModal('editInstantBalance');
+                  }}
+                  className="btn-interactive flex-1 py-1.5 px-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-xs flex items-center justify-center gap-1.5"
+                  title="شحن رصيد لهذا الرقم"
+                >
+                  <span>شحن رصيد</span>
+                </button>
+
+                {/* Edit button — icon only, separate */}
                 <button
                   type="button"
                   onClick={() => {
                     setModalData({ account: acc });
                     setActiveModal('editInstantBalance');
                   }}
-                  className="btn-interactive flex-1 py-1.5 px-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-xs flex items-center justify-center gap-1.5"
+                  className="btn-interactive p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                  title="تعديل بيانات الرقم"
                 >
                   <Edit2 className="w-3.5 h-3.5" />
-                  <span>تعديل / شحن رصيد</span>
                 </button>
+
+                {/* Delete button */}
                 <button
                   type="button"
                   onClick={async () => {
