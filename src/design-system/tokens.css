@@ -1,0 +1,343 @@
+/* ==========================================================================
+   Elaasar Cash Design System — Core Tokens & Palette
+   Tier 1: Primitive Color Palette (Brand, Neutrals, Semantics)
+   Tier 2: Semantic Surface, Ink, Border & Elevation Tokens (Light & Dark)
+   Tier 3: Modern Top-Layer Overlay Rules (Dialog, Sheet, Popover, Toast)
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* ---- Tier 1: Brand Palette (Vodafone / Elaasar Crimson) ---- */
+  --ds-brand-50: #fff1f2;
+  --ds-brand-100: #ffe4e6;
+  --ds-brand-200: #fecdd3;
+  --ds-brand-300: #fda4af;
+  --ds-brand-400: #fb7185;
+  --ds-brand-500: #f43f5e;
+  --ds-brand-600: #e60000;
+  --ds-brand-700: #c80000;
+  --ds-brand-800: #9f1239;
+  --ds-brand-900: #881337;
+  --ds-brand-950: #4c0519;
+
+  /* ---- Tier 1: Accent Palette (Indigo / Slate Navy) ---- */
+  --ds-accent-50: #eef2ff;
+  --ds-accent-100: #e0e7ff;
+  --ds-accent-500: #6366f1;
+  --ds-accent-600: #4f46e5;
+  --ds-accent-700: #4338ca;
+
+  /* ---- Tier 1: Neutral Palette (Cool Slate) ---- */
+  --ds-neutral-0: #ffffff;
+  --ds-neutral-50: #f8fafc;
+  --ds-neutral-100: #f1f5f9;
+  --ds-neutral-200: #e2e8f0;
+  --ds-neutral-300: #cbd5e1;
+  --ds-neutral-400: #94a3b8;
+  --ds-neutral-500: #64748b;
+  --ds-neutral-600: #475569;
+  --ds-neutral-700: #334155;
+  --ds-neutral-800: #1e293b;
+  --ds-neutral-900: #0f172a;
+  --ds-neutral-950: #020617;
+
+  /* ---- Tier 1: Semantic Palettes ---- */
+  --ds-success-50: #ecfdf5;
+  --ds-success-100: #d1fae5;
+  --ds-success-200: #a7f3d0;
+  --ds-success-500: #10b981;
+  --ds-success-600: #059669;
+  --ds-success-700: #047857;
+  --ds-success-800: #065f46;
+  --ds-success-950: #022c22;
+
+  --ds-warning-50: #fffbeb;
+  --ds-warning-100: #fef3c7;
+  --ds-warning-200: #fde68a;
+  --ds-warning-500: #f59e0b;
+  --ds-warning-600: #d97706;
+  --ds-warning-700: #b45309;
+  --ds-warning-800: #92400e;
+  --ds-warning-950: #451a03;
+
+  --ds-danger-50: #fff1f2;
+  --ds-danger-100: #ffe4e6;
+  --ds-danger-200: #fecdd3;
+  --ds-danger-500: #f43f5e;
+  --ds-danger-600: #e11d48;
+  --ds-danger-700: #be123c;
+  --ds-danger-800: #9f1239;
+  --ds-danger-950: #4c0519;
+
+  --ds-info-50: #eff6ff;
+  --ds-info-100: #dbeafe;
+  --ds-info-200: #bfdbfe;
+  --ds-info-500: #3b82f6;
+  --ds-info-600: #2563eb;
+  --ds-info-700: #1d4ed8;
+  --ds-info-800: #1e40af;
+  --ds-info-950: #172554;
+
+  /* ---- Tier 2: Semantic Tokens (Light Mode) ---- */
+  --ds-bg-canvas: var(--ds-neutral-50);
+  --ds-bg-surface: var(--ds-neutral-0);
+  --ds-bg-elevated: var(--ds-neutral-0);
+  --ds-bg-subtle: var(--ds-neutral-100);
+  --ds-bg-muted: var(--ds-neutral-200);
+  --ds-bg-overlay: rgba(15, 23, 42, 0.6);
+
+  --ds-text-primary: var(--ds-neutral-900);
+  --ds-text-secondary: var(--ds-neutral-600);
+  --ds-text-muted: var(--ds-neutral-500);
+  --ds-text-inverse: var(--ds-neutral-0);
+  --ds-text-brand: var(--ds-brand-600);
+
+  --ds-border-default: var(--ds-neutral-200);
+  --ds-border-subtle: rgba(226, 232, 240, 0.7);
+  --ds-border-strong: var(--ds-neutral-300);
+  --ds-border-focus: var(--ds-brand-600);
+
+  --ds-brand-solid: var(--ds-brand-600);
+  --ds-brand-hover: var(--ds-brand-700);
+  --ds-brand-subtle: var(--ds-brand-50);
+  --ds-brand-on-solid: #ffffff;
+
+  --ds-focus-ring: 0 0 0 3px rgba(230, 0, 0, 0.25);
+
+  /* ---- Tier 2: Geometry, Elevation & Motion ---- */
+  --ds-radius-sm: 0.5rem;
+  --ds-radius-md: 0.75rem;
+  --ds-radius-lg: 1rem;
+  --ds-radius-xl: 1.25rem;
+  --ds-radius-2xl: 1.5rem;
+  --ds-radius-full: 9999px;
+
+  --ds-shadow-sm: 0 1px 2px 0 rgba(15, 23, 42, 0.05);
+  --ds-shadow-md: 0 4px 16px -2px rgba(15, 23, 42, 0.08), 0 2px 6px -2px rgba(15, 23, 42, 0.04);
+  --ds-shadow-lg: 0 16px 36px -6px rgba(15, 23, 42, 0.14), 0 8px 16px -6px rgba(15, 23, 42, 0.06);
+  --ds-shadow-xl: 0 25px 50px -12px rgba(15, 23, 42, 0.28);
+
+  --ds-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ds-duration-fast: 150ms;
+  --ds-duration-normal: 220ms;
+  --ds-duration-slow: 320ms;
+}
+
+/* ---- Semantic Tokens (Dark Mode via .dark class) ---- */
+:root.dark {
+  color-scheme: dark;
+
+  --ds-bg-canvas: var(--ds-neutral-950);
+  --ds-bg-surface: var(--ds-neutral-900);
+  --ds-bg-elevated: #162033;
+  --ds-bg-subtle: var(--ds-neutral-800);
+  --ds-bg-muted: var(--ds-neutral-700);
+  --ds-bg-overlay: rgba(2, 6, 23, 0.75);
+
+  --ds-text-primary: #f8fafc;
+  --ds-text-secondary: var(--ds-neutral-300);
+  --ds-text-muted: var(--ds-neutral-400);
+  --ds-text-inverse: var(--ds-neutral-900);
+  --ds-text-brand: #fb7185;
+
+  --ds-border-default: var(--ds-neutral-800);
+  --ds-border-subtle: rgba(51, 65, 85, 0.65);
+  --ds-border-strong: var(--ds-neutral-700);
+  --ds-border-focus: #fb7185;
+
+  --ds-brand-solid: #e11d48;
+  --ds-brand-hover: #f43f5e;
+  --ds-brand-subtle: rgba(136, 19, 55, 0.32);
+
+  --ds-focus-ring: 0 0 0 3px rgba(251, 113, 133, 0.3);
+
+  --ds-shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
+  --ds-shadow-md: 0 8px 20px -4px rgba(0, 0, 0, 0.45);
+  --ds-shadow-lg: 0 20px 40px -8px rgba(0, 0, 0, 0.55);
+  --ds-shadow-xl: 0 25px 50px -12px rgba(0, 0, 0, 0.72);
+}
+
+/* ---- Forced Colors Mode Support ---- */
+@media (forced-colors: active) {
+  :root {
+    --ds-bg-canvas: Canvas;
+    --ds-bg-surface: Canvas;
+    --ds-bg-elevated: Canvas;
+    --ds-text-primary: CanvasText;
+    --ds-text-secondary: CanvasText;
+    --ds-text-muted: GrayText;
+    --ds-border-default: CanvasText;
+    --ds-border-focus: Highlight;
+  }
+
+  .ds-btn,
+  .ds-input-wrap,
+  .ds-dialog,
+  .ds-popover,
+  .ds-toast {
+    border: 1px solid CanvasText !important;
+  }
+}
+
+/* ==========================================================================
+   Top-Layer Component Styling (Popover, Modal, Sheet)
+   ========================================================================== */
+
+/* Popover base & animation to/from top layer */
+[popover].ds-popover {
+  opacity: 0;
+  transform: scale(0.96);
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 180ms;
+  transition-timing-function: var(--ds-ease-out);
+  transition-behavior: allow-discrete;
+}
+
+[popover].ds-popover:is(:popover-open, .\:popover-open) {
+  opacity: 1;
+  transform: scale(1);
+}
+
+@starting-style {
+  [popover].ds-popover:is(:popover-open, .\:popover-open) {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+@supports not selector(:popover-open) {
+  [popover].ds-popover:not(.\:popover-open) {
+    display: none;
+  }
+}
+
+/* Anchor positioning when natively supported */
+@supports (position-area: block-end) {
+  [popover].ds-popover[data-anchored='true'] {
+    inset: auto;
+    margin: 0.375rem 0 0 0;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+
+  [popover].ds-popover[data-anchored='true'][data-placement='bottom-start'] {
+    position-area: block-end span-inline-end;
+  }
+  [popover].ds-popover[data-anchored='true'][data-placement='bottom-end'] {
+    position-area: block-end span-inline-start;
+  }
+  [popover].ds-popover[data-anchored='true'][data-placement='bottom'] {
+    position-area: block-end center;
+  }
+  [popover].ds-popover[data-anchored='true'][data-placement='top-start'] {
+    position-area: block-start span-inline-end;
+    margin: 0 0 0.375rem 0;
+  }
+  [popover].ds-popover[data-anchored='true'][data-placement='top-end'] {
+    position-area: block-start span-inline-start;
+    margin: 0 0 0.375rem 0;
+  }
+  [popover].ds-popover[data-anchored='true'][data-placement='top'] {
+    position-area: block-start center;
+    margin: 0 0 0.375rem 0;
+  }
+}
+
+/* Sheet dialog variants overriding the default responsive dialog rules cleanly */
+dialog.ds-sheet {
+  margin: 0 !important;
+  max-height: 100dvh !important;
+  overscroll-behavior: contain;
+}
+
+dialog.ds-sheet[data-side='right'] {
+  inset-block: 0 !important;
+  inset-inline-start: auto !important;
+  inset-inline-end: 0 !important;
+  right: 0 !important;
+  left: auto !important;
+  height: 100dvh !important;
+  border-radius: 1.5rem 0 0 1.5rem !important;
+}
+
+dialog.ds-sheet[data-side='left'] {
+  inset-block: 0 !important;
+  inset-inline-end: auto !important;
+  inset-inline-start: 0 !important;
+  left: 0 !important;
+  right: auto !important;
+  height: 100dvh !important;
+  border-radius: 0 1.5rem 1.5rem 0 !important;
+}
+
+dialog.ds-sheet[data-side='bottom'] {
+  inset-block-start: auto !important;
+  inset-block-end: 0 !important;
+  inset-inline: 0 !important;
+  bottom: 0 !important;
+  top: auto !important;
+  margin-inline: auto !important;
+  width: 100% !important;
+  height: auto !important;
+  max-height: 90dvh !important;
+  border-radius: 1.5rem 1.5rem 0 0 !important;
+}
+
+dialog.ds-sheet[data-side='top'] {
+  inset-block-end: auto !important;
+  inset-block-start: 0 !important;
+  inset-inline: 0 !important;
+  top: 0 !important;
+  bottom: auto !important;
+  margin-inline: auto !important;
+  width: 100% !important;
+  height: auto !important;
+  max-height: 90dvh !important;
+  border-radius: 0 0 1.5rem 1.5rem !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.ds-sheet[open][data-side='right'] {
+    animation: rightSheetSlideIn 0.3s var(--ds-ease-out) forwards !important;
+  }
+  dialog.ds-sheet[open][data-side='left'] {
+    animation: dsSheetSlideLeft 0.3s var(--ds-ease-out) forwards !important;
+  }
+  dialog.ds-sheet[open][data-side='bottom'] {
+    animation: bottomSheetSlideUp 0.28s var(--ds-ease-out) forwards !important;
+  }
+  dialog.ds-sheet[open][data-side='top'] {
+    animation: dsSheetSlideDown 0.28s var(--ds-ease-out) forwards !important;
+  }
+}
+
+@keyframes dsSheetSlideLeft {
+  from { transform: translateX(-100%); opacity: 0.6; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes dsSheetSlideDown {
+  from { transform: translateY(-100%); opacity: 0.6; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+/* Reduced Motion overrides */
+@media (prefers-reduced-motion: reduce) {
+  [popover].ds-popover {
+    transition-duration: 100ms;
+    transform: none !important;
+  }
+}
+
+/* Visually Hidden helper for screen reader announcements */
+.ds-sr-only {
+  position: absolute;
+  clip-path: inset(50%);
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}
