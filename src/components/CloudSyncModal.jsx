@@ -158,7 +158,7 @@ export default function CloudSyncModal() {
       className="fixed inset-0 m-auto z-50 w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/65 overflow-hidden animate-scale-in"
     >
       {/* Header */}
-      <div className="p-5 sm:p-6 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 text-white flex items-center justify-between">
+      <div className="p-5 sm:p-6 bg-gradient-to-r from-blue-600 via-blue-600 to-blue-700 text-white flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-2xl bg-white/15 backdrop-blur-md">
             <Cloud className="w-5 h-5 text-white" />
@@ -359,7 +359,7 @@ export default function CloudSyncModal() {
         <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-3">
           <div>
             <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-              <UploadCloud className="w-4 h-4 text-indigo-500" />
+              <UploadCloud className="w-4 h-4 text-blue-500" />
               <span>رفع البيانات الحالية للسحابة</span>
             </h4>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -370,7 +370,7 @@ export default function CloudSyncModal() {
           <button
             onClick={handlePushLocalData}
             disabled={isUploading}
-            className="btn-interactive flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm shrink-0 disabled:opacity-50"
+            className="btn-interactive flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm shrink-0 disabled:opacity-50"
           >
             <UploadCloud className="w-3.5 h-3.5" />
             <span>{isUploading ? 'جاري الرفع...' : 'رفع ومزامنة'}</span>

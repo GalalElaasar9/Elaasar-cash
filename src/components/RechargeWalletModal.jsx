@@ -144,7 +144,7 @@ export default function RechargeWalletModal() {
       className="fixed inset-0 m-auto z-50 w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
     >
       {/* Header */}
-      <div className="p-5 sm:p-6 bg-gradient-to-r from-emerald-600 to-teal-700 text-white flex items-center justify-between">
+      <div className="p-5 sm:p-6 bg-gradient-to-r from-emerald-600 to-emerald-700 text-white flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-2xl bg-white/15 backdrop-blur-md">
             <ArrowDownToLine className="w-5 h-5 text-white" />
@@ -441,7 +441,7 @@ export default function RechargeWalletModal() {
                     onClick={() => setPaymentMethod('instapay')}
                     className={`p-2 rounded-xl text-xs font-bold border flex flex-col items-center justify-center gap-1 transition-all ${
                       paymentMethod === 'instapay'
-                        ? 'bg-purple-600 text-white border-purple-600 shadow-sm'
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
                         : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
                     }`}
                   >
@@ -550,20 +550,20 @@ export default function RechargeWalletModal() {
                 )}
 
                 {paymentMethod === 'instapay' && instapayAccounts.length > 0 && (
-                  <div className="p-3 rounded-2xl bg-purple-50/70 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-900/50 space-y-2">
+                  <div className="p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/50 space-y-2">
                     <div className="flex items-center justify-between">
-                      <label className="text-xs font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
-                        <CreditCard className="w-3.5 h-3.5 text-purple-600" />
+                      <label className="text-xs font-bold text-blue-900 dark:text-blue-200 flex items-center gap-1.5">
+                        <CreditCard className="w-3.5 h-3.5 text-blue-600" />
                         <span>اختر حساب إنستاباي المستلم:</span>
                       </label>
-                      <span className="text-[10px] font-bold text-purple-700 dark:text-purple-300">
+                      <span className="text-[10px] font-bold text-blue-700 dark:text-blue-300">
                         {instapayAccounts.length} حساب مسجل
                       </span>
                     </div>
                     <select
                       value={selectedInstapayId}
                       onChange={(e) => setSelectedInstapayId(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-900 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+                      className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-900 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                     >
                       {instapayAccounts.map(acc => (
                         <option key={acc.id} value={acc.id}>

@@ -645,7 +645,7 @@ export default function InboundCalculatorView() {
       {/* 1. Daily Shift Session Banner & Master Controls (نظام الوردية اليومية) */}
       <div className={`rounded-2xl p-4 sm:p-5 border shadow-sm transition-all ${
         shiftSession?.isActive
-          ? 'bg-gradient-to-r from-emerald-500/10 via-teal-500/5 to-blue-500/10 border-emerald-300 dark:border-emerald-800/80 bg-white dark:bg-slate-900'
+          ? 'bg-gradient-to-r from-emerald-500/10 via-emerald-500/5 to-blue-500/10 border-emerald-300 dark:border-emerald-800/80 bg-white dark:bg-slate-900'
           : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
       }`}>
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
@@ -654,7 +654,7 @@ export default function InboundCalculatorView() {
           <div className="flex items-start sm:items-center gap-3.5">
             <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-md ${
               shiftSession?.isActive
-                ? 'bg-gradient-to-tr from-emerald-600 to-teal-600 text-white shadow-emerald-500/25 ring-4 ring-emerald-500/20'
+                ? 'bg-gradient-to-tr from-emerald-600 to-emerald-600 text-white shadow-emerald-500/25 ring-4 ring-emerald-500/20'
                 : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
             }`}>
               {shiftSession?.isActive ? (
@@ -732,7 +732,7 @@ export default function InboundCalculatorView() {
             {!shiftSession?.isActive ? (
               <button
                 onClick={handleStartDay}
-                className="btn-interactive flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-sm shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400/30"
+                className="btn-interactive flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-600 hover:from-emerald-700 hover:to-emerald-700 text-white font-black text-sm shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400/30"
                 title="بدء تسجيل يوم جديد وتصفير الكشف لاستقبال المعاملات"
               >
                 <Play className="w-4 h-4 fill-white" />
@@ -767,10 +767,10 @@ export default function InboundCalculatorView() {
               className="btn-interactive flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold"
               title="عرض أرشيف الأيام المقفلة وتفاصيل التوريدات والعمولات السابقة"
             >
-              <History className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              <History className="w-4 h-4 text-blue-600 dark:text-blue-400" />
               <span>أرشيف الأيام السابقة</span>
               {archivedDays.length > 0 && (
-                <span className="px-1.5 py-0.2 text-[10px] font-black rounded-full bg-indigo-600 text-white">
+                <span className="px-1.5 py-0.2 text-[10px] font-black rounded-full bg-blue-600 text-white">
                   {archivedDays.length}
                 </span>
               )}
@@ -912,9 +912,9 @@ export default function InboundCalculatorView() {
         </div>
 
         {/* Card 3: After Commission (بعد العموله) - Highlighted */}
-        <div className="card-hover bg-gradient-to-br from-indigo-600 to-blue-700 text-white p-5 rounded-2xl shadow-lg shadow-indigo-600/20 relative overflow-hidden">
+        <div className="card-hover bg-gradient-to-br from-blue-600 to-blue-700 text-white p-5 rounded-2xl shadow-lg shadow-blue-600/20 relative overflow-hidden">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-indigo-100 flex items-center gap-1">
+            <span className="text-xs font-bold uppercase tracking-wider text-blue-100 flex items-center gap-1">
               <Calculator className="w-4 h-4" />
               <span>بعد العموله</span>
             </span>
@@ -925,7 +925,7 @@ export default function InboundCalculatorView() {
           <div className="text-2xl sm:text-3xl font-black tracking-tight font-mono">
             {formatCurrency(amountAfterCommission)}
           </div>
-          <span className="text-[11px] text-indigo-100 mt-2 block">
+          <span className="text-[11px] text-blue-100 mt-2 block">
             {config.commissionMode === 'deduct' 
               ? `${formatCurrency(totalAmount)} - ${formatCurrency(commissionValue)} عمولة`
               : `${formatCurrency(totalAmount)} + ${formatCurrency(commissionValue)} عمولة`}
@@ -999,7 +999,7 @@ export default function InboundCalculatorView() {
         <button
           type="submit"
           disabled={!inputAmount}
-          className="btn-interactive w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-md shadow-blue-500/20 disabled:opacity-50 shrink-0"
+          className="btn-interactive w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-600 hover:from-blue-700 hover:to-blue-700 text-white font-bold text-sm shadow-md shadow-blue-500/20 disabled:opacity-50 shrink-0"
         >
           <Plus className="w-4 h-4" />
           <span>إضافة للكشف</span>
@@ -1126,18 +1126,18 @@ export default function InboundCalculatorView() {
                 </tr>
 
                 {/* 2. صف بعد العموله */}
-                <tr className="bg-indigo-600 dark:bg-indigo-900 text-white font-black">
-                  <td className="py-3.5 px-4 text-center text-indigo-200 text-xs">
+                <tr className="bg-blue-600 dark:bg-blue-900 text-white font-black">
+                  <td className="py-3.5 px-4 text-center text-blue-200 text-xs">
                     %
                   </td>
                   <td className="py-3.5 px-4 font-mono text-xl text-white tracking-wide" dir="ltr">
                     {formatNumber(amountAfterCommission)}
-                    <span className="text-xs text-indigo-200 font-bold mr-1"> ج.م</span>
+                    <span className="text-xs text-blue-200 font-bold mr-1"> ج.م</span>
                   </td>
                   <td className="py-3.5 px-4 text-white text-sm" colSpan={3}>
                     <div className="flex items-center gap-2">
                       <span>بعد العموله</span>
-                      <span className="text-xs text-indigo-200 font-normal">
+                      <span className="text-xs text-blue-200 font-normal">
                         ({config.commissionMode === 'deduct' ? 'مخصوم منها' : 'مضاف إليها'} عمولة بقيمة {formatCurrency(commissionValue)} بمعدل {config.commissionRate}{config.commissionType === 'percentage' ? '%' : ' ج.م'})
                       </span>
                     </div>
@@ -1207,7 +1207,7 @@ export default function InboundCalculatorView() {
             {/* Scrollable Body with Responsive Max-Height */}
             <div className="p-5 sm:p-6 space-y-4 flex-1 lg:flex-auto overflow-y-auto max-h-[calc(90dvh-130px)] sm:max-h-[calc(100vh-140px)] lg:max-h-none min-h-0">
               {/* Business Date Lock Banner */}
-              <div className="p-4 rounded-2xl bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/50 dark:to-indigo-950/50 border border-blue-200 dark:border-blue-900 space-y-1">
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-blue-50 to-blue-50 dark:from-blue-950/50 dark:to-blue-950/50 border border-blue-200 dark:border-blue-900 space-y-1">
                 <div className="flex items-center gap-2 text-xs font-bold text-blue-900 dark:text-blue-200">
                   <Calendar className="w-4 h-4 text-blue-600" />
                   <span>سيتم تسجيل وأرشفة هذه اليومية رسمياً لحساب يوم:</span>
@@ -1251,9 +1251,9 @@ export default function InboundCalculatorView() {
                   </span>
                 </div>
 
-                <div className="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900 col-span-2">
-                  <span className="text-indigo-700 dark:text-indigo-300 block mb-1 font-bold">الصافي النهائي بعد العمولة:</span>
-                  <span className="font-mono text-xl font-black text-indigo-700 dark:text-indigo-300">
+                <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 col-span-2">
+                  <span className="text-blue-700 dark:text-blue-300 block mb-1 font-bold">الصافي النهائي بعد العمولة:</span>
+                  <span className="font-mono text-xl font-black text-blue-700 dark:text-blue-300">
                     {formatCurrency(amountAfterCommission)}
                   </span>
                 </div>
@@ -1314,13 +1314,13 @@ export default function InboundCalculatorView() {
             {/* Header */}
             <div className="p-5 sm:p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-600 flex items-center justify-center">
+                <div className="w-10 h-10 rounded-2xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center">
                   <History className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
                     <span>أرشيف الأيام السابقة المقفلة</span>
-                    <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+                    <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
                       {archivedDays.length} يوم
                     </span>
                   </h3>
@@ -1348,7 +1348,7 @@ export default function InboundCalculatorView() {
                 placeholder="بحث في الأرشيف بالتاريخ أو البيان..."
                 value={archiveSearchQuery}
                 onChange={(e) => setArchiveSearchQuery(e.target.value)}
-                className="w-full px-4 py-2 text-xs font-medium bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+                className="w-full px-4 py-2 text-xs font-medium bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
               />
             </div>
 
@@ -1360,17 +1360,17 @@ export default function InboundCalculatorView() {
                 <div className="space-y-4">
                   <button
                     onClick={() => setSelectedArchiveDay(null)}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-700"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700"
                   >
                     <ArrowRight className="w-4 h-4" />
                     <span>الرجوع لقائمة الأيام</span>
                   </button>
 
                   {/* Day Info Card */}
-                  <div className="p-4 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900 flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+                  <div className="p-4 rounded-2xl bg-blue-50/60 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="text-base font-black text-indigo-950 dark:text-white">
+                        <span className="text-base font-black text-blue-950 dark:text-white">
                           يومية: {selectedArchiveDay.businessDateLabel}
                         </span>
                         {selectedArchiveDay.isPastMidnightEnd && (
@@ -1420,9 +1420,9 @@ export default function InboundCalculatorView() {
                         {formatCurrency(selectedArchiveDay.commissionValue)}
                       </strong>
                     </div>
-                    <div className="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-900">
-                      <span className="text-[11px] text-indigo-700 dark:text-indigo-300 block mb-0.5">الصافي بعد العمولة</span>
-                      <strong className="font-mono text-base text-indigo-700 dark:text-indigo-300">
+                    <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-900">
+                      <span className="text-[11px] text-blue-700 dark:text-blue-300 block mb-0.5">الصافي بعد العمولة</span>
+                      <strong className="font-mono text-base text-blue-700 dark:text-blue-300">
                         {formatCurrency(selectedArchiveDay.amountAfterCommission)}
                       </strong>
                     </div>
@@ -1472,7 +1472,7 @@ export default function InboundCalculatorView() {
                     {filteredArchivedDays.map((day) => (
                       <div
                         key={day.id}
-                        className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-800 transition-all bg-white dark:bg-slate-800/40 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3"
+                        className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-800 transition-all bg-white dark:bg-slate-800/40 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3"
                       >
                         <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
@@ -1507,7 +1507,7 @@ export default function InboundCalculatorView() {
                         <div className="flex items-center gap-2 self-end sm:self-center">
                           <button
                             onClick={() => setSelectedArchiveDay(day)}
-                            className="btn-interactive flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-900 text-xs font-bold"
+                            className="btn-interactive flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-900 text-xs font-bold"
                           >
                             <Eye className="w-3.5 h-3.5" />
                             <span>عرض البنود</span>

@@ -40,7 +40,7 @@ export default function ReceiptModal() {
       aria-labelledby="receipt-title"
       className="fixed inset-0 m-auto z-50 w-full max-w-sm bg-white rounded-3xl p-0 border border-slate-200 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden text-slate-900"
     >
-      <div className={`p-4 ${isSale ? 'bg-gradient-to-r from-purple-600 to-indigo-700' : 'bg-red-600'} text-white flex items-center justify-between no-print`}>
+      <div className={`p-4 ${isSale ? 'bg-gradient-to-r from-blue-600 to-blue-700' : 'bg-red-600'} text-white flex items-center justify-between no-print`}>
         <div className="flex items-center gap-2">
           {isSale ? <ShoppingBag className="w-5 h-5" /> : <Receipt className="w-5 h-5" />}
           <h2 id="receipt-title" className="text-sm font-bold">
@@ -72,7 +72,7 @@ export default function ReceiptModal() {
           <span className="text-xs text-slate-400 block font-medium">
             {isSale ? 'إجمالي قيمة المبيعات' : 'المبلغ المحول'}
           </span>
-          <div className={`text-2xl font-black ${isSale ? 'text-purple-600' : 'text-red-600'} tracking-tight`}>
+          <div className={`text-2xl font-black ${isSale ? 'text-blue-600' : 'text-red-600'} tracking-tight`}>
             {formatCurrency(tx.amount)}
           </div>
           <span className="text-[11px] text-emerald-600 font-bold flex items-center justify-center gap-1 mt-0.5">
@@ -103,7 +103,7 @@ export default function ReceiptModal() {
             <>
               <div className="flex justify-between items-center py-1 border-b border-slate-100">
                 <span className="text-slate-400">الجهاز / الصنف المباع:</span>
-                <span className="font-bold text-purple-700">{tx.productName}</span>
+                <span className="font-bold text-blue-700">{tx.productName}</span>
               </div>
 
               {tx.variantColor && (

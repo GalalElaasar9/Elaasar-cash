@@ -225,7 +225,7 @@ export default function AdjustCapitalModal() {
     >
       <div className="flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="p-4 sm:p-5 bg-gradient-to-r from-amber-600 via-orange-600 to-red-600 text-white flex items-center justify-between shrink-0">
+        <div className="p-4 sm:p-5 bg-gradient-to-r from-amber-600 via-amber-600 to-red-600 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-2xl bg-white/20 backdrop-blur-xs">
               <Coins className="w-5 h-5 sm:w-6 sm:h-6" />
@@ -474,7 +474,7 @@ export default function AdjustCapitalModal() {
                 </button>
                 <button
                   type="submit"
-                  className="btn-interactive flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 text-white text-xs sm:text-sm font-black shadow-md shadow-amber-600/25"
+                  className="btn-interactive flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-amber-600 text-white text-xs sm:text-sm font-black shadow-md shadow-amber-600/25"
                 >
                   <ArrowRightLeft className="w-4 h-4" />
                   <span>تأكيد التحويل الآن</span>
@@ -629,7 +629,7 @@ export default function AdjustCapitalModal() {
                 </button>
                 <button
                   type="submit"
-                  className="btn-interactive flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-600/25"
+                  className="btn-interactive flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-600/25"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>تأكيد وحفظ الرصيد الجديد</span>

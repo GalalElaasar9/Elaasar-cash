@@ -39,13 +39,6 @@ export default {
           950: '#4c0519',
           DEFAULT: '#e60000',
         },
-        accent: {
-          50: '#eef2ff',
-          100: '#e0e7ff',
-          500: '#6366f1',
-          600: '#4f46e5',
-          700: '#4338ca',
-        },
         neutral: {
           0: '#ffffff',
           50: '#f8fafc',

@@ -1478,18 +1478,13 @@ ${balanceLine}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
         
         <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-700 text-white font-bold flex items-center justify-center shadow-md shadow-emerald-500/20">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-600 to-emerald-700 text-white font-bold flex items-center justify-center shadow-md shadow-emerald-500/20">
             <FileSpreadsheet className="w-6 h-6" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-[0.8rem] sm:text-xl font-black text-slate-900 dark:text-white">
-                حسابات العملاء والآجل
-              </h2>
-              <span className="px-2.5 py-0.5 text-xs font-bold rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
-                متابعة المستحقات
-              </span>
-            </div>
+            <h2 className="text-[0.8rem] sm:text-xl font-black text-slate-900 dark:text-white">
+              حسابات العملاء والآجل
+            </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               رصد رصيد الشحن الآجل لكل عميل، حساب العمولات (خصم أو إضافة)، وتحديث لحظي مباشر مع أي حركة
             </p>
@@ -1536,7 +1531,7 @@ ${balanceLine}
         {accountTypeTab === 'أرشيف' ? (
           <>
             {/* Archive Card 1: Total Recharged in Archives */}
-            <div className="card-hover text-white p-5 rounded-2xl shadow-lg relative overflow-hidden transition-all bg-gradient-to-br from-blue-600 via-indigo-600 to-blue-800 shadow-blue-600/20">
+            <div className="card-hover text-white p-5 rounded-2xl shadow-lg relative overflow-hidden transition-all bg-gradient-to-br from-blue-600 via-blue-600 to-blue-800 shadow-blue-600/20">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-white/90 flex items-center gap-1">
                   <ArrowDownToLine className="w-4 h-4" />
@@ -1555,7 +1550,7 @@ ${balanceLine}
             </div>
 
             {/* Archive Card 2: Total Paid in Archives */}
-            <div className="card-hover text-white p-5 rounded-2xl shadow-lg relative overflow-hidden transition-all bg-gradient-to-br from-emerald-600 via-teal-600 to-emerald-800 shadow-emerald-600/20">
+            <div className="card-hover text-white p-5 rounded-2xl shadow-lg relative overflow-hidden transition-all bg-gradient-to-br from-emerald-600 via-emerald-600 to-emerald-800 shadow-emerald-600/20">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-white/90 flex items-center gap-1">
                   <CheckCircle2 className="w-4 h-4" />
@@ -1576,10 +1571,10 @@ ${balanceLine}
             {/* Archive Card 3: Total Excess */}
             <div className="card-hover bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm relative overflow-hidden">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-black uppercase tracking-wider text-purple-700 dark:text-purple-300">
+                <span className="text-xs font-black uppercase tracking-wider text-blue-700 dark:text-blue-300">
                   إجمالي مبالغ الفائض المسجلة
                 </span>
-                <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-200">
+                <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-200">
                   فروق الزيادة
                 </span>
               </div>
@@ -1595,12 +1590,12 @@ ${balanceLine}
             <div className="card-hover bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                  <History className="w-3.5 h-3.5 text-indigo-500" />
+                  <History className="w-3.5 h-3.5 text-blue-500" />
                   <span>إجمالي عمليات الأرشيف</span>
                 </span>
                 <span className="text-[10px] text-slate-400">شحن وسداد</span>
               </div>
-              <div className="text-2xl sm:text-3xl font-black font-mono tracking-tight text-purple-600 dark:text-purple-400">
+              <div className="text-2xl sm:text-3xl font-black font-mono tracking-tight text-blue-600 dark:text-blue-400">
                 {allUnifiedArchives.length} عملية
               </div>
               <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
@@ -1615,8 +1610,8 @@ ${balanceLine}
               accountTypeTab === 'مدين'
                 ? 'bg-gradient-to-br from-rose-600 to-rose-700 shadow-rose-600/20'
                 : accountTypeTab === 'دائن'
-                ? 'bg-gradient-to-br from-emerald-600 to-teal-700 shadow-emerald-600/20'
-                : 'bg-gradient-to-br from-blue-600 to-indigo-700 shadow-blue-600/20'
+                ? 'bg-gradient-to-br from-emerald-600 to-emerald-700 shadow-emerald-600/20'
+                : 'bg-gradient-to-br from-blue-600 to-blue-700 shadow-blue-600/20'
             }`}>
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-white/90 flex items-center gap-1">
@@ -1686,7 +1681,7 @@ ${balanceLine}
             <div className="card-hover bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                  <Users className="w-3.5 h-3.5 text-indigo-500" />
+                  <Users className="w-3.5 h-3.5 text-blue-500" />
                   <span>إحصائيات العملاء</span>
                 </span>
                 <span className="text-[10px] text-slate-400">النشاط</span>
@@ -1860,7 +1855,7 @@ ${balanceLine}
             onClick={() => setAccountTypeTab('أرشيف')}
             className={`btn-interactive flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all ${
               accountTypeTab === 'أرشيف'
-                ? 'bg-purple-600 text-white shadow-md shadow-purple-600/30'
+                ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -1869,35 +1864,11 @@ ${balanceLine}
             <span className={`px-2 py-0.5 text-xs rounded-full font-mono font-bold ${
               accountTypeTab === 'أرشيف'
                 ? 'bg-white/20 text-white'
-                : 'bg-purple-100 dark:bg-purple-950/70 text-purple-700 dark:text-purple-300'
+                : 'bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300'
             }`}>
               {allUnifiedArchives?.length || 0}
             </span>
           </button>
-        </div>
-
-        <div className="text-xs text-slate-500 dark:text-slate-400 font-bold">
-          {accountTypeTab === 'أرشيف' ? (
-            <span className="text-purple-600 dark:text-purple-400 flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-purple-500 animate-pulse"></span>
-              إجمالي عمليات الأرشيف: <strong className="font-mono text-base font-black mr-1">{allUnifiedArchives?.length || 0} عملية</strong>
-            </span>
-          ) : accountTypeTab === 'مدين' ? (
-            <span className="text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse"></span>
-              إجمالي مستحقات كشف المدينين: <strong className="font-mono text-base font-black mr-1">{formatCurrency(debtorTotalFinal)}</strong>
-            </span>
-          ) : accountTypeTab === 'دائن' ? (
-            <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              إجمالي أرصدة كشف الدائنين: <strong className="font-mono text-base font-black mr-1">{formatCurrency(creditorTotalFinal)}</strong>
-            </span>
-          ) : (
-            <span className="text-blue-600 dark:text-blue-400 flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
-              عملاء خالصين (مسدد): <strong className="font-mono text-base font-black mr-1">{normalClients.length} عميل</strong>
-            </span>
-          )}
         </div>
       </div>
 
@@ -1917,7 +1888,7 @@ ${balanceLine}
                 onClick={() => setArchiveFilterType('all')}
                 className={`px-3 py-1.5 rounded-lg transition-all ${
                   archiveFilterType === 'all'
-                    ? 'bg-white dark:bg-slate-700 text-purple-700 dark:text-purple-300 shadow-xs font-black'
+                    ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-xs font-black'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
@@ -1953,7 +1924,7 @@ ${balanceLine}
                 onClick={() => setArchiveFilterType('credit')}
                 className={`px-3 py-1.5 rounded-lg transition-all ${
                   archiveFilterType === 'credit'
-                    ? 'bg-white dark:bg-slate-700 text-teal-700 dark:text-teal-300 shadow-xs font-black'
+                    ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-xs font-black'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
@@ -1968,7 +1939,7 @@ ${balanceLine}
                 placeholder="بحث في الأرشيف باسم العميل، الملاحظات..."
                 value={archiveSearchQuery}
                 onChange={(e) => setArchiveSearchQuery(e.target.value)}
-                className="w-full pl-3 pr-8 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500/30"
+                className="w-full pl-3 pr-8 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
               />
               {archiveSearchQuery && (
                 <button
@@ -1987,11 +1958,11 @@ ${balanceLine}
             
             <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Archive className="w-5 h-5 text-purple-600 dark:text-purple-400" />
+                <Archive className="w-5 h-5 text-blue-600 dark:text-blue-400" />
                 <h3 className="font-bold text-slate-900 dark:text-white text-base">
                   سجل أرشيف حسابات وعمليات العملاء (شحن وسداد)
                 </h3>
-                <span className="px-2.5 py-0.5 text-xs font-bold rounded-full bg-purple-100 dark:bg-purple-950/70 text-purple-700 dark:text-purple-300">
+                <span className="px-2.5 py-0.5 text-xs font-bold rounded-full bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300">
                   {filteredArchives.length} عملية مؤرشفة
                 </span>
               </div>
@@ -2040,27 +2011,22 @@ ${balanceLine}
                         <tr
                           key={group.clientId || group.clientName || index}
                           onClick={() => setSelectedArchiveClient(group)}
-                          className="hover:bg-purple-50/50 dark:hover:bg-purple-950/20 transition-colors cursor-pointer group"
+                          className="hover:bg-blue-50/50 dark:hover:bg-blue-950/20 transition-colors cursor-pointer group"
                         >
                           <td className="py-3.5 px-4 text-center font-mono text-xs text-slate-400">
                             {rowNum}
                           </td>
 
-                          {/* Client Name with Quick Click Indicator */}
+                          {/* Client Name */}
                           <td className="py-3.5 px-4">
-                            <div className="flex items-center gap-2">
-                              <span className="font-black text-slate-900 dark:text-white text-sm group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors">
-                                {group.clientName}
-                              </span>
-                              <span className="text-[10px] text-purple-600 dark:text-purple-400 opacity-0 group-hover:opacity-100 transition-opacity font-bold">
-                                (انقر لعرض كل العمليات)
-                              </span>
-                            </div>
+                            <span className="font-black text-slate-900 dark:text-white text-sm group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                              {group.clientName}
+                            </span>
                           </td>
 
                           {/* Operations Count */}
                           <td className="py-3.5 px-4 text-center">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-purple-100 dark:bg-purple-950/70 text-purple-700 dark:text-purple-300 font-mono">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-mono">
                               <History className="w-3.5 h-3.5" />
                               <span>{group.records.length} {group.records.length === 1 ? 'عملية' : 'عمليات'}</span>
                             </span>
@@ -2072,7 +2038,7 @@ ${balanceLine}
                               {formatDateArabic(group.latestDate)}
                             </div>
                             <div className="text-[11px] text-slate-400 font-mono mt-0.5 flex items-center gap-1">
-                              <Clock className="w-3 h-3 text-purple-500" />
+                              <Clock className="w-3 h-3 text-blue-500" />
                               <span>{formatTimeArabic(latest.time || group.latestDate)}</span>
                             </div>
                           </td>
@@ -2085,7 +2051,7 @@ ${balanceLine}
                                 : latest.cycleType.includes('فائض')
                                 ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800'
                                 : latest.cycleType.includes('صرف مستحقات')
-                                ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 border-teal-300 dark:border-teal-800'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
                                 : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
                             }`}>
                               {latest.operationCategory === 'recharge' || latest.cycleType.includes('شحن') ? (
@@ -2142,11 +2108,11 @@ ${balanceLine}
                               <button
                                 type="button"
                                 onClick={() => setSelectedArchiveClient(group)}
-                                className="btn-interactive flex items-center gap-1 px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-xs transition-colors"
+                                className="btn-interactive flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-colors"
                                 title="عرض كشف العمليات والتسويات لهذا العميل"
                               >
                                 <Eye className="w-3.5 h-3.5" />
-                                <span>عرض العمليات ({group.records.length})</span>
+                                <span>عرض السجل</span>
                               </button>
 
                               <button
@@ -2192,7 +2158,7 @@ ${balanceLine}
                 ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
                 : 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
             }`}>
-              {filteredAccounts.length} عميل ({accountTypeTab})
+              {filteredAccounts.length} عميل
             </span>
           </div>
 
@@ -2614,7 +2580,7 @@ ${balanceLine}
               {/* Header */}
               <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 shrink-0 flex items-center justify-between bg-white dark:bg-slate-900">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-purple-100 dark:bg-purple-950/60 text-purple-600 flex items-center justify-center font-bold shadow-xs">
+                  <div className="w-10 h-10 rounded-2xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center font-bold shadow-xs">
                     <FileSpreadsheet className="w-5 h-5" />
                   </div>
                   <div>
@@ -2624,16 +2590,16 @@ ${balanceLine}
                       </h3>
                       <span className={`px-2.5 py-0.5 rounded-full text-xs font-black ${
                         selectedClientForStatement.creditAmount > 0
-                          ? 'bg-teal-100 dark:bg-teal-950/70 text-teal-700 dark:text-teal-300'
+                          ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
                           : selectedClientForStatement.remainingDebt > 0
                           ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
                           : 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
                       }`}>
                         {selectedClientForStatement.creditAmount > 0
-                          ? `دائن (+${formatCurrency(selectedClientForStatement.creditAmount)})`
+                          ? 'دائن'
                           : selectedClientForStatement.remainingDebt > 0
-                          ? `مدين (${formatCurrency(selectedClientForStatement.remainingDebt)})`
-                          : 'خالص بالكامل (0 ج.م)'}
+                          ? 'مدين'
+                          : 'خالص'}
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -2702,7 +2668,7 @@ ${balanceLine}
               {/* 3. Final Running Balance */}
               <div className={`p-3.5 rounded-2xl border flex items-center justify-between ${
                 selectedClientForStatement.creditAmount > 0
-                  ? 'bg-teal-50/80 dark:bg-teal-950/40 border-teal-300 text-teal-800 dark:text-teal-200'
+                  ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-300 text-emerald-800 dark:text-emerald-200'
                   : selectedClientForStatement.remainingDebt > 0
                   ? 'bg-rose-50/80 dark:bg-rose-950/40 border-rose-300 text-rose-800 dark:text-rose-200'
                   : 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-300 text-emerald-800 dark:text-emerald-200'
@@ -2739,13 +2705,13 @@ ${balanceLine}
                 }}
                 className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 ${
                   statementModalTab === 'steps'
-                    ? 'bg-white dark:bg-slate-700 text-purple-700 dark:text-purple-300 shadow-sm border border-purple-200/80 dark:border-purple-800'
+                    ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-sm border border-blue-200/80 dark:border-blue-800'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <History className="w-3.5 h-3.5" />
                 <span>تسلسل وترتيب العمليات (خطوة بخطوة)</span>
-                <span className="font-mono text-[11px] px-1.5 py-0.2 rounded-full bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300">
+                <span className="font-mono text-[11px] px-1.5 py-0.2 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
                   {statementClientData?.chronologicalSteps?.length || 0}
                 </span>
               </button>
@@ -2823,14 +2789,14 @@ ${balanceLine}
                           return (
                             <tr key={step.id || idx} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
                               <td className="py-2.5 px-3 text-center">
-                                <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[11px] font-mono font-black bg-purple-100 dark:bg-purple-950/70 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                                <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[11px] font-mono font-black bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
                                   #{step.stepNumber || idx + 1}
                                 </span>
                               </td>
                               <td className="py-2.5 px-3">
                                 <div className="font-bold text-slate-900 dark:text-white">{formatDateArabic(step.date)}</div>
                                 <div className="text-[10px] text-slate-400 font-mono mt-0.5 flex items-center gap-1">
-                                  <Clock className="w-3 h-3 text-purple-500" />
+                                  <Clock className="w-3 h-3 text-blue-500" />
                                   <span>{step.time || formatTimeArabic(step.date)}</span>
                                 </div>
                               </td>
@@ -2881,10 +2847,10 @@ ${balanceLine}
                                   </div>
                                 ) : (
                                   <div>
-                                    <div className="font-mono text-xs sm:text-sm font-black text-teal-700 dark:text-teal-300" dir="ltr">
+                                    <div className="font-mono text-xs sm:text-sm font-black text-emerald-700 dark:text-emerald-300" dir="ltr">
                                       +{formatCurrency(Math.abs(step.balanceAfter))}
                                     </div>
-                                    <span className="text-[10px] text-teal-600 dark:text-teal-400 font-bold block mt-0.5">
+                                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold block mt-0.5">
                                       رصيد دائن للعميل
                                     </span>
                                   </div>
@@ -3126,7 +3092,7 @@ ${balanceLine}
               {/* Header */}
               <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 shrink-0 flex items-center justify-between bg-white dark:bg-slate-900">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-purple-100 dark:bg-purple-950/60 text-purple-600 flex items-center justify-center font-bold shadow-xs">
+                  <div className="w-10 h-10 rounded-2xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center font-bold shadow-xs">
                     <Archive className="w-5 h-5" />
                   </div>
                   <div>
@@ -3134,7 +3100,7 @@ ${balanceLine}
                       <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
                         أرشيف وتسلسل عمليات: {activeSelectedArchiveGroup.clientName}
                       </h3>
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-purple-100 dark:bg-purple-950/70 text-purple-700 dark:text-purple-300 font-mono">
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-mono">
                         {activeSelectedArchiveGroup.records.length} عملية مسجلة
                       </span>
                     </div>
@@ -3152,7 +3118,7 @@ ${balanceLine}
                     className="btn-interactive flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-750 transition-colors shadow-2xs"
                     title="التبديل بين تسلسل الخطوات من البداية حتى الآن أو عرض الأحدث أولاً"
                   >
-                    <ArrowUpDown className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+                    <ArrowUpDown className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                     <span>
                       {archiveDetailSortOrder === 'asc' ? 'الترتيب: خطوات متسلسلة (الأقدم للأحدث)' : 'الترتيب: الأحدث أولاً'}
                     </span>
@@ -3204,7 +3170,7 @@ ${balanceLine}
                 return (
                   <div className={`p-3.5 rounded-2xl border flex items-center justify-between ${
                     isCreditor
-                      ? 'bg-teal-50/80 dark:bg-teal-950/40 border-teal-300 text-teal-800 dark:text-teal-200'
+                      ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-300 text-emerald-800 dark:text-emerald-200'
                       : !isNormal
                       ? 'bg-rose-50/80 dark:bg-rose-950/40 border-rose-300 text-rose-800 dark:text-rose-200'
                       : 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-300 text-emerald-800 dark:text-emerald-200'
@@ -3235,13 +3201,13 @@ ${balanceLine}
                 }}
                 className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 ${
                   archiveModalTab === 'steps'
-                    ? 'bg-white dark:bg-slate-700 text-purple-700 dark:text-purple-300 shadow-sm border border-purple-200/80 dark:border-purple-800'
+                    ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-sm border border-blue-200/80 dark:border-blue-800'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <History className="w-3.5 h-3.5" />
                 <span>تسلسل وترتيب العمليات (خطوة بخطوة)</span>
-                <span className="font-mono text-[11px] px-1.5 py-0.2 rounded-full bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300">
+                <span className="font-mono text-[11px] px-1.5 py-0.2 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
                   {activeSelectedArchiveGroup.records.length}
                 </span>
               </button>
@@ -3318,7 +3284,7 @@ ${balanceLine}
                       return (
                         <tr key={arch.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
                           <td className="py-2.5 px-3 text-center">
-                            <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[11px] font-mono font-black bg-purple-100 dark:bg-purple-950/70 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                            <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[11px] font-mono font-black bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
                               #{arch.stepNumber || (idx + 1)}
                             </span>
                           </td>
@@ -3328,7 +3294,7 @@ ${balanceLine}
                               {formatDateArabic(arch.date)}
                             </div>
                             <div className="text-[10px] text-slate-400 font-mono mt-0.5 flex items-center gap-1">
-                              <Clock className="w-3 h-3 text-purple-500" />
+                              <Clock className="w-3 h-3 text-blue-500" />
                               <span>{formatTimeArabic(arch.time || arch.date)}</span>
                             </div>
                           </td>
@@ -3345,7 +3311,7 @@ ${balanceLine}
                                 <span>{arch.cycleType}</span>
                               </span>
                             ) : isPayout ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 border border-teal-300 dark:border-teal-800">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
                                 <TrendingDown className="w-3 h-3 shrink-0" />
                                 <span>صرف مستحقات دائن</span>
                               </span>
@@ -3416,10 +3382,10 @@ ${balanceLine}
                               </div>
                             ) : (
                               <div>
-                                <div className="font-mono text-xs sm:text-sm font-black text-teal-700 dark:text-teal-300" dir="ltr">
+                                <div className="font-mono text-xs sm:text-sm font-black text-emerald-700 dark:text-emerald-300" dir="ltr">
                                   +{formatCurrency(Math.abs(arch.balanceAfter))}
                                 </div>
-                                <span className="text-[10px] text-teal-600 dark:text-teal-400 font-bold block mt-0.5">
+                                <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold block mt-0.5">
                                   رصيد دائن للعميل
                                 </span>
                               </div>
@@ -3428,7 +3394,7 @@ ${balanceLine}
 
                           <td className="py-2.5 px-3 font-mono font-bold" dir="ltr">
                             {arch.excessAmount > 0 ? (
-                              <span className="text-purple-600 dark:text-purple-400 font-black">
+                              <span className="text-blue-600 dark:text-blue-400 font-black">
                                 +{formatCurrency(arch.excessAmount)}
                               </span>
                             ) : (
@@ -3576,7 +3542,7 @@ ${balanceLine}
                               </td>
                               <td className="py-2.5 px-3 font-mono font-bold" dir="ltr">
                                 {p.excessAmount > 0 ? (
-                                  <span className="text-purple-600 dark:text-purple-400 font-black">+{formatCurrency(p.excessAmount)}</span>
+                                  <span className="text-blue-600 dark:text-blue-400 font-black">+{formatCurrency(p.excessAmount)}</span>
                                 ) : (
                                   <span className="text-slate-300 dark:text-slate-600">-</span>
                                 )}

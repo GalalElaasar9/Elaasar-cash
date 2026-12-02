@@ -26,14 +26,14 @@ import {
 const CLASSIC_METHODS = [
   { key: 'cash', label: 'نقدي (كاش)', Icon: Banknote, activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-sm' },
   { key: 'vodafone_cash', label: 'فودافون كاش', Icon: Smartphone, badge: '×0.99', activeClass: 'bg-rose-600 text-white border-rose-600 shadow-sm' },
-  { key: 'instapay', label: 'إنستاباي', Icon: CreditCard, activeClass: 'bg-purple-600 text-white border-purple-600 shadow-sm' },
+  { key: 'instapay', label: 'إنستاباي', Icon: CreditCard, activeClass: 'bg-blue-600 text-white border-blue-600 shadow-sm' },
   { key: 'bank', label: 'تحويل بنكي', Icon: CreditCard, activeClass: 'bg-blue-600 text-white border-blue-600 shadow-sm' }
 ];
 
 const INSTANT_METHODS = [
   { key: 'fawry', label: 'فوري', activeClass: 'bg-amber-600 text-white border-amber-600 shadow-sm' },
   { key: 'obay', label: 'أوباي', activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-sm' },
-  { key: 'masary', label: 'مصاري', activeClass: 'bg-teal-600 text-white border-teal-600 shadow-sm' }
+  { key: 'masary', label: 'مصاري', activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-sm' }
 ];
 
 export default function ClientPaymentModal() {
@@ -644,8 +644,8 @@ export default function ClientPaymentModal() {
       {/* Header */}
       <div className={`p-5 text-white flex items-center justify-between transition-all ${
         isCreditor
-          ? 'bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700'
-          : 'bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700'
+          ? 'bg-gradient-to-r from-blue-600 via-blue-600 to-blue-700'
+          : 'bg-gradient-to-r from-emerald-600 via-emerald-600 to-emerald-700'
       }`}>
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-2xl bg-white/15 backdrop-blur-md">
@@ -978,20 +978,20 @@ export default function ClientPaymentModal() {
 
             {/* InstaPay Account Selector */}
             {paymentMethod === 'instapay' && (
-              <div className="p-3 rounded-2xl bg-purple-50/70 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-900/50 space-y-2">
+              <div className="p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/50 space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
-                    <CreditCard className="w-3.5 h-3.5 text-purple-600" />
+                  <label className="text-xs font-bold text-blue-900 dark:text-blue-200 flex items-center gap-1.5">
+                    <CreditCard className="w-3.5 h-3.5 text-blue-600" />
                     <span>{isCreditor ? 'حساب إنستاباي المحول منه:' : 'حساب إنستاباي المستلم:'}</span>
                   </label>
-                  <span className="text-[10px] font-bold text-purple-700 dark:text-purple-300">
+                  <span className="text-[10px] font-bold text-blue-700 dark:text-blue-300">
                     {instapayAccounts?.length || 0} حساب
                   </span>
                 </div>
                 <select
                   value={selectedInstapayAccountId}
                   onChange={(e) => setSelectedInstapayAccountId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-900 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+                  className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-900 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                 >
                   {(instapayAccounts || []).map(acc => (
                     <option key={acc.id} value={acc.id}>
@@ -1004,20 +1004,20 @@ export default function ClientPaymentModal() {
 
             {/* Master Account Select Dropdown for فوري / أوباي / مصاري */}
             {isInstantMasterMethod && (
-              <div className="p-3 rounded-2xl bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-900/50 space-y-2">
+              <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/50 space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-teal-900 dark:text-teal-200 flex items-center gap-1.5">
-                    <Zap className="w-3.5 h-3.5 text-teal-600" />
+                  <label className="text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                    <Zap className="w-3.5 h-3.5 text-emerald-600" />
                     <span>{isCreditor ? `رقم ${instantProviderLabel} الماستر المحول منه:` : `رقم ${instantProviderLabel} الماستر المستلم:`}</span>
                   </label>
-                  <span className="text-[10px] font-bold text-teal-700 dark:text-teal-300">
+                  <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
                     {masterInstantAccounts.length} ماستر
                   </span>
                 </div>
                 <select
                   value={selectedInstantAcc?.id || ''}
                   onChange={(e) => setSelectedInstantAccountId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-teal-200 dark:border-teal-900 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/50"
+                  className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-900 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
                 >
                   {masterInstantAccounts.length === 0 ? (
                     <option value="">-- لا توجد أرقام ماستر مسجلة لـ {instantProviderLabel} --</option>

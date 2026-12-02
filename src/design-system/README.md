@@ -40,7 +40,6 @@ src/design-system/
 Available both in Tailwind (`bg-brand-600`, `text-ink-primary`, `bg-surface-elevated`, `border-line`, `bg-success-50`, `bg-warning-500`, `bg-danger-600`, `bg-info-50`, `bg-neutral-100`) and CSS variables (`--ds-*`) as well as JS (`PALETTE` in `tokens/palette.js`):
 
 - **Brand**: `brand-50..950` (`#e60000` default, adapts to `#e11d48` in dark mode)
-- **Accent**: `accent-50..700` (Indigo)
 - **Neutral**: `neutral-0..950` (Cool Slate)
 - **Semantic**: `success` (Emerald), `warning` (Amber), `danger` (Rose), `info` (Blue)
 - **Role Aliases**: `surface.{canvas, DEFAULT, elevated, subtle, muted}`, `ink.{primary, secondary, muted, inverse, brand}`, `line.{DEFAULT, subtle, strong, focus}`

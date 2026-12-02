@@ -306,7 +306,7 @@ export default function DailyAuditModal() {
     >
       <div className="flex flex-col max-h-[92vh]">
         {/* 1. Modal Header */}
-        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white shrink-0">
+        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-r from-emerald-600 via-emerald-600 to-emerald-700 text-white shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-2xl bg-white/20 backdrop-blur-md text-white shadow-inner">
               <ShieldCheck className="w-6 h-6" />
@@ -658,13 +658,13 @@ export default function DailyAuditModal() {
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5">
                 <div className="flex items-center gap-2">
-                  <div className="p-1.5 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400">
+                  <div className="p-1.5 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
                     <Zap className="w-4 h-4" />
                   </div>
                   <div>
                     <span className="text-xs font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
                       <span>حسابات إنستاباي المحل (InstaPay)</span>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-400 font-bold">
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400 font-bold">
                         {instapayAccounts.length} حسابات
                       </span>
                     </span>
@@ -677,7 +677,7 @@ export default function DailyAuditModal() {
                 <button
                   type="button"
                   onClick={handleMatchAllInstapay}
-                  className="px-2.5 py-1 rounded-lg bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-400 hover:bg-purple-200 text-[11px] font-bold transition-all flex items-center gap-1 self-start sm:self-auto"
+                  className="px-2.5 py-1 rounded-lg bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400 hover:bg-blue-200 text-[11px] font-bold transition-all flex items-center gap-1 self-start sm:self-auto"
                 >
                   <Check className="w-3.5 h-3.5" />
                   <span>مطابقة كل حسابات إنستاباي</span>
@@ -700,14 +700,14 @@ export default function DailyAuditModal() {
                     >
                       {/* Info */}
                       <div className="sm:col-span-5 flex items-center gap-2.5">
-                        <span className="w-6 h-6 rounded-full bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 text-xs font-black flex items-center justify-center shrink-0">
+                        <span className="w-6 h-6 rounded-full bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 text-xs font-black flex items-center justify-center shrink-0">
                           {idx + 1}
                         </span>
                         <div className="min-w-0">
                           <span className="text-xs font-black text-slate-800 dark:text-slate-200 block truncate">
                             {acc.accountName}
                           </span>
-                          <span className="text-[11px] font-mono text-purple-600 dark:text-purple-400 block truncate" dir="ltr">
+                          <span className="text-[11px] font-mono text-blue-600 dark:text-blue-400 block truncate" dir="ltr">
                             {acc.handle}
                           </span>
                         </div>
@@ -729,7 +729,7 @@ export default function DailyAuditModal() {
                           step="any"
                           value={actVal}
                           onChange={(e) => setActualInstapayAccounts(prev => ({ ...prev, [acc.id]: e.target.value }))}
-                          className="w-full px-2.5 py-1.5 text-xs font-black rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500 text-center"
+                          className="w-full px-2.5 py-1.5 text-xs font-black rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-center"
                           placeholder="العد الفعلي"
                         />
                         <button
@@ -760,8 +760,8 @@ export default function DailyAuditModal() {
               </div>
 
               {/* InstaPay Total Footer */}
-              <div className="flex items-center justify-between p-2.5 rounded-xl bg-purple-50/70 dark:bg-purple-950/30 border border-purple-200/60 dark:border-purple-900/30 text-xs">
-                <span className="font-bold text-purple-800 dark:text-purple-300">
+              <div className="flex items-center justify-between p-2.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-900/30 text-xs">
+                <span className="font-bold text-blue-800 dark:text-blue-300">
                   إجمالي حسابات إنستاباي: (دفتري: {formatCurrency(systemInstapayTotal)}) | (فعلي: {formatCurrency(numActualInstapayTotal)})
                 </span>
                 <span className={`font-black ${
@@ -985,8 +985,8 @@ export default function DailyAuditModal() {
               disabled={isSubmitting}
               className={`btn-interactive flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl text-white text-xs sm:text-sm font-black shadow-lg transition-all ${
                 auditStatus === 'deficit'
-                  ? 'bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 hover:from-amber-700 hover:to-orange-700 shadow-amber-600/30'
-                  : 'bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-700 shadow-emerald-600/30'
+                  ? 'bg-gradient-to-r from-amber-600 via-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-700 shadow-amber-600/30'
+                  : 'bg-gradient-to-r from-emerald-600 via-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-700 shadow-emerald-600/30'
               }`}
             >
               <ShieldCheck className="w-4 h-4 text-white" />

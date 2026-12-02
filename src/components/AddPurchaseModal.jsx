@@ -1297,11 +1297,11 @@ export default function AddPurchaseModal() {
                 onClick={() => setPaymentMethod('instapay')}
                 className={`p-2.5 rounded-xl border text-center transition-all ${
                   paymentMethod === 'instapay'
-                    ? 'border-purple-500 bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 font-black shadow-xs ring-2 ring-purple-500/20'
+                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-black shadow-xs ring-2 ring-blue-500/20'
                     : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
                 }`}
               >
-                <Smartphone className="w-4 h-4 mx-auto mb-1 text-purple-600" />
+                <Smartphone className="w-4 h-4 mx-auto mb-1 text-blue-600" />
                 <span className="text-xs block">إنستاباي</span>
                 <span className="text-[10px] font-mono opacity-80">{formatCurrency(treasury?.instapay || 0)}</span>
               </button>
@@ -1311,11 +1311,11 @@ export default function AddPurchaseModal() {
                 onClick={() => setPaymentMethod('bank')}
                 className={`p-2.5 rounded-xl border text-center transition-all ${
                   paymentMethod === 'bank'
-                    ? 'border-cyan-500 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 font-black shadow-xs ring-2 ring-cyan-500/20'
+                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-black shadow-xs ring-2 ring-blue-500/20'
                     : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
                 }`}
               >
-                <Landmark className="w-4 h-4 mx-auto mb-1 text-cyan-600" />
+                <Landmark className="w-4 h-4 mx-auto mb-1 text-blue-600" />
                 <span className="text-xs block">حساب بنكي</span>
                 <span className="text-[10px] font-mono opacity-80">{formatCurrency(treasury?.bankAccounts || 0)}</span>
               </button>
@@ -1476,16 +1476,16 @@ export default function AddPurchaseModal() {
 
             {/* InstaPay Account Selection (Full or Partial via InstaPay) */}
             {isPayingViaInstapay && (
-              <div className="p-3.5 bg-purple-50/70 dark:bg-purple-950/30 rounded-2xl border border-purple-200 dark:border-purple-900/50 space-y-2">
+              <div className="p-3.5 bg-blue-50/70 dark:bg-blue-950/30 rounded-2xl border border-blue-200 dark:border-blue-900/50 space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-black text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
-                    <Smartphone className="w-4 h-4 text-purple-600" />
+                  <label className="text-xs font-black text-blue-900 dark:text-blue-200 flex items-center gap-1.5">
+                    <Smartphone className="w-4 h-4 text-blue-600" />
                     <span>اختر حساب إنستاباي المحول منه (يخصم من الحساب ومن إجمالي إنستاباي):</span>
                   </label>
                   <button
                     type="button"
                     onClick={() => setActiveModal('addInstapayAccount')}
-                    className="text-[11px] font-bold text-purple-700 dark:text-purple-300 hover:underline shrink-0"
+                    className="text-[11px] font-bold text-blue-700 dark:text-blue-300 hover:underline shrink-0"
                   >
                     + إضافة حساب
                   </button>
@@ -1500,7 +1500,7 @@ export default function AddPurchaseModal() {
                     <select
                       value={selectedInstapayAccountId}
                       onChange={(e) => setSelectedInstapayAccountId(e.target.value)}
-                      className="w-full px-3 py-2 text-xs sm:text-sm bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-800 rounded-xl focus:outline-none font-bold"
+                      className="w-full px-3 py-2 text-xs sm:text-sm bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl focus:outline-none font-bold"
                       required
                     >
                       {instapayAccounts.map(acc => (
@@ -1515,7 +1515,7 @@ export default function AddPurchaseModal() {
                       const bal = Number(chosenAcc.balance) || 0;
                       const after = bal - finalPaidAmount;
                       return (
-                        <div className="flex items-center justify-between text-[11px] px-2 pt-1 text-purple-800 dark:text-purple-300">
+                        <div className="flex items-center justify-between text-[11px] px-2 pt-1 text-blue-800 dark:text-blue-300">
                           <span>
                             رصيد الحساب: <strong className="font-mono">{formatCurrency(bal)}</strong>
                           </span>

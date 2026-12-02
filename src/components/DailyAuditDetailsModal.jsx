@@ -265,11 +265,11 @@ export default function DailyAuditDetailsModal() {
                   {/* InstaPay Accounts Total */}
                   <tr>
                     <td className="p-3 font-bold flex items-center gap-2">
-                      <Zap className="w-4 h-4 text-purple-600" />
+                      <Zap className="w-4 h-4 text-blue-600" />
                       <span>حسابات إنستاباي ({actualBalances.instapayAccounts?.length || 0} حسابات)</span>
                     </td>
                     <td className="p-3 font-mono font-bold">{formatCurrency(systemBalances.instapay || 0)}</td>
-                    <td className="p-3 font-mono font-bold text-purple-600 dark:text-purple-400">{formatCurrency(actualBalances.instapay || 0)}</td>
+                    <td className="p-3 font-mono font-bold text-blue-600 dark:text-blue-400">{formatCurrency(actualBalances.instapay || 0)}</td>
                     <td className="p-3 font-mono font-black">
                       {Math.abs(variances.instapay || 0) < 0.01 
                         ? '0.00 ج.م' 

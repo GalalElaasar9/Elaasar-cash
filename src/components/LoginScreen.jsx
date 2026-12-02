@@ -105,7 +105,7 @@ export default function LoginScreen() {
         dir="rtl"
         className="min-h-screen flex flex-col items-center justify-center bg-[#061116] text-white p-6"
       >
-        <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-500/25 mb-4">
+        <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-emerald-500 to-emerald-400 flex items-center justify-center shadow-lg shadow-emerald-500/25 mb-4">
           <Wallet className="w-8 h-8 text-slate-950" />
         </div>
         <div className="flex items-center gap-2.5 text-sm font-bold text-slate-300">
@@ -124,7 +124,7 @@ export default function LoginScreen() {
       {/* Ambient Radial Glow matching modern SaaS portal */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
         <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[560px] h-[360px] rounded-full bg-emerald-500/15 dark:bg-emerald-500/12 blur-[110px]" />
-        <div className="absolute -bottom-32 right-1/4 w-[420px] h-[300px] rounded-full bg-teal-500/10 dark:bg-cyan-500/10 blur-[110px]" />
+        <div className="absolute -bottom-32 right-1/4 w-[420px] h-[300px] rounded-full bg-emerald-500/10 dark:bg-blue-500/10 blur-[110px]" />
       </div>
 
       {/* Theme Toggle */}
@@ -142,7 +142,7 @@ export default function LoginScreen() {
 
         {/* Top Emblem + Title + Badge */}
         <div className="flex flex-col items-center text-center space-y-3">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-emerald-500 via-teal-500 to-cyan-400 text-slate-950 flex items-center justify-center shadow-lg shadow-emerald-500/25">
+          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-emerald-500 via-emerald-500 to-blue-400 text-slate-950 flex items-center justify-center shadow-lg shadow-emerald-500/25">
             <Wallet className="w-8 h-8 stroke-[2.2]" />
           </div>
 
@@ -167,11 +167,11 @@ export default function LoginScreen() {
             <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">متابعة التحويلات</span>
           </div>
           <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#102029] border border-slate-200/80 dark:border-slate-800/90 flex flex-col items-center text-center gap-1.5">
-            <Package className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+            <Package className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">إدارة المخزون</span>
           </div>
           <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#102029] border border-slate-200/80 dark:border-slate-800/90 flex flex-col items-center text-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+            <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
             <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">بيانات خاصة وآمنة</span>
           </div>
         </div>
@@ -187,7 +187,7 @@ export default function LoginScreen() {
             }}
             className={`py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all ${
               authMode === 'login'
-                ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                ? 'bg-gradient-to-r from-emerald-500 to-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -203,7 +203,7 @@ export default function LoginScreen() {
             }}
             className={`py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all ${
               authMode === 'register'
-                ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                ? 'bg-gradient-to-r from-emerald-500 to-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -335,7 +335,7 @@ export default function LoginScreen() {
           <button
             type="submit"
             disabled={isSubmitting || isGoogleLoading}
-            className="btn-interactive w-full flex items-center justify-center gap-2 py-3 px-5 rounded-2xl bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-400 hover:brightness-105 text-slate-950 font-black text-sm shadow-lg shadow-emerald-500/25 transition-all disabled:opacity-60 mt-2"
+            className="btn-interactive w-full flex items-center justify-center gap-2 py-3 px-5 rounded-2xl bg-gradient-to-r from-emerald-500 via-emerald-500 to-emerald-400 hover:brightness-105 text-slate-950 font-black text-sm shadow-lg shadow-emerald-500/25 transition-all disabled:opacity-60 mt-2"
           >
             {isSubmitting ? (
               <Loader2 className="w-4 h-4 animate-spin" />

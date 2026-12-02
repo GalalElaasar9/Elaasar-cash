@@ -562,7 +562,7 @@ export default function NewTransferModal() {
       {/* Modal Header */}
       <div className={`p-5 sm:p-6 text-white flex items-center justify-between transition-colors ${
         transferChannel === 'instapay'
-          ? 'bg-gradient-to-r from-purple-700 via-indigo-700 to-purple-800'
+          ? 'bg-gradient-to-r from-blue-700 via-blue-700 to-blue-800'
           : 'bg-gradient-to-r from-red-600 to-rose-700'
       }`}>
         <div className="flex items-center gap-3">
@@ -635,7 +635,7 @@ export default function NewTransferModal() {
             }}
             className={`btn-interactive py-2.5 px-3 text-xs sm:text-sm font-black rounded-xl transition-all flex items-center justify-center gap-2 ${
               transferChannel === 'instapay'
-                ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-600/30'
+                ? 'bg-gradient-to-r from-blue-600 to-blue-600 text-white shadow-md shadow-blue-600/30'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -648,17 +648,17 @@ export default function NewTransferModal() {
         {transferChannel === 'instapay' ? (
           <div className="space-y-3">
             {/* 1. Select InstaPay Account */}
-            <div className="bg-purple-50/70 dark:bg-purple-950/30 p-3.5 rounded-2xl border border-purple-200/80 dark:border-purple-900/50 space-y-2">
+            <div className="bg-blue-50/70 dark:bg-blue-950/30 p-3.5 rounded-2xl border border-blue-200/80 dark:border-blue-900/50 space-y-2">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-black text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
-                  <Zap className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                <label className="text-xs font-black text-blue-900 dark:text-blue-200 flex items-center gap-1.5">
+                  <Zap className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                   <span>اختر حساب إنستاباي المحول منه:</span>
                   <span className="text-rose-500 font-black">*</span>
                 </label>
                 <button
                   type="button"
                   onClick={() => setActiveModal('addInstapayAccount')}
-                  className="text-[11px] font-bold text-purple-700 dark:text-purple-300 hover:underline flex items-center gap-1"
+                  className="text-[11px] font-bold text-blue-700 dark:text-blue-300 hover:underline flex items-center gap-1"
                 >
                   <span>+ إضافة حساب جديد</span>
                 </button>
@@ -672,7 +672,7 @@ export default function NewTransferModal() {
                 <select
                   value={selectedInstapayAccountId}
                   onChange={(e) => setSelectedInstapayAccountId(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-800 rounded-xl text-slate-900 dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl text-slate-900 dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                   required
                 >
                   {instapayAccounts.map(acc => (
@@ -1016,7 +1016,7 @@ export default function NewTransferModal() {
                 className={`btn-interactive px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 ${
                   recipientMode === 'unregistered'
                     ? transferChannel === 'instapay'
-                      ? 'bg-purple-600 text-white shadow-xs font-black'
+                      ? 'bg-blue-600 text-white shadow-xs font-black'
                       : 'bg-red-600 text-white shadow-xs font-black'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
@@ -1032,7 +1032,7 @@ export default function NewTransferModal() {
                 className={`btn-interactive px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 ${
                   recipientMode === 'client'
                     ? transferChannel === 'instapay'
-                      ? 'bg-purple-600 text-white shadow-xs font-black'
+                      ? 'bg-blue-600 text-white shadow-xs font-black'
                       : 'bg-red-600 text-white shadow-xs font-black'
                     : clients.length === 0
                     ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed'
@@ -1050,7 +1050,7 @@ export default function NewTransferModal() {
           {recipientMode === 'client' && (
             <div className={`p-3.5 rounded-2xl border space-y-3 ${
               transferChannel === 'instapay'
-                ? 'bg-purple-50/60 dark:bg-purple-950/25 border-purple-200/70 dark:border-purple-900/40'
+                ? 'bg-blue-50/60 dark:bg-blue-950/25 border-blue-200/70 dark:border-blue-900/40'
                 : 'bg-red-50/60 dark:bg-red-950/25 border-red-200/70 dark:border-red-900/40'
             }`}>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
@@ -1059,7 +1059,7 @@ export default function NewTransferModal() {
                 <div>
                   <div className="flex items-center justify-between mb-1.5 h-6">
                     <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                      <User className={`w-3.5 h-3.5 ${transferChannel === 'instapay' ? 'text-purple-600' : 'text-red-600'}`} />
+                      <User className={`w-3.5 h-3.5 ${transferChannel === 'instapay' ? 'text-blue-600' : 'text-red-600'}`} />
                       <span>اختر العميل المستلم:</span>
                       <span className="text-rose-500 font-black">*</span>
                     </label>
@@ -1101,7 +1101,7 @@ export default function NewTransferModal() {
                 <div>
                   <div className="flex items-center justify-between mb-1.5 h-6">
                     <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                      <Smartphone className={`w-3.5 h-3.5 ${transferChannel === 'instapay' ? 'text-purple-600' : 'text-red-600'}`} />
+                      <Smartphone className={`w-3.5 h-3.5 ${transferChannel === 'instapay' ? 'text-blue-600' : 'text-red-600'}`} />
                       <span>اختر رقم أو محفظة المستلم:</span>
                       <span className="text-rose-500 font-black">*</span>
                     </label>
@@ -1256,7 +1256,7 @@ export default function NewTransferModal() {
                               onClick={() => setImmediatePaymentMethod('instapay')}
                               className={`p-2 rounded-xl text-xs font-bold border flex flex-col items-center justify-center gap-1 transition-all ${
                                 immediatePaymentMethod === 'instapay'
-                                  ? 'bg-purple-600 text-white border-purple-600 shadow-sm'
+                                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
                                   : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
                               }`}
                             >
@@ -1364,20 +1364,20 @@ export default function NewTransferModal() {
                           )}
 
                           {immediatePaymentMethod === 'instapay' && instapayAccounts.length > 0 && (
-                            <div className="p-3 rounded-2xl bg-purple-50/70 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-900/50 space-y-2">
+                            <div className="p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/50 space-y-2">
                               <div className="flex items-center justify-between">
-                                <label className="text-xs font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
-                                  <CreditCard className="w-3.5 h-3.5 text-purple-600" />
+                                <label className="text-xs font-bold text-blue-900 dark:text-blue-200 flex items-center gap-1.5">
+                                  <CreditCard className="w-3.5 h-3.5 text-blue-600" />
                                   <span>اختر حساب إنستاباي المستلم:</span>
                                 </label>
-                                <span className="text-[10px] font-bold text-purple-700 dark:text-purple-300">
+                                <span className="text-[10px] font-bold text-blue-700 dark:text-blue-300">
                                   {instapayAccounts.length} حساب مسجل
                                 </span>
                               </div>
                               <select
                                 value={immediateInstapayId}
                                 onChange={(e) => setImmediateInstapayId(e.target.value)}
-                                className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-900 rounded-xl text-slate-800 dark:text-slate-200"
+                                className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-900 rounded-xl text-slate-800 dark:text-slate-200"
                               >
                                 {instapayAccounts.map(acc => (
                                   <option key={acc.id} value={acc.id}>
@@ -1424,7 +1424,7 @@ export default function NewTransferModal() {
                     (transferChannel === 'instapay' ? isInstapayOverBalance : isOverLimit)
                       ? 'text-rose-600 border-2 border-rose-500 focus:ring-2 focus:ring-rose-500/50'
                       : transferChannel === 'instapay'
-                      ? 'text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-purple-500/50'
+                      ? 'text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-blue-500/50'
                       : 'text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-red-500/50'
                   }`}
                   required
@@ -1464,7 +1464,7 @@ export default function NewTransferModal() {
                 </label>
                 {transferChannel === 'instapay' ? (
                   recipientPhone.includes('@') ? (
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 border border-purple-200 dark:border-purple-800 shrink-0">
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 shrink-0">
                       عنوان IPA
                     </span>
                   ) : recipientCarrier ? (
@@ -1623,7 +1623,7 @@ export default function NewTransferModal() {
               !isFormValid
                 ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed border border-slate-300 dark:border-slate-700 shadow-none opacity-60'
                 : transferChannel === 'instapay'
-                ? 'btn-interactive bg-gradient-to-r from-purple-600 via-indigo-600 to-purple-700 hover:from-purple-700 hover:to-indigo-700 text-white shadow-md shadow-purple-600/30'
+                ? 'btn-interactive bg-gradient-to-r from-blue-600 via-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-700 text-white shadow-md shadow-blue-600/30'
                 : 'btn-interactive bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white shadow-md shadow-red-600/30'
             }`}
           >

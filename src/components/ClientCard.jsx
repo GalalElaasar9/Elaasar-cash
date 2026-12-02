@@ -1232,7 +1232,7 @@ ${balanceLine}
               <button
                 type="button"
                 onClick={() => setShowArchiveModal(true)}
-                className="btn-interactive inline-flex items-center gap-1 px-2.5 py-2 text-xs font-bold rounded-xl bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 dark:hover:bg-purple-900/50 text-purple-700 dark:text-purple-300 border border-purple-200/80 dark:border-purple-800/60 transition-colors"
+                className="btn-interactive inline-flex items-center gap-1 px-2.5 py-2 text-xs font-bold rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/60 transition-colors"
                 title="عرض أرشيف وتسلسل العمليات لهذا العميل"
               >
                 <Archive className="w-3.5 h-3.5" />
@@ -1410,15 +1410,15 @@ ${balanceLine}
             {/* 4. الصافي / الحالة */}
             <div className={`px-2.5 py-1 flex items-center justify-between gap-2 ${
               creditExcess > 0
-                ? 'bg-teal-50/70 dark:bg-teal-950/30'
+                ? 'bg-emerald-50/70 dark:bg-emerald-950/30'
                 : isSettled || (hasExcessDebt && remainingDebt === 0)
                 ? 'bg-emerald-50/60 dark:bg-emerald-950/25'
                 : 'bg-rose-50/70 dark:bg-rose-950/30'
             }`}>
               {creditExcess > 0 ? (
                 <>
-                  <span className="text-[10px] font-bold text-teal-700 dark:text-teal-300 whitespace-nowrap">دائن</span>
-                  <span className="font-mono text-[11px] font-black text-teal-700 dark:text-teal-300 whitespace-nowrap" dir="ltr">
+                  <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 whitespace-nowrap">دائن</span>
+                  <span className="font-mono text-[11px] font-black text-emerald-700 dark:text-emerald-300 whitespace-nowrap" dir="ltr">
                     {formatCurrency(creditExcess)}
                   </span>
                 </>
@@ -1448,7 +1448,7 @@ ${balanceLine}
 
       {/* Wallets List Section (Animated Accordion) */}
       <div className={`accordion-wrapper ${isExpanded ? 'expanded' : 'collapsed'}`}>
-        <div className="accordion-inner">
+        <div className="accordion-inner sm:overflow-auto">
           <div className="p-5 sm:p-6 space-y-4">
           {wallets.length === 0 ? (
             <div className="text-center py-8 px-4 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
@@ -1523,27 +1523,11 @@ ${balanceLine}
                                 </div>
                               </td>
 
-                              {/* Label & Limit Alerts */}
+                              {/* Label */}
                               <td className="py-3 px-3">
-                                <div className="flex flex-col gap-1">
-                                  <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-200">
-                                    <Smartphone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                    <span>{wallet.label || 'محفظة العميل'}</span>
-                                  </div>
-                                  <div className="flex flex-wrap items-center gap-1">
-                                    {stats.isClientDailyOver && (
-                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                                        <AlertCircle className="w-2.5 h-2.5" />
-                                        تجاوز حد اليوم (+{formatCurrency(stats.clientDailyOverAmount)})
-                                      </span>
-                                    )}
-                                    {stats.isClientMonthlyOver && (
-                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                                        <AlertCircle className="w-2.5 h-2.5" />
-                                        تجاوز ليميت الشهر (+{formatCurrency(stats.clientMonthlyOverAmount)})
-                                      </span>
-                                    )}
-                                  </div>
+                                <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-200">
+                                  <Smartphone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                  <span>{wallet.label || 'محفظة العميل'}</span>
                                 </div>
                               </td>
 
@@ -1598,7 +1582,7 @@ ${balanceLine}
                                   {!wallet.isShopWallet && (
                                   <button
                                     onClick={() => handleRechargeWallet(wallet)}
-                                    className="btn-interactive inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-bold text-xs shadow-xs shadow-emerald-600/20"
+                                    className="btn-interactive inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white font-bold text-xs shadow-xs shadow-emerald-600/20"
                                     title="شحن وإضافة رصيد لهذا الخط"
                                   >
                                     <ArrowDownToLine className="w-3.5 h-3.5" />
@@ -1754,18 +1738,6 @@ ${balanceLine}
                                 {carrier.name}
                               </span>
                             )}
-                            {stats.isClientMonthlyOver && (
-                              <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-800 flex items-center gap-1">
-                                <AlertCircle className="w-2.5 h-2.5" />
-                                تجاوز ليميت الشهر (+{formatCurrency(stats.clientMonthlyOverAmount)})
-                              </span>
-                            )}
-                            {stats.isClientDailyOver && (
-                              <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-800 flex items-center gap-1">
-                                <AlertCircle className="w-2.5 h-2.5" />
-                                تجاوز حد اليوم (+{formatCurrency(stats.clientDailyOverAmount)})
-                              </span>
-                            )}
                           </div>
                         </div>
 
@@ -1841,7 +1813,7 @@ ${balanceLine}
                           {!wallet.isShopWallet && (
                           <button
                             onClick={() => handleRechargeWallet(wallet)}
-                            className="btn-interactive flex-1 min-w-0 h-9 sm:h-10 flex items-center justify-center gap-1.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-bold text-xs shadow-sm shadow-emerald-600/25 whitespace-nowrap"
+                            className="btn-interactive flex-1 min-w-0 h-9 sm:h-10 flex items-center justify-center gap-1.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white font-bold text-xs shadow-sm shadow-emerald-600/25 whitespace-nowrap"
                             title="شحن وإضافة رصيد لهذا الخط (حد يومي 60,000 ج.م وشهري 200,000 ج.م)"
                           >
                             <ArrowDownToLine className="w-3.5 h-3.5 shrink-0" />
@@ -2093,7 +2065,7 @@ ${balanceLine}
               {/* Sheet Header */}
               <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-white dark:bg-slate-900 shrink-0">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-purple-100 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center font-bold shadow-xs">
+                  <div className="w-10 h-10 rounded-2xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold shadow-xs">
                     <Archive className="w-5 h-5" />
                   </div>
                   <div>
@@ -2101,7 +2073,7 @@ ${balanceLine}
                       <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
                         أرشيف وتسلسل عمليات: {client.name}
                       </h3>
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-purple-100 dark:bg-purple-950/70 text-purple-700 dark:text-purple-300 font-mono">
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-mono">
                         {clientArchiveList.length} عملية مسجلة
                       </span>
                     </div>
@@ -2118,7 +2090,7 @@ ${balanceLine}
                     className="btn-interactive flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-750 transition-colors shadow-2xs"
                     title="التبديل بين تسلسل الخطوات من البداية حتى الآن أو عرض الأحدث أولاً"
                   >
-                    <ArrowUpDown className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+                    <ArrowUpDown className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                     <span>
                       {archiveSortOrder === 'asc' ? 'الترتيب: خطوات متسلسلة (الأقدم للأحدث)' : 'الترتيب: الأحدث أولاً'}
                     </span>
@@ -2170,7 +2142,7 @@ ${balanceLine}
                     return (
                       <div className={`p-3.5 rounded-2xl border flex items-center justify-between ${
                         isCreditor
-                          ? 'bg-teal-50/80 dark:bg-teal-950/40 border-teal-300 text-teal-800 dark:text-teal-200'
+                          ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-300 text-emerald-800 dark:text-emerald-200'
                           : !isNormal
                           ? 'bg-rose-50/80 dark:bg-rose-950/40 border-rose-300 text-rose-800 dark:text-rose-200'
                           : 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-300 text-emerald-800 dark:text-emerald-200'
@@ -2201,13 +2173,13 @@ ${balanceLine}
                     }}
                     className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 ${
                       archiveModalTab === 'steps'
-                        ? 'bg-white dark:bg-slate-700 text-purple-700 dark:text-purple-300 shadow-sm border border-purple-200/80 dark:border-purple-800'
+                        ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-sm border border-blue-200/80 dark:border-blue-800'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     <History className="w-3.5 h-3.5" />
                     <span>تسلسل وترتيب العمليات (خطوة بخطوة)</span>
-                    <span className="font-mono text-[11px] px-1.5 py-0.2 rounded-full bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300">
+                    <span className="font-mono text-[11px] px-1.5 py-0.2 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
                       {clientArchiveList.length}
                     </span>
                   </button>
@@ -2288,7 +2260,7 @@ ${balanceLine}
                             return (
                               <tr key={arch.id || idx} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
                                 <td className="py-2.5 px-3 text-center">
-                                  <span className="inline-block px-2 py-0.5 rounded-full font-mono font-bold text-[11px] bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300">
+                                  <span className="inline-block px-2 py-0.5 rounded-full font-mono font-bold text-[11px] bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
                                     #{arch.stepNumber || idx + 1}
                                   </span>
                                 </td>
@@ -2298,7 +2270,7 @@ ${balanceLine}
                                     {formatDateArabic(arch.date)}
                                   </div>
                                   <div className="text-[10px] text-slate-400 font-mono mt-0.5 flex items-center gap-1">
-                                    <Clock className="w-3 h-3 text-purple-500" />
+                                    <Clock className="w-3 h-3 text-blue-500" />
                                     <span>{formatTimeArabic(arch.time || arch.date)}</span>
                                   </div>
                                 </td>
@@ -2310,8 +2282,8 @@ ${balanceLine}
                                       <span>شحن رصيد للخط</span>
                                     </span>
                                   ) : isPayout ? (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
-                                      <Wallet className="w-3 h-3 text-teal-600" />
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                      <Wallet className="w-3 h-3 text-emerald-600" />
                                       <span>صرف مستحقات دائن</span>
                                     </span>
                                   ) : (
@@ -2377,10 +2349,10 @@ ${balanceLine}
                                     </div>
                                   ) : (
                                     <div className="space-y-0.5">
-                                      <span className="font-mono font-black text-teal-600 dark:text-teal-400 text-sm" dir="ltr">
+                                      <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 text-sm" dir="ltr">
                                         +{formatCurrency(Math.abs(arch.balanceAfter))}
                                       </span>
-                                      <span className="text-[10px] text-teal-600 block font-bold">
+                                      <span className="text-[10px] text-emerald-600 block font-bold">
                                         رصيد دائن للعميل
                                       </span>
                                     </div>
@@ -2389,7 +2361,7 @@ ${balanceLine}
 
                                 <td className="py-2.5 px-3 font-mono font-bold" dir="ltr">
                                   {arch.excessAmount > 0 ? (
-                                    <span className="text-purple-600 dark:text-purple-400 font-black">
+                                    <span className="text-blue-600 dark:text-blue-400 font-black">
                                       +{formatCurrency(arch.excessAmount)}
                                     </span>
                                   ) : (
@@ -2539,7 +2511,7 @@ ${balanceLine}
                                 </td>
                                 <td className="py-2.5 px-3 font-mono font-bold" dir="ltr">
                                   {p.excessAmount > 0 ? (
-                                    <span className="text-purple-600 dark:text-purple-400 font-black">+{formatCurrency(p.excessAmount)}</span>
+                                    <span className="text-blue-600 dark:text-blue-400 font-black">+{formatCurrency(p.excessAmount)}</span>
                                   ) : (
                                     <span className="text-slate-300 dark:text-slate-600">-</span>
                                   )}
@@ -2590,7 +2562,7 @@ ${balanceLine}
                           onClick={() => setArchivePage(p)}
                           className={`min-w-[28px] h-7 px-2 rounded-lg font-mono font-bold text-xs transition-colors ${
                             safeArchivePage === p
-                              ? 'bg-purple-600 text-white shadow-xs'
+                              ? 'bg-blue-600 text-white shadow-xs'
                               : 'border border-slate-200 dark:border-slate-750 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-750'
                           }`}
                         >

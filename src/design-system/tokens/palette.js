@@ -17,13 +17,6 @@ export const PALETTE = {
     900: '#881337',
     950: '#4c0519',
   },
-  accent: {
-    50: '#eef2ff',
-    100: '#e0e7ff',
-    500: '#6366f1',
-    600: '#4f46e5',
-    700: '#4338ca',
-  },
   neutral: {
     0: '#ffffff',
     50: '#f8fafc',
@@ -80,15 +73,15 @@ export const PALETTE = {
       950: '#172554',
     },
   },
-  /** Fixed domain-specific channel colors (charts, badges, payment channels) */
+  /** Fixed domain-specific channel colors (strictly within the 5-color site palette) */
   channels: {
-    drawerCash: '#059669',     // Emerald 600
+    drawerCash: '#059669',     // Emerald 600 (Success / Cash)
     vodafoneCash: '#e60000',   // Brand Red
-    instapay: '#8b5cf6',       // Violet 500
-    bankAccounts: '#0891b2',   // Cyan 600
-    fawry: '#d97706',          // Amber 600
-    obay: '#10b981',           // Emerald 500
-    masary: '#0d9488',         // Teal 600
+    instapay: '#2563eb',       // Info Blue
+    bankAccounts: '#475569',   // Neutral Slate 600
+    fawry: '#d97706',          // Warning Amber 600
+    obay: '#059669',           // Success Emerald 600
+    masary: '#2563eb',         // Info Blue 600
   },
 };
 

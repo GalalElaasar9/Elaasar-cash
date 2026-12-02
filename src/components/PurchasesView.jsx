@@ -315,7 +315,7 @@ export default function PurchasesView() {
           <button
             type="button"
             onClick={() => setActiveModal('addExpense')}
-            className="btn-interactive flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-rose-600 hover:from-orange-600 hover:to-rose-700 text-white text-xs sm:text-sm font-black shadow-md shadow-orange-500/20 transition-all"
+            className="btn-interactive flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 hover:from-amber-600 hover:to-rose-700 text-white text-xs sm:text-sm font-black shadow-md shadow-amber-500/20 transition-all"
           >
             <Zap className="w-4 h-4" />
             <span>+ تسجيل مصروف عام</span>
@@ -626,7 +626,7 @@ export default function PurchasesView() {
                               ) : isLiquidity ? (
                                 <Coins className="w-4 h-4 text-amber-500 shrink-0" />
                               ) : (
-                                <Zap className="w-4 h-4 text-orange-500 shrink-0" />
+                                <Zap className="w-4 h-4 text-amber-500 shrink-0" />
                               )}
                               <span className="font-mono text-slate-900 dark:text-slate-100">
                                 {purchase.invoiceNumber}
@@ -653,7 +653,7 @@ export default function PurchasesView() {
                                 ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400' 
                                 : isLiquidity
                                 ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
-                                : 'bg-orange-50 dark:bg-orange-950/40 text-orange-600 dark:text-orange-400'
+                                : 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400'
                             }`}>
                               {isGoods ? 'بضاعة مخزون' : isLiquidity ? 'شراء رصيد كاش' : 'مصروف عام'}
                             </span>
@@ -776,7 +776,7 @@ export default function PurchasesView() {
                             <Coins className="w-4 h-4" />
                           </div>
                         ) : (
-                          <div className="p-2 rounded-xl bg-orange-50 dark:bg-orange-950/40 text-orange-600">
+                          <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600">
                             <Zap className="w-4 h-4" />
                           </div>
                         )}
@@ -1020,7 +1020,7 @@ export default function PurchasesView() {
                       <button
                         type="button"
                         onClick={() => handleSettleSupplier(supplier.latestInvoice)}
-                        className="btn-interactive flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 text-white text-xs font-bold shadow-xs"
+                        className="btn-interactive flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 text-white text-xs font-bold shadow-xs"
                       >
                         <CreditCard className="w-3.5 h-3.5" />
                         <span>سداد دفعة</span>

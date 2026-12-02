@@ -342,7 +342,7 @@ function MainApp() {
 
                 <button
                   onClick={() => setActiveTab('accounts')}
-                  className="btn-interactive flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-600/20 ring-1 ring-emerald-500/30 transition-all"
+                  className="btn-interactive flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-600/20 ring-1 ring-emerald-500/30 transition-all"
                   title="فتح دفتر حسابات العملاء الدائن والمدين والآجل"
                 >
                   <FileSpreadsheet className="w-4 h-4 text-emerald-100 shrink-0" />

@@ -153,7 +153,7 @@ export default function SellProductModal() {
       className="fixed inset-0 m-auto z-50 w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/65 overflow-hidden animate-scale-in"
     >
       {/* Header */}
-      <div className="p-5 bg-gradient-to-r from-emerald-600 to-teal-700 text-white flex items-center justify-between">
+      <div className="p-5 bg-gradient-to-r from-emerald-600 to-emerald-700 text-white flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <div className="p-2 rounded-xl bg-white/20">
             <ShoppingBag className="w-5 h-5" />
@@ -411,7 +411,7 @@ export default function SellProductModal() {
             <select
               value={selectedInstapayId}
               onChange={(e) => setSelectedInstapayId(e.target.value)}
-              className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-purple-300 dark:border-purple-900 rounded-xl text-slate-900 dark:text-white"
+              className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-900 rounded-xl text-slate-900 dark:text-white"
             >
               <option value="">-- اختر حساب إنستاباي المستلم --</option>
               {instapayAccounts.map(a => (
@@ -446,7 +446,7 @@ export default function SellProductModal() {
           <button
             type="submit"
             disabled={isOutOfStock}
-            className="btn-interactive flex items-center gap-1.5 px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-emerald-600/30 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="btn-interactive flex items-center gap-1.5 px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-600 hover:from-emerald-700 hover:to-emerald-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-emerald-600/30 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Check className="w-4 h-4" />
             <span>تأكيد البيع والخصم من المخزن</span>

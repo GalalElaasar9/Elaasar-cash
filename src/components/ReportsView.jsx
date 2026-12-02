@@ -368,8 +368,8 @@ export default function ReportsView() {
     const map = {
       profit: { title: 'صافي الأرباح اليومية', color: '#10b981', countKey: 'salesCount', showZeroLine: true },
       transfers: { title: 'حجم التحويلات اليومي', color: '#e11d48', countKey: 'transfersCount', showZeroLine: false },
-      sales: { title: 'مبيعات الأجهزة والإكسسوارات', color: '#8b5cf6', countKey: 'salesCount', showZeroLine: false },
-      collections: { title: 'التحصيلات من العملاء', color: '#0ea5e9', countKey: 'collectionsCount', showZeroLine: false },
+      sales: { title: 'مبيعات الأجهزة والإكسسوارات', color: '#2563eb', countKey: 'salesCount', showZeroLine: false },
+      collections: { title: 'التحصيلات من العملاء', color: '#475569', countKey: 'collectionsCount', showZeroLine: false },
       expenses: { title: 'المشتريات والمصروفات', color: '#f59e0b', countKey: 'expensesCount', showZeroLine: false }
     };
     const cfg = map[trendMetric] || map.profit;
@@ -388,7 +388,7 @@ export default function ReportsView() {
   const liquidityDonutData = useMemo(() => [
     { key: 'cash', label: 'كاش الدرج (الخزينة)', value: Number(treasury.cash) || 0, color: '#10b981' },
     { key: 'vf', label: 'فودافون كاش والمحافظ', value: Number(treasury.vodafoneCash) || 0, color: '#e11d48' },
-    { key: 'insta', label: 'إنستاباي (InstaPay)', value: Number(treasury.instapay) || 0, color: '#8b5cf6' },
+    { key: 'insta', label: 'إنستاباي (InstaPay)', value: Number(treasury.instapay) || 0, color: '#2563eb' },
     { key: 'bank', label: 'الحسابات البنكية والفيزا', value: Number(treasury.bank) || 0, color: '#3b82f6' }
   ], [treasury]);
 
@@ -398,7 +398,7 @@ export default function ReportsView() {
       key: 'liq',
       label: 'إجمالي السيولة النقدية المتاحة (+)',
       value: totalLiquidCash,
-      colorClass: 'from-emerald-500 to-teal-600',
+      colorClass: 'from-emerald-500 to-emerald-600',
       textColorClass: 'text-emerald-600 dark:text-emerald-400',
       showShare: false
     },
@@ -406,7 +406,7 @@ export default function ReportsView() {
       key: 'inv',
       label: 'أصول المخزون بسعر التكلفة (+)',
       value: totalInventoryCost,
-      colorClass: 'from-blue-500 to-indigo-600',
+      colorClass: 'from-blue-500 to-blue-600',
       textColorClass: 'text-blue-600 dark:text-blue-400',
       subText: `القيمة البيعية المتوقعة: ${formatCurrency(totalInventorySaleValue)}`,
       showShare: false
@@ -415,7 +415,7 @@ export default function ReportsView() {
       key: 'rec',
       label: 'مستحقات وآجل عند العملاء (+)',
       value: clientsTotalReceivables,
-      colorClass: 'from-amber-500 to-orange-600',
+      colorClass: 'from-amber-500 to-amber-600',
       textColorClass: 'text-amber-600 dark:text-amber-400',
       showShare: false
     },
@@ -433,15 +433,15 @@ export default function ReportsView() {
   const profitSourcesDonut = useMemo(() => [
     { key: 'salesProf', label: 'أرباح مبيعات المنتجات', value: Math.max(0, summary.totalSalesProfit), color: '#10b981' },
     { key: 'fees', label: 'رسوم وعمولات التحويل', value: Math.max(0, summary.totalFees), color: '#3b82f6' },
-    { key: 'inbound', label: 'عمولات حاسبة الوارد', value: Math.max(0, summary.totalInboundCommissions), color: '#8b5cf6' },
+    { key: 'inbound', label: 'عمولات حاسبة الوارد', value: Math.max(0, summary.totalInboundCommissions), color: '#2563eb' },
     { key: 'liq', label: 'فارق شراء سيولة كاش', value: Math.max(0, summary.totalLiquidityMargin), color: '#f59e0b' }
   ], [summary]);
 
   // Graph 5: Transfer Channels Donut + Shop Wallets Limit Usage
   const channelsDonut = useMemo(() => [
     { key: 'shop', label: 'خطوط المحل (فودافون كاش)', value: summary.shopWalletTransfers, color: '#e11d48' },
-    { key: 'insta', label: 'تحويلات إنستاباي', value: summary.instapayTransfers, color: '#8b5cf6' },
-    { key: 'client', label: 'محافظ العملاء المسجلة', value: summary.clientWalletTransfers, color: '#0ea5e9' }
+    { key: 'insta', label: 'تحويلات إنستاباي', value: summary.instapayTransfers, color: '#2563eb' },
+    { key: 'client', label: 'محافظ العملاء المسجلة', value: summary.clientWalletTransfers, color: '#475569' }
   ], [summary]);
 
   const shopWalletsLimitGroups = useMemo(() => {
@@ -482,7 +482,7 @@ export default function ReportsView() {
       .map(p => ({
         ...p,
         badge: `${p.qty} ق`,
-        colorClass: 'from-violet-600 to-indigo-500'
+        colorClass: 'from-blue-600 to-blue-500'
       }));
   }, [periodTransactions, inventory]);
 
@@ -531,7 +531,7 @@ export default function ReportsView() {
         label: formatPhone(phone),
         ltrLabel: true,
         value,
-        colorClass: 'from-emerald-600 to-teal-500',
+        colorClass: 'from-emerald-600 to-emerald-500',
         textColorClass: 'text-emerald-600 dark:text-emerald-400'
       }))
       .sort((a, b) => b.value - a.value);
@@ -543,7 +543,7 @@ export default function ReportsView() {
     const settled = Math.max(0, clients.length - debtors - creditors);
     return [
       { key: 'debtor', label: 'عملاء مدينون (عليهم آجل)', value: debtors, color: '#e11d48' },
-      { key: 'creditor', label: 'عملاء دائنون (لهم رصيد)', value: creditors, color: '#8b5cf6' },
+      { key: 'creditor', label: 'عملاء دائنون (لهم رصيد)', value: creditors, color: '#2563eb' },
       { key: 'settled', label: 'عملاء عادي / خالص', value: settled, color: '#10b981' }
     ];
   }, [clients]);
@@ -695,10 +695,10 @@ export default function ReportsView() {
 
         <div className="bg-white dark:bg-slate-900 p-3.5 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
           <span className="text-[11px] text-slate-400 font-bold flex items-center gap-1 mb-1">
-            <TrendingUp className="w-3.5 h-3.5 text-teal-500 shrink-0" />
+            <TrendingUp className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
             <span className="truncate">صافي الأرباح (الفترة)</span>
           </span>
-          <div className={`text-base sm:text-lg font-black font-mono ${summary.netProfit >= 0 ? 'text-teal-600 dark:text-teal-400' : 'text-rose-600'}`} dir="ltr">
+          <div className={`text-base sm:text-lg font-black font-mono ${summary.netProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`} dir="ltr">
             {formatCurrency(summary.netProfit)}
           </div>
           <span className="text-[10px] text-slate-400 block mt-0.5">بعد خصم المصروفات</span>
@@ -717,10 +717,10 @@ export default function ReportsView() {
 
         <div className="bg-white dark:bg-slate-900 p-3.5 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
           <span className="text-[11px] text-slate-400 font-bold flex items-center gap-1 mb-1">
-            <ShoppingBag className="w-3.5 h-3.5 text-purple-500 shrink-0" />
+            <ShoppingBag className="w-3.5 h-3.5 text-blue-500 shrink-0" />
             <span className="truncate">مبيعات المخزون</span>
           </span>
-          <div className="text-base sm:text-lg font-black text-purple-600 dark:text-purple-400 font-mono" dir="ltr">
+          <div className="text-base sm:text-lg font-black text-blue-600 dark:text-blue-400 font-mono" dir="ltr">
             {formatCurrency(summary.totalSalesRevenue)}
           </div>
           <span className="text-[10px] text-slate-400 block mt-0.5">
@@ -759,8 +759,8 @@ export default function ReportsView() {
             {[
               { id: 'profit', label: '💰 صافي الأرباح', activeClass: 'bg-emerald-600 text-white' },
               { id: 'transfers', label: '💸 التحويلات', activeClass: 'bg-rose-600 text-white' },
-              { id: 'sales', label: '🛍️ مبيعات المنتجات', activeClass: 'bg-purple-600 text-white' },
-              { id: 'collections', label: '💵 تحصيلات العملاء', activeClass: 'bg-sky-600 text-white' },
+              { id: 'sales', label: '🛍️ مبيعات المنتجات', activeClass: 'bg-blue-600 text-white' },
+              { id: 'collections', label: '💵 تحصيلات العملاء', activeClass: 'bg-blue-600 text-white' },
               { id: 'expenses', label: '🧾 المشتريات والمصروفات', activeClass: 'bg-amber-600 text-white' }
             ].map(m => (
               <button
@@ -820,7 +820,7 @@ export default function ReportsView() {
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-                  <TrendingUp className="w-5 h-5 text-teal-600" />
+                  <TrendingUp className="w-5 h-5 text-emerald-600" />
                   <span>هيكل مصادر الأرباح والمصروفات</span>
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
@@ -869,7 +869,7 @@ export default function ReportsView() {
           <div className="bg-white dark:bg-slate-900 p-4 sm:p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
             <div>
               <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-                <Zap className="w-5 h-5 text-purple-600" />
+                <Zap className="w-5 h-5 text-blue-600" />
                 <span>توزيع التحويلات حسب القناة التنفيذية</span>
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
@@ -923,14 +923,14 @@ export default function ReportsView() {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-                  <ShoppingBag className="w-5 h-5 text-purple-600" />
+                  <ShoppingBag className="w-5 h-5 text-blue-600" />
                   <span>الأصناف الأعلى مبيعاً وربحية</span>
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
                   مقارنة إيرادات المبيعات وصافي الربح لكل منتج
                 </p>
               </div>
-              <span className="text-xs font-black font-mono text-purple-600 dark:text-purple-400">
+              <span className="text-xs font-black font-mono text-blue-600 dark:text-blue-400">
                 {summary.salesCount} فاتورة بيع
               </span>
             </div>
@@ -1003,7 +1003,7 @@ export default function ReportsView() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-                  <Users className="w-5 h-5 text-indigo-600" />
+                  <Users className="w-5 h-5 text-blue-600" />
                   <span>تصنيف حسابات العملاء ({clients.length})</span>
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">

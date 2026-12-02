@@ -355,7 +355,7 @@ export default function PurchaseDetailsModal() {
               <button
                 type="button"
                 onClick={handleSettlePayment}
-                className="btn-interactive flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 text-white text-xs font-bold shadow-md shadow-emerald-600/20"
+                className="btn-interactive flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 text-white text-xs font-bold shadow-md shadow-emerald-600/20"
               >
                 <CreditCard className="w-4 h-4" />
                 <span>سداد دفعة للمورد</span>

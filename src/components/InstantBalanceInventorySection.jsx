@@ -93,20 +93,15 @@ export default function InstantBalanceInventorySection() {
     <div className="space-y-6">
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3.5 sm:gap-4">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-teal-600 via-cyan-600 to-emerald-700 text-white font-bold flex items-center justify-center shadow-md shadow-teal-500/20 shrink-0">
-            <Zap className="w-5 h-5 sm:w-6 sm:h-6 text-amber-200" />
+          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-emerald-600 text-white font-bold flex items-center justify-center shadow-md shadow-emerald-600/20 shrink-0">
+            <Zap className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base sm:text-lg md:text-xl font-black text-slate-900 dark:text-white leading-tight">
-                رصيد فوري ومصاري وأوباي
-              </h2>
-              <span className="px-2.5 py-0.5 text-xs font-bold rounded-full bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-900/50 shrink-0">
-                {instantBalanceAccounts.length} أرقام مسجلة
-              </span>
-            </div>
+            <h2 className="text-base sm:text-lg md:text-xl font-black text-slate-900 dark:text-white leading-tight">
+              رصيد فوري ومصاري وأوباي
+            </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-normal">
-              فوري: ماستر ومكنة تجزئة • مصاري: ماستر ومكنة تجزئة • أوباي: كورلكتور وماستر ومكنة تجزئة
+              فوري ومصاري (ماستر وتجزئة) • أوباي (كوليكتور وماستر وتجزئة)
             </p>
           </div>
         </div>
@@ -114,7 +109,7 @@ export default function InstantBalanceInventorySection() {
         <button
           type="button"
           onClick={() => openAdd(providerFilter !== 'all' ? providerFilter : undefined)}
-          className="btn-interactive flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white shadow-sm shadow-teal-600/25 shrink-0"
+          className="btn-interactive flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-600 hover:from-emerald-700 hover:to-emerald-700 text-white shadow-sm shadow-emerald-600/25 shrink-0"
         >
           <Plus className="w-4 h-4" />
           <span>إضافة رقم / رصيد</span>
@@ -124,7 +119,7 @@ export default function InstantBalanceInventorySection() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
           <span className="text-[11px] font-bold text-slate-400 block">إجمالي الرصيد</span>
-          <span className="text-lg font-black text-teal-700 dark:text-teal-400 font-mono">
+          <span className="text-lg font-black text-emerald-700 dark:text-emerald-400 font-mono">
             {formatCurrency(totalBalance)}
           </span>
         </div>
@@ -165,7 +160,7 @@ export default function InstantBalanceInventorySection() {
               }}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                 providerFilter === id
-                  ? 'bg-teal-600 text-white shadow-sm'
+                  ? 'bg-emerald-600 text-white shadow-sm'
                   : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-slate-700/60'
               }`}
             >
@@ -182,7 +177,7 @@ export default function InstantBalanceInventorySection() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="بحث بالرقم أو الاسم أو النوع..."
-              className="w-full pl-3.5 pr-10 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/50"
+              className="w-full pl-3.5 pr-10 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
             />
             {searchQuery && (
               <button
@@ -214,7 +209,7 @@ export default function InstantBalanceInventorySection() {
                 onClick={() => setTypeFilter(typeId)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${
                   typeFilter === typeId
-                    ? 'bg-cyan-600 text-white border-cyan-600'
+                    ? 'bg-blue-600 text-white border-blue-600'
                     : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                 }`}
               >
@@ -236,7 +231,7 @@ export default function InstantBalanceInventorySection() {
           <button
             type="button"
             onClick={() => openAdd(providerFilter !== 'all' ? providerFilter : undefined)}
-            className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-teal-600 hover:bg-teal-700 text-white"
+            className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white"
           >
             <Plus className="w-4 h-4" />
             <span>إضافة أول رقم</span>
@@ -255,15 +250,15 @@ export default function InstantBalanceInventorySection() {
                     {acc.label?.trim() || formatInstantAccountLabel(acc)}
                   </h4>
                   <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-teal-100 text-teal-800 dark:bg-teal-950/70 dark:text-teal-300">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
                       {INSTANT_PROVIDERS[acc.provider]?.label || acc.provider}
                     </span>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-cyan-100 text-cyan-800 dark:bg-cyan-950/70 dark:text-cyan-300">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300">
                       {getInstantTypeLabel(acc.numberType)}
                     </span>
                   </div>
                 </div>
-                <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/50 text-teal-600 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 flex items-center justify-center shrink-0">
                   {acc.numberType === 'retail_machine' ? <Layers className="w-4 h-4" /> : <Smartphone className="w-4 h-4" />}
                 </div>
               </div>
@@ -275,7 +270,7 @@ export default function InstantBalanceInventorySection() {
                 <button
                   type="button"
                   onClick={() => copyPhone(acc)}
-                  className="p-1 text-slate-400 hover:text-teal-600"
+                  className="p-1 text-slate-400 hover:text-emerald-600"
                   title="نسخ الرقم"
                 >
                   {copiedId === acc.id ? (
@@ -286,12 +281,12 @@ export default function InstantBalanceInventorySection() {
                 </button>
               </div>
 
-              <div className="p-3 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-100 dark:border-teal-900/40 flex items-center justify-between">
+              <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/40 flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-                  <Coins className="w-3.5 h-3.5 text-teal-600" />
+                  <Coins className="w-3.5 h-3.5 text-emerald-600" />
                   الرصيد المتاح
                 </span>
-                <span className="text-base font-black text-teal-700 dark:text-teal-300 font-mono">
+                <span className="text-base font-black text-emerald-700 dark:text-emerald-300 font-mono">
                   {formatCurrency(acc.balance || 0)}
                 </span>
               </div>
@@ -310,7 +305,7 @@ export default function InstantBalanceInventorySection() {
                     setModalData({ account: acc, defaultTab: 'recharge' });
                     setActiveModal('editInstantBalance');
                   }}
-                  className="btn-interactive flex-1 py-1.5 px-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-xs flex items-center justify-center gap-1.5"
+                  className="btn-interactive flex-1 py-1.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5"
                   title="شحن رصيد لهذا الرقم"
                 >
                   <span>شحن رصيد</span>

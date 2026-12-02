@@ -82,11 +82,11 @@ export default function CapitalView({ onNavigateToTab }) {
 
   // Channel helper labels & icons
   const channelInfo = {
-    drawerCash: { label: 'كاش الدرج / الخزينة', color: 'from-emerald-600 to-teal-700', text: 'text-emerald-600', bg: 'bg-emerald-50 dark:bg-emerald-950/40', border: 'border-emerald-200 dark:border-emerald-900/40' },
+    drawerCash: { label: 'كاش الدرج / الخزينة', color: 'from-emerald-600 to-emerald-700', text: 'text-emerald-600', bg: 'bg-emerald-50 dark:bg-emerald-950/40', border: 'border-emerald-200 dark:border-emerald-900/40' },
     vodafoneCash: { label: 'فودافون كاش ومحافظ المحمول', color: 'from-rose-600 to-red-700', text: 'text-rose-600', bg: 'bg-rose-50 dark:bg-rose-950/40', border: 'border-rose-200 dark:border-rose-900/40' },
-    instapay: { label: 'إنستاباي (InstaPay)', color: 'from-amber-500 to-orange-600', text: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-950/40', border: 'border-amber-200 dark:border-amber-900/40' },
-    bankAccounts: { label: 'الحسابات البنكية', color: 'from-blue-600 to-indigo-700', text: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-950/40', border: 'border-blue-200 dark:border-blue-900/40' },
-    instantBalance: { label: 'رصيد فوري / مصاري / أوباي', color: 'from-teal-600 to-emerald-700', text: 'text-teal-600', bg: 'bg-teal-50 dark:bg-teal-950/40', border: 'border-teal-200 dark:border-teal-900/40' }
+    instapay: { label: 'إنستاباي (InstaPay)', color: 'from-amber-500 to-amber-600', text: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-950/40', border: 'border-amber-200 dark:border-amber-900/40' },
+    bankAccounts: { label: 'الحسابات البنكية', color: 'from-blue-600 to-blue-700', text: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-950/40', border: 'border-blue-200 dark:border-blue-900/40' },
+    instantBalance: { label: 'رصيد فوري / مصاري / أوباي', color: 'from-emerald-600 to-emerald-700', text: 'text-emerald-600', bg: 'bg-emerald-50 dark:bg-emerald-950/40', border: 'border-emerald-200 dark:border-emerald-900/40' }
   };
 
   // Percentage calculations
@@ -185,7 +185,7 @@ export default function CapitalView({ onNavigateToTab }) {
         {/* Top Row: Title Identity + Primary Daily Closing CTA */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 shrink-0 rounded-2xl bg-gradient-to-tr from-amber-500 via-orange-600 to-red-600 text-white shadow-md shadow-amber-500/25 flex items-center justify-center">
+            <div className="w-12 h-12 shrink-0 rounded-2xl bg-gradient-to-tr from-amber-500 via-amber-600 to-red-600 text-white shadow-md shadow-amber-500/25 flex items-center justify-center">
               <Coins className="w-6 h-6" />
             </div>
             <div className="min-w-0 flex-1">
@@ -207,7 +207,7 @@ export default function CapitalView({ onNavigateToTab }) {
           <button
             type="button"
             onClick={() => setActiveModal('dailyAudit')}
-            className="btn-interactive shrink-0 whitespace-nowrap flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-700 text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-600/25 transition-all border border-emerald-500/30"
+            className="btn-interactive shrink-0 whitespace-nowrap flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-600 via-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-700 text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-600/25 transition-all border border-emerald-500/30"
           >
             <ShieldCheck className="w-4 h-4 text-emerald-100 shrink-0" />
             <span>جرد نهاية اليوم وإقفال اليومية</span>
@@ -338,7 +338,7 @@ export default function CapitalView({ onNavigateToTab }) {
             {instantPercent > 0 && (
               <div 
                 style={{ width: `${instantPercent}%` }}
-                className="h-full bg-teal-500 rounded-full transition-all"
+                className="h-full bg-emerald-500 rounded-full transition-all"
                 title={`رصيد فوري ومصاري وأوباي: ${instantPercent}%`}
               />
             )}
@@ -365,7 +365,7 @@ export default function CapitalView({ onNavigateToTab }) {
             )}
             {instantPercent > 0 && (
               <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-teal-500" />
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
                 <span className="text-slate-300">فوري/مصاري/أوباي: <span className="font-bold text-white">{instantPercent}%</span></span>
               </span>
             )}
@@ -381,7 +381,7 @@ export default function CapitalView({ onNavigateToTab }) {
           onClick={() => setActiveSubTab('overview')}
           className={`btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all ${
             activeSubTab === 'overview'
-              ? 'bg-amber-600 text-white shadow-md shadow-amber-600/25'
+              ? 'bg-red-600 text-white shadow-md shadow-red-600/25'
               : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
           }`}
         >
@@ -394,7 +394,7 @@ export default function CapitalView({ onNavigateToTab }) {
           onClick={() => setActiveSubTab('daily_audits')}
           className={`btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all ${
             activeSubTab === 'daily_audits'
-              ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/25'
+              ? 'bg-red-600 text-white shadow-md shadow-red-600/25'
               : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
           }`}
         >
@@ -407,7 +407,7 @@ export default function CapitalView({ onNavigateToTab }) {
           onClick={() => setActiveSubTab('history')}
           className={`btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all ${
             activeSubTab === 'history'
-              ? 'bg-blue-600 text-white shadow-md shadow-blue-600/25'
+              ? 'bg-red-600 text-white shadow-md shadow-red-600/25'
               : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
           }`}
         >
@@ -524,12 +524,12 @@ export default function CapitalView({ onNavigateToTab }) {
               amount: totalInstantBalance,
               icon: Zap,
               accent: {
-                bar: 'bg-teal-500',
-                iconBg: 'bg-teal-50 dark:bg-teal-950/50 text-teal-600 dark:text-teal-400',
-                badge: 'text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40 border-teal-200/70 dark:border-teal-900/50',
-                hover: 'hover:border-teal-300 dark:hover:border-teal-800',
-                btn: 'bg-teal-50 hover:bg-teal-600 text-teal-700 hover:text-white dark:bg-teal-950/40 dark:hover:bg-teal-600 dark:text-teal-300 border-teal-200/70 dark:border-teal-900/50',
-                subText: 'text-teal-600 dark:text-teal-400'
+                bar: 'bg-emerald-500',
+                iconBg: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400',
+                badge: 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200/70 dark:border-emerald-900/50',
+                hover: 'hover:border-emerald-300 dark:hover:border-emerald-800',
+                btn: 'bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white dark:bg-emerald-950/40 dark:hover:bg-emerald-600 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-900/50',
+                subText: 'text-emerald-600 dark:text-emerald-400'
               },
               adjustLabel: 'إدارة من المخزون',
               emptyHint: 'أضف أرقام فوري ومصاري وأوباي من تابة المخزون',
@@ -768,7 +768,7 @@ export default function CapitalView({ onNavigateToTab }) {
             <button
               type="button"
               onClick={() => setActiveModal('dailyAudit')}
-              className="btn-interactive flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-600/25 transition-all self-start sm:self-auto"
+              className="btn-interactive flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-600 hover:from-emerald-700 hover:to-emerald-700 text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-600/25 transition-all self-start sm:self-auto"
             >
               <ShieldCheck className="w-4 h-4 text-emerald-200" />
               <span>+ جرد نهاية اليوم وإقفال اليومية</span>
@@ -1059,7 +1059,7 @@ export default function CapitalView({ onNavigateToTab }) {
                             : isPurchaseDeduct || isClientPayout
                             ? 'bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300'
                             : isSupplierPay
-                            ? 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'
+                            ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
                             : 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
                         }`}>
                           {

@@ -453,14 +453,14 @@ export default function InventoryView() {
             onClick={() => setInventorySection('shop_instapay')}
             className={`btn-interactive flex items-center justify-center gap-2 px-5 py-2 text-xs sm:text-sm font-black rounded-xl transition-all ${
               inventorySection === 'shop_instapay'
-                ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-xs shadow-purple-600/25'
+                ? 'bg-gradient-to-r from-blue-600 to-blue-600 text-white shadow-xs shadow-blue-600/25'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <Zap className="w-4 h-4 text-amber-300" />
             <span>حسابات إنستاباي - InstaPay</span>
             <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${
-              inventorySection === 'shop_instapay' ? 'bg-white/20 text-white' : 'bg-purple-100 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400'
+              inventorySection === 'shop_instapay' ? 'bg-white/20 text-white' : 'bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
             }`}>
               {instapayAccounts?.length || 0}
             </span>
@@ -470,14 +470,14 @@ export default function InventoryView() {
             onClick={() => setInventorySection('instant_balance')}
             className={`btn-interactive flex items-center justify-center gap-2 px-5 py-2 text-xs sm:text-sm font-black rounded-xl transition-all ${
               inventorySection === 'instant_balance'
-                ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-xs shadow-teal-600/25'
+                ? 'bg-gradient-to-r from-emerald-600 to-emerald-600 text-white shadow-xs shadow-emerald-600/25'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Zap className={`w-4 h-4 ${inventorySection === 'instant_balance' ? 'text-amber-200' : 'text-teal-500'}`} />
+            <Zap className={`w-4 h-4 ${inventorySection === 'instant_balance' ? 'text-amber-200' : 'text-emerald-500'}`} />
             <span>رصيد فوري / مصاري / أوباي</span>
             <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${
-              inventorySection === 'instant_balance' ? 'bg-white/20 text-white' : 'bg-teal-100 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400'
+              inventorySection === 'instant_balance' ? 'bg-white/20 text-white' : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
             }`}>
               {instantBalanceAccounts?.length || 0}
             </span>
@@ -611,7 +611,7 @@ export default function InventoryView() {
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
               رأس مال البضاعة (التكلفة)
             </span>
-            <div className="p-2 rounded-xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400">
+            <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
               <DollarSign className="w-4 h-4" />
             </div>
           </div>
@@ -1054,9 +1054,9 @@ export default function InventoryView() {
                                     setOpenMenuProductId(null);
                                     handleOpenRestock(product);
                                   }}
-                                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-600 dark:hover:text-indigo-400 font-bold transition-colors"
+                                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-950/50 hover:text-blue-600 dark:hover:text-blue-400 font-bold transition-colors"
                                 >
-                                  <div className="p-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
+                                  <div className="p-1 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
                                     <PackagePlus className="w-3.5 h-3.5" />
                                   </div>
                                   <span>توريد / إضافة كميات</span>
@@ -1291,9 +1291,9 @@ export default function InventoryView() {
                             setOpenMenuProductId(null);
                             handleOpenRestock(product);
                           }}
-                          className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-600 dark:hover:text-indigo-400 font-bold transition-colors"
+                          className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-950/50 hover:text-blue-600 dark:hover:text-blue-400 font-bold transition-colors"
                         >
-                          <div className="p-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
+                          <div className="p-1 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
                             <PackagePlus className="w-3.5 h-3.5" />
                           </div>
                           <span>توريد / إضافة كميات</span>
@@ -1502,7 +1502,7 @@ export default function InventoryView() {
             {/* Total Limit */}
             <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
-                <Layers className="w-5 h-5 text-indigo-600" />
+                <Layers className="w-5 h-5 text-blue-600" />
               </div>
               <div className="min-w-0">
                 <span className="text-[11px] font-bold text-slate-400 block leading-tight">إجمالي الليميت الشهري</span>
@@ -2001,7 +2001,7 @@ export default function InventoryView() {
           {/* 1. Header Card */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3.5 sm:gap-4">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-purple-600 via-indigo-600 to-purple-800 text-white font-bold flex items-center justify-center shadow-md shadow-purple-500/20 shrink-0">
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-blue-600 via-blue-600 to-blue-800 text-white font-bold flex items-center justify-center shadow-md shadow-blue-500/20 shrink-0">
                 <Zap className="w-5 h-5 sm:w-6 sm:h-6 text-amber-300" />
               </div>
               <div className="min-w-0">
@@ -2009,7 +2009,7 @@ export default function InventoryView() {
                   <h2 className="text-base sm:text-lg md:text-xl font-black text-slate-900 dark:text-white leading-tight">
                     حسابات إنستاباي - InstaPay
                   </h2>
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-purple-100 text-purple-700 dark:bg-purple-950/80 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-blue-100 text-blue-700 dark:bg-blue-950/80 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
                     {instapayAccounts.length} حسابات مسجلة
                   </span>
                 </div>
@@ -2027,7 +2027,7 @@ export default function InventoryView() {
                   setModalData({ channel: 'instapay' });
                   setActiveModal('transfer');
                 }}
-                className="btn-interactive flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 text-xs sm:text-sm font-bold shadow-xs transition-all"
+                className="btn-interactive flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs sm:text-sm font-bold shadow-xs transition-all"
                 title="تسجيل تحويل فوري من أحد حسابات إنستاباي"
               >
                 <Send className="w-4 h-4 rotate-180" />
@@ -2040,7 +2040,7 @@ export default function InventoryView() {
                   setModalData(null);
                   setActiveModal('addInstapayAccount');
                 }}
-                className="btn-interactive flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-purple-700 hover:from-purple-700 hover:to-indigo-700 text-white text-xs sm:text-sm font-black shadow-md shadow-purple-600/25 ring-1 ring-purple-500/30 transition-all"
+                className="btn-interactive flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 via-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-700 text-white text-xs sm:text-sm font-black shadow-md shadow-blue-600/25 ring-1 ring-blue-500/30 transition-all"
                 title="إضافة حساب إنستاباي جديد للمحل"
               >
                 <Plus className="w-4 h-4" />
@@ -2057,11 +2057,11 @@ export default function InventoryView() {
                 <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1">
                   إجمالي رصيد إنستاباي
                 </span>
-                <span className="text-xl sm:text-2xl font-black text-purple-700 dark:text-purple-400 font-mono">
+                <span className="text-xl sm:text-2xl font-black text-blue-700 dark:text-blue-400 font-mono">
                   {formatCurrency(totalInstapayBalance)}
                 </span>
               </div>
-              <div className="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
                 <Coins className="w-5 h-5" />
               </div>
             </div>
@@ -2082,7 +2082,7 @@ export default function InventoryView() {
                   )}
                 </div>
               </div>
-              <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
                 <CreditCard className="w-5 h-5" />
               </div>
             </div>
@@ -2112,7 +2112,7 @@ export default function InventoryView() {
                 placeholder="🔍 ابحث بالاسم، اسم البنك، أو عنوان الدفع اللحظي (IPA) أو رقم الهاتف..."
                 value={instapaySearch}
                 onChange={(e) => setInstapaySearch(e.target.value)}
-                className="w-full pl-8 pr-10 py-2.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-purple-500/30"
+                className="w-full pl-8 pr-10 py-2.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
               />
               {instapaySearch && (
                 <button
@@ -2129,7 +2129,7 @@ export default function InventoryView() {
           {/* 4. Accounts Cards Grid */}
           {filteredInstapayAccounts.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl p-10 border border-slate-200 dark:border-slate-800 text-center space-y-3">
-              <div className="w-14 h-14 mx-auto rounded-2xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center">
                 <Zap className="w-7 h-7" />
               </div>
               <h3 className="text-base font-black text-slate-800 dark:text-slate-200">
@@ -2145,7 +2145,7 @@ export default function InventoryView() {
                     setModalData(null);
                     setActiveModal('addInstapayAccount');
                   }}
-                  className="btn-interactive inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-600 text-white text-xs font-bold shadow-md shadow-purple-600/25"
+                  className="btn-interactive inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold shadow-md shadow-blue-600/25"
                 >
                   <Plus className="w-4 h-4" />
                   <span>إضافة حسابك الأول الآن</span>
@@ -2163,14 +2163,14 @@ export default function InventoryView() {
                     key={acc.id}
                     className={`bg-white dark:bg-slate-900 rounded-2xl border p-4 sm:p-5 shadow-sm space-y-4 hover:shadow-md transition-all relative ${
                       isDefault
-                        ? 'border-purple-300 dark:border-purple-800/80 ring-2 ring-purple-500/20'
+                        ? 'border-blue-300 dark:border-blue-800/80 ring-2 ring-blue-500/20'
                         : 'border-slate-200/90 dark:border-slate-800'
                     }`}
                   >
                     {/* Top Row: Account & Bank */}
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-xl bg-purple-100 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center font-bold shrink-0">
+                        <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold shrink-0">
                           <Building2 className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
@@ -2184,18 +2184,18 @@ export default function InventoryView() {
                       </div>
 
                       {isDefault && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-xs shrink-0">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-gradient-to-r from-blue-600 to-blue-600 text-white shadow-xs shrink-0">
                           افتراضي
                         </span>
                       )}
                     </div>
 
                     {/* Balance Display */}
-                    <div className="p-3 rounded-xl bg-purple-50/60 dark:bg-purple-950/30 border border-purple-100 dark:border-purple-900/40 flex items-center justify-between">
+                    <div className="p-3 rounded-xl bg-blue-50/60 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900/40 flex items-center justify-between">
                       <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
                         الرصيد المتاح:
                       </span>
-                      <span className="text-base sm:text-lg font-black text-purple-700 dark:text-purple-300 font-mono">
+                      <span className="text-base sm:text-lg font-black text-blue-700 dark:text-blue-300 font-mono">
                         {formatCurrency(acc.balance || 0)}
                       </span>
                     </div>
@@ -2204,7 +2204,7 @@ export default function InventoryView() {
                     {handleOrPhone && (
                       <div className="flex items-center justify-between text-xs bg-slate-50 dark:bg-slate-800/60 px-3 py-2 rounded-xl border border-slate-200/70 dark:border-slate-700/60">
                         <div className="flex items-center gap-1.5 min-w-0 font-mono font-bold text-slate-800 dark:text-slate-200 text-left" dir="ltr">
-                          <Zap className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                          <Zap className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                           <span className="truncate">{handleOrPhone}</span>
                         </div>
                         <button
@@ -2215,7 +2215,7 @@ export default function InventoryView() {
                             setTimeout(() => setCopiedInstapayHandle(null), 2000);
                             showToast('تم نسخ عنوان إنستاباي بنجاح!');
                           }}
-                          className="p-1 text-slate-400 hover:text-purple-600 transition-colors"
+                          className="p-1 text-slate-400 hover:text-blue-600 transition-colors"
                           title="نسخ المعرف"
                         >
                           {copiedInstapayHandle === acc.id ? (
@@ -2242,7 +2242,7 @@ export default function InventoryView() {
                           setModalData({ channel: 'instapay', instapayAccountId: acc.id });
                           setActiveModal('transfer');
                         }}
-                        className="btn-interactive flex-1 py-1.5 px-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-xs shadow-purple-600/20"
+                        className="btn-interactive flex-1 py-1.5 px-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-xs shadow-blue-600/20"
                       >
                         <Send className="w-3.5 h-3.5 rotate-180" />
                         <span>تحويل منه</span>

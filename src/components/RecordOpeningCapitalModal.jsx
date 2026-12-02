@@ -362,10 +362,10 @@ export default function RecordOpeningCapitalModal() {
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <label className="text-xs sm:text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
-                <Wallet className="w-4 h-4 text-purple-600" />
+                <Wallet className="w-4 h-4 text-blue-600" />
                 <span>3. أرصدة حسابات إنستاباي للمحل (حساب بحساب)</span>
               </label>
-              <span className="text-xs font-bold text-purple-600 dark:text-purple-400">
+              <span className="text-xs font-bold text-blue-600 dark:text-blue-400">
                 إجمالي إنستاباي: {totalInstapay.toLocaleString()} ج.م
               </span>
             </div>
@@ -382,7 +382,7 @@ export default function RecordOpeningCapitalModal() {
                     className="p-3 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-xl bg-purple-100 dark:bg-purple-950/60 text-purple-600 flex items-center justify-center font-black text-xs">
+                      <div className="w-8 h-8 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center font-black text-xs">
                         IP
                       </div>
                       <div>
@@ -403,7 +403,7 @@ export default function RecordOpeningCapitalModal() {
                           step="any"
                           value={acc.openingBalance}
                           onChange={e => handleInstapayBalanceChange(acc.id, e.target.value)}
-                          className="w-full pl-10 pr-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs sm:text-sm font-black focus:ring-2 focus:ring-purple-500 focus:outline-hidden"
+                          className="w-full pl-10 pr-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs sm:text-sm font-black focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
                         />
                         <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">
                           ج.م
@@ -412,7 +412,7 @@ export default function RecordOpeningCapitalModal() {
                       <button
                         type="button"
                         onClick={() => handleInstapayBalanceChange(acc.id, acc.currentBalance)}
-                        className="p-1.5 text-slate-400 hover:text-purple-600 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-[11px] font-bold"
+                        className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-[11px] font-bold"
                         title="نسخ الرصيد الحالي"
                       >
                         الحالي
@@ -453,7 +453,7 @@ export default function RecordOpeningCapitalModal() {
           </div>
 
           {/* Master Summary Card */}
-          <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-amber-500/10 via-red-500/10 to-purple-500/10 dark:from-amber-950/40 dark:via-red-950/30 dark:to-purple-950/40 border-2 border-amber-500/30 dark:border-amber-500/20">
+          <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-amber-500/10 via-red-500/10 to-blue-500/10 dark:from-amber-950/40 dark:via-red-950/30 dark:to-blue-950/40 border-2 border-amber-500/30 dark:border-amber-500/20">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <span className="text-xs font-bold text-slate-500 dark:text-slate-400">

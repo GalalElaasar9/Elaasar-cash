@@ -107,7 +107,6 @@ export default function StatCards({ onSelectDailyTab }) {
               : '0 ج.م'}
           </span>
         </div>
-        <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 sm:h-2 rounded-full mt-2 sm:mt-2.5 overflow-hidden" />
       </div>
 
       {/* 4. Active Clients & Wallets */}
@@ -130,7 +129,6 @@ export default function StatCards({ onSelectDailyTab }) {
             {totalWalletsCount} رقم
           </span>
         </div>
-        <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 sm:h-2 rounded-full mt-2 sm:mt-2.5 overflow-hidden" />
       </div>
 
     </div>

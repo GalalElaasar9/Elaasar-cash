@@ -156,7 +156,7 @@ export default function AddInstantBalanceModal() {
       aria-labelledby="add-instant-balance-title"
       className="fixed inset-0 m-auto z-50 w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
     >
-      <div className="p-5 bg-gradient-to-r from-teal-700 via-cyan-700 to-emerald-800 text-white flex items-center justify-between">
+      <div className="p-5 bg-gradient-to-r from-emerald-700 via-blue-700 to-emerald-800 text-white flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-2xl bg-white/15">
             <Zap className="w-5 h-5 text-amber-200" />
@@ -165,7 +165,7 @@ export default function AddInstantBalanceModal() {
             <h2 id="add-instant-balance-title" className="text-base sm:text-lg font-black">
               {isEdit ? 'تعديل رقم رصيد فوري' : 'إضافة رقم رصيد فوري'}
             </h2>
-            <p className="text-xs text-teal-100">
+            <p className="text-xs text-emerald-100">
               فوري • مصاري • أوباي — مع نوع الرقم والرصيد المتاح
             </p>
           </div>
@@ -195,7 +195,7 @@ export default function AddInstantBalanceModal() {
                   onClick={() => handleProviderChange(id)}
                   className={`px-2 py-2.5 rounded-xl text-xs font-black border transition-all ${
                     selected
-                      ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
                       : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                   }`}
                 >
@@ -220,7 +220,7 @@ export default function AddInstantBalanceModal() {
                   onClick={() => setNumberType(typeId)}
                   className={`px-2 py-2.5 rounded-xl text-xs font-black border transition-all ${
                     selected
-                      ? 'bg-cyan-600 text-white border-cyan-600 shadow-sm'
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
                       : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                   }`}
                 >
@@ -237,7 +237,7 @@ export default function AddInstantBalanceModal() {
               رقم الخدمة (11 رقم مصري) *
             </label>
             {carrier ? (
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-900/50">
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/50">
                 {carrier.name}
               </span>
             ) : (
@@ -260,7 +260,7 @@ export default function AddInstantBalanceModal() {
                   ? 'border-emerald-500 focus:ring-2 focus:ring-emerald-500/40'
                   : phoneError
                   ? 'border-rose-400 focus:ring-2 focus:ring-rose-500/40'
-                  : 'border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-teal-500/40'
+                  : 'border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-emerald-500/40'
               }`}
             />
           </div>
@@ -309,7 +309,7 @@ export default function AddInstantBalanceModal() {
             step="any"
             value={balance}
             onChange={(e) => setBalance(e.target.value)}
-            className="w-full px-3.5 py-2 text-base font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-teal-700 dark:text-teal-300"
+            className="w-full px-3.5 py-2 text-base font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-emerald-700 dark:text-emerald-300"
           />
           <p className="text-[11px] text-slate-400 mt-1">
             يظهر ضمن تابة المخزون وإجمالي السيولة في رأس المال.
@@ -335,7 +335,7 @@ export default function AddInstantBalanceModal() {
           </button>
           <button
             type="submit"
-            className="btn-interactive px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs shadow-md"
+            className="btn-interactive px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md"
           >
             {isEdit ? 'حفظ التعديلات' : 'إضافة الرقم'}
           </button>

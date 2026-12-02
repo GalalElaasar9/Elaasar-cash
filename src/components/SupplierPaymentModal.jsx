@@ -210,7 +210,7 @@ export default function SupplierPaymentModal() {
     >
       <div className="flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="p-4 sm:p-5 bg-gradient-to-r from-emerald-600 to-teal-700 text-white flex items-center justify-between shrink-0">
+        <div className="p-4 sm:p-5 bg-gradient-to-r from-emerald-600 to-emerald-700 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-2xl bg-white/20 backdrop-blur-xs">
               <CreditCard className="w-5 h-5 sm:w-6 sm:h-6" />
@@ -329,11 +329,11 @@ export default function SupplierPaymentModal() {
                 onClick={() => setPaymentMethod('instapay')}
                 className={`p-2.5 rounded-xl border text-center transition-all ${
                   paymentMethod === 'instapay'
-                    ? 'border-purple-500 bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 font-black ring-2 ring-purple-500/20'
+                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-black ring-2 ring-blue-500/20'
                     : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
                 }`}
               >
-                <Smartphone className="w-4 h-4 mx-auto mb-1 text-purple-600" />
+                <Smartphone className="w-4 h-4 mx-auto mb-1 text-blue-600" />
                 <span className="text-xs block font-bold">إنستاباي</span>
                 <span className="text-[10px] font-mono text-slate-400 block mt-0.5">{formatCurrency(treasury?.instapay || 0)}</span>
               </button>
@@ -343,11 +343,11 @@ export default function SupplierPaymentModal() {
                 onClick={() => setPaymentMethod('bank')}
                 className={`p-2.5 rounded-xl border text-center transition-all ${
                   paymentMethod === 'bank'
-                    ? 'border-cyan-500 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 font-black ring-2 ring-cyan-500/20'
+                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-black ring-2 ring-blue-500/20'
                     : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
                 }`}
               >
-                <Landmark className="w-4 h-4 mx-auto mb-1 text-cyan-600" />
+                <Landmark className="w-4 h-4 mx-auto mb-1 text-blue-600" />
                 <span className="text-xs block font-bold">حساب بنكي</span>
                 <span className="text-[10px] font-mono text-slate-400 block mt-0.5">{formatCurrency(treasury?.bankAccounts || 0)}</span>
               </button>
@@ -492,12 +492,12 @@ export default function SupplierPaymentModal() {
 
           {/* InstaPay Account selection */}
           {paymentMethod === 'instapay' && (
-            <div className="p-3 bg-purple-50/50 dark:bg-purple-950/30 rounded-xl border border-purple-200/80 dark:border-purple-900/50 space-y-2">
+            <div className="p-3 bg-blue-50/50 dark:bg-blue-950/30 rounded-xl border border-blue-200/80 dark:border-blue-900/50 space-y-2">
               <div className="flex items-center justify-between">
-                <label className="block text-xs font-bold text-purple-900 dark:text-purple-200">
+                <label className="block text-xs font-bold text-blue-900 dark:text-blue-200">
                   اختر حساب إنستاباي المحوّل منه:
                 </label>
-                <span className="text-[10px] font-bold text-purple-600 dark:text-purple-400">
+                <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400">
                   {instapayAccounts.length} حساب
                 </span>
               </div>
@@ -509,7 +509,7 @@ export default function SupplierPaymentModal() {
                 <select
                   value={selectedInstapayAccountId}
                   onChange={(e) => setSelectedInstapayAccountId(e.target.value)}
-                  className="w-full px-2.5 py-2 text-xs bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-800 rounded-xl focus:outline-none font-bold"
+                  className="w-full px-2.5 py-2 text-xs bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl focus:outline-none font-bold"
                   required
                 >
                   {instapayAccounts.map(acc => (
@@ -584,7 +584,7 @@ export default function SupplierPaymentModal() {
               className={`btn-interactive flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-white text-xs sm:text-sm font-black transition-all ${
                 isSubmitDisabled
                   ? 'bg-slate-400 dark:bg-slate-700 opacity-50 cursor-not-allowed shadow-none'
-                  : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 shadow-md shadow-emerald-600/25'
+                  : 'bg-gradient-to-r from-emerald-600 to-emerald-600 hover:from-emerald-700 hover:to-emerald-700 shadow-md shadow-emerald-600/25'
               }`}
             >
               <CheckCircle2 className="w-4 h-4" />

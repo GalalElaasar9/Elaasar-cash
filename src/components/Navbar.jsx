@@ -97,7 +97,7 @@ export default function Navbar({ activeTab, setActiveTab, searchQuery, setSearch
                   >
                     <Icon className={`w-4 h-4 shrink-0 ${
                       isActive 
-                        ? (item.isEmerald ? 'text-emerald-600 dark:text-emerald-400' : item.isBlue ? 'text-blue-600 dark:text-blue-400' : item.isRose ? 'text-rose-600 dark:text-rose-400' : 'text-red-600 dark:text-red-400')
+                        ? 'text-red-600 dark:text-red-400'
                         : 'text-slate-400 dark:text-slate-500'
                     }`} />
                     <span className="leading-none whitespace-nowrap">{item.label}</span>

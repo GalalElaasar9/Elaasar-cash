@@ -141,7 +141,7 @@ export default function AddInstapayAccountModal() {
       className="fixed inset-0 m-auto z-50 w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
     >
       {/* Header */}
-      <div className="p-5 bg-gradient-to-r from-purple-700 via-indigo-700 to-purple-800 text-white flex items-center justify-between">
+      <div className="p-5 bg-gradient-to-r from-blue-700 via-blue-700 to-blue-800 text-white flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-2xl bg-white/15 backdrop-blur-md">
             <CreditCard className="w-5 h-5" />
@@ -150,7 +150,7 @@ export default function AddInstapayAccountModal() {
             <h2 id="add-instapay-title" className="text-base sm:text-lg font-black">
               {isEdit ? 'تعديل بيانات حساب إنستاباي' : 'إضافة حساب إنستاباي جديد للمحل'}
             </h2>
-            <p className="text-xs text-purple-100">
+            <p className="text-xs text-blue-100">
               ربط مباشر مع خزينة رأس المال وعمليات التحويل وسداد العملاء
             </p>
           </div>
@@ -179,7 +179,7 @@ export default function AddInstapayAccountModal() {
             placeholder="مثال: إنستاباي - البنك الأهلي المصري (الرئيسي)"
             value={accountName}
             onChange={(e) => setAccountName(e.target.value)}
-            className="w-full px-3.5 py-2.5 text-xs sm:text-sm font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+            className="w-full px-3.5 py-2.5 text-xs sm:text-sm font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
           />
           <p className="text-[11px] text-slate-400 mt-1">
             اسم الحساب الذي سيظهر لك في القوائم عند التحويل أو سداد العملاء
@@ -200,7 +200,7 @@ export default function AddInstapayAccountModal() {
                 placeholder="name@instapay أو 010XXXXXXXX"
                 value={handle}
                 onChange={(e) => setHandle(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-xs sm:text-sm font-mono font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+                className="w-full px-3.5 py-2.5 text-xs sm:text-sm font-mono font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
               />
             </div>
           </div>
@@ -216,7 +216,7 @@ export default function AddInstapayAccountModal() {
               placeholder="010XXXXXXXX"
               value={phone}
               onChange={(e) => setPhone(cleanEgyptianPhone(e.target.value))}
-              className="w-full px-3.5 py-2.5 text-xs sm:text-sm font-mono font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+              className="w-full px-3.5 py-2.5 text-xs sm:text-sm font-mono font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
             />
           </div>
         </div>
@@ -230,7 +230,7 @@ export default function AddInstapayAccountModal() {
             <select
               value={bankName}
               onChange={(e) => setBankName(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-xs sm:text-sm font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+              className="w-full px-3.5 py-2.5 text-xs sm:text-sm font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
             >
               {EGYPTIAN_BANKS.map((b) => (
                 <option key={b} value={b}>{b}</option>
@@ -244,7 +244,7 @@ export default function AddInstapayAccountModal() {
               placeholder="اكتب اسم البنك يدوياً..."
               value={customBankName}
               onChange={(e) => setCustomBankName(e.target.value)}
-              className="w-full mt-2 px-3.5 py-2 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+              className="w-full mt-2 px-3.5 py-2 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
               required
             />
           )}
@@ -263,7 +263,7 @@ export default function AddInstapayAccountModal() {
               value={initialBalance}
               onChange={(e) => setInitialBalance(e.target.value)}
               placeholder="0"
-              className="w-full pl-12 pr-4 py-2.5 text-base font-black font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+              className="w-full pl-12 pr-4 py-2.5 text-base font-black font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
             />
             <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
               ج.م
@@ -275,19 +275,19 @@ export default function AddInstapayAccountModal() {
         </div>
 
         {/* Set as Default Checkbox */}
-        <div className="p-3 bg-purple-50/70 dark:bg-purple-950/30 rounded-2xl border border-purple-200/80 dark:border-purple-900/40">
+        <div className="p-3 bg-blue-50/70 dark:bg-blue-950/30 rounded-2xl border border-blue-200/80 dark:border-blue-900/40">
           <label className="flex items-center gap-2.5 cursor-pointer select-none">
             <input
               type="checkbox"
               checked={isDefault}
               onChange={(e) => setIsDefault(e.target.checked)}
-              className="w-4 h-4 rounded text-purple-600 focus:ring-purple-500/30 border-slate-300 dark:border-slate-600 accent-purple-600"
+              className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500/30 border-slate-300 dark:border-slate-600 accent-blue-600"
             />
             <div>
-              <span className="text-xs font-black text-purple-950 dark:text-purple-200 block">
+              <span className="text-xs font-black text-blue-950 dark:text-blue-200 block">
                 تعيين كحساب إنستاباي افتراضي للمحل
               </span>
-              <span className="text-[10px] text-purple-700/80 dark:text-purple-300/80 block">
+              <span className="text-[10px] text-blue-700/80 dark:text-blue-300/80 block">
                 سيتم اختياره تلقائياً عند فتح شاشات التحويل أو سداد العملاء
               </span>
             </div>
@@ -304,7 +304,7 @@ export default function AddInstapayAccountModal() {
             placeholder="مثال: مخصص لفرع المحطة، كارت ميزة، شحن فوري..."
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+            className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
           />
         </div>
 
@@ -320,7 +320,7 @@ export default function AddInstapayAccountModal() {
 
           <button
             type="submit"
-            className="px-6 py-2.5 text-xs sm:text-sm font-black rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white shadow-md shadow-purple-600/25 transition-all flex items-center gap-1.5"
+            className="px-6 py-2.5 text-xs sm:text-sm font-black rounded-xl bg-gradient-to-r from-blue-600 to-blue-600 hover:from-blue-700 hover:to-blue-700 text-white shadow-md shadow-blue-600/25 transition-all flex items-center gap-1.5"
           >
             <CheckCircle2 className="w-4 h-4" />
             <span>{isEdit ? 'حفظ التعديلات' : 'إضافة الحساب الآن'}</span>

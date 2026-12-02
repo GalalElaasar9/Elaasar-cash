@@ -6,7 +6,7 @@ import { Zap } from 'lucide-react';
 const PROVIDERS = [
   { key: 'fawry', label: 'فوري', activeClass: 'bg-amber-600 text-white border-amber-600 shadow-sm' },
   { key: 'obay', label: 'أوباي', activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-sm' },
-  { key: 'masary', label: 'مصاري', activeClass: 'bg-teal-600 text-white border-teal-600 shadow-sm' }
+  { key: 'masary', label: 'مصاري', activeClass: 'bg-blue-600 text-white border-blue-600 shadow-sm' }
 ];
 
 export function isInstantMethodKey(methodKey) {
@@ -71,20 +71,20 @@ export default function InstantMasterPicker({
       </div>
 
       {isInstantActive && (
-        <div className="p-3 rounded-2xl bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-900/50 space-y-2">
+        <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/50 space-y-2">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-bold text-teal-900 dark:text-teal-200 flex items-center gap-1.5">
-              <Zap className="w-3.5 h-3.5 text-teal-600" />
+            <label className="text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+              <Zap className="w-3.5 h-3.5 text-emerald-600" />
               <span>رقم {providerLabel} الماستر المستلم:</span>
             </label>
-            <span className="text-[10px] font-bold text-teal-700 dark:text-teal-300">
+            <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
               {masterAccounts.length} ماستر
             </span>
           </div>
           <select
             value={selectedAcc?.id || ''}
             onChange={(e) => onSelectAccountId(e.target.value)}
-            className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-teal-200 dark:border-teal-900 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/50"
+            className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-900 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
           >
             {masterAccounts.length === 0 ? (
               <option value="">-- لا توجد أرقام ماستر مسجلة لـ {providerLabel} --</option>
