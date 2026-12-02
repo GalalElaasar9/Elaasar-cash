@@ -217,6 +217,7 @@ export default function AddPurchaseModal() {
     if (newType === 'cash_liquidity') {
       if (!supplierName.trim()) setSupplierName('موزع فودافون كاش المعتمد');
       if (paymentMethod === 'wallet' || isInstantMethodKey(paymentMethod)) setPaymentMethod('cash');
+      if (selectedPaidChannel === 'vodafoneCash' || isInstantMethodKey(selectedPaidChannel)) setSelectedPaidChannel('drawerCash');
     }
   };
 
@@ -267,12 +268,12 @@ export default function AddPurchaseModal() {
     masary: 'instantBalance'
   };
   const effectivePaidChannel = paymentMethod === 'partial' 
-    ? selectedPaidChannel 
+    ? (isInstantMethodKey(selectedPaidChannel) ? 'instantBalance' : selectedPaidChannel)
     : (channelMap[paymentMethod] || 'drawerCash');
 
   const isPayingViaWallet = (paymentMethod === 'wallet' || (paymentMethod === 'partial' && selectedPaidChannel === 'vodafoneCash')) && purchaseType !== 'cash_liquidity';
   const isPayingViaInstapay = paymentMethod === 'instapay' || (paymentMethod === 'partial' && selectedPaidChannel === 'instapay');
-  const isPayingViaInstant = isInstantMethodKey(paymentMethod) && purchaseType !== 'cash_liquidity';
+  const isPayingViaInstant = (isInstantMethodKey(paymentMethod) || (paymentMethod === 'partial' && isInstantMethodKey(selectedPaidChannel))) && purchaseType !== 'cash_liquidity';
   const chosenInstantObj = isPayingViaInstant ? instantBalanceAccounts.find(a => a.id === selectedInstantAccountId) : null;
 
   // Outbound payment available balance & limit checks
@@ -540,6 +541,7 @@ export default function AddPurchaseModal() {
       paidAmount: finalPaidAmount,
       remainingAmount: remainingDebt,
       paymentMethod,
+      initialPaymentMethod: paymentMethod === 'partial' ? (selectedPaidChannel === 'drawerCash' ? 'cash' : selectedPaidChannel === 'bankAccounts' ? 'bank' : selectedPaidChannel === 'vodafoneCash' ? 'wallet' : selectedPaidChannel) : paymentMethod,
       paidChannel: effectivePaidChannel,
       paidFromWalletId: isPayingViaWallet ? selectedWalletId : null,
       paidFromInstapayAccountId: isPayingViaInstapay ? selectedInstapayAccountId : null,
@@ -1415,18 +1417,60 @@ export default function AddPurchaseModal() {
                     </label>
                     <select
                       value={selectedPaidChannel}
-                      onChange={(e) => setSelectedPaidChannel(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSelectedPaidChannel(val);
+                        if (isInstantMethodKey(val)) {
+                          const first = getMasterAccountsForProvider(instantBalanceAccounts, val)[0];
+                          setSelectedInstantAccountId(first?.id || '');
+                        }
+                      }}
                       className="w-full px-3 py-2 text-xs sm:text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold"
                     >
                       <option value="drawerCash">كاش الدرج والخزينة ({formatCurrency(treasury?.drawerCash || 0)})</option>
                       <option value="instapay">حساب إنستاباي ({formatCurrency(treasury?.instapay || 0)})</option>
                       <option value="bankAccounts">حساب بنكي ({formatCurrency(treasury?.bankAccounts || 0)})</option>
                       {purchaseType !== 'cash_liquidity' && (
-                        <option value="vodafoneCash">فودافون كاش ومحافظ المحمول ({formatCurrency(treasury?.vodafoneCash || 0)})</option>
+                        <>
+                          <option value="vodafoneCash">فودافون كاش ومحافظ المحمول ({formatCurrency(treasury?.vodafoneCash || 0)})</option>
+                          <option value="fawry">فوري (ماستر)</option>
+                          <option value="obay">أوباي (ماستر)</option>
+                          <option value="masary">مصاري (ماستر)</option>
+                        </>
                       )}
                     </select>
                   </div>
                 </div>
+
+                {purchaseType !== 'cash_liquidity' && isInstantMethodKey(selectedPaidChannel) && (() => {
+                  const partialMasters = getMasterAccountsForProvider(instantBalanceAccounts, selectedPaidChannel);
+                  const providerName = selectedPaidChannel === 'fawry' ? 'فوري' : selectedPaidChannel === 'obay' ? 'أوباي' : 'مصاري';
+                  return (
+                    <div className="pt-2 border-t border-blue-200/70 dark:border-blue-800/50 space-y-1.5">
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                        اختر رقم ماستر {providerName} المخصوم منه الدفعة:
+                      </label>
+                      {partialMasters.length === 0 ? (
+                        <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                          لا يوجد رقم ماستر مسجل لـ {providerName}.
+                        </p>
+                      ) : (
+                        <select
+                          value={selectedInstantAccountId}
+                          onChange={(e) => setSelectedInstantAccountId(e.target.value)}
+                          className="w-full px-2.5 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl focus:outline-none"
+                          required
+                        >
+                          {partialMasters.map(acc => (
+                            <option key={acc.id} value={acc.id}>
+                              {acc.label?.trim() || acc.phoneNumber} ({acc.phoneNumber}) — رصيد: {formatCurrency(acc.balance)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             )}
 

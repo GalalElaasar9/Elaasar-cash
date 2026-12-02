@@ -8,7 +8,8 @@ import {
   formatPhone, 
   cleanEgyptianPhone,
   getTodayString,
-  getLocalDateString 
+  getLocalDateString,
+  getPaymentMethodLabel 
 } from '../utils/formatters';
 import { 
   ShoppingBag, 
@@ -249,7 +250,7 @@ export default function PurchasesView() {
       p.totalAmount,
       p.paidAmount,
       p.remainingAmount,
-      `"${p.paymentMethod}"`,
+      p.paymentMethod === 'credit' ? '"آجل"' : p.paymentMethod === 'partial' ? '"جزئي"' : `"${getPaymentMethodLabel(p.paymentMethod)}"`,
       `"${(p.notes || '').replace(/"/g, '""')}"`
     ]);
 
@@ -704,12 +705,9 @@ export default function PurchasesView() {
                           <td className="py-3 px-3.5 text-center">
                             <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold">
                               {
-                                purchase.paymentMethod === 'wallet' ? 'محفظة كاش' :
-                                purchase.paymentMethod === 'instapay' ? 'إنستاباي' :
-                                purchase.paymentMethod === 'bank' ? 'حساب بنكي' :
                                 purchase.paymentMethod === 'credit' ? 'آجل' :
                                 purchase.paymentMethod === 'partial' ? 'جزئي' :
-                                'نقدي'
+                                getPaymentMethodLabel(purchase.paymentMethod)
                               }
                             </span>
                           </td>
@@ -842,12 +840,9 @@ export default function PurchasesView() {
                     <div className="flex items-center justify-between pt-1">
                       <span className="text-[10px] text-slate-400">
                         وسيلة الدفع: {
-                          purchase.paymentMethod === 'wallet' ? 'محفظة كاش' :
-                          purchase.paymentMethod === 'instapay' ? 'إنستاباي' :
-                          purchase.paymentMethod === 'bank' ? 'حساب بنكي' :
                           purchase.paymentMethod === 'credit' ? 'آجل' :
                           purchase.paymentMethod === 'partial' ? 'جزئي' :
-                          'نقدي'
+                          getPaymentMethodLabel(purchase.paymentMethod)
                         }
                       </span>
 

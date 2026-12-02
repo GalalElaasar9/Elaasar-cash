@@ -4,7 +4,8 @@ import {
   formatCurrency, 
   formatDateTimeArabic, 
   formatPhone, 
-  cleanEgyptianPhone 
+  cleanEgyptianPhone,
+  getPaymentMethodLabel 
 } from '../utils/formatters';
 import { 
   X, 
@@ -204,10 +205,10 @@ export default function PurchaseDetailsModal() {
                 وسيلة السداد: {
                   purchase.paymentMethod === 'wallet' ? `فودافون كاش${purchase.paidFromWalletLabel ? ` (${purchase.paidFromWalletLabel})` : ''}` :
                   purchase.paymentMethod === 'instapay' ? `إنستاباي${purchase.paidFromInstapayAccountName ? ` (${purchase.paidFromInstapayAccountName})` : ''}` :
-                  purchase.paymentMethod === 'bank' ? 'حساب بنكي' :
                   purchase.paymentMethod === 'credit' ? 'آجل بالكامل' :
                   purchase.paymentMethod === 'partial' ? 'سداد جزئي' :
-                  'نقدي (كاش الدرج)'
+                  purchase.paidFromInstantAccountLabel ? `${getPaymentMethodLabel(purchase.paymentMethod)} (${purchase.paidFromInstantAccountLabel})` :
+                  getPaymentMethodLabel(purchase.paymentMethod)
                 }
               </div>
             </div>
@@ -312,9 +313,9 @@ export default function PurchaseDetailsModal() {
                           ? `فودافون كاش${pay.walletLabel ? ` (${pay.walletLabel})` : ''}`
                           : pay.method === 'instapay'
                           ? `إنستاباي${pay.instapayAccountName ? ` (${pay.instapayAccountName})` : ''}`
-                          : pay.method === 'bank'
-                          ? 'تحويل بنكي'
-                          : 'نقدي كاش'}
+                          : pay.instantBalanceAccountLabel
+                          ? `${getPaymentMethodLabel(pay.method)} (${pay.instantBalanceAccountLabel})`
+                          : getPaymentMethodLabel(pay.method)}
                       </span>
                       {pay.notes && (
                         <p className="text-[10px] text-slate-400 mt-0.5">{pay.notes}</p>

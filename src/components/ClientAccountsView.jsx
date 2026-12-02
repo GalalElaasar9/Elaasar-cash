@@ -1483,7 +1483,7 @@ ${balanceLine}
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+              <h2 className="text-[0.8rem] sm:text-xl font-black text-slate-900 dark:text-white">
                 حسابات العملاء والآجل
               </h2>
               <span className="px-2.5 py-0.5 text-xs font-bold rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
@@ -2891,7 +2891,7 @@ ${balanceLine}
                                 )}
                               </td>
                               <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300 text-[11px] max-w-xs truncate" title={step.notes}>
-                                {step.notes || (step.walletPhone ? `شحن لرقم ${formatPhone(step.walletPhone)}` : (step.paymentMethod ? `دفع: ${step.paymentMethod}` : '-'))}
+                                {step.notes || (step.walletPhone ? `شحن لرقم ${formatPhone(step.walletPhone)}` : (step.paymentMethod ? `دفع: ${getPaymentMethodLabel(step.paymentMethod)}` : '-'))}
                               </td>
                             </tr>
                           );

@@ -3224,7 +3224,7 @@ export function CashProvider({ children }) {
         id: `pay-${Date.now()}`,
         date: purchaseData.date || new Date().toISOString(),
         amount: paidAmount,
-        method: purchaseData.paymentMethod || 'cash',
+        method: purchaseData.initialPaymentMethod || purchaseData.paymentMethod || 'cash',
         channel: paidChannel,
         walletId: paidWalletObj?.id || null,
         walletLabel: paidWalletObj ? `${paidWalletObj.label} (${paidWalletObj.phoneNumber})` : null,
@@ -4930,6 +4930,9 @@ export function CashProvider({ children }) {
         amount: numAmount,
         paymentType: transferData.clientPaymentType || 'deferred',
         paymentMethod: transferData.clientImmediateMethod || 'cash',
+        shopWalletId: transferData.clientShopWalletId || null,
+        instapayAccountId: transferData.clientInstapayAccountId || null,
+        instantBalanceAccountId: transferData.clientInstantBalanceAccountId || null,
         notes: `شحن بواسطة المورد (${supplier.name}) - كود ${record.transactionCode}${record.notes ? ` - ${record.notes}` : ''}`,
         date: dateObj.toISOString()
       });

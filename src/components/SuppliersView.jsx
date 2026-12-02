@@ -11,7 +11,8 @@ import {
   isValidEgyptianPhone,
   getEgyptianPhoneError,
   getEgyptianCarrier,
-  buildWhatsAppUrl
+  buildWhatsAppUrl,
+  getPaymentMethodLabel
 } from '../utils/formatters';
 import {
   Truck,
@@ -49,6 +50,8 @@ export default function SuppliersView() {
   const {
     suppliers = [],
     clients = [],
+    shopWallets = [],
+    instapayAccounts = [],
     instantBalanceAccounts = [],
     addSupplier,
     updateSupplier,
@@ -90,6 +93,10 @@ export default function SuppliersView() {
   const [chargePaymentStatus, setChargePaymentStatus] = useState('deferred'); // 'deferred' | 'paid'
   const [alsoRecordOnClient, setAlsoRecordOnClient] = useState(true);
   const [clientPaymentType, setClientPaymentType] = useState('deferred'); // 'immediate' | 'deferred'
+  const [clientImmediateMethod, setClientImmediateMethod] = useState('cash');
+  const [clientShopWalletId, setClientShopWalletId] = useState('');
+  const [clientInstapayAccountId, setClientInstapayAccountId] = useState('');
+  const [clientInstantAccountId, setClientInstantAccountId] = useState('');
   const [chargeNotes, setChargeNotes] = useState('');
   const [chargeCommissionMode, setChargeCommissionMode] = useState('none'); // 'none'|'add'|'deduct'
   const [chargeCommissionValue, setChargeCommissionValue] = useState('');
@@ -375,6 +382,10 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
     setChargePaymentStatus('deferred');
     setAlsoRecordOnClient(true);
     setClientPaymentType('deferred');
+    setClientImmediateMethod('cash');
+    setClientShopWalletId(shopWallets?.[0]?.id || '');
+    setClientInstapayAccountId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
+    setClientInstantAccountId('');
     setChargeNotes('');
     setChargeCommissionMode('none');
     setChargeCommissionValue('');
@@ -445,6 +456,14 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       }
     }
 
+    const willRecordImmediateClient = chargeRecipientMode === 'client' && alsoRecordOnClient && Boolean(walletId) && clientPaymentType === 'immediate';
+    if (willRecordImmediateClient && isInstantMethodKey(clientImmediateMethod)) {
+      if (!clientInstantAccountId) {
+        showToast('يرجى اختيار الرقم الماستر للتحصيل الفوري من العميل', 'error');
+        return;
+      }
+    }
+
     // Calculate commission
     const chargeCommNum = Number(chargeCommissionValue) || 0;
     const chargeCommAmt = chargeCommissionMode !== 'none' && chargeCommNum > 0
@@ -470,6 +489,10 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       paymentStatus: chargePaymentStatus,
       alsoRecordOnClient: chargeRecipientMode === 'client' && alsoRecordOnClient && Boolean(walletId),
       clientPaymentType,
+      clientImmediateMethod,
+      clientShopWalletId: clientImmediateMethod === 'vodafone_cash' ? clientShopWalletId : null,
+      clientInstapayAccountId: clientImmediateMethod === 'instapay' ? clientInstapayAccountId : null,
+      clientInstantBalanceAccountId: isInstantMethodKey(clientImmediateMethod) ? clientInstantAccountId : null,
       notes: chargeNotes.trim()
     });
 
@@ -1158,29 +1181,99 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                         </label>
 
                         {alsoRecordOnClient && (
-                          <div className="grid grid-cols-2 gap-2 pr-6">
-                            <button
-                              type="button"
-                              onClick={() => setClientPaymentType('immediate')}
-                              className={`py-1.5 px-2.5 rounded-lg border text-[11px] font-black ${
-                                clientPaymentType === 'immediate'
-                                  ? 'bg-emerald-600 text-white border-emerald-600'
-                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                              }`}
-                            >
-                              العميل يسد في وقتها (فوري)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setClientPaymentType('deferred')}
-                              className={`py-1.5 px-2.5 rounded-lg border text-[11px] font-black ${
-                                clientPaymentType === 'deferred'
-                                  ? 'bg-amber-500 text-white border-amber-500'
-                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                              }`}
-                            >
-                              آجل على العميل
-                            </button>
+                          <div className="space-y-2 pr-6">
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setClientPaymentType('immediate')}
+                                className={`py-1.5 px-2.5 rounded-lg border text-[11px] font-black ${
+                                  clientPaymentType === 'immediate'
+                                    ? 'bg-emerald-600 text-white border-emerald-600'
+                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                العميل يسد في وقتها (فوري)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setClientPaymentType('deferred')}
+                                className={`py-1.5 px-2.5 rounded-lg border text-[11px] font-black ${
+                                  clientPaymentType === 'deferred'
+                                    ? 'bg-amber-500 text-white border-amber-500'
+                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                آجل على العميل
+                              </button>
+                            </div>
+
+                            {clientPaymentType === 'immediate' && (
+                              <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-900/50 space-y-2">
+                                <span className="block text-[11px] font-bold text-emerald-900 dark:text-emerald-200">
+                                  وسيلة تحصيل المبلغ من العميل:
+                                </span>
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                                  {[
+                                    { key: 'cash', label: 'كاش الدرج' },
+                                    { key: 'vodafone_cash', label: 'فودافون كاش' },
+                                    { key: 'instapay', label: 'إنستاباي' },
+                                    { key: 'bank', label: 'تحويل بنكي' }
+                                  ].map(({ key, label }) => (
+                                    <button
+                                      key={key}
+                                      type="button"
+                                      onClick={() => setClientImmediateMethod(key)}
+                                      className={`py-1.5 px-2 rounded-lg border text-[11px] font-bold transition-all ${
+                                        clientImmediateMethod === key
+                                          ? 'bg-emerald-600 text-white border-emerald-600'
+                                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                      }`}
+                                    >
+                                      {label}
+                                    </button>
+                                  ))}
+                                </div>
+
+                                <InstantMasterPicker
+                                  paymentMethod={clientImmediateMethod}
+                                  onSelectMethod={(key, defaultId) => {
+                                    setClientImmediateMethod(key);
+                                    if (defaultId) setClientInstantAccountId(defaultId);
+                                  }}
+                                  selectedAccountId={clientInstantAccountId}
+                                  onSelectAccountId={setClientInstantAccountId}
+                                  accounts={instantBalanceAccounts}
+                                />
+
+                                {clientImmediateMethod === 'vodafone_cash' && shopWallets.length > 0 && (
+                                  <select
+                                    value={clientShopWalletId}
+                                    onChange={(e) => setClientShopWalletId(e.target.value)}
+                                    className="w-full px-2.5 py-1.5 text-[11px] font-bold bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 rounded-lg"
+                                  >
+                                    {shopWallets.map(w => (
+                                      <option key={w.id} value={w.id}>
+                                        {w.label} ({w.phoneNumber})
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+
+                                {clientImmediateMethod === 'instapay' && instapayAccounts.length > 0 && (
+                                  <select
+                                    value={clientInstapayAccountId}
+                                    onChange={(e) => setClientInstapayAccountId(e.target.value)}
+                                    className="w-full px-2.5 py-1.5 text-[11px] font-bold bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 rounded-lg"
+                                  >
+                                    {instapayAccounts.map(a => (
+                                      <option key={a.id} value={a.id}>
+                                        {a.accountName} ({a.ipaAddress || a.phoneNumber || 'IPA'})
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1643,6 +1736,12 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                         <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
                           {item.kind === 'transfer' ? item.recipientName : 'سداد للمورد'}
                         </span>
+                        {item.kind === 'payment' && item.paymentMethod && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                            {getPaymentMethodLabel(item.paymentMethod)}
+                            {item.instantBalanceAccountLabel ? ` (${item.instantBalanceAccountLabel})` : ''}
+                          </span>
+                        )}
                         {item.recipientPhone && (
                           <span className="text-xs font-mono text-slate-500" dir="ltr">
                             {formatPhone(item.recipientPhone)}
