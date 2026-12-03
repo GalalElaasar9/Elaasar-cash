@@ -180,7 +180,9 @@ export default function ReportsView() {
     const payoutTxs = periodTransactions.filter(t => t.type === 'client_payment' && t.isCreditorPayout);
 
     const totalTransfers = transferTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0);
-    const totalFees = periodTransactions.reduce((s, t) => s + (Number(t.fee) || 0), 0);
+    const totalFees = periodTransactions
+      .filter(t => t.saleProfit === undefined || t.saleProfit === null)
+      .reduce((s, t) => s + (Number(t.fee) || 0), 0);
     const totalRecharges = rechargeTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0);
 
     let totalSalesRevenue = 0;
@@ -211,11 +213,9 @@ export default function ReportsView() {
     const totalInventoryPurchases = inventoryPurchases.reduce((s, p) => s + (Number(p.totalAmount) || 0), 0);
     const totalCashLiquidityCost = cashLiquidityPurchases.reduce((s, p) => s + (Number(p.totalAmount) || 0), 0);
     const totalGeneralExpenses = generalExpenses.reduce((s, p) => s + (Number(p.totalAmount) || 0), 0);
-    const totalLiquidityMargin = cashLiquidityPurchases.reduce((s, p) => {
-      const rec = Number(p.purchasedCashAmount) || 0;
-      const paid = Number(p.totalAmount) || 0;
-      return s + (rec > 0 ? rec - paid : 0);
-    }, 0);
+    const totalLiquidityMargin = periodTransactions
+      .filter(t => t.saleProfit !== undefined && t.saleProfit !== null)
+      .reduce((s, t) => s + (Number(t.saleProfit) || 0), 0);
 
     const totalInboundVolume = inboundShifts.reduce((s, sh) => s + sh.totalAmount, 0);
     const totalInboundCommissions = inboundShifts.reduce((s, sh) => s + sh.commission, 0);
@@ -322,8 +322,11 @@ export default function ReportsView() {
       const k = getTxDateKey(t);
       if (!dayMap[k]) return;
       const amt = Number(t.amount) || 0;
-      const fee = Number(t.fee) || 0;
-      dayMap[k].fees += fee;
+      if (t.saleProfit !== undefined && t.saleProfit !== null) {
+        dayMap[k].liqMargin += Number(t.saleProfit) || 0;
+      } else {
+        dayMap[k].fees += Number(t.fee) || 0;
+      }
 
       if (t.type === 'transfer_out') {
         dayMap[k].transfers += amt;
@@ -350,8 +353,6 @@ export default function ReportsView() {
       dayMap[k].expensesCount += 1;
       if (p.type === 'general_expense') {
         dayMap[k].generalExpenses = (dayMap[k].generalExpenses || 0) + amt;
-      } else if (p.type === 'cash_liquidity' && (Number(p.purchasedCashAmount) || 0) > 0) {
-        dayMap[k].liqMargin += (Number(p.purchasedCashAmount) || 0) - amt;
       }
     });
 
@@ -464,7 +465,7 @@ export default function ReportsView() {
     { key: 'fees', label: 'رسوم وعمولات التحويل', value: Math.max(0, summary.totalFees), color: '#3b82f6' },
     { key: 'inbound', label: 'عمولات حاسبة الوارد', value: Math.max(0, summary.totalInboundCommissions), color: '#2563eb' },
     { key: 'supTransfer', label: 'أرباح تحويلات الموردين', value: Math.max(0, summary.totalSupplierTransferProfit), color: '#06b6d4' },
-    { key: 'liq', label: 'فارق شراء سيولة كاش', value: Math.max(0, summary.totalLiquidityMargin), color: '#f59e0b' }
+    { key: 'liq', label: 'ربح بيع رصيد كاش', value: Math.max(0, summary.totalLiquidityMargin), color: '#f59e0b' }
   ], [summary]);
 
   // Graph 5: Transfer Channels Donut + Shop Wallets Limit Usage
@@ -597,7 +598,7 @@ export default function ReportsView() {
       ['رسوم وعمولات التحويل', summary.totalFees],
       ['عمولات حاسبة الوارد', summary.totalInboundCommissions],
       ['أرباح تحويلات الموردين', summary.totalSupplierTransferProfit],
-      ['فارق شراء سيولة كاش', summary.totalLiquidityMargin],
+      ['ربح بيع رصيد كاش', summary.totalLiquidityMargin],
       ['المصروفات العامة', summary.totalGeneralExpenses],
       ['صافي الربح الإجمالي في الفترة', summary.netProfit]
     ];

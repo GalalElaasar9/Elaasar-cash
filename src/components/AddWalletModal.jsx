@@ -73,7 +73,7 @@ export default function AddWalletModal() {
         phoneNumber: clean,
         label: label || 'خط المحل',
         totalLimit: Number(totalLimit) || 200000,
-        initialBalance: Math.max(0, Number(initialBalance) || 0)
+        initialBalance: 0
       });
       handleClose();
       return;
@@ -229,30 +229,11 @@ export default function AddWalletModal() {
         </div>
 
         {isShopWallet && (
-          <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              رصيد السيولة الافتتاحي بالخط (ج.م)
-            </label>
-            <input
-              type="number"
-              min="0"
-              step="any"
-              value={initialBalance}
-              onChange={(e) => setInitialBalance(e.target.value)}
-              placeholder="0"
-              className="w-full px-3.5 py-2 text-base font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-rose-600 dark:text-rose-400"
-            />
-            <p className="text-[11px] text-slate-400 mt-1">
-              يُضاف تلقائياً إلى إجمالي فودافون كاش في خزينة رأس المال.
+          <div className="p-3 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+            <span className="font-black block">تغذية رصيد السيولة من المشتريات:</span>
+            <p className="text-[11px] leading-relaxed text-amber-800/90 dark:text-amber-300/90">
+              يبدأ الخط برصيد 0 ج.م، ويتم شحن وإضافة السيولة عبر فاتورة <strong>«شراء رصيد كاش»</strong> في المشتريات لتحديد سعر التكلفة ونسبة الخصم وحساب الربح الفعلي عند البيع.
             </p>
-            {(Number(initialBalance) || 0) > (Number(totalLimit) || 200000) && (
-              <div className="mt-2 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 text-[11px] font-bold flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-                <span>
-                  ⚠️ تنبيه: السيولة المدخلة ({Number(initialBalance).toLocaleString('en-US')} ج.م) أكبر من الحد الشهري للخط ({(Number(totalLimit) || 200000).toLocaleString('en-US')} ج.م). سيتم قبول المبلغ وإضافة الخط مع التنبيه.
-                </span>
-              </div>
-            )}
           </div>
         )}
 

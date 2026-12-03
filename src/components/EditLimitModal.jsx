@@ -7,12 +7,13 @@ import {
   getEgyptianPhoneError, 
   getEgyptianCarrier,
   calculateWalletStats,
-  formatCurrency
+  formatCurrency,
+  getShopWalletCostRate
 } from '../utils/formatters';
-import { Edit2, X, RefreshCw, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Edit2, X, RefreshCw, CheckCircle2, AlertCircle, Coins } from 'lucide-react';
 
 export default function EditLimitModal() {
-  const { activeModal, setActiveModal, modalData, clients = [], transactions = [], updateWallet, updateShopWallet, showToast } = useCash();
+  const { activeModal, setActiveModal, modalData, setModalData, clients = [], transactions = [], updateWallet, updateShopWallet, showToast } = useCash();
   const dialogRef = useRef(null);
 
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -69,8 +70,7 @@ export default function EditLimitModal() {
       updateShopWallet(modalData.wallet.id, {
         phoneNumber: clean,
         label,
-        totalLimit: Number(totalLimit) || 200000,
-        balance: Math.max(0, Number(balance) || 0)
+        totalLimit: Number(totalLimit) || 200000
       });
       handleClose();
       return;
@@ -231,36 +231,42 @@ export default function EditLimitModal() {
         </div>
 
         {isShopWallet && (() => {
-          const cap = Number(totalLimit) || 200000;
-          const numBal = Math.max(0, Number(balance) || 0);
-          const oldBal = Math.max(0, Number(modalData?.wallet?.balance) || 0);
-          const diff = Math.max(0, numBal - oldBal);
-          const wStats = modalData?.wallet ? calculateWalletStats({ ...modalData.wallet, totalLimit: cap, isShopWallet: true }, transactions) : null;
-          const isOverCap = numBal > cap || (wStats && diff > 0 && diff > wStats.remainingIncomingLimit);
+          const numBal = Math.max(0, Number(modalData?.wallet?.balance) || 0);
+          const costInfo = getShopWalletCostRate(modalData?.wallet);
           return (
-            <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                رصيد السيولة الحالي بالخط (ج.م)
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="any"
-                value={balance}
-                onChange={(e) => setBalance(e.target.value)}
-                className="w-full px-3.5 py-2 text-lg font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-rose-600 dark:text-rose-400"
-              />
-              <p className="text-[11px] text-slate-400 mt-1">
-                أي تعديل هنا يُحدّث إجمالي فودافون كاش في رأس المال تلقائياً.
-              </p>
-              {isOverCap && (
-                <div className="mt-2 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 text-[11px] font-bold flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-                  <span>
-                    ⚠️ تنبيه: السيولة المدخلة تتجاوز حد الـ {formatCurrency(cap)} على الخط. سيتم قبول التعديل وحفظه مع التنبيه.
+            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">
+                    رصيد السيولة الحالي بالخط:
+                  </span>
+                  <span className="text-base font-black text-rose-600 dark:text-rose-400 font-mono">
+                    {formatCurrency(numBal)}
                   </span>
                 </div>
-              )}
+                {costInfo.hasCostBasis && (
+                  <div className="text-left">
+                    <span className="text-[10px] font-bold text-slate-400 block">متوسط تكلفة الشراء:</span>
+                    <span className="px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-mono text-xs font-black" dir="ltr">
+                      ×{Number(costInfo.costRate.toFixed(4))}
+                    </span>
+                  </div>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                لإضافة سيولة جديدة وتحديد نسبة خصم/تكلفة الشراء وحساب الربح عند البيع، استخدم فاتورة الشراء:
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalData({ type: 'cash_liquidity', targetWalletId: modalData.wallet.id });
+                  setActiveModal('addCashLiquidity');
+                }}
+                className="btn-interactive w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black shadow-xs"
+              >
+                <Coins className="w-4 h-4 shrink-0" />
+                <span>شراء وتغذية رصيد من المشتريات</span>
+              </button>
             </div>
           );
         })()}

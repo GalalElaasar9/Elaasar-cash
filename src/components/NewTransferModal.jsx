@@ -11,7 +11,9 @@ import {
   isValidEgyptianPhone,
   getEgyptianPhoneError,
   getEgyptianCarrier,
-  calculateMultiplierCommission
+  calculateMultiplierCommission,
+  getShopWalletCostRate,
+  calculateShopSaleProfit
 } from '../utils/formatters';
 import { ClientCommissionControl, useClientCommission } from './CommissionControl';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
@@ -293,6 +295,20 @@ export default function NewTransferModal() {
     ? calculateMultiplierCommission(numAmount, shopCommission.mode, shopCommission.factor)
     : { finalAmount: numAmount, commissionAmount: 0, effectiveMode: 'none' };
   const effectiveShopTotal = hasShopCommission ? shopCommCalc.finalAmount : numAmount;
+  const shopCostInfo = useMemo(
+    () => (isShopMode && currentWallet ? getShopWalletCostRate(currentWallet) : { hasCostBasis: false, costRate: 1, costBalance: 0 }),
+    [isShopMode, currentWallet]
+  );
+  const manualFeeNum = Number(fee) || 0;
+  const shopSaleAmountTotal = Number((effectiveShopTotal + manualFeeNum).toFixed(2));
+  const shopSaleEval = useMemo(() => {
+    if (transferChannel !== 'wallet' || !isShopMode || numAmount <= 0) return null;
+    return calculateShopSaleProfit({
+      faceAmount: numAmount,
+      saleAmount: shopSaleAmountTotal,
+      costRate: shopCostInfo.costRate
+    });
+  }, [transferChannel, isShopMode, numAmount, shopSaleAmountTotal, shopCostInfo.costRate]);
   const isImmediateVodafone = recordClientRecharge && paymentType === 'immediate' && immediatePaymentMethod === 'vodafone_cash';
   const immediateBaseForVodafone = (transferChannel === 'wallet' && isShopMode) ? effectiveShopTotal : numAmount;
   const effectiveImmediateVodafonePaid = isImmediateVodafone
@@ -514,12 +530,21 @@ export default function NewTransferModal() {
       return;
     }
 
+    if (isShopMode && shopSaleEval?.isLoss) {
+      const confirmedLoss = await askConfirm({
+        title: '⚠️ تحذير خسارة في بيع الرصيد!',
+        message: `سعر البيع (${formatCurrency(shopSaleEval.saleAmount)}) أقل من تكلفة شراء هذا الرصيد عليك (${formatCurrency(shopSaleEval.costBasis)} بمعدل ×${Number(shopCostInfo.costRate.toFixed(4))})!`,
+        details: `ستحقق هذه العملية خسارة قدرها ${formatCurrency(Math.abs(shopSaleEval.profit))}. هل تريد المتابعة وإتمام التحويل رغم الخسارة؟`,
+        type: 'danger',
+        confirmText: 'نعم، إتمام رغم الخسارة',
+        cancelText: 'تراجع وتعديل السعر'
+      });
+      if (!confirmedLoss) return;
+    }
+
     setIsSubmitting(true);
     try {
       const isTransferToClient = recipientMode === 'client' && selectedRecipientClient && selectedRecipientWallet;
-      const computedFee = Number(fee) > 0
-        ? Number(fee)
-        : (hasShopCommission && shopCommCalc.effectiveMode === 'add' ? shopCommCalc.commissionAmount : 0);
       const commissionNotePart = hasShopCommission && shopCommCalc.commissionAmount > 0
         ? ` (${shopCommCalc.effectiveMode === 'add' ? 'إضافة عمولة' : 'خصم عمولة'} ${formatCurrency(shopCommCalc.commissionAmount)} = ${formatCurrency(effectiveShopTotal)})`
         : '';
@@ -532,11 +557,19 @@ export default function NewTransferModal() {
         recipientClientName: isTransferToClient ? selectedRecipientClient.name : null,
         recipientWalletId: isTransferToClient ? selectedRecipientWallet.id : null,
         transactionCode,
-        fee: computedFee,
+        fee: manualFeeNum,
         commissionMode: hasShopCommission ? shopCommCalc.effectiveMode : 'none',
         commissionFactor: hasShopCommission ? shopCommission.factor : null,
         commissionAmount: hasShopCommission ? shopCommCalc.commissionAmount : 0,
         amountAfterCommission: hasShopCommission ? effectiveShopTotal : numAmount,
+        ...(isShopMode && shopSaleEval
+          ? {
+              costBasis: shopSaleEval.costBasis,
+              costRate: shopCostInfo.costRate,
+              saleAmount: shopSaleEval.saleAmount,
+              saleProfit: shopSaleEval.profit
+            }
+          : {}),
         notes: (notes ? `${notes}${commissionNotePart}` : (isTransferToClient ? `تحويل للعميل: ${selectedRecipientClient.name} (${selectedRecipientWallet.label || 'محفظة'})${commissionNotePart}` : commissionNotePart.trim())),
         date: customDate ? new Date(customDate).toISOString() : new Date().toISOString()
       });
@@ -1566,16 +1599,59 @@ export default function NewTransferModal() {
           </div>
         </div>
 
-        {/* Shop Line Transfer Commission Component (إضافة أو خصم عمولة) */}
+        {/* Shop Line Transfer Commission & Cost-Based Profit/Loss Alert */}
         {transferChannel === 'wallet' && isShopMode && (
-          <ClientCommissionControl
-            compact={false}
-            allowNone
-            title="عمولة التحويل:"
-            baseAmount={numAmount}
-            commission={shopCommission}
-            summaryLabel="بعد العمولة"
-          />
+          <div className="space-y-2">
+            {shopCostInfo.hasCostBasis && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                <span>متوسط تكلفة شراء الرصيد على هذا الخط:</span>
+                <span className="font-mono font-black" dir="ltr">×{Number(shopCostInfo.costRate.toFixed(4))}</span>
+              </div>
+            )}
+
+            <ClientCommissionControl
+              compact={false}
+              allowNone
+              title="عمولة البيع:"
+              baseAmount={numAmount}
+              commission={shopCommission}
+              summaryLabel="سعر البيع"
+            />
+
+            {shopSaleEval && (
+              shopSaleEval.isLoss ? (
+                <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border-2 border-rose-400 dark:border-rose-700 text-rose-800 dark:text-rose-200 text-xs font-bold space-y-1 animate-fadeIn">
+                  <div className="flex items-center justify-between gap-2 font-black">
+                    <span className="flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>⚠️ تنبيه خسارة مؤكدة في هذه البيعة!</span>
+                    </span>
+                    <span className="font-mono" dir="ltr">{formatCurrency(shopSaleEval.profit)}</span>
+                  </div>
+                  <p className="text-[11px] leading-relaxed">
+                    تكلفة الرصيد عليك هي <strong>{formatCurrency(shopSaleEval.costBasis)}</strong> (معدل شراء ×{Number(shopCostInfo.costRate.toFixed(4))})، وسعر البيع الحالي هو <strong>{formatCurrency(shopSaleEval.saleAmount)}</strong> — ستخسر <strong>{formatCurrency(Math.abs(shopSaleEval.profit))}</strong>!
+                  </p>
+                </div>
+              ) : shopSaleEval.isBreakEven ? (
+                <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[11px] font-bold flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>⚠️ تنبيه تعادل (بدون ربح): نفس سعر التكلفة (×{Number(shopCostInfo.costRate.toFixed(4))})</span>
+                  </span>
+                  <span className="font-mono font-black">الربح: 0 ج.م</span>
+                </div>
+              ) : (
+                <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-[11px] font-bold flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    تكلفة الشراء عليك: <strong className="font-mono">{formatCurrency(shopSaleEval.costBasis)}</strong> (×{Number(shopCostInfo.costRate.toFixed(4))})
+                  </span>
+                  <span className="font-mono font-black text-emerald-700 dark:text-emerald-300" dir="ltr">
+                    ربح البيع: +{formatCurrency(shopSaleEval.profit)}
+                  </span>
+                </div>
+              )
+            )}
+          </div>
         )}
 
         {/* Step 3: Transaction Ref Code and Date */}

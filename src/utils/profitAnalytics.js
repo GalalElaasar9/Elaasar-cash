@@ -93,7 +93,7 @@ export function computeDailyProfitSummary({
   });
 
   const feeRows = (dayTransactions || [])
-    .filter(t => (Number(t.fee) || 0) > 0)
+    .filter(t => (Number(t.fee) || 0) > 0 && (t.saleProfit === undefined || t.saleProfit === null))
     .map(t => ({
       id: `prof-fee-${t.id}`,
       sourceType: 'transfer_fee',
@@ -109,6 +109,28 @@ export function computeDailyProfitSummary({
       hasCostData: true,
       raw: t
     }));
+
+  // Realized profit or loss from selling/transferring shop cash liquidity at sale time
+  const liquidityRows = (dayTransactions || [])
+    .filter(t => t.saleProfit !== undefined && t.saleProfit !== null)
+    .map(t => {
+      const profit = Number(t.saleProfit) || 0;
+      const revenue = Number(t.saleAmount ?? t.amount) || 0;
+      const cost = Number(t.costBasis) || 0;
+      return {
+        id: `prof-liq-${t.id}`,
+        sourceType: 'cash_liquidity',
+        sourceLabel: profit < 0 ? 'خسارة بيع رصيد كاش' : 'ربح بيع رصيد كاش',
+        date: t.date,
+        title: `بيع رصيد ${formatCurrency(t.amount)} (${t.walletLabel || 'خط المحل'})${t.recipientPhone ? ` → ${t.recipientPhone}` : ''}`,
+        party: t.recipientClientName || t.customerName || t.walletLabel || 'عميل',
+        revenue,
+        cost,
+        profit,
+        hasCostData: true,
+        raw: t
+      };
+    });
 
   const combinedShifts = [
     ...(activeInboundShift ? [{ ...activeInboundShift, isLive: true }] : []),
@@ -129,27 +151,6 @@ export function computeDailyProfitSummary({
       hasCostData: true,
       raw: s
     }));
-
-  const liquidityRows = (dayPurchases || [])
-    .filter(p => p.type === 'cash_liquidity' && (Number(p.purchasedCashAmount) || 0) > 0)
-    .map(p => {
-      const received = Number(p.purchasedCashAmount) || 0;
-      const paidCost = Number(p.totalAmount) || 0;
-      return {
-        id: `prof-liq-${p.id}`,
-        sourceType: 'cash_liquidity',
-        sourceLabel: 'فارق شراء كاش',
-        date: p.date,
-        title: `شراء رصيد كاش ${formatCurrency(received)} (${p.invoiceNumber || ''})`,
-        party: p.supplierName || 'موزع كاش',
-        revenue: received,
-        cost: paidCost,
-        profit: received - paidCost,
-        hasCostData: true,
-        raw: p
-      };
-    })
-    .filter(r => r.profit !== 0);
 
   // Exclude purchase-linked mirror transfers (tr.purchaseId) so cash_liquidity margins aren't counted twice
   const supplierTransferRows = (daySupplierTransfers || [])

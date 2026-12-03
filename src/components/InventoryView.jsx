@@ -8,7 +8,8 @@ import {
   formatPhone, 
   calculateWalletStats, 
   getEgyptianCarrier,
-  getTodayString 
+  getTodayString,
+  getShopWalletCostRate
 } from '../utils/formatters';
 import { 
   Package, 
@@ -1744,6 +1745,7 @@ export default function InventoryView() {
                       const isExhausted = stats.isExhausted;
                       const isHistoryOpen = activeHistoryWalletId === wallet.id;
                       const carrier = getEgyptianCarrier(wallet.phoneNumber);
+                      const costInfo = getShopWalletCostRate(wallet);
 
                       return (
                         <tr key={wallet.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
@@ -1753,6 +1755,11 @@ export default function InventoryView() {
                               {carrier && (
                                 <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/40">
                                   {carrier.name}
+                                </span>
+                              )}
+                              {costInfo.hasCostBasis && (
+                                <span className="px-2 py-0.5 text-[10px] font-mono font-black rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-200 dark:border-amber-900/50" dir="ltr">
+                                  تكلفة ×{Number(costInfo.costRate.toFixed(4))}
                                 </span>
                               )}
                               {stats.isLocked && (
@@ -1934,6 +1941,7 @@ export default function InventoryView() {
                 const isExhausted = stats.isExhausted;
                 const isHistoryOpen = activeHistoryWalletId === wallet.id;
                 const carrier = getEgyptianCarrier(wallet.phoneNumber);
+                const costInfo = getShopWalletCostRate(wallet);
 
                 return (
                   <div
@@ -1949,6 +1957,11 @@ export default function InventoryView() {
                         {carrier && (
                           <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/40 shrink-0">
                             {carrier.name}
+                          </span>
+                        )}
+                        {costInfo.hasCostBasis && (
+                          <span className="px-2 py-0.5 text-[10px] font-mono font-black rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-200 dark:border-amber-900/50 shrink-0" dir="ltr">
+                            تكلفة ×{Number(costInfo.costRate.toFixed(4))}
                           </span>
                         )}
                         {stats.totalLimit !== 200000 && (

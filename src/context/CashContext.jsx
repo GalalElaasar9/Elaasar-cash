@@ -840,6 +840,9 @@ export function CashProvider({ children }) {
       label: label.trim() || 'خط المحل',
       totalLimit: cleanLimit,
       balance: initBal,
+      costBalance: initBal,
+      lastCostRate: 1,
+      hasTrackedCostBasis: false,
       monthlyInflowMonth: getCurrentMonthKey(),
       monthlyInflowExtra: initBal,
       isShopWallet: true,
@@ -1413,6 +1416,10 @@ export function CashProvider({ children }) {
     commissionFactor = null,
     commissionAmount = 0,
     amountAfterCommission = null,
+    costBasis = null,
+    costRate = null,
+    saleAmount = null,
+    saleProfit = null,
     notes = '',
     date = null,
     type = 'transfer_out',
@@ -1477,6 +1484,17 @@ export function CashProvider({ children }) {
     const dateOnly = getLocalDateString(dateObj);
     const limitAfter = Math.max(0, stats.remainingLimit - numAmount);
 
+    const curBal = isShopWallet ? Math.max(0, Number(wallet.balance) || 0) : 0;
+    const curCostBal = isShopWallet
+      ? (wallet.costBalance !== undefined && wallet.costBalance !== null ? Math.max(0, Number(wallet.costBalance) || 0) : curBal)
+      : 0;
+    const resolvedCostRate = isShopWallet
+      ? (Number(costRate) > 0 ? Number(costRate) : (curBal > 0 ? Number((curCostBal / curBal).toFixed(6)) : (Number(wallet.lastCostRate) || 1)))
+      : 1;
+    const resolvedCostBasis = isShopWallet
+      ? (costBasis !== null && costBasis !== undefined ? Number(costBasis) : Number((numAmount * resolvedCostRate).toFixed(2)))
+      : 0;
+
     const newTx = {
       id: `tx-${Date.now()}`,
       walletId,
@@ -1502,18 +1520,35 @@ export function CashProvider({ children }) {
             amountAfterCommission: amountAfterCommission != null ? Number(amountAfterCommission) : numAmount
           }
         : {}),
+      ...(isShopWallet && saleProfit !== null && saleProfit !== undefined
+        ? {
+            costBasis: resolvedCostBasis,
+            costRate: resolvedCostRate,
+            saleAmount: saleAmount !== null && saleAmount !== undefined ? Number(saleAmount) : numAmount,
+            saleProfit: Number(saleProfit)
+          }
+        : {}),
       notes: notes.trim(),
       date: dateObj.toISOString(),
       dateOnly
     };
 
-    // Sync shop wallet balance & treasury.vodafoneCash on outgoing transfer from a shop line
+    // Sync shop wallet balance & proportional costBalance & treasury.vodafoneCash on outgoing transfer from a shop line
     if (isShopWallet && !skipBalanceSync && numAmount > 0) {
-      setShopWallets(prev => prev.map(w =>
-        w.id === walletId
-          ? { ...w, balance: Math.max(0, (Number(w.balance) || 0) - numAmount) }
-          : w
-      ));
+      setShopWallets(prev => prev.map(w => {
+        if (w.id !== walletId) return w;
+        const wBal = Math.max(0, Number(w.balance) || 0);
+        const wCostBal = w.costBalance !== undefined && w.costBalance !== null ? Math.max(0, Number(w.costBalance) || 0) : wBal;
+        const wRate = wBal > 0 ? (wCostBal / wBal) : (Number(w.lastCostRate) || 1);
+        const deductCost = costBasis !== null && costBasis !== undefined ? Number(costBasis) : Number((numAmount * wRate).toFixed(2));
+        const nextBal = Math.max(0, wBal - numAmount);
+        const nextCostBal = nextBal <= 0 ? 0 : Math.max(0, Number((wCostBal - deductCost).toFixed(2)));
+        return {
+          ...w,
+          balance: nextBal,
+          costBalance: nextCostBal
+        };
+      }));
 
       setTreasury(prev => ({
         ...prev,
@@ -1594,6 +1629,10 @@ export function CashProvider({ children }) {
     clientCommissionMode = 'none',
     clientCommissionFactor = '0.995',
     clientCommissionAmt = 0,
+    shopSaleCostBasis = null,
+    shopSaleCostRate = null,
+    shopSaleAmount = null,
+    shopSaleProfit = null,
     explicitClient = null,
     explicitWallet = null
   }) => {
@@ -1634,6 +1673,10 @@ export function CashProvider({ children }) {
     let cleanUnregPhone = '';
     let unregInstapayFeeAmt = 0;
 
+    const physicalShopVodafoneOut = (!isShopWallet && client && rechargeSource === 'shop_balances' && sourceChannel === 'vodafone_cash' && rawAmount != null && Number(rawAmount) > 0)
+      ? Number(rawAmount)
+      : numAmount;
+
     if (!isShopWallet && client && rechargeSource === 'shop_balances') {
       const ch = sourceChannel || 'vodafone_cash';
       if (ch === 'vodafone_cash') {
@@ -1646,20 +1689,20 @@ export function CashProvider({ children }) {
         }
         const wBal = Math.max(0, Number(srcShopWalletObj.balance) || 0);
         const wStats = calculateWalletStats({ ...srcShopWalletObj, isShopWallet: true }, transactions);
-        if (numAmount > wBal) {
-          showToast(`رصيد السيولة في خط (${srcShopWalletObj.label}) هو (${formatCurrency(wBal)}) ولا يكفي لتحويل (${formatCurrency(numAmount)})!`, 'error');
+        if (physicalShopVodafoneOut > wBal) {
+          showToast(`رصيد السيولة في خط (${srcShopWalletObj.label}) هو (${formatCurrency(wBal)}) ولا يكفي لتحويل (${formatCurrency(physicalShopVodafoneOut)})!`, 'error');
           return null;
         }
-        if (numAmount > wStats.remainingDailyTransfer) {
+        if (physicalShopVodafoneOut > wStats.remainingDailyTransfer) {
           showToast(`المبلغ يتجاوز الحد اليومي المتاح لخط (${srcShopWalletObj.label}) (المتبقي: ${formatCurrency(wStats.remainingDailyTransfer)})!`, 'error');
           return null;
         }
-        if (numAmount > wStats.remainingLimit) {
+        if (physicalShopVodafoneOut > wStats.remainingLimit) {
           showToast(`المبلغ يتجاوز الليميت الشهري المتاح لخط (${srcShopWalletObj.label}) (المتبقي: ${formatCurrency(wStats.remainingLimit)})!`, 'error');
           return null;
         }
         srcTreasuryDeductChannel = 'vodafoneCash';
-        srcTreasuryDeductAmount = numAmount;
+        srcTreasuryDeductAmount = physicalShopVodafoneOut;
       } else if (ch === 'instapay') {
         srcInstapayObj = sourceInstapayAccountId
           ? instapayAccounts.find(a => a.id === sourceInstapayAccountId)
@@ -1855,11 +1898,31 @@ export function CashProvider({ children }) {
     if (!isShopWallet && client && (rechargeSource === 'shop_balances' || rechargeSource === 'unregistered_client')) {
       if (rechargeSource === 'shop_balances') {
         if (sourceChannel === 'vodafone_cash' && srcShopWalletObj) {
-          setShopWallets(prev => prev.map(w =>
-            w.id === srcShopWalletObj.id
-              ? { ...w, balance: Math.max(0, (Number(w.balance) || 0) - numAmount) }
-              : w
-          ));
+          const srcWBal = Math.max(0, Number(srcShopWalletObj.balance) || 0);
+          const srcWCostBal = srcShopWalletObj.costBalance !== undefined && srcShopWalletObj.costBalance !== null
+            ? Math.max(0, Number(srcShopWalletObj.costBalance) || 0)
+            : srcWBal;
+          const derivedSrcRate = shopSaleCostRate > 0
+            ? Number(shopSaleCostRate)
+            : (srcWBal > 0 ? Number((srcWCostBal / srcWBal).toFixed(6)) : (Number(srcShopWalletObj.lastCostRate) || 1));
+          const derivedCostBasis = shopSaleCostBasis !== null && shopSaleCostBasis !== undefined
+            ? Number(shopSaleCostBasis)
+            : Number((physicalShopVodafoneOut * derivedSrcRate).toFixed(2));
+          const derivedSaleAmount = shopSaleAmount !== null && shopSaleAmount !== undefined
+            ? Number(shopSaleAmount)
+            : numAmount;
+          const derivedSaleProfit = shopSaleProfit !== null && shopSaleProfit !== undefined
+            ? Number(shopSaleProfit)
+            : Number((derivedSaleAmount - derivedCostBasis).toFixed(2));
+
+          setShopWallets(prev => prev.map(w => {
+            if (w.id !== srcShopWalletObj.id) return w;
+            const curB = Math.max(0, Number(w.balance) || 0);
+            const curCB = w.costBalance !== undefined && w.costBalance !== null ? Math.max(0, Number(w.costBalance) || 0) : curB;
+            const nextB = Math.max(0, curB - physicalShopVodafoneOut);
+            const nextCB = nextB <= 0 ? 0 : Math.max(0, Number((curCB - derivedCostBasis).toFixed(2)));
+            return { ...w, balance: nextB, costBalance: nextCB };
+          }));
           const srcWStats = calculateWalletStats({ ...srcShopWalletObj, isShopWallet: true }, transactions);
           shopOutgoingTx = {
             id: `tx-${Date.now()}-shopsrc`,
@@ -1870,13 +1933,17 @@ export function CashProvider({ children }) {
             customerName: 'أرقام وخطوط المحل',
             type: 'transfer_out',
             isShopWallet: true,
-            amount: numAmount,
+            amount: physicalShopVodafoneOut,
             fee: 0,
+            costBasis: derivedCostBasis,
+            costRate: derivedSrcRate,
+            saleAmount: derivedSaleAmount,
+            saleProfit: derivedSaleProfit,
             recipientPhone: wallet.phoneNumber,
             recipientClientId: client.id,
             recipientClientName: client.name,
             recipientWalletId: wallet.id,
-            limitAfter: Math.max(0, srcWStats.remainingLimit - numAmount),
+            limitAfter: Math.max(0, srcWStats.remainingLimit - physicalShopVodafoneOut),
             transactionCode: `TR-${Math.floor(100000 + Math.random() * 900000)}`,
             notes: `تحويل شحن للعميل (${client.name} - ${wallet.phoneNumber})`,
             date: new Date(txTime - 50).toISOString(),
@@ -3066,11 +3133,16 @@ export function CashProvider({ children }) {
     } else if ((tx.type === 'transfer_out' || tx.type === 'recharge') && (tx.isShopWallet || shopWallets.some(w => w.id === tx.walletId))) {
       const amt = Number(tx.amount) || 0;
       const isOut = tx.type === 'transfer_out';
-      setShopWallets(prev => prev.map(w =>
-        w.id === tx.walletId
-          ? { ...w, balance: isOut ? (Number(w.balance) || 0) + amt : Math.max(0, (Number(w.balance) || 0) - amt) }
-          : w
-      ));
+      setShopWallets(prev => prev.map(w => {
+        if (w.id !== tx.walletId) return w;
+        const curBal = Math.max(0, Number(w.balance) || 0);
+        const curCostBal = w.costBalance !== undefined && w.costBalance !== null ? Math.max(0, Number(w.costBalance) || 0) : curBal;
+        const revertRate = Number(tx.costRate) > 0 ? Number(tx.costRate) : (curBal > 0 ? (curCostBal / curBal) : (Number(w.lastCostRate) || 1));
+        const txCostAmt = tx.costBasis !== undefined && tx.costBasis !== null ? Number(tx.costBasis) : Number((amt * revertRate).toFixed(2));
+        const nextBal = isOut ? curBal + amt : Math.max(0, curBal - amt);
+        const nextCostBal = nextBal <= 0 ? 0 : (isOut ? Number((curCostBal + txCostAmt).toFixed(2)) : Math.max(0, Number((curCostBal - txCostAmt).toFixed(2))));
+        return { ...w, balance: nextBal, costBalance: nextCostBal };
+      }));
       setTreasury(prev => ({
         ...prev,
         vodafoneCash: isOut ? (Number(prev.vodafoneCash) || 0) + amt : Math.max(0, (Number(prev.vodafoneCash) || 0) - amt),
@@ -3603,6 +3675,8 @@ export function CashProvider({ children }) {
       cashCommissionMode: isLiquidity ? (purchaseData.cashCommissionMode || 'none') : 'none',
       cashCommissionAmt: isLiquidity ? (Number(purchaseData.cashCommissionAmt) || 0) : 0,
       rawCashCost: isLiquidity ? (Number(purchaseData.rawCashCost) || 0) : 0,
+      realizeProfitAtSale: isLiquidity ? true : false,
+      costRatePerUnit: isLiquidity && purchasedCashAmount > 0 ? Number((totalAmount / purchasedCashAmount).toFixed(6)) : 1,
       notes: (purchaseData.notes || '').trim(),
       updateInventory: !!purchaseData.updateInventory,
       payments: initialPayments,
@@ -3706,13 +3780,25 @@ export function CashProvider({ children }) {
       ));
     }
 
-    // 3. If cash_liquidity, recharge target shop wallet so limit & balance increase
+    // 3. If cash_liquidity, recharge target shop wallet so limit, balance & cost basis update proportionally
     if (isLiquidity && purchasedCashAmount > 0 && purchaseData.targetWalletId) {
-      setShopWallets(prev => prev.map(w => 
-        w.id === purchaseData.targetWalletId 
-          ? { ...w, balance: (Number(w.balance) || 0) + purchasedCashAmount }
-          : w
-      ));
+      setShopWallets(prev => prev.map(w => {
+        if (w.id !== purchaseData.targetWalletId) return w;
+        const prevBal = Math.max(0, Number(w.balance) || 0);
+        const prevCostBal = w.costBalance !== undefined && w.costBalance !== null
+          ? Math.max(0, Number(w.costBalance) || 0)
+          : prevBal;
+        const nextBal = prevBal + purchasedCashAmount;
+        const nextCostBal = Number((prevCostBal + totalAmount).toFixed(2));
+        const nextRate = nextBal > 0 ? Number((nextCostBal / nextBal).toFixed(6)) : 1;
+        return {
+          ...w,
+          balance: nextBal,
+          costBalance: nextCostBal,
+          lastCostRate: nextRate,
+          hasTrackedCostBasis: true
+        };
+      }));
 
       addRecharge({
         walletId: purchaseData.targetWalletId,
@@ -3907,11 +3993,19 @@ export function CashProvider({ children }) {
       });
 
       if (purchase.type === 'cash_liquidity' && purchase.purchasedCashAmount > 0 && purchase.targetWalletId) {
-        setShopWallets(prev => prev.map(w =>
-          w.id === purchase.targetWalletId
-            ? { ...w, balance: Math.max(0, (Number(w.balance) || 0) - purchase.purchasedCashAmount) }
-            : w
-        ));
+        setShopWallets(prev => prev.map(w => {
+          if (w.id !== purchase.targetWalletId) return w;
+          const prevBal = Math.max(0, Number(w.balance) || 0);
+          const prevCostBal = w.costBalance !== undefined && w.costBalance !== null ? Math.max(0, Number(w.costBalance) || 0) : prevBal;
+          const nextBal = Math.max(0, prevBal - (Number(purchase.purchasedCashAmount) || 0));
+          const nextCostBal = nextBal <= 0 ? 0 : Math.max(0, Number((prevCostBal - (Number(purchase.totalAmount) || 0)).toFixed(2)));
+          return {
+            ...w,
+            balance: nextBal,
+            costBalance: nextCostBal,
+            lastCostRate: nextBal > 0 ? Number((nextCostBal / nextBal).toFixed(6)) : (w.lastCostRate || 1)
+          };
+        }));
       }
       
       setTreasury(prev => {

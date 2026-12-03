@@ -749,3 +749,56 @@ export function getSupplierTransferShopProfit(tr) {
   const supplierAmt = Number(tr.amount) || 0;
   return Number((clientAmt - supplierAmt).toFixed(2));
 }
+
+/**
+ * Returns the weighted-average purchase cost rate for a shop Vodafone Cash wallet.
+ * Falls back to 1.0 (par cost) when no discounted liquidity purchase cost is tracked.
+ */
+export function getShopWalletCostRate(wallet) {
+  const balance = Math.max(0, Number(wallet?.balance) || 0);
+  const storedLastRate = Number(wallet?.lastCostRate) > 0 ? Number(wallet.lastCostRate) : 1;
+
+  if (wallet?.costBalance !== undefined && wallet?.costBalance !== null && balance > 0) {
+    const costBalance = Math.max(0, Number(wallet.costBalance) || 0);
+    const costRate = Number((costBalance / balance).toFixed(6));
+    return {
+      hasCostBasis: Boolean(wallet.hasTrackedCostBasis || Math.abs(costRate - 1) > 0.00001),
+      balance,
+      costBalance,
+      costRate: costRate > 0 ? costRate : 1,
+    };
+  }
+
+  return {
+    hasCostBasis: Boolean(wallet?.hasTrackedCostBasis || Math.abs(storedLastRate - 1) > 0.00001),
+    balance,
+    costBalance: Number((balance * storedLastRate).toFixed(2)),
+    costRate: storedLastRate,
+  };
+}
+
+/**
+ * Computes realized sale profit/loss and break-even warnings for selling/transferring
+ * electronic cash balance from a shop line against its weighted-average purchase cost rate.
+ */
+export function calculateShopSaleProfit({ faceAmount = 0, saleAmount = 0, costRate = 1 } = {}) {
+  const face = Math.max(0, Number(faceAmount) || 0);
+  const rate = Number(costRate) > 0 ? Number(costRate) : 1;
+  const costBasis = Number((face * rate).toFixed(2));
+  const sale = Math.max(0, Number(saleAmount) || 0);
+  const profit = Number((sale - costBasis).toFixed(2));
+  const saleRate = face > 0 ? Number((sale / face).toFixed(6)) : 1;
+  const isLoss = face > 0 && profit < -0.009;
+  const isBreakEven = face > 0 && Math.abs(profit) <= 0.009;
+
+  return {
+    faceAmount: face,
+    costRate: rate,
+    costBasis,
+    saleAmount: sale,
+    saleRate,
+    profit,
+    isLoss,
+    isBreakEven,
+  };
+}

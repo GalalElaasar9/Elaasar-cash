@@ -1021,22 +1021,25 @@ export default function AddPurchaseModal() {
                     <DollarSign className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                   </div>
 
-                  {/* Diff preview: discount vs markup */}
-                  {Number(purchasedCashAmount) > 0 && Number(cashCostAmount) > 0 && (
+                  {/* Cost ratio preview (profit realized on sale/transfer) */}
+                  {Number(purchasedCashAmount) > 0 && Number(effectiveCashCostAmount) > 0 && (
                     <div className="mt-1.5 text-[11px] font-bold">
-                      {Number(purchasedCashAmount) > Number(cashCostAmount) ? (
-                        <span className="text-emerald-600 flex items-center gap-1">
-                          <span>✓ وفر/عمولة شراء للمحل:</span>
-                          <span>+{formatCurrency(Number(purchasedCashAmount) - Number(cashCostAmount))}</span>
-                        </span>
-                      ) : Number(cashCostAmount) > Number(purchasedCashAmount) ? (
-                        <span className="text-rose-500 flex items-center gap-1">
-                          <span>رسوم توريد إضافية:</span>
-                          <span>+{formatCurrency(Number(cashCostAmount) - Number(purchasedCashAmount))}</span>
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">سعر التكلفة مساوٍ للرصيد المشترى (100%)</span>
-                      )}
+                      {(() => {
+                        const rate = Number((Number(effectiveCashCostAmount) / Number(purchasedCashAmount)).toFixed(4));
+                        return Number(purchasedCashAmount) > Number(effectiveCashCostAmount) ? (
+                          <span className="text-emerald-600 dark:text-emerald-400 flex flex-wrap items-center gap-1">
+                            <span>✓ معدل تكلفة الشراء: <strong className="font-mono" dir="ltr">×{rate}</strong></span>
+                            <span>• فارق متوقع عند البيع: +{formatCurrency(Number(purchasedCashAmount) - Number(effectiveCashCostAmount))} (يُحسب وقت البيع)</span>
+                          </span>
+                        ) : Number(effectiveCashCostAmount) > Number(purchasedCashAmount) ? (
+                          <span className="text-rose-500 flex flex-wrap items-center gap-1">
+                            <span>معدل تكلفة الشراء: <strong className="font-mono" dir="ltr">×{rate}</strong></span>
+                            <span>• تكلفة إضافية: +{formatCurrency(Number(effectiveCashCostAmount) - Number(purchasedCashAmount))}</span>
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">معدل التكلفة ×1.0000 (بدون خصم شراء — الربح حسب عمولة البيع)</span>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>
