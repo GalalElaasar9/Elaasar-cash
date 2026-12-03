@@ -55,6 +55,7 @@ import { ClientCommissionControl, SupplierClientCommissionPanel, useClientCommis
 export default function SuppliersView({ embedded = false, onNavigateToAccounts }) {
   const {
     suppliers = [],
+    purchases = [],
     clients = [],
     treasury = {},
     transactions = [],
@@ -126,6 +127,8 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('cash');
   const [payNotes, setPayNotes] = useState('');
+  const [payWalletId, setPayWalletId] = useState('');
+  const [payInstapayId, setPayInstapayId] = useState('');
   const [paySelectedInstantAccountId, setPaySelectedInstantAccountId] = useState('');
   const payCommission = useClientCommission('none', '0.995');
   const payDialogRef = useRef(null);
@@ -148,35 +151,49 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
     { onRequestClose: () => setShowPayModal(false) }
   );
 
-  // Enrich suppliers with financial stats
+  // Enrich suppliers with financial stats (deduplicating cash_liquidity purchase transfers)
   const suppliersWithStats = useMemo(() => {
+    const validPurchases = (purchases || []).filter(p => p.type !== 'general_expense');
+    const allPurchaseIds = new Set(validPurchases.map(p => p.id));
+
     return (suppliers || []).map(sup => {
+      const nameKey = (sup.name || '').trim().toLowerCase();
+      const matchedPurchases = validPurchases.filter(p => {
+        if (p.supplierId) return p.supplierId === sup.id;
+        return nameKey && (p.supplierName || '').trim().toLowerCase() === nameKey;
+      });
       const transfers = sup.transfers || [];
+      const nonPurchaseTransfers = transfers.filter(t => !(t.purchaseId && allPurchaseIds.has(t.purchaseId)));
       const payments = sup.payments || [];
-      const totalTransferred = transfers.reduce((s, t) => s + (Number(t.amount) || 0), 0);
-      const immediatePaidTransfers = transfers
+
+      const transferOwed = nonPurchaseTransfers.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const purchaseOwed = matchedPurchases.reduce((s, p) => s + (Number(p.totalAmount) || 0), 0);
+      const totalTransferred = transferOwed + purchaseOwed;
+
+      const immediatePaidTransfers = nonPurchaseTransfers
         .filter(t => t.paymentStatus === 'paid' || t.paymentStatus === 'partial')
         .reduce((s, t) => s + (t.supplierPaidAmount != null ? Number(t.supplierPaidAmount) : (t.paymentStatus === 'paid' ? (Number(t.amount) || 0) : 0)), 0);
+      const purchasePaid = matchedPurchases.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0);
       const explicitPayments = payments.reduce((s, p) => {
         const amt = Number(p.amount) || 0;
         return s + (p.isDebtorCollection ? -amt : amt);
       }, 0);
-      const totalPaid = immediatePaidTransfers + explicitPayments;
-      const netBalance = totalTransferred - totalPaid; // > 0 means owed to supplier
+      const totalPaid = immediatePaidTransfers + purchasePaid + explicitPayments;
+      const netBalance = Number((totalTransferred - totalPaid).toFixed(2)); // > 0 means owed to supplier
       const latestTransfer = transfers[0] || null;
 
       return {
         ...sup,
         transfers,
         payments,
-        transfersCount: transfers.length,
+        transfersCount: transfers.length + matchedPurchases.filter(p => !transfers.some(t => t.purchaseId === p.id)).length,
         totalTransferred,
         totalPaid,
         netBalance,
         latestTransfer
       };
     });
-  }, [suppliers]);
+  }, [suppliers, purchases]);
 
   // Overall KPIs
   const summaryStats = useMemo(() => {
@@ -621,9 +638,11 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
   // Open Pay Supplier Modal
   const openPaySupplierModal = (sup) => {
     setPaySupplier(sup);
-    setPayAmount(sup.netBalance > 0 ? String(sup.netBalance) : '');
+    setPayAmount(sup.netBalance !== 0 ? String(Math.abs(sup.netBalance)) : '');
     setPayMethod('cash');
     setPayNotes('');
+    setPayWalletId(shopWallets[0]?.id || '');
+    setPayInstapayId(instapayAccounts[0]?.id || '');
     setPaySelectedInstantAccountId('');
     payCommission.reset('none', '0.995');
     setShowPayModal(true);
@@ -638,6 +657,14 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       return;
     }
     const isInstant = isInstantMethodKey(payMethod);
+    if (payMethod === 'vodafone_cash' && shopWallets.length > 0 && !payWalletId) {
+      showToast('يرجى اختيار خط فودافون كاش لإتمام العملية', 'error');
+      return;
+    }
+    if (payMethod === 'instapay' && instapayAccounts.length > 0 && !payInstapayId) {
+      showToast('يرجى اختيار حساب إنستاباي لإتمام العملية', 'error');
+      return;
+    }
     if (isInstant && getMasterAccountsForProvider(instantBalanceAccounts, payMethod).length > 0 && !paySelectedInstantAccountId) {
       showToast('يرجى اختيار حساب ماستر لإتمام السداد', 'error');
       return;
@@ -649,16 +676,22 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
     const effectiveAmt = payMethod === 'vodafone_cash' && payCommission.mode !== 'none'
       ? payCommCalc.finalAmount
       : amt;
-    addSupplierPayment(paySupplier.id, {
+    const isDebtorCollection = (paySupplier.netBalance || 0) < 0;
+    const created = addSupplierPayment(paySupplier.id, {
       amount: effectiveAmt,
       rawAmount: amt,
       paymentMethod: payMethod,
+      shopWalletId: payMethod === 'vodafone_cash' ? payWalletId : null,
+      instapayAccountId: payMethod === 'instapay' ? payInstapayId : null,
       instantBalanceAccountId: isInstant ? paySelectedInstantAccountId : null,
       commissionMode: payMethod === 'vodafone_cash' ? payCommCalc.effectiveMode : 'none',
       commissionAmt: payMethod === 'vodafone_cash' && payCommission.mode !== 'none' ? payCommCalc.commissionAmount : 0,
+      isDebtorCollection,
       notes: payNotes.trim()
     });
-    setShowPayModal(false);
+    if (created) {
+      setShowPayModal(false);
+    }
   };
 
   const handleDeleteSupplierClick = async (sup) => {
@@ -1837,11 +1870,24 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
           >
             <div className="flex flex-col max-h-[90vh]">
               {/* Header */}
-              <div className="p-5 bg-gradient-to-r from-emerald-600 to-emerald-700 text-white flex items-center justify-between shrink-0">
+              <div className={`p-5 bg-gradient-to-r text-white flex items-center justify-between shrink-0 ${
+                (paySupplier.netBalance || 0) < 0
+                  ? 'from-emerald-600 to-teal-700'
+                  : (paySupplier.netBalance || 0) > 0
+                  ? 'from-rose-600 to-rose-700'
+                  : 'from-blue-600 to-indigo-700'
+              }`}>
                 <div>
-                  <h3 className="text-base font-black">تسجيل سداد للمورد: {paySupplier.name}</h3>
-                  <p className="text-xs text-emerald-100 mt-0.5">
-                    المستحق حالياً: <strong className="font-mono">{formatCurrency(paySupplier.netBalance)}</strong>
+                  <h3 className="text-base font-black">
+                    {(paySupplier.netBalance || 0) < 0
+                      ? `تحصيل رصيد من المورد: ${paySupplier.name}`
+                      : `تسجيل سداد للمورد: ${paySupplier.name}`}
+                  </h3>
+                  <p className={`text-xs mt-0.5 ${
+                    (paySupplier.netBalance || 0) < 0 ? 'text-emerald-100' : (paySupplier.netBalance || 0) > 0 ? 'text-rose-100' : 'text-blue-100'
+                  }`}>
+                    {(paySupplier.netBalance || 0) < 0 ? 'المستحق لنا عند المورد: ' : 'المستحق للمورد حالياً: '}
+                    <strong className="font-mono">{formatCurrency(Math.abs(paySupplier.netBalance || 0))}</strong>
                   </p>
                 </div>
                 <button
@@ -1858,11 +1904,15 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                 {/* Amount */}
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">المبلغ المسدد (ج.م) *</label>
-                    {paySupplier.netBalance > 0 && (
-                      <button type="button" onClick={() => setPayAmount(String(paySupplier.netBalance))}
-                        className="text-[11px] text-emerald-600 font-black hover:underline">
-                        سداد كامل ({formatCurrency(paySupplier.netBalance)})
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      {(paySupplier.netBalance || 0) < 0 ? 'المبلغ المحصّل (ج.م) *' : 'المبلغ المسدد (ج.م) *'}
+                    </label>
+                    {paySupplier.netBalance !== 0 && (
+                      <button type="button" onClick={() => setPayAmount(String(Math.abs(paySupplier.netBalance)))}
+                        className={`text-[11px] font-black hover:underline ${
+                          (paySupplier.netBalance || 0) < 0 ? 'text-emerald-600' : 'text-rose-600'
+                        }`}>
+                        {(paySupplier.netBalance || 0) < 0 ? 'تحصيل كامل' : 'سداد كامل'} ({formatCurrency(Math.abs(paySupplier.netBalance))})
                       </button>
                     )}
                   </div>
@@ -1921,7 +1971,7 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                   </div>
 
                   {/* Instant Balance Picker */}
-                  <div className="mt-2">
+                  <div className="mt-2 space-y-2.5">
                     <InstantMasterPicker
                       paymentMethod={payMethod}
                       onSelectMethod={(key, defaultId) => {
@@ -1932,6 +1982,44 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                       onSelectAccountId={setPaySelectedInstantAccountId}
                       accounts={instantBalanceAccounts}
                     />
+
+                    {payMethod === 'vodafone_cash' && shopWallets.length > 0 && (
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                          اختر خط فودافون كاش المحل:
+                        </label>
+                        <select
+                          value={payWalletId}
+                          onChange={(e) => setPayWalletId(e.target.value)}
+                          className="w-full px-3 py-2 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                        >
+                          {shopWallets.map(w => (
+                            <option key={w.id} value={w.id}>
+                              {w.label || w.phoneNumber} — الرصيد: {formatCurrency(w.balance)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    {payMethod === 'instapay' && instapayAccounts.length > 0 && (
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                          اختر حساب إنستاباي:
+                        </label>
+                        <select
+                          value={payInstapayId}
+                          onChange={(e) => setPayInstapayId(e.target.value)}
+                          className="w-full px-3 py-2 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                        >
+                          {instapayAccounts.map(acc => (
+                            <option key={acc.id} value={acc.id}>
+                              {acc.accountName} — الرصيد: {formatCurrency(acc.balance)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1962,9 +2050,15 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                   </button>
                   <button type="submit" disabled={isDisabled}
                     className={`btn-interactive px-6 py-2.5 rounded-xl text-white text-xs sm:text-sm font-black shadow-md ${
-                      isDisabled ? 'bg-slate-400 opacity-50 cursor-not-allowed shadow-none' : 'bg-emerald-600 hover:bg-emerald-700'
+                      isDisabled
+                        ? 'bg-slate-400 opacity-50 cursor-not-allowed shadow-none'
+                        : (paySupplier.netBalance || 0) < 0
+                        ? 'bg-emerald-600 hover:bg-emerald-700'
+                        : (paySupplier.netBalance || 0) > 0
+                        ? 'bg-rose-600 hover:bg-rose-700'
+                        : 'bg-blue-600 hover:bg-blue-700'
                     }`}>
-                    تأكيد السداد
+                    {(paySupplier.netBalance || 0) < 0 ? 'تأكيد التحصيل' : 'تأكيد السداد'}
                   </button>
                 </div>
               </form>

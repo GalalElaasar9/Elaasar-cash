@@ -49,6 +49,8 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
     suppliers = [],
     purchases = [],
     treasury = {},
+    shopWallets = [],
+    instapayAccounts = [],
     instantBalanceAccounts = [],
     addSupplierPayment,
     recordSupplierPayment,
@@ -77,6 +79,8 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
   const [payTarget, setPayTarget] = useState(null); // { accountItem }
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('cash');
+  const [payWalletId, setPayWalletId] = useState('');
+  const [payInstapayId, setPayInstapayId] = useState('');
   const [payInstantId, setPayInstantId] = useState('');
   const [payNotes, setPayNotes] = useState('');
   const payCommission = useClientCommission('none', '0.995');
@@ -109,22 +113,28 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
 
   // Unified supplier accounting metrics combining registered suppliers (transfers/payments) and purchases invoices
   const supplierAccountsData = useMemo(() => {
+    const validPurchases = (purchases || []).filter(p => p.type !== 'general_expense');
+    const allPurchaseIds = new Set(validPurchases.map(p => p.id));
+    const purchasesBySupplierId = new Map();
     const purchasesBySupplierName = new Map();
-    for (const p of (purchases || [])) {
-      if (p.type === 'general_expense') continue;
-      const nameKey = (p.supplierName || '').trim().toLowerCase();
-      if (!nameKey) continue;
-      if (!purchasesBySupplierName.has(nameKey)) {
-        purchasesBySupplierName.set(nameKey, []);
+    for (const p of validPurchases) {
+      if (p.supplierId) {
+        if (!purchasesBySupplierId.has(p.supplierId)) purchasesBySupplierId.set(p.supplierId, []);
+        purchasesBySupplierId.get(p.supplierId).push(p);
       }
-      purchasesBySupplierName.get(nameKey).push(p);
+      const nameKey = (p.supplierName || '').trim().toLowerCase();
+      if (nameKey) {
+        if (!purchasesBySupplierName.has(nameKey)) purchasesBySupplierName.set(nameKey, []);
+        purchasesBySupplierName.get(nameKey).push(p);
+      }
     }
 
+    const handledPurchaseIds = new Set();
     const handledNameKeys = new Set();
     const accounts = [];
 
     const buildAccount = (sup, matchedPurchases = []) => {
-      const transfers = sup.transfers || [];
+      const transfers = (sup.transfers || []).filter(tr => !(tr.purchaseId && allPurchaseIds.has(tr.purchaseId)));
       const payments = sup.payments || [];
 
       const matchRange = (dateStr, fallbackDateOnly = '') => {
@@ -314,26 +324,35 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
     for (const sup of (suppliers || [])) {
       const nameKey = (sup.name || '').trim().toLowerCase();
       if (nameKey) handledNameKeys.add(nameKey);
-      const matched = nameKey ? (purchasesBySupplierName.get(nameKey) || []) : [];
+      const seenInv = new Set();
+      const matched = [];
+      [...(purchasesBySupplierId.get(sup.id) || []), ...(nameKey ? (purchasesBySupplierName.get(nameKey) || []) : [])].forEach(p => {
+        if (seenInv.has(p.id)) return;
+        if (p.supplierId && p.supplierId !== sup.id) return;
+        seenInv.add(p.id);
+        matched.push(p);
+        handledPurchaseIds.add(p.id);
+      });
       accounts.push(buildAccount(sup, matched));
     }
 
     // Include invoice-only suppliers not yet created in `suppliers`
     for (const [nameKey, invList] of purchasesBySupplierName.entries()) {
-      if (handledNameKeys.has(nameKey)) continue;
-      const latestInv = invList[0];
+      const remainingInvs = invList.filter(inv => !handledPurchaseIds.has(inv.id));
+      if (remainingInvs.length === 0) continue;
+      const latestInv = remainingInvs[0];
       const syntheticSup = {
         id: `inv-sup-${nameKey}`,
         name: latestInv?.supplierName || 'مورد',
-        phone: invList.find(i => i.supplierPhone)?.supplierPhone || '',
-        whatsappPhone: invList.find(i => i.supplierPhone)?.supplierPhone || '',
+        phone: remainingInvs.find(i => i.supplierPhone)?.supplierPhone || '',
+        whatsappPhone: remainingInvs.find(i => i.supplierPhone)?.supplierPhone || '',
         notes: 'مورد من فواتير المشتريات',
         transfers: [],
         payments: [],
         isInvoiceOnly: true,
         createdAt: latestInv?.date || ''
       };
-      accounts.push(buildAccount(syntheticSup, invList));
+      accounts.push(buildAccount(syntheticSup, remainingInvs));
     }
 
     return accounts;
@@ -435,6 +454,8 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
         : ''
     );
     setPayMethod('cash');
+    setPayWalletId(shopWallets[0]?.id || '');
+    setPayInstapayId(instapayAccounts[0]?.id || '');
     setPayInstantId('');
     setPayNotes('');
     payCommission.reset('none', '0.995');
@@ -449,6 +470,14 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
       return;
     }
     const isInstant = isInstantMethodKey(payMethod);
+    if (payMethod === 'vodafone_cash' && shopWallets.length > 0 && !payWalletId) {
+      showToast('يرجى اختيار خط فودافون كاش لإتمام العملية', 'error');
+      return;
+    }
+    if (payMethod === 'instapay' && instapayAccounts.length > 0 && !payInstapayId) {
+      showToast('يرجى اختيار حساب إنستاباي لإتمام العملية', 'error');
+      return;
+    }
     if (isInstant && getMasterAccountsForProvider(instantBalanceAccounts, payMethod).length > 0 && !payInstantId) {
       showToast('يرجى اختيار حساب ماستر لإتمام العملية', 'error');
       return;
@@ -469,11 +498,15 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
         showToast('لا توجد فواتير آجلة مفتوحة لهذا المورد، يمكنك إضافته من دليل الموردين لإدارة الدفعات الحرة.', 'warning');
         return;
       }
-      recordSupplierPayment(targetInvoice.id, {
+      const paidOk = recordSupplierPayment(targetInvoice.id, {
         amount: effectiveAmt,
         paymentMethod: payMethod,
+        walletId: payMethod === 'vodafone_cash' ? payWalletId : null,
+        instapayAccountId: payMethod === 'instapay' ? payInstapayId : null,
+        instantBalanceAccountId: isInstant ? payInstantId : null,
         notes: payNotes.trim() || `سداد حساب المورد (${payTarget.supplier.name})`
       });
+      if (!paidOk) return;
     } else {
       const nextNet = isDebtorMode
         ? payTarget.netBalance + effectiveAmt
@@ -482,6 +515,8 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
         amount: effectiveAmt,
         rawAmount: rawAmt,
         paymentMethod: payMethod,
+        shopWalletId: payMethod === 'vodafone_cash' ? payWalletId : null,
+        instapayAccountId: payMethod === 'instapay' ? payInstapayId : null,
         instantBalanceAccountId: isInstant ? payInstantId : null,
         commissionMode: payMethod === 'vodafone_cash' ? payCommCalc.effectiveMode : 'none',
         commissionAmt: payMethod === 'vodafone_cash' && payCommission.mode !== 'none' ? payCommCalc.commissionAmount : 0,
@@ -798,7 +833,13 @@ ${statusLine}
                       <tr
                         key={item.supplier.id}
                         onClick={() => handleOpenStatement(item)}
-                        className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 cursor-pointer transition-colors"
+                        className={`cursor-pointer transition-colors border-r-4 ${
+                          item.effectiveType === 'دائن'
+                            ? 'border-r-rose-500 hover:bg-rose-50/50 dark:hover:bg-rose-950/20'
+                            : item.effectiveType === 'مدين'
+                            ? 'border-r-emerald-500 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20'
+                            : 'border-r-blue-400 hover:bg-blue-50/40 dark:hover:bg-blue-950/15'
+                        }`}
                       >
                         <td className="py-3.5 px-4 text-center font-mono text-xs text-slate-400">{rowNum}</td>
                         <td className="py-3.5 px-4 font-black text-slate-900 dark:text-white">{item.supplier.name}</td>
@@ -854,22 +895,47 @@ ${statusLine}
           )}
         </div>
       ) : (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <h3 className="font-bold text-slate-900 dark:text-white text-base">
+        <div className={`bg-white dark:bg-slate-900 rounded-2xl border shadow-sm overflow-hidden ${
+          accountTypeTab === 'دائن'
+            ? 'border-rose-200 dark:border-rose-900/60'
+            : accountTypeTab === 'مدين'
+            ? 'border-emerald-200 dark:border-emerald-900/60'
+            : 'border-blue-200 dark:border-blue-900/60'
+        }`}>
+          <div className={`p-4 sm:p-5 border-b flex items-center justify-between ${
+            accountTypeTab === 'دائن'
+              ? 'bg-rose-50/75 dark:bg-rose-950/25 border-rose-200 dark:border-rose-900/50'
+              : accountTypeTab === 'مدين'
+              ? 'bg-emerald-50/75 dark:bg-emerald-950/25 border-emerald-200 dark:border-emerald-900/50'
+              : 'bg-blue-50/75 dark:bg-blue-950/25 border-blue-200 dark:border-blue-900/50'
+          }`}>
+            <div className="flex items-center gap-2.5">
+              <div className={`w-2.5 h-7 rounded-full ${
+                accountTypeTab === 'دائن'
+                  ? 'bg-rose-600'
+                  : accountTypeTab === 'مدين'
+                  ? 'bg-emerald-600'
+                  : 'bg-blue-600'
+              }`} />
+              <h3 className={`font-black text-base ${
+                accountTypeTab === 'دائن'
+                  ? 'text-rose-900 dark:text-rose-200'
+                  : accountTypeTab === 'مدين'
+                  ? 'text-emerald-900 dark:text-emerald-200'
+                  : 'text-blue-900 dark:text-blue-200'
+              }`}>
                 {accountTypeTab === 'دائن'
                   ? 'الموردون الدائنون (المستحق لهم على المحل)'
                   : accountTypeTab === 'مدين'
                   ? 'الموردون المدينون (رصيد مدفوع بالزيادة لصالح المحل)'
                   : 'الموردون العاديون (الحسابات الخالصة)'}
               </h3>
-              <span className={`px-2.5 py-0.5 text-xs font-bold rounded-full ${
+              <span className={`px-2.5 py-0.5 text-xs font-black rounded-full ${
                 accountTypeTab === 'دائن'
-                  ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                  ? 'bg-rose-600 text-white'
                   : accountTypeTab === 'مدين'
-                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-blue-600 text-white'
               }`}>
                 {filteredAccounts.length} مورد
               </span>
@@ -913,7 +979,16 @@ ${statusLine}
                   {paginatedAccounts.map((item, index) => {
                     const rowNum = (safeAccountsPage - 1) * ITEMS_PER_PAGE + index + 1;
                     return (
-                      <tr key={item.supplier.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                      <tr
+                        key={item.supplier.id}
+                        className={`transition-colors border-r-4 ${
+                          item.effectiveType === 'دائن'
+                            ? 'border-r-rose-500 hover:bg-rose-50/40 dark:hover:bg-rose-950/15'
+                            : item.effectiveType === 'مدين'
+                            ? 'border-r-emerald-500 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/15'
+                            : 'border-r-blue-400 hover:bg-blue-50/40 dark:hover:bg-blue-950/15'
+                        }`}
+                      >
                         <td className="py-3.5 px-4 text-center font-mono text-xs text-slate-400">{rowNum}</td>
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-2.5">
@@ -991,11 +1066,17 @@ ${statusLine}
                             <button
                               type="button"
                               onClick={() => handleOpenPayModal(item)}
-                              className="btn-interactive flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs"
-                              title={item.effectiveType === 'مدين' ? 'تحصيل الرصيد المستحق من المورد' : 'تسجيل دفعة سداد للمورد'}
+                              className={`btn-interactive flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-white text-xs font-bold shadow-xs ${
+                                item.effectiveType === 'دائن'
+                                  ? 'bg-rose-600 hover:bg-rose-700'
+                                  : item.effectiveType === 'مدين'
+                                  ? 'bg-emerald-600 hover:bg-emerald-700'
+                                  : 'bg-blue-600 hover:bg-blue-700'
+                              }`}
+                              title={item.effectiveType === 'مدين' ? 'تحصيل الرصيد المستحق من المورد' : item.effectiveType === 'دائن' ? 'تسجيل دفعة سداد للمورد' : 'تسجيل حركة / دفعة تسوية'}
                             >
                               <Wallet className="w-3.5 h-3.5" />
-                              <span>{item.effectiveType === 'مدين' ? 'تحصيل' : 'سداد'}</span>
+                              <span>{item.effectiveType === 'مدين' ? 'تحصيل' : item.effectiveType === 'دائن' ? 'سداد' : 'تسوية'}</span>
                             </button>
                             <button
                               type="button"
@@ -1038,7 +1119,13 @@ ${statusLine}
                     <td className="py-3.5 px-4 font-mono text-base text-emerald-600 dark:text-emerald-400" dir="ltr">
                       {formatCurrency(summaryTotals.totalPaid)}
                     </td>
-                    <td className="py-3.5 px-4 font-mono text-lg" dir="ltr">
+                    <td className={`py-3.5 px-4 font-mono text-lg ${
+                      accountTypeTab === 'دائن'
+                        ? 'text-rose-700 dark:text-rose-300 bg-rose-50/60 dark:bg-rose-950/25'
+                        : accountTypeTab === 'مدين'
+                        ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/60 dark:bg-emerald-950/25'
+                        : 'text-blue-700 dark:text-blue-300 bg-blue-50/60 dark:bg-blue-950/25'
+                    }`} dir="ltr">
                       {accountTypeTab === 'دائن'
                         ? formatCurrency(summaryTotals.totalRemaining)
                         : accountTypeTab === 'مدين'
@@ -1067,9 +1154,21 @@ ${statusLine}
           <div className={`fixed top-0 bottom-0 right-0 z-10 h-full max-h-dvh w-full max-w-full sm:max-w-2xl md:max-w-3xl lg:max-w-5xl bg-white dark:bg-slate-900 shadow-2xl border-l border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden rounded-none sm:rounded-l-3xl ${
             closingStatement ? 'animate-right-sheet-out' : 'animate-right-sheet'
           }`}>
-            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <div className={`p-4 sm:p-5 border-b flex items-center justify-between ${
+              activeStatementAccount.effectiveType === 'دائن'
+                ? 'bg-rose-50/75 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/60'
+                : activeStatementAccount.effectiveType === 'مدين'
+                ? 'bg-emerald-50/75 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60'
+                : 'bg-blue-50/75 dark:bg-blue-950/30 border-blue-200 dark:border-blue-900/60'
+            }`}>
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center font-bold">
+                <div className={`w-10 h-10 rounded-2xl flex items-center justify-center font-bold text-white shadow-sm ${
+                  activeStatementAccount.effectiveType === 'دائن'
+                    ? 'bg-rose-600'
+                    : activeStatementAccount.effectiveType === 'مدين'
+                    ? 'bg-emerald-600'
+                    : 'bg-blue-600'
+                }`}>
                   <FileSpreadsheet className="w-5 h-5" />
                 </div>
                 <div>
@@ -1231,17 +1330,33 @@ ${statusLine}
           onClick={(e) => e.target === payDialogRef.current && setPayTarget(null)}
           className="fixed inset-x-0 bottom-0 sm:inset-0 sm:m-auto z-50 w-full sm:max-w-lg bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
         >
-          <div className="p-5 bg-gradient-to-r from-emerald-600 to-emerald-700 text-white flex items-center justify-between">
+          <div className={`p-5 bg-gradient-to-r text-white flex items-center justify-between ${
+            payTarget.effectiveType === 'مدين'
+              ? 'from-emerald-600 to-teal-700'
+              : payTarget.effectiveType === 'دائن'
+              ? 'from-rose-600 to-rose-700'
+              : 'from-blue-600 to-indigo-700'
+          }`}>
             <div>
               <h3 className="text-base sm:text-lg font-black">
                 {payTarget.effectiveType === 'مدين'
                   ? `تحصيل رصيد من المورد: ${payTarget.supplier.name}`
-                  : `سداد مستحقات المورد: ${payTarget.supplier.name}`}
+                  : payTarget.effectiveType === 'دائن'
+                  ? `سداد مستحقات المورد: ${payTarget.supplier.name}`
+                  : `تسجيل دفعة / تسوية للمورد: ${payTarget.supplier.name}`}
               </h3>
-              <p className="text-xs text-emerald-100 mt-0.5">
+              <p className={`text-xs mt-0.5 ${
+                payTarget.effectiveType === 'مدين'
+                  ? 'text-emerald-100'
+                  : payTarget.effectiveType === 'دائن'
+                  ? 'text-rose-100'
+                  : 'text-blue-100'
+              }`}>
                 {payTarget.effectiveType === 'مدين'
                   ? `الرصيد المستحق لنا: ${formatCurrency(payTarget.debtorBalance)}`
-                  : `المستحق للمورد: ${formatCurrency(payTarget.remainingCreditor)}`}
+                  : payTarget.effectiveType === 'دائن'
+                  ? `المستحق للمورد: ${formatCurrency(payTarget.remainingCreditor)}`
+                  : 'الحساب مصفر (0 ج.م)'}
               </p>
             </div>
             <button
@@ -1306,6 +1421,44 @@ ${statusLine}
                 onSelectAccountId={setPayInstantId}
                 accounts={instantBalanceAccounts}
               />
+
+              {payMethod === 'vodafone_cash' && shopWallets.length > 0 && (
+                <div className="mt-2.5">
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    اختر خط فودافون كاش المحل:
+                  </label>
+                  <select
+                    value={payWalletId}
+                    onChange={(e) => setPayWalletId(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                  >
+                    {shopWallets.map(w => (
+                      <option key={w.id} value={w.id}>
+                        {w.label || w.phoneNumber} — الرصيد: {formatCurrency(w.balance)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {payMethod === 'instapay' && instapayAccounts.length > 0 && (
+                <div className="mt-2.5">
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    اختر حساب إنستاباي:
+                  </label>
+                  <select
+                    value={payInstapayId}
+                    onChange={(e) => setPayInstapayId(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                  >
+                    {instapayAccounts.map(acc => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.accountName} — الرصيد: {formatCurrency(acc.balance)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             {payMethod === 'vodafone_cash' && (
@@ -1337,9 +1490,19 @@ ${statusLine}
               </button>
               <button
                 type="submit"
-                className="btn-interactive px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black shadow-md"
+                className={`btn-interactive px-6 py-2.5 rounded-xl text-white text-xs sm:text-sm font-black shadow-md ${
+                  payTarget.effectiveType === 'مدين'
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : payTarget.effectiveType === 'دائن'
+                    ? 'bg-rose-600 hover:bg-rose-700'
+                    : 'bg-blue-600 hover:bg-blue-700'
+                }`}
               >
-                {payTarget.effectiveType === 'مدين' ? 'تأكيد التحصيل' : 'تأكيد السداد'}
+                {payTarget.effectiveType === 'مدين'
+                  ? 'تأكيد التحصيل'
+                  : payTarget.effectiveType === 'دائن'
+                  ? 'تأكيد السداد'
+                  : 'تأكيد التسوية'}
               </button>
             </div>
           </form>

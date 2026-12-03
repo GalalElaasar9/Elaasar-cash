@@ -160,14 +160,29 @@ export default function DailyLogView({ onNavigateToInbound }) {
     });
   }, [purchases, selectedDate]);
 
-  // 4.5. Supplier-to-Client Transfers for the selected date
+  // 4.5. Supplier-to-Client Transfers & Supplier Payments for the selected date
   const daySupplierTransfers = useMemo(() => {
+    const validPurchaseIds = new Set((purchases || []).map(p => p.id));
     const list = [];
     (suppliers || []).forEach(sup => {
       (sup.transfers || []).forEach(tr => {
+        if (tr.purchaseId && validPurchaseIds.has(tr.purchaseId)) return;
         const dk = tr.dateOnly || (tr.date ? getLocalDateString(tr.date) : '');
         if (dk === selectedDate) {
           list.push({ ...tr, supplierName: tr.supplierName || sup.name });
+        }
+      });
+    });
+    return list;
+  }, [suppliers, purchases, selectedDate]);
+
+  const daySupplierPayments = useMemo(() => {
+    const list = [];
+    (suppliers || []).forEach(sup => {
+      (sup.payments || []).forEach(pm => {
+        const dk = pm.dateOnly || (pm.date ? getLocalDateString(pm.date) : '');
+        if (dk === selectedDate) {
+          list.push({ ...pm, supplierName: sup.name });
         }
       });
     });
@@ -195,10 +210,31 @@ export default function DailyLogView({ onNavigateToInbound }) {
   const dayTotalCreditorPayouts = dayPaymentTxs.filter(t => t.isCreditorPayout).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const dayTotalSalesAmount = daySalesTxs.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const dayTotalFees = dayTransactions.reduce((sum, t) => sum + (Number(t.fee) || 0), 0);
-  const dayTotalPurchasesPaid = dayPurchases.reduce((sum, p) => sum + (Number(p.paidAmount ?? p.totalAmount) || 0), 0);
+  const dayPriorInvoicePaymentsToday = useMemo(() => {
+    return (purchases || [])
+      .filter(p => (p.dateOnly || (p.date ? getLocalDateString(p.date) : '')) !== selectedDate)
+      .reduce((sum, p) => {
+        const todayPays = (p.payments || []).filter(pm => (pm.date ? getLocalDateString(pm.date) : '') === selectedDate);
+        return sum + todayPays.reduce((s, pm) => s + (Number(pm.amount) || 0), 0);
+      }, 0);
+  }, [purchases, selectedDate]);
+  const daySupplierImmediatePaidOutflow = daySupplierTransfers
+    .filter(tr => tr.paymentStatus === 'paid' || tr.paymentStatus === 'partial')
+    .reduce((sum, tr) => sum + (Number(tr.supplierPayRawAmount ?? tr.supplierPaidAmount ?? (tr.paymentStatus === 'paid' ? tr.amount : 0)) || 0), 0);
+  const daySupplierExplicitPaidOutflow = daySupplierPayments
+    .filter(pm => !pm.isDebtorCollection)
+    .reduce((sum, pm) => sum + (Number(pm.rawAmount ?? pm.amount) || 0), 0);
+  const daySupplierCollectionsInflow = daySupplierPayments
+    .filter(pm => pm.isDebtorCollection)
+    .reduce((sum, pm) => sum + (Number(pm.rawAmount ?? pm.amount) || 0), 0);
+  const dayTotalPurchasesPaid =
+    dayPurchases.reduce((sum, p) => sum + (Number(p.paidAmount ?? p.totalAmount) || 0), 0) +
+    dayPriorInvoicePaymentsToday +
+    daySupplierImmediatePaidOutflow +
+    daySupplierExplicitPaidOutflow;
 
-  // Inflow = Client debt collections + Direct device sales + Line recharges
-  const dayTotalInflow = dayTotalCollections + dayTotalSalesAmount + dayTotalRecharges;
+  // Inflow = Client debt collections + Direct device sales + Line recharges (non-deferred supplier) + Supplier debtor collections
+  const dayTotalInflow = dayTotalCollections + dayTotalSalesAmount + dayTotalRecharges + daySupplierCollectionsInflow;
 
   // Outflow = Outgoing transfers + Purchases paid + Creditor payouts
   const dayTotalOutflow = dayTotalTransfers + dayTotalPurchasesPaid + dayTotalCreditorPayouts;
@@ -219,31 +255,72 @@ export default function DailyLogView({ onNavigateToInbound }) {
       const isPayment = t.type === 'client_payment';
       const isAssignedDebt = t.type === 'assigned_debt';
       const isRecharge = t.type === 'recharge' || t.type === 'limit_reset';
+      const isPurchasePay = t.type === 'purchase_payment';
 
       list.push({
         id: `tx-${t.id}`,
         timestamp: new Date(t.date || t.timestamp || Date.now()).getTime(),
         dateStr: t.date,
-        stream: isSale ? 'sales' : (isPayment || isAssignedDebt) ? 'collections' : 'transfers',
+        stream: isSale ? 'sales' : (isPayment || isAssignedDebt) ? 'collections' : isPurchasePay ? 'purchases' : 'transfers',
         title: isSale 
           ? `مبيعات أجهزة: ${t.productName || 'جهاز / إكسسوار'}`
           : isAssignedDebt
           ? `دين محوّل إلى ${t.customerName} من ${t.assignedFromClientName || 'عميل'}`
+          : isPurchasePay
+          ? `سداد لمورد من المحفظة: ${t.notes || t.walletPhone || ''}`
           : isPayment
           ? (t.payToClientId
             ? `سداد ${t.customerName} عبر العميل ${t.payToClientName}`
             : (t.isCreditorPayout ? `صرف لمستحق دائن: ${t.customerName}` : `سداد من العميل: ${t.customerName}`))
           : isRecharge
-          ? `شحن خط/محفظة: ${t.walletPhone}`
+          ? `شحن خط/محفظة: ${t.walletPhone || t.customerName || ''}`
           : `تحويل كاش: إلى ${t.recipientPhone || t.customerName}`,
-        party: isSale ? (t.customerName || 'عميل نقدي') : t.customerName,
+        party: isSale ? (t.customerName || 'عميل نقدي') : (t.customerName || 'المورد'),
         phone: t.walletPhone || t.recipientPhone,
         amount: Number(t.amount) || 0,
-        isInflow: isAssignedDebt ? false : isPayment ? (!t.isCreditorPayout && !t.payToClientId) : isSale || isRecharge,
+        isInflow: (isAssignedDebt || isPurchasePay) ? false : isPayment ? (!t.isCreditorPayout && !t.payToClientId) : isSale || isRecharge,
         fee: t.fee || 0,
         notes: t.notes || '',
         code: t.transactionCode,
         raw: t
+      });
+    });
+
+    // Supplier Transfers (non-purchase client/line transfers)
+    daySupplierTransfers.forEach(tr => {
+      list.push({
+        id: `suptr-${tr.id}`,
+        timestamp: new Date(tr.date || tr.createdAt || Date.now()).getTime(),
+        dateStr: tr.date || tr.createdAt,
+        stream: 'purchases',
+        title: `شحن من المورد ${tr.supplierName} ← ${tr.recipientName || tr.clientName || 'عميل'}`,
+        party: tr.supplierName,
+        phone: tr.recipientPhone || '',
+        amount: Number(tr.amount) || 0,
+        isInflow: false,
+        fee: 0,
+        notes: tr.notes || (tr.paymentStatus === 'paid' ? 'سداد فوري للمورد' : 'على حساب المورد (آجل)'),
+        code: tr.transactionCode || '',
+        raw: tr
+      });
+    });
+
+    // Supplier Explicit Payments & Collections
+    daySupplierPayments.forEach(pm => {
+      list.push({
+        id: `suppay-${pm.id}`,
+        timestamp: new Date(pm.date || Date.now()).getTime(),
+        dateStr: pm.date,
+        stream: pm.isDebtorCollection ? 'collections' : 'purchases',
+        title: pm.isDebtorCollection
+          ? `تحصيل مستحقات المحل من المورد: ${pm.supplierName}`
+          : `سداد دفعة للمورد: ${pm.supplierName}`,
+        party: pm.supplierName,
+        amount: Number(pm.rawAmount ?? pm.amount) || 0,
+        isInflow: Boolean(pm.isDebtorCollection),
+        fee: 0,
+        notes: pm.notes || '',
+        raw: pm
       });
     });
 
@@ -271,18 +348,18 @@ export default function DailyLogView({ onNavigateToInbound }) {
         timestamp: new Date(h.date || Date.now()).getTime(),
         dateStr: h.date,
         stream: 'treasury',
-        title: h.description || `حركة خزينة: ${h.type}`,
-        party: h.performedBy || 'المسؤول',
+        title: h.description || h.notes || `حركة خزينة: ${h.type}`,
+        party: h.performedBy || 'الخزينة',
         amount: Number(h.amount) || 0,
-        isInflow: h.type === 'deposit',
+        isInflow: typeof h.isIncrease === 'boolean' ? h.isIncrease : (h.type === 'deposit'),
         fee: 0,
-        notes: h.account ? `الحساب: ${h.account}` : '',
+        notes: h.account ? `الحساب: ${h.account}` : (h.channel || ''),
         raw: h
       });
     });
 
     return list.sort((a, b) => b.timestamp - a.timestamp);
-  }, [dayTransactions, dayPurchases, dayTreasuryMovements]);
+  }, [dayTransactions, daySupplierTransfers, daySupplierPayments, dayPurchases, dayTreasuryMovements]);
 
   // Filtered timeline by search
   const filteredTimelineItems = useMemo(() => {
