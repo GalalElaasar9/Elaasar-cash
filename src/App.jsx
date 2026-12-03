@@ -400,8 +400,17 @@ function MainApp() {
               </div>
             ) : (
               <div className="space-y-4 sm:space-y-5">
-                {filteredClients.map(client => (
-                  <ClientCard key={client.id} client={client} />
+                {filteredClients.map((client, idx) => (
+                  <React.Fragment key={client.id}>
+                    {idx > 0 && (
+                      <div className="lg:hidden flex items-center gap-2.5 py-0.5 px-1" aria-hidden="true">
+                        <div className="h-[2.5px] flex-1 rounded-full bg-gradient-to-l from-rose-500/85 via-red-500/70 to-transparent dark:from-rose-400/75 dark:via-red-500/60" />
+                        <span className="w-2 h-2 rounded-full bg-rose-500 dark:bg-rose-400 ring-4 ring-rose-500/15 shrink-0" />
+                        <div className="h-[2.5px] flex-1 rounded-full bg-gradient-to-r from-rose-500/85 via-red-500/70 to-transparent dark:from-rose-400/75 dark:via-red-500/60" />
+                      </div>
+                    )}
+                    <ClientCard client={client} />
+                  </React.Fragment>
                 ))}
               </div>
             )}
