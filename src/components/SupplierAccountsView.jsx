@@ -377,7 +377,7 @@ ${statusLine}
             </div>
             <div className="min-w-0">
               <h2 className="text-base sm:text-xl font-black text-slate-900 dark:text-white leading-tight">
-                حسابات الموردين (دائن / مدين / عادي)
+                حسابات الموردين
               </h2>
               <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
                 متابعة مستحقات الموردين (دائن) والأرصدة المدفوعة بالزيادة لصالح المحل (مدين) وسجل التسويات
