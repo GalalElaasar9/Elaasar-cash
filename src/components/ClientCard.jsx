@@ -15,8 +15,11 @@ import {
   cleanEgyptianPhone,
   isValidEgyptianPhone,
   getEgyptianPhoneError,
-  getPaymentMethodLabel
+  getPaymentMethodLabel,
+  calculateMultiplierCommission,
+  toggleCommissionFactor
 } from '../utils/formatters';
+import ClientCommissionControl from './CommissionControl';
 import {
   Phone,
   Plus,
@@ -494,19 +497,7 @@ export default function ClientCard({ client }) {
   const handleToggleMode = () => {
     const nextMode = commissionMode === 'add' ? 'deduct' : 'add';
     setCommissionMode(nextMode);
-
-    const currentNum = Number(commissionPercent);
-    if (!isNaN(currentNum) && currentNum > 0) {
-      if (nextMode === 'add' && currentNum < 1 && currentNum > 0.8) {
-        const diff = 1 - currentNum;
-        const newFactor = (1 + diff).toFixed(4).replace(/\.?0+$/, '');
-        setCommissionPercent(newFactor);
-      } else if (nextMode === 'deduct' && currentNum > 1 && currentNum < 1.2) {
-        const diff = currentNum - 1;
-        const newFactor = (1 - diff).toFixed(4).replace(/\.?0+$/, '');
-        setCommissionPercent(newFactor);
-      }
-    }
+    setCommissionPercent(prev => toggleCommissionFactor(prev, nextMode));
   };
 
   // Keep state in sync if client object is updated from ClientAccountsView
@@ -715,39 +706,15 @@ export default function ClientCard({ client }) {
     return clientStats.all;
   }, [timeRange, clientStats]);
 
-  const factorNum = Number(commissionPercent);
-  const isValidFactor = !isNaN(factorNum) && factorNum > 0;
-
   // الحساب المالي: المبلغ بعد العمولة = المبلغ قبل العمولة مضروب في المعامل مباشرة (ex: 5000 * 0.995 = 4975)
-  let finalAmount = baseAmount;
-  let commissionAmount = 0;
-  let effectiveMode = commissionMode;
+  const applyCommission = (rawBase) =>
+    calculateMultiplierCommission(rawBase, commissionMode, commissionPercent).finalAmount;
 
-  const applyCommission = (rawBase) => {
-    if (isValidFactor && rawBase > 0) {
-      if (factorNum >= 0.5) {
-        return rawBase * factorNum;
-      }
-      return commissionMode === 'deduct' ? rawBase * (1 - factorNum) : rawBase * (1 + factorNum);
-    }
-    return rawBase;
-  };
-
-  if (isValidFactor && baseAmount > 0) {
-    if (factorNum >= 0.5) {
-      finalAmount = baseAmount * factorNum;
-      effectiveMode = factorNum < 1 ? 'deduct' : 'add';
-      commissionAmount = Math.abs(baseAmount - finalAmount);
-    } else {
-      if (commissionMode === 'deduct') {
-        finalAmount = baseAmount * (1 - factorNum);
-        commissionAmount = baseAmount * factorNum;
-      } else {
-        finalAmount = baseAmount * (1 + factorNum);
-        commissionAmount = baseAmount * factorNum;
-      }
-    }
-  }
+  let { finalAmount, commissionAmount, effectiveMode } = calculateMultiplierCommission(
+    baseAmount,
+    commissionMode,
+    commissionPercent
+  );
 
   // Active Client Payments (only payments occurring after effectiveCutoff and not already settled immediately)
   const clientPayments = useMemo(() => {
@@ -1332,39 +1299,14 @@ ${balanceLine}
             </div>
 
             {!hasExcessDebt && !(isSettled || (effectiveClientType === 'عادي' && baseAmount === 0)) && (
-              <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 text-xs">
-                <span className="text-[11px] font-bold text-slate-500">العمولة:</span>
-                <button
-                  type="button"
-                  onClick={handleToggleMode}
-                  className={`px-2 py-0.5 rounded-md text-[11px] font-black transition-all whitespace-nowrap ${
-                    effectiveMode === 'add'
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-rose-600 text-white'
-                  }`}
-                  title="اضغط للتبديل بين إضافة أو خصم العمولة"
-                >
-                  {effectiveMode === 'add' ? 'إضافة +' : 'خصم -'}
-                </button>
-                <div className="flex items-center gap-0.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5">
-                  <span className="text-[11px] text-slate-400">×</span>
-                  <input
-                    type="number"
-                    step="any"
-                    value={commissionPercent}
-                    onChange={(e) => setCommissionPercent(e.target.value)}
-                    placeholder="0.995"
-                    className="w-12 text-xs font-black font-mono text-center bg-transparent border-none p-0 text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  />
-                </div>
-                {commissionAmount > 0 && (
-                  <span className={`text-[11px] font-black font-mono whitespace-nowrap ${
-                    effectiveMode === 'add' ? 'text-emerald-600' : 'text-rose-600'
-                  }`} dir="ltr">
-                    ({effectiveMode === 'add' ? '+' : '-'}{formatCurrency(commissionAmount)})
-                  </span>
-                )}
-              </div>
+              <ClientCommissionControl
+                compact
+                baseAmount={baseAmount}
+                mode={effectiveMode}
+                factor={commissionPercent}
+                onToggleMode={handleToggleMode}
+                onChangeFactor={setCommissionPercent}
+              />
             )}
           </div>
 

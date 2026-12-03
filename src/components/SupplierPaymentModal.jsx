@@ -21,6 +21,7 @@ import {
   Plus
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
+import { FeeCommissionControl } from './CommissionControl';
 
 export default function SupplierPaymentModal() {
   const { 
@@ -410,82 +411,19 @@ export default function SupplierPaymentModal() {
               </select>
 
               {/* Commission Section */}
-              <div className="border-t border-rose-200/60 dark:border-rose-900/50 pt-2 space-y-2">
-                <label className="block text-xs font-bold text-rose-900 dark:text-rose-200">
-                  عمولة (اختياري):
-                </label>
-                <div className="flex gap-1.5">
-                  {[
-                    { v: 'none', label: 'بدون' },
-                    { v: 'add', label: 'إضافة' },
-                    { v: 'deduct', label: 'خصم' }
-                  ].map(opt => (
-                    <button
-                      key={opt.v}
-                      type="button"
-                      onClick={() => setCommissionMode(opt.v)}
-                      className={`flex-1 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
-                        commissionMode === opt.v
-                          ? 'bg-rose-500 text-white border-rose-500'
-                          : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-
-                {commissionMode !== 'none' && (
-                  <div className="flex gap-2 items-center">
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={commissionValue}
-                      onChange={(e) => setCommissionValue(e.target.value)}
-                      placeholder={commissionType === 'percent' ? 'نسبة %' : 'مبلغ ج.م'}
-                      className="flex-1 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 rounded-xl focus:outline-none font-bold"
-                    />
-                    <div className="flex gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setCommissionType('amount')}
-                        className={`px-2 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
-                          commissionType === 'amount'
-                            ? 'bg-rose-500 text-white border-rose-500'
-                            : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
-                        }`}
-                      >
-                        ج.م
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCommissionType('percent')}
-                        className={`px-2 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
-                          commissionType === 'percent'
-                            ? 'bg-rose-500 text-white border-rose-500'
-                            : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
-                        }`}
-                      >
-                        %
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Commission summary strip */}
-                {commissionMode !== 'none' && payAmt > 0 && commissionNum > 0 && (
-                  <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-[11px] font-bold text-rose-900 dark:text-rose-200 flex items-center justify-between gap-2">
-                    <span>
-                      {formatCurrency(payAmt)}
-                      {commissionMode === 'deduct' ? <Minus className="w-3 h-3 inline mx-1 text-rose-600" /> : <Plus className="w-3 h-3 inline mx-1 text-rose-600" />}
-                      {formatCurrency(commissionAmt)} عمولة
-                    </span>
-                    <span className="font-black text-rose-700 dark:text-rose-300">
-                      = {formatCurrency(effectivePayAmt)} المخصوم
-                    </span>
-                  </div>
-                )}
+              <div className="border-t border-rose-200/60 dark:border-rose-900/50 pt-2">
+                <FeeCommissionControl
+                  label="عمولة (اختياري):"
+                  baseAmount={payAmt}
+                  mode={commissionMode}
+                  onChangeMode={setCommissionMode}
+                  value={commissionValue}
+                  onChangeValue={setCommissionValue}
+                  type={commissionType}
+                  onChangeType={setCommissionType}
+                  tone="rose"
+                  resultLabel="المخصوم"
+                />
               </div>
             </div>
           )}

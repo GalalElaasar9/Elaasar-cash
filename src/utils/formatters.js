@@ -490,3 +490,69 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
     daysUntilReset: resetInfo.daysRemaining
   };
 }
+
+/**
+ * Shared client-style multiplier commission math (e.g. 0.995 for deduct, 1.005 for add).
+ * Supports both full multipliers (>= 0.5, e.g. 0.995) and fraction rates (< 0.5, e.g. 0.005).
+ */
+export function calculateMultiplierCommission(baseAmount, mode = 'deduct', factorValue = '0.995') {
+  const base = Number(baseAmount) || 0;
+  const factorNum = Number(factorValue);
+  const isValid = !isNaN(factorNum) && factorNum > 0;
+
+  if (mode === 'none' || !isValid || base <= 0) {
+    return {
+      finalAmount: base,
+      commissionAmount: 0,
+      effectiveMode: mode === 'none' ? 'none' : mode,
+      factorNum: isValid ? factorNum : 1,
+      isValid,
+    };
+  }
+
+  let finalAmount = base;
+  let effectiveMode = mode;
+  let commissionAmount = 0;
+
+  if (factorNum >= 0.5) {
+    finalAmount = base * factorNum;
+    effectiveMode = factorNum === 1 ? 'none' : factorNum < 1 ? 'deduct' : 'add';
+    commissionAmount = Math.abs(base - finalAmount);
+  } else if (mode === 'deduct') {
+    finalAmount = Math.max(0, base * (1 - factorNum));
+    commissionAmount = base * factorNum;
+  } else {
+    finalAmount = base * (1 + factorNum);
+    commissionAmount = base * factorNum;
+  }
+
+  return {
+    finalAmount,
+    commissionAmount,
+    effectiveMode,
+    factorNum,
+    isValid,
+  };
+}
+
+/**
+ * Flips multiplier symmetrically between add and deduct (e.g. 0.995 <-> 1.005).
+ */
+export function toggleCommissionFactor(currentFactor, nextMode) {
+  const num = Number(currentFactor);
+  if (isNaN(num) || num <= 0) {
+    return nextMode === 'add' ? '1.005' : '0.995';
+  }
+  if (nextMode === 'add' && num < 1 && num > 0.8) {
+    const diff = 1 - num;
+    return (1 + diff).toFixed(4).replace(/\.?0+$/, '');
+  }
+  if (nextMode === 'deduct' && num > 1 && num < 1.2) {
+    const diff = num - 1;
+    return (1 - diff).toFixed(4).replace(/\.?0+$/, '');
+  }
+  if (num === 1) {
+    return nextMode === 'add' ? '1.005' : '0.995';
+  }
+  return String(currentFactor);
+}

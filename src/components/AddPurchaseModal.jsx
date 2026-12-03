@@ -34,6 +34,7 @@ import {
   Percent
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
+import { FeeCommissionControl } from './CommissionControl';
 
 const GOODS_CATEGORIES = [
   { id: 'phones', label: 'أجهزة هواتف ذكية' },
@@ -908,82 +909,18 @@ export default function AddPurchaseModal() {
               </div>
 
               {/* Commission Section for cash_liquidity */}
-              <div className="p-3 bg-amber-50/60 dark:bg-amber-950/20 rounded-xl border border-amber-200 dark:border-amber-900/50 space-y-2">
-                <label className="block text-xs font-bold text-amber-900 dark:text-amber-200">
-                  عمولة التوريد / الشحن (اختياري):
-                </label>
-                <div className="flex gap-1.5">
-                  {[
-                    { v: 'none', label: 'بدون عمولة' },
-                    { v: 'add', label: 'إضافة عمولة' },
-                    { v: 'deduct', label: 'خصم عمولة' }
-                  ].map(opt => (
-                    <button
-                      key={opt.v}
-                      type="button"
-                      onClick={() => setCashCommissionMode(opt.v)}
-                      className={`flex-1 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
-                        cashCommissionMode === opt.v
-                          ? 'bg-amber-500 text-white border-amber-500'
-                          : 'bg-white dark:bg-slate-900 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-
-                {cashCommissionMode !== 'none' && (
-                  <div className="flex gap-2 items-center">
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={cashCommissionValue}
-                      onChange={(e) => setCashCommissionValue(e.target.value)}
-                      placeholder={cashCommissionType === 'percent' ? 'نسبة %' : 'مبلغ ج.م'}
-                      className="flex-1 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 rounded-xl focus:outline-none font-bold"
-                    />
-                    <div className="flex gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setCashCommissionType('amount')}
-                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
-                          cashCommissionType === 'amount'
-                            ? 'bg-amber-500 text-white border-amber-500'
-                            : 'bg-white dark:bg-slate-900 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
-                        }`}
-                      >
-                        ج.م
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCashCommissionType('percent')}
-                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
-                          cashCommissionType === 'percent'
-                            ? 'bg-amber-500 text-white border-amber-500'
-                            : 'bg-white dark:bg-slate-900 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
-                        }`}
-                      >
-                        %
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {cashCommissionMode !== 'none' && rawCashCost > 0 && cashCommissionNum > 0 && (
-                  <div className="p-2 rounded-xl bg-amber-100 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-[11px] font-bold text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2">
-                    <span>
-                      {formatCurrency(rawCashCost)}
-                      {cashCommissionMode === 'deduct' ? ' − ' : ' + '}
-                      {formatCurrency(cashCommissionAmt)} عمولة
-                    </span>
-                    <span className="font-black text-amber-700 dark:text-amber-300">
-                      = {formatCurrency(effectiveCashCostAmount)} التكلفة الفعلية
-                    </span>
-                  </div>
-                )}
-              </div>
+              <FeeCommissionControl
+                label="عمولة التوريد / الشحن (اختياري):"
+                baseAmount={rawCashCost}
+                mode={cashCommissionMode}
+                onChangeMode={setCashCommissionMode}
+                value={cashCommissionValue}
+                onChangeValue={setCashCommissionValue}
+                type={cashCommissionType}
+                onChangeType={setCashCommissionType}
+                tone="amber"
+                resultLabel="التكلفة الفعلية"
+              />
             </div>
           )}
 

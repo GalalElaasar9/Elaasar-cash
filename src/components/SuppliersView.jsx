@@ -12,7 +12,9 @@ import {
   getEgyptianPhoneError,
   getEgyptianCarrier,
   buildWhatsAppUrl,
-  getPaymentMethodLabel
+  getPaymentMethodLabel,
+  calculateMultiplierCommission,
+  toggleCommissionFactor
 } from '../utils/formatters';
 import {
   Truck,
@@ -45,6 +47,7 @@ import {
   Minus
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
+import { ClientCommissionControl, FeeCommissionControl } from './CommissionControl';
 
 export default function SuppliersView() {
   const {
@@ -99,8 +102,7 @@ export default function SuppliersView() {
   const [clientInstantAccountId, setClientInstantAccountId] = useState('');
   const [chargeNotes, setChargeNotes] = useState('');
   const [chargeCommissionMode, setChargeCommissionMode] = useState('none'); // 'none'|'add'|'deduct'
-  const [chargeCommissionValue, setChargeCommissionValue] = useState('');
-  const [chargeCommissionType, setChargeCommissionType] = useState('amount'); // 'amount'|'percent'
+  const [chargeCommissionFactor, setChargeCommissionFactor] = useState('0.995');
   const chargeDialogRef = useRef(null);
 
   // Pay Supplier Modal
@@ -388,8 +390,7 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
     setClientInstantAccountId('');
     setChargeNotes('');
     setChargeCommissionMode('none');
-    setChargeCommissionValue('');
-    setChargeCommissionType('amount');
+    setChargeCommissionFactor('0.995');
     setShowChargeModal(true);
   };
 
@@ -464,21 +465,17 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       }
     }
 
-    // Calculate commission
-    const chargeCommNum = Number(chargeCommissionValue) || 0;
-    const chargeCommAmt = chargeCommissionMode !== 'none' && chargeCommNum > 0
-      ? (chargeCommissionType === 'percent' ? (numAmt * chargeCommNum / 100) : chargeCommNum)
-      : 0;
-    const effectiveChargeAmt = chargeCommissionMode === 'deduct'
-      ? Math.max(0, numAmt - chargeCommAmt)
-      : chargeCommissionMode === 'add'
-      ? numAmt + chargeCommAmt
-      : numAmt;
+    // Calculate client-style multiplier commission
+    const {
+      finalAmount: effectiveChargeAmt,
+      commissionAmount: chargeCommAmt,
+      effectiveMode: effectiveChargeMode
+    } = calculateMultiplierCommission(numAmt, chargeCommissionMode, chargeCommissionFactor);
 
     addSupplierTransfer(chargeSupplierId, {
       amount: effectiveChargeAmt,
       rawAmount: numAmt,
-      commissionMode: chargeCommissionMode,
+      commissionMode: effectiveChargeMode,
       commissionAmt: chargeCommAmt,
       clientId,
       clientName: recipientName,
@@ -1332,57 +1329,32 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
               </div>
             </div>
 
-            {/* Commission Section */}
-            <div className="p-3 bg-rose-50/60 dark:bg-rose-950/20 rounded-xl border border-rose-200 dark:border-rose-900/50 space-y-2">
-              <label className="block text-xs font-bold text-rose-900 dark:text-rose-200">
-                عمولة الشحن (اختياري):
-              </label>
-              <div className="flex gap-1.5">
-                {[{ v: 'none', label: 'بدون عمولة' }, { v: 'add', label: 'إضافة عمولة' }, { v: 'deduct', label: 'خصم عمولة' }].map(opt => (
-                  <button key={opt.v} type="button" onClick={() => setChargeCommissionMode(opt.v)}
-                    className={`flex-1 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
-                      chargeCommissionMode === opt.v
-                        ? 'bg-rose-500 text-white border-rose-500'
-                        : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
-                    }`}>
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-              {chargeCommissionMode !== 'none' && (
-                <div className="flex gap-2 items-center">
-                  <input type="number" min="0" step="any" value={chargeCommissionValue}
-                    onChange={(e) => setChargeCommissionValue(e.target.value)}
-                    placeholder={chargeCommissionType === 'percent' ? 'نسبة %' : 'مبلغ ج.م'}
-                    className="flex-1 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 rounded-xl focus:outline-none font-bold"
-                  />
-                  <div className="flex gap-1">
-                    {[{ t: 'amount', l: 'ج.م' }, { t: 'percent', l: '%' }].map(({ t, l }) => (
-                      <button key={t} type="button" onClick={() => setChargeCommissionType(t)}
-                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
-                          chargeCommissionType === t
-                            ? 'bg-rose-500 text-white border-rose-500'
-                            : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
-                        }`}>
-                        {l}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {chargeCommissionMode !== 'none' && Number(chargeAmount) > 0 && Number(chargeCommissionValue) > 0 && (() => {
-                const raw = Number(chargeAmount) || 0;
-                const commNum = Number(chargeCommissionValue) || 0;
-                const commAmt = chargeCommissionType === 'percent' ? (raw * commNum / 100) : commNum;
-                const eff = chargeCommissionMode === 'deduct' ? Math.max(0, raw - commAmt) : raw + commAmt;
-                return (
-                  <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-[11px] font-bold text-rose-900 dark:text-rose-200 flex items-center justify-between">
-                    <span>{formatCurrency(raw)} {chargeCommissionMode === 'deduct' ? '−' : '+'} {formatCurrency(commAmt)} عمولة</span>
-                    <span className="font-black">= {formatCurrency(eff)} المسجّل للمورد</span>
-                  </div>
-                );
-              })()}
-            </div>
+            {/* Commission Section (matching Clients multiplier style) */}
+            <ClientCommissionControl
+              compact={false}
+              allowNone
+              baseAmount={Number(chargeAmount) || 0}
+              mode={chargeCommissionMode}
+              factor={chargeCommissionFactor}
+              onSelectMode={(nextMode) => {
+                setChargeCommissionMode(nextMode);
+                if (nextMode !== 'none') {
+                  setChargeCommissionFactor(prev => toggleCommissionFactor(prev, nextMode));
+                }
+              }}
+              onChangeFactor={(val) => {
+                setChargeCommissionFactor(val);
+                const n = Number(val);
+                if (!val || isNaN(n) || n <= 0 || n === 1) {
+                  setChargeCommissionMode('none');
+                } else if (n >= 0.5) {
+                  setChargeCommissionMode(n < 1 ? 'deduct' : 'add');
+                } else if (chargeCommissionMode === 'none') {
+                  setChargeCommissionMode('deduct');
+                }
+              }}
+              summaryLabel="المسجّل للمورد"
+            />
 
             {/* Supplier Payment Status */}
             <div>
@@ -1512,18 +1484,38 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">طريقة السداد</label>
                   <div className="grid grid-cols-2 gap-2">
                     {[
-                      { key: 'cash', label: 'نقدي (كاش)', Icon: Banknote, color: 'emerald' },
-                      { key: 'vodafone_cash', label: 'فودافون كاش', Icon: Smartphone, color: 'rose' },
-                      { key: 'instapay', label: 'إنستاباي', Icon: CreditCard, color: 'purple' },
-                      { key: 'bank', label: 'تحويل بنكي', Icon: CreditCard, color: 'cyan' },
-                    ].map(({ key, label, Icon, color }) => (
+                      {
+                        key: 'cash',
+                        label: 'نقدي (كاش)',
+                        Icon: Banknote,
+                        activeClass: 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-black ring-2 ring-emerald-500/20',
+                      },
+                      {
+                        key: 'vodafone_cash',
+                        label: 'فودافون كاش',
+                        Icon: Smartphone,
+                        activeClass: 'border-rose-500 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-black ring-2 ring-rose-500/20',
+                      },
+                      {
+                        key: 'instapay',
+                        label: 'إنستاباي',
+                        Icon: CreditCard,
+                        activeClass: 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-black ring-2 ring-blue-500/20',
+                      },
+                      {
+                        key: 'bank',
+                        label: 'تحويل بنكي',
+                        Icon: CreditCard,
+                        activeClass: 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-black ring-2 ring-blue-500/20',
+                      },
+                    ].map(({ key, label, Icon, activeClass }) => (
                       <button
                         key={key}
                         type="button"
                         onClick={() => setPayMethod(key)}
                         className={`p-2.5 rounded-xl border text-center transition-all ${
                           payMethod === key
-                            ? `border-${color}-500 bg-${color}-50 dark:bg-${color}-950/40 text-${color}-700 dark:text-${color}-300 font-black ring-2 ring-${color}-500/20`
+                            ? activeClass
                             : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100'
                         }`}
                       >
@@ -1550,48 +1542,18 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
 
                 {/* Commission (vodafone_cash only) */}
                 {payMethod === 'vodafone_cash' && (
-                  <div className="p-3 bg-rose-50/60 dark:bg-rose-950/20 rounded-xl border border-rose-200 dark:border-rose-900/50 space-y-2">
-                    <label className="block text-xs font-bold text-rose-900 dark:text-rose-200">عمولة (اختياري):</label>
-                    <div className="flex gap-1.5">
-                      {[{ v: 'none', label: 'بدون' }, { v: 'add', label: 'إضافة' }, { v: 'deduct', label: 'خصم' }].map(opt => (
-                        <button key={opt.v} type="button" onClick={() => setPayCommissionMode(opt.v)}
-                          className={`flex-1 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
-                            payCommissionMode === opt.v
-                              ? 'bg-rose-500 text-white border-rose-500'
-                              : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
-                          }`}>
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                    {payCommissionMode !== 'none' && (
-                      <div className="flex gap-2 items-center">
-                        <input type="number" min="0" step="any" value={payCommissionValue}
-                          onChange={(e) => setPayCommissionValue(e.target.value)}
-                          placeholder={payCommissionType === 'percent' ? 'نسبة %' : 'مبلغ ج.م'}
-                          className="flex-1 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 rounded-xl focus:outline-none font-bold"
-                        />
-                        <div className="flex gap-1">
-                          {[{ t: 'amount', l: 'ج.م' }, { t: 'percent', l: '%' }].map(({ t, l }) => (
-                            <button key={t} type="button" onClick={() => setPayCommissionType(t)}
-                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black border transition-all ${
-                                payCommissionType === t
-                                  ? 'bg-rose-500 text-white border-rose-500'
-                                  : 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
-                              }`}>
-                              {l}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {payCommissionMode !== 'none' && payAmt > 0 && commNum > 0 && (
-                      <div className="p-2 rounded-xl bg-rose-100 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-[11px] font-bold text-rose-900 dark:text-rose-200 flex items-center justify-between">
-                        <span>{formatCurrency(payAmt)} {payCommissionMode === 'deduct' ? '−' : '+'} {formatCurrency(commAmt)} عمولة</span>
-                        <span className="font-black">= {formatCurrency(effectiveAmt)} المسدد</span>
-                      </div>
-                    )}
-                  </div>
+                  <FeeCommissionControl
+                    label="عمولة (اختياري):"
+                    baseAmount={payAmt}
+                    mode={payCommissionMode}
+                    onChangeMode={setPayCommissionMode}
+                    value={payCommissionValue}
+                    onChangeValue={setPayCommissionValue}
+                    type={payCommissionType}
+                    onChangeType={setPayCommissionType}
+                    tone="rose"
+                    resultLabel="المسدد"
+                  />
                 )}
 
                 {/* Notes */}

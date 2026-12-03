@@ -12,8 +12,10 @@ import {
   getTodayString,
   getCurrentMonthKey,
   buildWhatsAppUrl,
-  getPaymentMethodLabel
+  getPaymentMethodLabel,
+  calculateMultiplierCommission
 } from '../utils/formatters';
+import ClientCommissionControl from './CommissionControl';
 import {
   Users,
   Search,
@@ -316,28 +318,11 @@ export default function ClientAccountsView({ onNavigateToClients }) {
         }
       }
 
-      const factorNum = Number(commissionPercent);
-      const isValidFactor = !isNaN(factorNum) && factorNum > 0;
-
-      let finalAmount = baseAmount;
-      let commissionAmount = 0;
-      let effectiveMode = commissionMode;
-
-      if (isValidFactor && baseAmount > 0) {
-        if (factorNum >= 0.5) {
-          finalAmount = baseAmount * factorNum;
-          effectiveMode = factorNum < 1 ? 'deduct' : 'add';
-          commissionAmount = Math.abs(baseAmount - finalAmount);
-        } else {
-          if (commissionMode === 'deduct') {
-            finalAmount = baseAmount * (1 - factorNum);
-            commissionAmount = baseAmount * factorNum;
-          } else {
-            finalAmount = baseAmount * (1 + factorNum);
-            commissionAmount = baseAmount * factorNum;
-          }
-        }
-      }
+      const {
+        finalAmount,
+        commissionAmount,
+        effectiveMode
+      } = calculateMultiplierCommission(baseAmount, commissionMode, commissionPercent);
 
       // 5. Active Client Payments (only payments occurring after effectiveCutoff and not already settled immediately)
       const clientPayments = transactions.filter(t => 
@@ -388,15 +373,8 @@ export default function ClientAccountsView({ onNavigateToClients }) {
       );
 
       // Helper: apply client's commission factor cleanly to any base recharge amount
-      const applyCommission = (rawBase) => {
-        if (isValidFactor && rawBase > 0) {
-          if (factorNum >= 0.5) {
-            return rawBase * factorNum;
-          }
-          return commissionMode === 'deduct' ? rawBase * (1 - factorNum) : rawBase * (1 + factorNum);
-        }
-        return rawBase;
-      };
+      const applyCommission = (rawBase) =>
+        calculateMultiplierCommission(rawBase, commissionMode, commissionPercent).finalAmount;
 
       const overallFinalAmount = applyCommission(clientAllRecharges);
       const overallPostRecharges = clientAllActiveRechargesTx.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
@@ -2357,46 +2335,14 @@ ${balanceLine}
                             </span>
                           </div>
                         ) : (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {/* Mode Toggle Button: إضافة (+) أو خصم (-) */}
-                            <button
-                              type="button"
-                              onClick={() => handleToggleCommissionMode(client, item.effectiveMode || commissionMode, commissionPercent)}
-                              className={`btn-interactive px-2 py-1 rounded-lg text-xs font-black transition-all shadow-xs ${
-                                (item.effectiveMode || commissionMode) === 'add'
-                                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                                  : 'bg-rose-600 hover:bg-rose-700 text-white'
-                              }`}
-                              title="اضغط للتبديل بين إضافة أو خصم العمولة"
-                            >
-                              {(item.effectiveMode || commissionMode) === 'add' ? 'إضافة (+)' : 'خصم (-)'}
-                            </button>
-
-                            {/* Multiplier Input without % symbol */}
-                            <div className="flex items-center gap-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-xl px-2 py-0.5 shadow-2xs">
-                              <span className="text-xs font-bold text-slate-400 select-none">×</span>
-                              <input
-                                type="number"
-                                step="any"
-                                value={commissionPercent}
-                                onChange={(e) => handleChangeCommissionPercent(client, e.target.value)}
-                                placeholder="0.995"
-                                className="w-20 text-sm font-black font-mono text-center bg-transparent border-none p-0 text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                title="أدخل معامل الحساب (مثال: 0.995 أو 1.005)"
-                              />
-                            </div>
-
-                            {/* Calculated Commission Value */}
-                            {commissionAmount > 0 && (
-                              <span className={`text-[11px] font-black font-mono mr-0.5 ${
-                                (item.effectiveMode || commissionMode) === 'add'
-                                  ? 'text-emerald-700 dark:text-emerald-400'
-                                  : 'text-rose-700 dark:text-rose-400'
-                              }`} dir="ltr">
-                                ({(item.effectiveMode || commissionMode) === 'add' ? '+' : '-'}{formatCurrency(commissionAmount)})
-                              </span>
-                            )}
-                          </div>
+                          <ClientCommissionControl
+                            compact
+                            baseAmount={baseAmount}
+                            mode={item.effectiveMode || commissionMode}
+                            factor={commissionPercent}
+                            onToggleMode={() => handleToggleCommissionMode(client, item.effectiveMode || commissionMode, commissionPercent)}
+                            onChangeFactor={(val) => handleChangeCommissionPercent(client, val)}
+                          />
                         )}
                       </td>
 

@@ -24,7 +24,8 @@ export default function InstantMasterPicker({
   onSelectMethod,
   selectedAccountId,
   onSelectAccountId,
-  accounts = []
+  accounts = [],
+  selectLabel,
 }) {
   const isInstantActive = isInstantMethodKey(paymentMethod);
   const masterAccounts = isInstantActive ? getMasterAccountsForProvider(accounts, paymentMethod) : [];
@@ -75,7 +76,7 @@ export default function InstantMasterPicker({
           <div className="flex items-center justify-between">
             <label className="text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
               <Zap className="w-3.5 h-3.5 text-emerald-600" />
-              <span>رقم {providerLabel} الماستر المستلم:</span>
+              <span>{selectLabel || `رقم ${providerLabel} الماستر المستلم:`}</span>
             </label>
             <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
               {masterAccounts.length} ماستر

@@ -22,18 +22,13 @@ import {
   Search,
   Zap
 } from 'lucide-react';
+import InstantMasterPicker from './InstantMasterPicker';
 
 const CLASSIC_METHODS = [
   { key: 'cash', label: 'نقدي (كاش)', Icon: Banknote, activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-sm' },
   { key: 'vodafone_cash', label: 'فودافون كاش', Icon: Smartphone, badge: '×0.99', activeClass: 'bg-rose-600 text-white border-rose-600 shadow-sm' },
   { key: 'instapay', label: 'إنستاباي', Icon: CreditCard, activeClass: 'bg-blue-600 text-white border-blue-600 shadow-sm' },
   { key: 'bank', label: 'تحويل بنكي', Icon: CreditCard, activeClass: 'bg-blue-600 text-white border-blue-600 shadow-sm' }
-];
-
-const INSTANT_METHODS = [
-  { key: 'fawry', label: 'فوري', activeClass: 'bg-amber-600 text-white border-amber-600 shadow-sm' },
-  { key: 'obay', label: 'أوباي', activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-sm' },
-  { key: 'masary', label: 'مصاري', activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-sm' }
 ];
 
 export default function ClientPaymentModal() {
@@ -915,34 +910,21 @@ export default function ClientPaymentModal() {
             </div>
 
             {/* فوري / أوباي / مصاري (الأرقام الماستر فقط) */}
-            <div className="grid grid-cols-3 gap-2">
-              {INSTANT_METHODS.map(({ key, label, activeClass }) => {
-                const active = paymentMethod === key;
-                const providerBal = getMasterBalanceByProvider(key);
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => handleSelectMethod(key)}
-                    className={`p-2.5 rounded-xl text-xs font-bold border flex flex-col items-center justify-center gap-1 transition-all ${
-                      active
-                        ? activeClass
-                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <Zap className="w-3.5 h-3.5" />
-                      <span>{label}</span>
-                    </div>
-                    <span className={`text-[10px] font-mono font-bold px-1.5 rounded-full ${
-                      active ? 'bg-black/20 text-white' : 'text-slate-500 dark:text-slate-400 bg-slate-200/60 dark:bg-slate-700'
-                    }`}>
-                      {formatCurrency(providerBal)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <InstantMasterPicker
+              paymentMethod={paymentMethod}
+              onSelectMethod={(key, defaultId) => {
+                setPaymentMethod(key);
+                setSelectedInstantAccountId(defaultId || '');
+              }}
+              selectedAccountId={selectedInstantAccountId}
+              onSelectAccountId={setSelectedInstantAccountId}
+              accounts={instantBalanceAccounts}
+              selectLabel={
+                isCreditor
+                  ? `رقم ${instantProviderLabel} الماستر المحول منه:`
+                  : `رقم ${instantProviderLabel} الماستر المستلم:`
+              }
+            />
 
             {/* Shop Line Selector for Vodafone Cash */}
             {paymentMethod === 'vodafone_cash' && (
@@ -998,36 +980,6 @@ export default function ClientPaymentModal() {
                       {acc.accountName} - ({acc.handle}) [المتاح: {formatCurrency(acc.balance || 0)}] {acc.isDefault ? '★ افتراضي' : ''}
                     </option>
                   ))}
-                </select>
-              </div>
-            )}
-
-            {/* Master Account Select Dropdown for فوري / أوباي / مصاري */}
-            {isInstantMasterMethod && (
-              <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/50 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
-                    <Zap className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>{isCreditor ? `رقم ${instantProviderLabel} الماستر المحول منه:` : `رقم ${instantProviderLabel} الماستر المستلم:`}</span>
-                  </label>
-                  <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                    {masterInstantAccounts.length} ماستر
-                  </span>
-                </div>
-                <select
-                  value={selectedInstantAcc?.id || ''}
-                  onChange={(e) => setSelectedInstantAccountId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-900 rounded-xl text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-                >
-                  {masterInstantAccounts.length === 0 ? (
-                    <option value="">-- لا توجد أرقام ماستر مسجلة لـ {instantProviderLabel} --</option>
-                  ) : (
-                    masterInstantAccounts.map(acc => (
-                      <option key={acc.id} value={acc.id}>
-                        {acc.label?.trim() ? `${acc.label} ` : ''}{acc.phoneNumber} (ماستر) — رصيد: {formatCurrency(acc.balance || 0)}
-                      </option>
-                    ))
-                  )}
                 </select>
               </div>
             )}
