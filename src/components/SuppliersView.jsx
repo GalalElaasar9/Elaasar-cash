@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useCash } from '../context/CashContext';
 import { useDialogPresence, useOverlayPresence } from '../design-system';
@@ -412,12 +412,39 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
   }, [clients, chargeClientSearch]);
 
   const selectedChargeClient = useMemo(
-    () => clients.find(c => c.id === chargeClientId) || null,
-    [clients, chargeClientId]
+    () =>
+      filteredChargeClients.find(c => c.id === chargeClientId) ||
+      filteredChargeClients[0] ||
+      clients.find(c => c.id === chargeClientId) ||
+      null,
+    [filteredChargeClients, clients, chargeClientId]
   );
 
+  // Keep selected client & wallet in sync when search narrows options
+  useEffect(() => {
+    if (chargeRecipientMode !== 'client') return;
+    if (filteredChargeClients.length === 0) return;
+    const exists = filteredChargeClients.some(c => c.id === chargeClientId);
+    if (!exists) {
+      const nextClient = filteredChargeClients[0];
+      setChargeClientId(nextClient.id);
+      setChargeWalletId(nextClient.wallets?.[0]?.id || '');
+    }
+  }, [chargeRecipientMode, filteredChargeClients, chargeClientId]);
+
+  const manualMatchedClient = useMemo(() => {
+    if (chargeRecipientMode !== 'manual') return null;
+    const clean = cleanEgyptianPhone(chargeManualPhone);
+    if (!clean || clean.length < 11) return null;
+    for (const c of clients) {
+      const w = (c.wallets || []).find(wl => cleanEgyptianPhone(wl.phoneNumber) === clean);
+      if (w) return { client: c, wallet: w };
+    }
+    return null;
+  }, [chargeRecipientMode, chargeManualPhone, clients]);
+
   const selectedChargeWallet = useMemo(
-    () => selectedChargeClient?.wallets?.find(w => w.id === chargeWalletId) || null,
+    () => selectedChargeClient?.wallets?.find(w => w.id === chargeWalletId) || selectedChargeClient?.wallets?.[0] || null,
     [selectedChargeClient, chargeWalletId]
   );
 
@@ -454,7 +481,7 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       walletId = selectedChargeWallet?.id || null;
       recipientPhone = selectedChargeWallet?.phoneNumber || selectedChargeClient.whatsappPhone || '';
     } else {
-      if (!recipientName) {
+      if (!recipientName && !manualMatchedClient) {
         showToast('يرجى كتابة اسم العميل المستلم', 'error');
         return;
       }
@@ -462,9 +489,18 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
         showToast(getEgyptianPhoneError(recipientPhone) || 'رقم الهاتف غير صحيح', 'error');
         return;
       }
+      if (manualMatchedClient) {
+        clientId = manualMatchedClient.client.id;
+        walletId = manualMatchedClient.wallet?.id || null;
+        if (!recipientName) recipientName = manualMatchedClient.client.name;
+      }
     }
 
-    const willRecordImmediateClient = chargeRecipientMode === 'client' && alsoRecordOnClient && Boolean(walletId) && clientPaymentType === 'immediate';
+    const willRecordClient =
+      (chargeRecipientMode === 'client' && alsoRecordOnClient && Boolean(clientId)) ||
+      (chargeRecipientMode === 'manual' && Boolean(manualMatchedClient) && alsoRecordOnClient);
+
+    const willRecordImmediateClient = willRecordClient && clientPaymentType === 'immediate';
     if (willRecordImmediateClient && isInstantMethodKey(clientImmediateMethod)) {
       if (!clientInstantAccountId) {
         showToast('يرجى اختيار الرقم الماستر للتحصيل الفوري من العميل', 'error');
@@ -521,6 +557,7 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
     const created = addSupplierTransfer(chargeSupplierId, {
       amount: effectiveChargeAmt,
       rawAmount: numAmt,
+      clientRechargeAmount: numAmt,
       commissionMode: effectiveChargeMode,
       commissionAmt: chargeCommAmt,
       clientId,
@@ -530,7 +567,7 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       recipientPhone,
       transactionCode: chargeCode,
       paymentStatus: chargePaymentStatus,
-      alsoRecordOnClient: chargeRecipientMode === 'client' && alsoRecordOnClient && Boolean(walletId),
+      alsoRecordOnClient: willRecordClient,
       clientPaymentType,
       clientImmediateMethod,
       clientShopWalletId: clientImmediateMethod === 'vodafone_cash' ? clientShopWalletId : null,
@@ -1214,7 +1251,7 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                       </select>
                     </div>
 
-                    {selectedChargeWallet && (
+                    {selectedChargeClient && (
                       <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700 space-y-2">
                         <label className="flex items-center gap-2 cursor-pointer">
                           <input
@@ -1224,7 +1261,7 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                             className="w-4 h-4 rounded accent-blue-600"
                           />
                           <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                            قيد عملية الشحن أيضاً في حساب العميل والمحفظة
+                            قيد عملية الشحن أيضاً في حساب العميل ({selectedChargeClient.name})
                           </span>
                         </label>
 
@@ -1329,24 +1366,39 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                   </div>
                 )
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <input
-                    type="text"
-                    required
-                    placeholder="اسم العميل المستلم *"
-                    value={chargeManualName}
-                    onChange={(e) => setChargeManualName(e.target.value)}
-                    className="px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
-                  />
-                  <input
-                    type="tel"
-                    maxLength={11}
-                    dir="ltr"
-                    placeholder="رقم المحفظة 010XXXXXXXX"
-                    value={chargeManualPhone}
-                    onChange={(e) => setChargeManualPhone(cleanEgyptianPhone(e.target.value))}
-                    className="px-3 py-2 text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
-                  />
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      required={!manualMatchedClient}
+                      placeholder="اسم العميل المستلم *"
+                      value={chargeManualName}
+                      onChange={(e) => setChargeManualName(e.target.value)}
+                      className="px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                    />
+                    <input
+                      type="tel"
+                      maxLength={11}
+                      dir="ltr"
+                      placeholder="رقم المحفظة 010XXXXXXXX"
+                      value={chargeManualPhone}
+                      onChange={(e) => setChargeManualPhone(cleanEgyptianPhone(e.target.value))}
+                      className="px-3 py-2 text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  {manualMatchedClient && (
+                    <div className="p-2.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 space-y-2">
+                      <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                        <input
+                          type="checkbox"
+                          checked={alsoRecordOnClient}
+                          onChange={(e) => setAlsoRecordOnClient(e.target.checked)}
+                          className="w-4 h-4 rounded accent-emerald-600"
+                        />
+                        <span>✓ الرقم مسجل للعميل ({manualMatchedClient.client.name}) — قيد المبلغ في حسابه كـ ({clientPaymentType === 'deferred' ? 'مدين' : 'فوري'})</span>
+                      </label>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

@@ -573,10 +573,15 @@ export default function ClientCard({ client }) {
     }
   }
 
-  // Fallback: check recent creditor payout transaction
+  // Fallback: check recent creditor payout transaction strictly after settledTimestamp
   if ((clientExcessDebt === undefined || clientExcessDebt === null) && clientType === 'مدين') {
     const recentPayout = (transactions || [])
-      .filter(t => (t.clientId === client.id || t.customerId === client.id) && t.type === 'client_payment' && t.isCreditorPayout)
+      .filter(t =>
+        (t.clientId === client.id || t.customerId === client.id) &&
+        t.type === 'client_payment' &&
+        t.isCreditorPayout &&
+        (settledTimestamp === 0 || new Date(t.date).getTime() > settledTimestamp)
+      )
       .sort((a, b) => new Date(b.date) - new Date(a.date))[0];
     if (recentPayout) {
       if (recentPayout.excessDebt) {
@@ -679,9 +684,9 @@ export default function ClientCard({ client }) {
     const todayKey = getTodayString();
     const currentMonthKey = getCurrentMonthKey();
 
-    // Only active recharges occurring after effectiveCutoff
+    // Only active recharges occurring after effectiveCutoff (including direct-client recharges without walletId)
     const activeRecharges = transactions.filter(t => 
-      clientWalletIds.has(t.walletId) && 
+      (clientWalletIds.has(t.walletId) || (!t.walletId && (t.customerId === client.id || t.clientId === client.id))) && 
       (t.type === 'recharge' || t.type === 'limit_reset') &&
       isTxInActiveCycle(t)
     );

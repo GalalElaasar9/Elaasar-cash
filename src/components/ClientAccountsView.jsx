@@ -287,10 +287,25 @@ export default function ClientAccountsView({ onNavigateToClients }) {
         };
       });
 
-      // 3. Client-level sums
-      const clientTodayRecharges = walletsBreakdown.reduce((sum, w) => sum + w.todayRecharges, 0);
-      const clientMonthRecharges = walletsBreakdown.reduce((sum, w) => sum + w.monthRecharges, 0);
-      const clientAllRecharges = walletsBreakdown.reduce((sum, w) => sum + w.allRecharges, 0);
+      // 3. Client-level sums (include any direct-client recharges recorded without a walletId)
+      const directClientRecharges = transactions.filter(t =>
+        !t.walletId &&
+        (t.customerId === client.id || t.clientId === client.id) &&
+        (t.type === 'recharge' || t.type === 'limit_reset') &&
+        isTxInActiveCycle(t)
+      );
+      const directTodayRecharges = directClientRecharges
+        .filter(t => (t.dateOnly || t.date || '').startsWith(todayKey))
+        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+      const directMonthRecharges = directClientRecharges
+        .filter(t => (t.dateOnly || t.date || '').slice(0, 7) === currentMonthKey)
+        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+      const directAllRecharges = directClientRecharges
+        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+
+      const clientTodayRecharges = walletsBreakdown.reduce((sum, w) => sum + w.todayRecharges, 0) + directTodayRecharges;
+      const clientMonthRecharges = walletsBreakdown.reduce((sum, w) => sum + w.monthRecharges, 0) + directMonthRecharges;
+      const clientAllRecharges = walletsBreakdown.reduce((sum, w) => sum + w.allRecharges, 0) + directAllRecharges;
 
       const baseAmount = timeRange === 'today'
         ? clientTodayRecharges
@@ -353,7 +368,8 @@ export default function ClientAccountsView({ onNavigateToClients }) {
 
       // Active transactions list for statement modal
       const clientTxList = transactions.filter(t => {
-        if (!walletIds.has(t.walletId)) return false;
+        const matchesClient = walletIds.has(t.walletId) || (!t.walletId && (t.customerId === client.id || t.clientId === client.id));
+        if (!matchesClient) return false;
         if (t.type !== 'recharge' && t.type !== 'limit_reset') return false;
         if (!isTxInActiveCycle(t)) return false;
         if (timeRange === 'today') {
@@ -367,7 +383,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
 
       // Active ALL unsettled cycle transactions (ignores timeRange so previous days' unpaid debt NEVER disappears at midnight!)
       const clientAllActiveRechargesTx = transactions.filter(t =>
-        walletIds.has(t.walletId) &&
+        (walletIds.has(t.walletId) || (!t.walletId && (t.customerId === client.id || t.clientId === client.id))) &&
         (t.type === 'recharge' || t.type === 'limit_reset') &&
         isTxInActiveCycle(t)
       );

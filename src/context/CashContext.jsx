@@ -1542,7 +1542,8 @@ export function CashProvider({ children }) {
   // Supports paymentType: 'deferred' (آجل على العميل) | 'immediate' (سداد فوري في وقتها)
   // Also supports rechargeSource: 'legacy' | 'shop_balances' | 'unregistered_client'
   const addRecharge = ({
-    walletId,
+    walletId = null,
+    clientId = null,
     amount,
     notes = '',
     date = null,
@@ -1565,9 +1566,16 @@ export function CashProvider({ children }) {
     unregisteredInstapayFeeRate = 5,
     unregisteredInstapayFeeAmount = 0
   }) => {
-    const { client, wallet, isShopWallet } = findWalletAndClient(walletId);
-    if (!wallet) {
-      showToast('المحفظة غير موجودة', 'error');
+    const resolved = walletId
+      ? findWalletAndClient(walletId)
+      : {
+          client: clientId ? (clients.find(c => c.id === clientId) || null) : null,
+          wallet: clientId ? { id: null, phoneNumber: (clients.find(c => c.id === clientId)?.whatsappPhone || ''), label: 'حساب العميل المباشر', totalLimit: 200000, isShopWallet: false } : null,
+          isShopWallet: false
+        };
+    const { client, wallet, isShopWallet } = resolved;
+    if (!wallet && !client) {
+      showToast('المحفظة أو العميل غير موجود', 'error');
       return null;
     }
 
@@ -1748,8 +1756,9 @@ export function CashProvider({ children }) {
     const settledTime = clientSettledAt ? new Date(clientSettledAt).getTime() : 0;
     const nowTime = Date.now();
     // Guarantee that this new transaction's timestamp is strictly after any prior settlement cutoff
-    const txTime = Math.max(nowTime, (settledTime || 0) + 1000);
-    const dateObj = date ? new Date(date) : new Date(txTime);
+    const requestedTime = date ? new Date(date).getTime() : nowTime;
+    const txTime = Math.max(requestedTime, (settledTime || 0) + 1000);
+    const dateObj = new Date(txTime);
     const dateOnly = getLocalDateString(dateObj);
     // For shop lines, monthly limit is only an outgoing transfer counter (not increased by recharging liquidity)
     const limitAfter = isShopWallet ? stats.remainingLimit : (stats.remainingLimit + numAmount);
@@ -2269,6 +2278,7 @@ export function CashProvider({ children }) {
 
         try {
           localStorage.setItem(`elaasar_client_type_${client.id}`, 'مدين');
+          storage.setScopedMeta(`elaasar_client_type_${client.id}`, 'مدين');
           localStorage.removeItem(`elaasar_client_excess_credit_${client.id}`);
           localStorage.removeItem(`elaasar_client_excess_credit_date_${client.id}`);
           window.dispatchEvent(new CustomEvent('elaasar_client_type_changed', {
@@ -5071,7 +5081,7 @@ export function CashProvider({ children }) {
       };
 
       const baseAmount = (transactions || [])
-        .filter(t => walletIds.has(t.walletId) && (t.type === 'recharge' || t.type === 'limit_reset') && isTxInActiveCycle(t))
+        .filter(t => (walletIds.has(t.walletId) || (!t.walletId && (t.customerId === client.id || t.clientId === client.id))) && (t.type === 'recharge' || t.type === 'limit_reset') && isTxInActiveCycle(t))
         .reduce((s, t) => s + (Number(t.amount) || 0), 0);
 
       let commissionMode = client.commissionMode;
@@ -5289,7 +5299,7 @@ export function CashProvider({ children }) {
       supplierPayAccountLabel: isPaidToSupplier ? supPayAccountLabel : null,
       supplierPayCommissionMode: isPaidToSupplier ? supPayCommMode : 'none',
       supplierPayCommissionAmt: isPaidToSupplier ? supPayCommAmt : 0,
-      alsoRecordedOnClient: Boolean(transferData.alsoRecordOnClient && transferData.walletId),
+      alsoRecordedOnClient: Boolean(transferData.alsoRecordOnClient && (transferData.walletId || transferData.clientId)),
       clientPaymentType: transferData.clientPaymentType || 'deferred',
       notes: ((transferData.notes || '').trim() + commNote).trim(),
       date: dateObj.toISOString(),
@@ -5368,10 +5378,14 @@ export function CashProvider({ children }) {
     }
 
     // Optional: also record this recharge directly on the client's wallet/account with supplier attribution!
-    if (transferData.alsoRecordOnClient && transferData.walletId) {
+    if (transferData.alsoRecordOnClient && (transferData.walletId || transferData.clientId)) {
+      const clientRechargeAmt = transferData.clientRechargeAmount != null
+        ? Number(transferData.clientRechargeAmount)
+        : rawAmt;
       addRecharge({
-        walletId: transferData.walletId,
-        amount: numAmount,
+        walletId: transferData.walletId || null,
+        clientId: transferData.clientId || null,
+        amount: clientRechargeAmt > 0 ? clientRechargeAmt : numAmount,
         paymentType: transferData.clientPaymentType || 'deferred',
         paymentMethod: transferData.clientImmediateMethod || 'cash',
         shopWalletId: transferData.clientShopWalletId || null,

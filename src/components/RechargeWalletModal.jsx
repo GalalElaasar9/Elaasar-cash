@@ -331,6 +331,7 @@ export default function RechargeWalletModal() {
         const res = addSupplierTransfer(selectedSupplierObj.id, {
           amount: supplierCommission.mode === 'none' ? numAmount : supplierCommCalc.finalAmount,
           rawAmount: numAmount,
+          clientRechargeAmount: numAmount,
           commissionMode: supplierCommCalc.effectiveMode,
           commissionAmt: supplierCommCalc.commissionAmount,
           clientId: modalData?.clientId,
