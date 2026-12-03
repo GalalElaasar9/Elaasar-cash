@@ -1205,11 +1205,15 @@ export default function NewTransferModal() {
                     />
                     <div>
                       <span className="text-xs font-black text-slate-800 dark:text-slate-100">
-                        تسجيل التحويل كشحن رصيد/آجل في كشف حساب العميل
+                        {recordClientRecharge && paymentType === 'deferred'
+                          ? 'تسجيل التحويل كشحن رصيد/آجل في كشف حساب العميل'
+                          : 'تسجيل التحويل في كشف حساب العميل'}
                       </span>
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                        (يتم خصم التحويل من الرصيد وقيد المبلغ في كشف حساب "{selectedRecipientClient.name}" وزيادة المديونية تلقائياً)
-                      </span>
+                      {recordClientRecharge && paymentType === 'deferred' && (
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                          (يتم خصم التحويل من الرصيد وقيد المبلغ في كشف حساب "{selectedRecipientClient.name}" وزيادة المديونية تلقائياً)
+                        </span>
+                      )}
                     </div>
                   </label>
 
