@@ -202,8 +202,8 @@ export const ACTION_PERMISSION_DEFINITIONS = [
 export const PERMISSION_PRESETS = {
   strict: {
     id: 'strict',
-    label: 'قفل مشدّد (افتراضي)',
-    description: 'يسمح بعمل الكاشير اليومي ويقفل الأرباح والتكلفة ورأس المال والتقارير والمشتريات والحذف والتعديل والنسخ الاحتياطي.',
+    label: 'قفل مشدّد للموظف (افتراضي)',
+    description: 'يسمح بعمل الموظف اليومي ويقفل الأرباح والتكلفة ورأس المال والتقارير والمشتريات والحذف والتعديل والنسخ الاحتياطي.',
     tabs: {
       clients: true,
       accounts: true,
@@ -238,7 +238,7 @@ export const PERMISSION_PRESETS = {
   },
   standard: {
     id: 'standard',
-    label: 'كاشير متقدم (بصلاحيات إضافية)',
+    label: 'صلاحيات موسّعة للموظف',
     description: 'يفتح الموردين وتصفح الأيام السابقة والتعديل البسيط مع إبقاء الأرباح والتكلفة ورأس المال والحذف والنسخ الاحتياطي مقفولين.',
     tabs: {
       clients: true,
@@ -271,42 +271,6 @@ export const PERMISSION_PRESETS = {
       allowManageWalletsAndTreasury: false,
       allowBackupAndCloud: false
     }
-  },
-  supervisor: {
-    id: 'supervisor',
-    label: 'مشرف شفت (بدون حذف نهائي أو رأس مال)',
-    description: 'يفتح معظم شاشات التشغيل والمشتريات مع إخفاء رأس المال والأرباح ومنع الحذف والنسخ الاحتياطي.',
-    tabs: {
-      clients: true,
-      accounts: true,
-      daily: true,
-      inventory: true,
-      matrix: true,
-      inbound: true,
-      suppliers: true,
-      supplierAccounts: true,
-      purchases: true,
-      capital: false,
-      reports: false,
-      trash: false
-    },
-    rules: {
-      viewProfits: false,
-      viewCostPrices: true,
-      viewCapitalTotals: false,
-      viewPastDays: true,
-      allowNewTransfer: true,
-      allowProductSale: true,
-      allowClientPayment: true,
-      allowAddClient: true,
-      allowInbound: true,
-      allowDailyAudit: true,
-      allowDelete: false,
-      allowEdit: true,
-      allowPurchasesAndSuppliers: true,
-      allowManageWalletsAndTreasury: false,
-      allowBackupAndCloud: false
-    }
   }
 };
 
@@ -316,7 +280,7 @@ export const DEFAULT_SECURITY_CONFIG = {
   cashierTabs: { ...PERMISSION_PRESETS.strict.tabs },
   cashierRules: { ...PERMISSION_PRESETS.strict.rules },
   cashiers: [
-    { id: 'cashier-default', name: 'كاشير المحل', pinHash: '' }
+    { id: 'cashier-default', name: 'موظف المحل', pinHash: '' }
   ]
 };
 
@@ -411,11 +375,14 @@ export function sanitizeSecurityConfig(raw) {
   const cashiers = Array.isArray(src.cashiers) && src.cashiers.length > 0
     ? src.cashiers
         .filter((c) => c && typeof c === 'object' && String(c.name || '').trim())
-        .map((c, idx) => ({
-          id: String(c.id || `cashier-${idx + 1}`),
-          name: String(c.name).trim().slice(0, 60),
-          pinHash: typeof c.pinHash === 'string' ? c.pinHash : ''
-        }))
+        .map((c, idx) => {
+          const cleanName = String(c.name).trim().slice(0, 60);
+          return {
+            id: String(c.id || `cashier-${idx + 1}`),
+            name: cleanName === 'كاشير المحل' ? 'موظف المحل' : cleanName,
+            pinHash: typeof c.pinHash === 'string' ? c.pinHash : ''
+          };
+        })
     : [...DEFAULT_SECURITY_CONFIG.cashiers];
 
   const allowedAutoLock = [0, 5, 10, 15, 30];

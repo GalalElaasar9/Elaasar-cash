@@ -98,13 +98,14 @@ describe('Security, Cashier Mode & Granular Permissions', () => {
     expect(getFirstAllowedTab(true, customCfg)).toBe('accounts');
   });
 
-  it('sanitizes invalid autoLockMinutes and empty cashiers safely', () => {
+  it('sanitizes invalid autoLockMinutes and empty employee profiles safely', () => {
     const cleaned = sanitizeSecurityConfig({
       autoLockMinutes: 999,
       cashiers: []
     });
     expect(cleaned.autoLockMinutes).toBe(0);
     expect(cleaned.cashiers.length).toBeGreaterThanOrEqual(1);
-    expect(cleaned.cashiers[0].name).toBe('كاشير المحل');
+    expect(cleaned.cashiers[0].name).toBe('موظف المحل');
+    expect(Object.keys(PERMISSION_PRESETS)).toEqual(['strict', 'standard']);
   });
 });

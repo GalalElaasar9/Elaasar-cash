@@ -106,8 +106,8 @@ export default function OwnerPinModal() {
             </h2>
             <p className="text-[11px] text-white/80 mt-0.5">
               {isSetupMode
-                ? 'مطلوب لتأمين الرجوع من وضع الكاشير وحماية الأرقام الحساسة'
-                : 'أدخل الرمز السري للمدير لإلغاء قيود الكاشير'}
+                ? 'مطلوب لتأمين الرجوع من وضع الموظف وحماية الأرقام الحساسة'
+                : 'أدخل الرمز السري للمدير لإلغاء قيود الموظف'}
             </p>
           </div>
         </div>
@@ -132,7 +132,7 @@ export default function OwnerPinModal() {
           <div>
             <label className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
               <UserCheck className="w-3.5 h-3.5 text-amber-600" />
-              <span>اسم الكاشير المستلم للشفت:</span>
+              <span>اسم الموظف المستلم للعمل:</span>
             </label>
             <select
               value={selectedCashierId}
@@ -224,7 +224,7 @@ export default function OwnerPinModal() {
             }`}
           >
             {isSetupMode ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
-            <span>{isSetupMode ? 'حفظ الرمز وتفعيل وضع الكاشير' : 'فتح وضع المدير'}</span>
+            <span>{isSetupMode ? 'حفظ الرمز وتفعيل وضع الموظف' : 'فتح وضع المدير'}</span>
           </button>
         </div>
       </form>

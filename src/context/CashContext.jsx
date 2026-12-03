@@ -344,7 +344,7 @@ export function CashProvider({ children }) {
   const isCashierMode = Boolean(securitySession?.isCashierMode && securityConfig?.ownerPinHash);
   const isOwnerMode = !isCashierMode;
   const activeActorName = isCashierMode
-    ? (securitySession?.activeCashierName || 'كاشير المحل')
+    ? (securitySession?.activeCashierName || 'موظف المحل')
     : (currentUser?.displayName || 'صاحب المحل');
 
   const hasPermission = (ruleId) => canPerformRule(ruleId, isCashierMode, securityConfig);
@@ -353,7 +353,7 @@ export function CashProvider({ children }) {
   const requirePermission = (ruleId, customLabel = null) => {
     if (hasPermission(ruleId)) return true;
     const label = customLabel || getRuleLabel(ruleId);
-    showToast(`🔒 غير مسموح في وضع الكاشير: ${label}`, 'warning');
+    showToast(`🔒 غير مسموح في وضع الموظف: ${label}`, 'warning');
     return false;
   };
 
@@ -419,23 +419,23 @@ export function CashProvider({ children }) {
   };
 
   const lockToCashierMode = (cashierObj = null) => {
-    const chosenCashier = cashierObj || securityConfig.cashiers?.[0] || { id: 'cashier-default', name: 'كاشير المحل' };
+    const chosenCashier = cashierObj || securityConfig.cashiers?.[0] || { id: 'cashier-default', name: 'موظف المحل' };
     if (!securityConfig.ownerPinHash) {
       setPinModalState({
         isOpen: true,
         mode: 'setup_and_lock',
         pendingCashier: chosenCashier,
-        reason: 'قم بإنشاء رمز أمان للمدير (PIN) أولاً لتأمين الرجوع من وضع الكاشير'
+        reason: 'قم بإنشاء رمز أمان للمدير (PIN) أولاً لتأمين الرجوع من وضع الموظف'
       });
       return false;
     }
     setSecuritySession({
       isCashierMode: true,
       activeCashierId: chosenCashier.id || 'cashier-default',
-      activeCashierName: chosenCashier.name || 'كاشير المحل'
+      activeCashierName: chosenCashier.name || 'موظف المحل'
     });
     setActiveModalState(null);
-    showToast(`🔒 تم تفعيل وضع الكاشير (${chosenCashier.name || 'كاشير المحل'})`, 'info');
+    showToast(`🔒 تم تفعيل وضع الموظف (${chosenCashier.name || 'موظف المحل'})`, 'info');
     return true;
   };
 
@@ -445,16 +445,16 @@ export function CashProvider({ children }) {
       return { ok: false, error: 'يجب أن يتكون الرمز السري من 4 أرقام على الأقل' };
     }
     const pinHash = hashPin(cleanPin);
-    const chosen = cashierObj || pinModalState.pendingCashier || securityConfig.cashiers?.[0] || { id: 'cashier-default', name: 'كاشير المحل' };
+    const chosen = cashierObj || pinModalState.pendingCashier || securityConfig.cashiers?.[0] || { id: 'cashier-default', name: 'موظف المحل' };
     setSecurityConfig(prev => sanitizeSecurityConfig({ ...prev, ownerPinHash: pinHash }));
     setSecuritySession({
       isCashierMode: true,
       activeCashierId: chosen.id || 'cashier-default',
-      activeCashierName: chosen.name || 'كاشير المحل'
+      activeCashierName: chosen.name || 'موظف المحل'
     });
     setPinModalState({ isOpen: false, mode: 'unlock', pendingCashier: null, reason: '' });
     setActiveModalState(null);
-    showToast(`🔒 تم حفظ رمز المدير وتفعيل وضع الكاشير (${chosen.name || 'كاشير المحل'})`, 'success');
+    showToast(`🔒 تم حفظ رمز المدير وتفعيل وضع الموظف (${chosen.name || 'موظف المحل'})`, 'success');
     return { ok: true };
   };
 
@@ -475,16 +475,16 @@ export function CashProvider({ children }) {
   };
 
   const switchCashierProfile = (cashierObj, enteredCashierPin = '') => {
-    if (!cashierObj) return { ok: false, error: 'اختر اسم الكاشير' };
+    if (!cashierObj) return { ok: false, error: 'اختر اسم الموظف' };
     if (cashierObj.pinHash && !verifyPinHash(enteredCashierPin, cashierObj.pinHash)) {
-      return { ok: false, error: 'الرمز السري الخاص بالكاشير غير صحيح' };
+      return { ok: false, error: 'الرمز السري الخاص بالموظف غير صحيح' };
     }
     setSecuritySession({
       isCashierMode: true,
       activeCashierId: cashierObj.id,
       activeCashierName: cashierObj.name
     });
-    showToast(`تم تسجيل شفت الكاشير: ${cashierObj.name}`, 'info');
+    showToast(`تم تسجيل شفت الموظف: ${cashierObj.name}`, 'info');
     return { ok: true };
   };
 
@@ -625,14 +625,14 @@ export function CashProvider({ children }) {
       lastReset = now;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
-        const chosenCashier = securityConfig.cashiers?.[0] || { id: 'cashier-default', name: 'كاشير المحل' };
+        const chosenCashier = securityConfig.cashiers?.[0] || { id: 'cashier-default', name: 'موظف المحل' };
         setSecuritySession({
           isCashierMode: true,
           activeCashierId: chosenCashier.id || 'cashier-default',
-          activeCashierName: chosenCashier.name || 'كاشير المحل'
+          activeCashierName: chosenCashier.name || 'موظف المحل'
         });
         setActiveModalState(null);
-        showToast('🔒 تم التحويل التلقائي لوضع الكاشير بعد فترة عدم نشاط', 'info');
+        showToast('🔒 تم التحويل التلقائي لوضع الموظف بعد فترة عدم نشاط', 'info');
       }, timeoutMs);
     };
 

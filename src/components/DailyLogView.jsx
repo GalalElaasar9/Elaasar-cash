@@ -749,7 +749,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
           </div>
         ) : (
           <div className="px-3 py-2 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-[11px] font-bold text-amber-800 dark:text-amber-300">
-            🔒 عرض اليوم الحالي فقط — تصفح الأيام السابقة مقفول في وضع الكاشير
+            🔒 عرض اليوم الحالي فقط — تصفح الأيام السابقة مقفول في وضع الموظف
           </div>
         )}
 

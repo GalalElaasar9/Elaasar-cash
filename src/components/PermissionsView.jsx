@@ -161,11 +161,11 @@ export default function PermissionsView() {
     e.preventDefault();
     const clean = newCashierName.trim();
     if (!clean) {
-      showToast('يرجى إدخال اسم الموظف / الكاشير', 'error');
+      showToast('يرجى إدخال اسم الموظف', 'error');
       return;
     }
     if (cashiers.some((c) => c.name.trim() === clean)) {
-      showToast('يوجد كاشير مسجل بنفس الاسم بالفعل', 'error');
+      showToast('يوجد موظف مسجل بنفس الاسم بالفعل', 'error');
       return;
     }
     const newEntry = {
@@ -179,12 +179,12 @@ export default function PermissionsView() {
     }));
     setSelectedCashierId(newEntry.id);
     setNewCashierName('');
-    showToast(`تمت إضافة الكاشير "${clean}" بنجاح`, 'success');
+    showToast(`تمت إضافة الموظف "${clean}" بنجاح`, 'success');
   };
 
   const handleDeleteCashier = (cashierId) => {
     if (cashiers.length <= 1) {
-      showToast('يجب الإبقاء على ملف كاشير واحد على الأقل', 'warning');
+      showToast('يجب الإبقاء على موظف واحد على الأقل', 'warning');
       return;
     }
     updateSecurityConfig((prev) => ({
@@ -195,7 +195,7 @@ export default function PermissionsView() {
       const remaining = cashiers.filter((c) => c.id !== cashierId);
       setSelectedCashierId(remaining[0]?.id || 'cashier-default');
     }
-    showToast('تم حذف ملف الكاشير', 'info');
+    showToast('تم حذف الموظف بنجاح', 'info');
   };
 
   const handleActivateCashierMode = () => {
@@ -218,30 +218,30 @@ export default function PermissionsView() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base sm:text-xl font-black text-slate-900 dark:text-white">
-                  التحكم والصلاحيات (وضع الكاشير وأمان المدير)
+                  التحكم والصلاحيات (وضع الموظف وأمان المدير)
                 </h2>
                 <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                   وضع المدير مفعّل 🔓
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                حدّد بدقة الصفحات والأرقام والإجراءات المسموحة للكاشير، وأغلق الخيارات الحساسة برمز سري خاص بك.
+                حدّد بدقة الصفحات والأرقام والإجراءات المسموحة للموظف، وأغلق الخيارات الحساسة برمز سري خاص بك.
               </p>
             </div>
           </div>
 
-          {/* Lock to Cashier Shift CTA */}
+          {/* Lock to Employee Shift CTA */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
             {cashiers.length > 0 && (
               <select
                 value={selectedCashierId}
                 onChange={(e) => setSelectedCashierId(e.target.value)}
                 className="px-3 py-2.5 text-xs sm:text-sm font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-red-500/30"
-                title="اختر الكاشير المستلم للشفت"
+                title="اختر الموظف المستلم للعمل"
               >
                 {cashiers.map((c) => (
                   <option key={c.id} value={c.id}>
-                    شفت: {c.name}
+                    الموظف: {c.name}
                   </option>
                 ))}
               </select>
@@ -252,7 +252,7 @@ export default function PermissionsView() {
               className="btn-interactive flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white text-xs sm:text-sm font-black shadow-md shadow-red-600/25"
             >
               <Lock className="w-4 h-4" />
-              <span>تفعيل وضع الكاشير الآن</span>
+              <span>تفعيل وضع الموظف الآن</span>
             </button>
           </div>
         </div>
@@ -260,7 +260,7 @@ export default function PermissionsView() {
         {/* Summary Status Strip */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
           <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60">
-            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">الصفحات المتاحة للكاشير</span>
+            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">الصفحات المتاحة للموظف</span>
             <span className="text-sm sm:text-base font-black text-slate-900 dark:text-white mt-0.5 block">
               {allowedTabsCount} من {TAB_PERMISSION_DEFINITIONS.length} صفحة
             </span>
@@ -298,7 +298,7 @@ export default function PermissionsView() {
             قوالب جاهزة لضبط الصلاحيات بضغطة واحدة
           </h3>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {Object.values(PERMISSION_PRESETS).map((preset) => (
             <button
               key={preset.id}
@@ -332,7 +332,7 @@ export default function PermissionsView() {
                   {hasOwnerPin ? 'تغيير الرمز السري للمدير (PIN)' : 'تعيين الرمز السري للمدير (PIN)'}
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  يُطلب عند الخروج من وضع الكاشير (يُحفظ مشفراً)
+                  يُطلب عند الخروج من وضع الموظف (يُحفظ مشفراً)
                 </p>
               </div>
             </div>
@@ -415,10 +415,10 @@ export default function PermissionsView() {
               <Clock className="w-4 h-4 text-amber-600 shrink-0" />
               <div className="min-w-0">
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">
-                  القفل التلقائي لوضع الكاشير عند الخمول
+                  القفل التلقائي لوضع الموظف عند الخمول
                 </span>
                 <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                  يحوّل الجهاز تلقائياً لوضع الكاشير لو تركته مفتوحاً
+                  يحوّل الجهاز تلقائياً لوضع الموظف لو تركته مفتوحاً
                 </span>
               </div>
             </div>
@@ -449,10 +449,10 @@ export default function PermissionsView() {
             </div>
             <div>
               <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                أسماء الموظفين / الكاشيرات (توثيق العمليات)
+                أسماء الموظفين (توثيق العمليات)
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                أي تحويل أو بيع أو سداد بيتسجل عليه اسم الكاشير اللي نفذه في الشفت
+                أي تحويل أو بيع أو سداد بيتسجل عليه اسم الموظف اللي نفذه
               </p>
             </div>
           </div>
@@ -462,7 +462,7 @@ export default function PermissionsView() {
               type="text"
               value={newCashierName}
               onChange={(e) => setNewCashierName(e.target.value)}
-              placeholder="اسم الكاشير (مثلاً: أحمد - شفت مسائي)"
+              placeholder="اسم الموظف (مثلاً: أحمد)"
               className="flex-1 h-10 px-3 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
             />
             <button
@@ -493,16 +493,16 @@ export default function PermissionsView() {
                     type="button"
                     onClick={() => lockToCashierMode(c)}
                     className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:border-red-400 hover:text-red-600 transition-colors"
-                    title="بدء شفت بهذا الكاشير"
+                    title="تفعيل وضع الموظف بهذا الاسم"
                   >
-                    بدء شفت 🔒
+                    تفعيل بهذا الموظف 🔒
                   </button>
                   {cashiers.length > 1 && (
                     <button
                       type="button"
                       onClick={() => handleDeleteCashier(c.id)}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
-                      title="حذف الكاشير"
+                      title="حذف الموظف"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -520,10 +520,10 @@ export default function PermissionsView() {
           <LayoutGrid className="w-4 h-4 text-emerald-600" />
           <div>
             <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
-              1. الصفحات المسموح للكاشير برؤيتها وفتحها
+              1. الصفحات المسموح للموظف برؤيتها وفتحها
             </h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              أي صفحة تغلقها هنا ستختفي من القائمة ولن يستطيع الكاشير فتحها حتى بالرابط المباشر
+              أي صفحة تغلقها هنا ستختفي من القائمة ولن يستطيع الموظف فتحها حتى بالرابط المباشر
             </p>
           </div>
         </div>
@@ -616,7 +616,7 @@ export default function PermissionsView() {
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             <h3 className="text-sm font-black text-slate-900 dark:text-white">
-              3أ. العمليات اليومية المسموحة للكاشير
+              3أ. العمليات اليومية المسموحة للموظف
             </h3>
           </div>
           <div className="space-y-2.5">
