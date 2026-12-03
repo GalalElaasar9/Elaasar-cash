@@ -230,8 +230,8 @@ export default function AddPurchaseModal() {
 
     if (newType === 'cash_liquidity') {
       if (!supplierName.trim()) setSupplierName(liquiditySourceType === 'walkin_client' ? 'عميل داخل المحل' : 'موزع فودافون كاش المعتمد');
-      if (paymentMethod === 'wallet' || isInstantMethodKey(paymentMethod)) setPaymentMethod('cash');
-      if (selectedPaidChannel === 'vodafoneCash' || isInstantMethodKey(selectedPaidChannel)) setSelectedPaidChannel('drawerCash');
+      if (paymentMethod === 'wallet') setPaymentMethod('cash');
+      if (selectedPaidChannel === 'vodafoneCash') setSelectedPaidChannel('drawerCash');
       if (liquiditySourceType === 'walkin_client' && paymentMethod !== 'cash' && paymentMethod !== 'instapay') {
         setPaymentMethod('cash');
       }
@@ -288,9 +288,10 @@ export default function AddPurchaseModal() {
     ? (isInstantMethodKey(selectedPaidChannel) ? 'instantBalance' : selectedPaidChannel)
     : (channelMap[paymentMethod] || 'drawerCash');
 
+  const isCashWalkin = purchaseType === 'cash_liquidity' && liquiditySourceType === 'walkin_client';
   const isPayingViaWallet = (paymentMethod === 'wallet' || (paymentMethod === 'partial' && selectedPaidChannel === 'vodafoneCash')) && purchaseType !== 'cash_liquidity';
   const isPayingViaInstapay = paymentMethod === 'instapay' || (paymentMethod === 'partial' && selectedPaidChannel === 'instapay');
-  const isPayingViaInstant = (isInstantMethodKey(paymentMethod) || (paymentMethod === 'partial' && isInstantMethodKey(selectedPaidChannel))) && purchaseType !== 'cash_liquidity';
+  const isPayingViaInstant = (isInstantMethodKey(paymentMethod) || (paymentMethod === 'partial' && isInstantMethodKey(selectedPaidChannel))) && !isCashWalkin;
   const chosenInstantObj = isPayingViaInstant ? instantBalanceAccounts.find(a => a.id === selectedInstantAccountId) : null;
 
   const instapayFeeCalc = (purchaseType === 'cash_liquidity' && isPayingViaInstapay && finalPaidAmount > 0)
@@ -328,6 +329,8 @@ export default function AddPurchaseModal() {
     ? (chosenWalletObj ? `خط فودافون كاش (${chosenWalletObj.label})` : 'فودافون كاش')
     : isPayingViaInstapay
     ? (chosenInstapayObj ? `حساب إنستاباي (${chosenInstapayObj.accountName})` : 'إنستاباي')
+    : isPayingViaInstant
+    ? (chosenInstantObj ? `${chosenInstantObj.label || chosenInstantObj.phoneNumber}` : 'رصيد فوري / مصاري / أوباي')
     : effectivePaidChannel === 'bankAccounts'
     ? 'الحساب البنكي'
     : 'كاش الدرج';
@@ -1440,8 +1443,8 @@ export default function AddPurchaseModal() {
               )}
             </div>
 
-            {/* Instant Balance picker (فوري / أوباي / مصاري) - not for cash_liquidity */}
-            {purchaseType !== 'cash_liquidity' && (
+            {/* Instant Balance picker (فوري / أوباي / مصاري) */}
+            {!isCashWalkin && (
               <div className="mt-2">
                 <InstantMasterPicker
                   paymentMethod={paymentMethod}
@@ -1506,8 +1509,10 @@ export default function AddPurchaseModal() {
                       <option value="instapay">حساب إنستاباي ({formatCurrency(treasury?.instapay || 0)})</option>
                       <option value="bankAccounts">حساب بنكي ({formatCurrency(treasury?.bankAccounts || 0)})</option>
                       {purchaseType !== 'cash_liquidity' && (
+                        <option value="vodafoneCash">فودافون كاش ومحافظ المحمول ({formatCurrency(treasury?.vodafoneCash || 0)})</option>
+                      )}
+                      {!isCashWalkin && (
                         <>
-                          <option value="vodafoneCash">فودافون كاش ومحافظ المحمول ({formatCurrency(treasury?.vodafoneCash || 0)})</option>
                           <option value="fawry">فوري (ماستر)</option>
                           <option value="obay">أوباي (ماستر)</option>
                           <option value="masary">مصاري (ماستر)</option>
@@ -1517,7 +1522,7 @@ export default function AddPurchaseModal() {
                   </div>
                 </div>
 
-                {purchaseType !== 'cash_liquidity' && isInstantMethodKey(selectedPaidChannel) && (() => {
+                {!isCashWalkin && isInstantMethodKey(selectedPaidChannel) && (() => {
                   const partialMasters = getMasterAccountsForProvider(instantBalanceAccounts, selectedPaidChannel);
                   const providerName = selectedPaidChannel === 'fawry' ? 'فوري' : selectedPaidChannel === 'obay' ? 'أوباي' : 'مصاري';
                   return (

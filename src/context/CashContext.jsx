@@ -3679,7 +3679,7 @@ export function CashProvider({ children }) {
           channel: paidChannel,
           amount: paidAmount,
           isIncrease: false,
-          notes: `خصم سداد فاتورة ${isGoods ? 'مشتريات بضاعة' : 'مصروف'}: ${invoiceNumber} من ${sourceDetail} (${newPurchase.supplierName})`
+          notes: `خصم سداد فاتورة ${isLiquidity ? 'شراء رصيد كاش' : (isGoods ? 'مشتريات بضاعة' : 'مصروف')}: ${invoiceNumber} من ${sourceDetail} (${newPurchase.supplierName})`
         });
       }
 
