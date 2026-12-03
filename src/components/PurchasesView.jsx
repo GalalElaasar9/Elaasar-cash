@@ -369,18 +369,18 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
           </p>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-center text-xs">
+        <div className="grid grid-cols-3 gap-1.5 sm:gap-2 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-center text-[11px] sm:text-xs">
           <div>
             <span className="text-[10px] text-slate-400 block">الإجمالي:</span>
-            <span className="font-bold text-slate-900 dark:text-slate-100 font-mono">{formatCurrency(purchase.totalAmount)}</span>
+            <span className="font-bold text-slate-900 dark:text-slate-100 font-mono truncate block" dir="ltr">{formatCurrency(purchase.totalAmount)}</span>
           </div>
           <div>
             <span className="text-[10px] text-slate-400 block">المسدد:</span>
-            <span className="font-bold text-emerald-600 font-mono">{formatCurrency(purchase.paidAmount)}</span>
+            <span className="font-bold text-emerald-600 font-mono truncate block" dir="ltr">{formatCurrency(purchase.paidAmount)}</span>
           </div>
           <div>
             <span className="text-[10px] text-slate-400 block">المتبقي:</span>
-            <span className={`font-black font-mono ${hasDebt ? 'text-red-600' : 'text-slate-400'}`}>
+            <span className={`font-black font-mono truncate block ${hasDebt ? 'text-red-600' : 'text-slate-400'}`} dir="ltr">
               {hasDebt ? formatCurrency(purchase.remainingAmount) : '0'}
             </span>
           </div>
@@ -422,20 +422,20 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
     <div className="space-y-6 animate-view-fade">
       
       {/* 1. Header Bar with Quick Action Buttons */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2.5 rounded-2xl bg-gradient-to-tr from-red-600 to-rose-600 text-white shadow-md shadow-red-600/25">
-              <ShoppingBag className="w-6 h-6" />
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5 sm:gap-4 bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm">
+        <div className="min-w-0">
+          <div className="flex items-start sm:items-center gap-2.5">
+            <div className="p-2.5 rounded-2xl bg-gradient-to-tr from-red-600 to-rose-600 text-white shadow-md shadow-red-600/25 shrink-0">
+              <ShoppingBag className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
-              <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-xl font-black text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-2">
                 <span>إدارة المشتريات والمصروفات والتوريدات</span>
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 font-bold">
+                <span className="text-[11px] sm:text-xs px-2.5 py-0.5 rounded-full bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 font-bold shrink-0">
                   {purchases.length} فاتورة
                 </span>
               </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
                 متابعة فواتير البضاعة، زيادة المخزون، حسابات الموردين والآجل، ومصروفات التشغيل
               </p>
             </div>
@@ -443,14 +443,14 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
         </div>
 
         {/* Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full xl:w-auto shrink-0">
           <button
             type="button"
             onClick={() => setActiveModal('addPurchase')}
-            className="btn-interactive flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white text-xs sm:text-sm font-black shadow-md shadow-red-600/25 transition-all"
+            className="btn-interactive flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white text-xs sm:text-sm font-black shadow-md shadow-red-600/25 transition-all whitespace-nowrap"
           >
-            <Package className="w-4 h-4" />
-            <span>+ فاتورة مشتريات بضاعة</span>
+            <Package className="w-4 h-4 shrink-0" />
+            <span>+ فاتورة بضاعة</span>
           </button>
 
           <button
@@ -459,35 +459,35 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
               setModalData({ type: 'cash_liquidity' });
               setActiveModal('addCashLiquidity');
             }}
-            className="btn-interactive flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white text-xs sm:text-sm font-black shadow-md shadow-amber-500/25 transition-all"
+            className="btn-interactive flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white text-xs sm:text-sm font-black shadow-md shadow-amber-500/25 transition-all whitespace-nowrap"
           >
-            <Coins className="w-4 h-4" />
+            <Coins className="w-4 h-4 shrink-0" />
             <span>+ شراء رصيد كاش</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveModal('addExpense')}
-            className="btn-interactive flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 hover:from-amber-600 hover:to-rose-700 text-white text-xs sm:text-sm font-black shadow-md shadow-amber-500/20 transition-all"
+            className="btn-interactive flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 hover:from-amber-600 hover:to-rose-700 text-white text-xs sm:text-sm font-black shadow-md shadow-amber-500/20 transition-all whitespace-nowrap"
           >
-            <Zap className="w-4 h-4" />
-            <span>+ تسجيل مصروف عام</span>
+            <Zap className="w-4 h-4 shrink-0" />
+            <span>+ مصروف عام</span>
           </button>
 
           <button
             type="button"
             onClick={handleExportCSV}
-            className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs sm:text-sm font-bold transition-colors"
+            className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
             title="تصدير تقرير إكسيل / CSV"
           >
-            <Download className="w-4 h-4 text-emerald-600" />
-            <span className="hidden sm:inline">تصدير تقرير</span>
+            <Download className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>تصدير تقرير</span>
           </button>
         </div>
       </div>
 
       {/* 2. KPI Summary Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-4">
         
         {/* Card 1: Month Purchases */}
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm relative overflow-hidden group">
@@ -570,7 +570,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
         </div>
 
         {/* Card 5: Operating Expenses */}
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm relative overflow-hidden group">
+        <div className="col-span-2 md:col-span-1 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm relative overflow-hidden group">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
               المصروفات العامة
@@ -640,10 +640,10 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
           
           {/* Filters Bar */}
           <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
               
               {/* Search */}
-              <div className="sm:col-span-4 relative">
+              <div className="lg:col-span-4 relative">
                 <Search className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                 <input
                   type="text"
@@ -655,7 +655,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
               </div>
 
               {/* Type Filter */}
-              <div className="sm:col-span-3">
+              <div className="lg:col-span-3">
                 <select
                   value={typeFilter}
                   onChange={(e) => { setTypeFilter(e.target.value); setCurrentPage(1); }}
@@ -669,7 +669,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
               </div>
 
               {/* Status Filter */}
-              <div className="sm:col-span-3">
+              <div className="lg:col-span-3">
                 <select
                   value={statusFilter}
                   onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}
@@ -684,7 +684,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
               </div>
 
               {/* Date Filter */}
-              <div className="sm:col-span-2">
+              <div className="lg:col-span-2">
                 <select
                   value={dateFilter}
                   onChange={(e) => { setDateFilter(e.target.value); setCurrentPage(1); }}
@@ -754,15 +754,15 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                 <table className="w-full text-right text-xs">
                   <thead className="bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 font-black border-b border-slate-200 dark:border-slate-700">
                     <tr>
-                      <th className="py-3 px-3.5">الفاتورة / المرجع</th>
-                      <th className="py-3 px-3.5">المورد / الجهة</th>
-                      <th className="py-3 px-3.5">النوع والتاريخ</th>
-                      <th className="py-3 px-3.5">البنود والأصناف</th>
-                      <th className="py-3 px-3.5 text-center">إجمالي الفاتورة</th>
-                      <th className="py-3 px-3.5 text-center">المسدد</th>
-                      <th className="py-3 px-3.5 text-center">المتبقي (الآجل)</th>
-                      <th className="py-3 px-3.5 text-center">طريقة الدفع</th>
-                      <th className="py-3 px-3.5 text-center">الإجراءات</th>
+                      <th className="py-3 px-3.5 whitespace-nowrap">الفاتورة / المرجع</th>
+                      <th className="py-3 px-3.5 whitespace-nowrap">المورد / الجهة</th>
+                      <th className="py-3 px-3.5 whitespace-nowrap">النوع والتاريخ</th>
+                      <th className="py-3 px-3.5 whitespace-nowrap">البنود والأصناف</th>
+                      <th className="py-3 px-3.5 text-center whitespace-nowrap">إجمالي الفاتورة</th>
+                      <th className="py-3 px-3.5 text-center whitespace-nowrap">المسدد</th>
+                      <th className="py-3 px-3.5 text-center whitespace-nowrap">المتبقي (الآجل)</th>
+                      <th className="py-3 px-3.5 text-center whitespace-nowrap">طريقة الدفع</th>
+                      <th className="py-3 px-3.5 text-center whitespace-nowrap">الإجراءات</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -1020,16 +1020,16 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
             ) : (
               <>
                 {/* Mobile Cards (< md) */}
-                <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                <div className="md:hidden">
                   {filteredSupplierStatuses.map(item => (
                     <div
                       key={item.supplier.id}
-                      className={`p-4 space-y-2.5 border-r-4 ${
+                      className={`p-4 space-y-2.5 border-b-[3px] last:border-b-0 ${
                         item.effectiveType === 'دائن'
-                          ? 'border-r-emerald-500'
+                          ? 'border-b-emerald-400/85 dark:border-b-emerald-700/75'
                           : item.effectiveType === 'مدين'
-                          ? 'border-r-rose-500'
-                          : 'border-r-blue-400'
+                          ? 'border-b-rose-400/85 dark:border-b-rose-700/75'
+                          : 'border-b-blue-400/85 dark:border-b-blue-700/75'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">

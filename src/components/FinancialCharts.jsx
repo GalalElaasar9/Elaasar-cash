@@ -97,7 +97,7 @@ export function InteractiveDonutChart({
   const activePct = activeItem && total > 0 ? ((activeItem.value / total) * 100).toFixed(1) : null;
 
   return (
-    <div className="flex flex-col sm:flex-row items-center gap-5">
+    <div className="flex flex-col md:flex-row items-center gap-4 sm:gap-5">
       {/* Recharts Pie / Donut */}
       <div className="relative shrink-0" style={{ width: size, height: size }} dir="ltr">
         <ResponsiveContainer width="100%" height="100%">
@@ -197,11 +197,11 @@ export function InteractiveDonutChart({
                   {seg.label}
                 </span>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="text-xs font-black font-mono text-slate-900 dark:text-white" dir="ltr">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <span className="text-[11px] sm:text-xs font-black font-mono text-slate-900 dark:text-white" dir="ltr">
                   {centerValueFormatter(seg.value)}
                 </span>
-                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 w-12 text-center">
+                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 w-10 sm:w-12 text-center">
                   {pct.toFixed(0)}%
                 </span>
               </div>
@@ -249,18 +249,18 @@ export function InteractiveTrendChart({
 
           <XAxis
             dataKey="label"
-            tick={{ fontSize: 11, fontWeight: 700, fill: '#94a3b8' }}
+            tick={{ fontSize: 10, fontWeight: 700, fill: '#94a3b8' }}
             axisLine={false}
             tickLine={false}
-            minTickGap={16}
+            minTickGap={20}
           />
 
           <YAxis
             tickFormatter={formatCompactAxis}
-            tick={{ fontSize: 11, fontWeight: 700, fill: '#94a3b8', fontFamily: 'monospace' }}
+            tick={{ fontSize: 10, fontWeight: 700, fill: '#94a3b8', fontFamily: 'monospace' }}
             axisLine={false}
             tickLine={false}
-            width={48}
+            width={42}
           />
 
           {showZeroLine && (
@@ -331,7 +331,7 @@ export function HorizontalBarChart({
 
         return (
           <div key={item.key || item.label || index} className="space-y-1.5 group">
-            <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-5 h-5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10px] font-black flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0 font-mono">
                   {index + 1}
@@ -374,7 +374,7 @@ export function HorizontalBarChart({
             </div>
 
             {item.subText && (
-              <div className="text-[10px] text-slate-400 dark:text-slate-500 flex items-center justify-between">
+              <div className="text-[10px] text-slate-400 dark:text-slate-500 flex flex-wrap items-center justify-between gap-1">
                 <span>{item.subText}</span>
                 {item.subRight && <span className="font-mono">{item.subRight}</span>}
               </div>
@@ -410,7 +410,7 @@ export function GroupedBarChart({
 
   return (
     <div className="space-y-2.5">
-      <div className="flex items-center gap-4 text-xs">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
         <span className="inline-flex items-center gap-1.5 font-bold text-slate-600 dark:text-slate-300">
           <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: primaryColor }} />
           {primaryLabel}
@@ -427,16 +427,18 @@ export function GroupedBarChart({
             <CartesianGrid strokeDasharray="3 4" vertical={false} stroke="#94a3b8" strokeOpacity={0.22} />
             <XAxis
               dataKey="displayLabel"
-              tick={{ fontSize: 10.5, fontWeight: 700, fill: '#94a3b8' }}
+              tick={{ fontSize: 10, fontWeight: 700, fill: '#94a3b8' }}
               axisLine={false}
               tickLine={false}
+              interval="preserveStartEnd"
+              minTickGap={8}
             />
             <YAxis
               tickFormatter={formatCompactAxis}
-              tick={{ fontSize: 10.5, fontWeight: 700, fill: '#94a3b8', fontFamily: 'monospace' }}
+              tick={{ fontSize: 10, fontWeight: 700, fill: '#94a3b8', fontFamily: 'monospace' }}
               axisLine={false}
               tickLine={false}
-              width={46}
+              width={42}
             />
             <Tooltip
               cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}

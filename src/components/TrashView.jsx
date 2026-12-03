@@ -249,7 +249,7 @@ export default function TrashView() {
             <Trash2 className="w-6 h-6" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
                 سلة المحذوفات واسترجاع البيانات
               </h2>
@@ -267,10 +267,10 @@ export default function TrashView() {
 
         {/* Global Actions */}
         {totalTrashCount > 0 && (
-          <div className="flex items-center gap-2 self-end md:self-auto">
+          <div className="flex items-center gap-2 self-stretch sm:self-end md:self-auto shrink-0">
             <button
               onClick={handleEmptyAllTrash}
-              className="btn-interactive flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-rose-600 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 border border-rose-200 dark:border-rose-900/50 transition-colors"
+              className="btn-interactive w-full sm:w-auto flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-rose-600 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 border border-rose-200 dark:border-rose-900/50 transition-colors"
               title="تفريغ كل المحذوفات نهائياً"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -281,20 +281,20 @@ export default function TrashView() {
       </div>
 
       {/* Tabs & Search Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-2 sm:p-2.5 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-2.5 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm">
         
         {/* Section Tabs */}
-        <div className="flex items-center gap-1.5 bg-slate-100/90 dark:bg-slate-800/90 p-1 rounded-xl">
+        <div className="grid grid-cols-2 sm:inline-flex items-center gap-1.5 bg-slate-100/90 dark:bg-slate-800/90 p-1 rounded-xl shrink-0">
           <button
             onClick={() => setActiveSection('wallets')}
-            className={`btn-interactive flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all ${
+            className={`btn-interactive flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all whitespace-nowrap ${
               activeSection === 'wallets'
                 ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs ring-1 ring-slate-200/60 dark:ring-slate-600/60'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Smartphone className="w-4 h-4 text-red-600" />
-            <span>أرقام ومحافظ العملاء</span>
+            <Smartphone className="w-4 h-4 text-red-600 shrink-0" />
+            <span className="truncate">أرقام ومحافظ العملاء</span>
             {walletsTrashCount > 0 && (
               <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                 {walletsTrashCount}
@@ -304,14 +304,14 @@ export default function TrashView() {
 
           <button
             onClick={() => setActiveSection('products')}
-            className={`btn-interactive flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all ${
+            className={`btn-interactive flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all whitespace-nowrap ${
               activeSection === 'products'
                 ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs ring-1 ring-slate-200/60 dark:ring-slate-600/60'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Package className="w-4 h-4 text-blue-600" />
-            <span>المنتجات والمخزون</span>
+            <Package className="w-4 h-4 text-blue-600 shrink-0" />
+            <span className="truncate">المنتجات والمخزون</span>
             {productsTrashCount > 0 && (
               <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                 {productsTrashCount}
@@ -321,7 +321,7 @@ export default function TrashView() {
         </div>
 
         {/* Search Bar */}
-        <div className="relative flex-1 sm:max-w-md">
+        <div className="relative flex-1 lg:max-w-md">
           <Search className="w-4 h-4 absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           <input
             type="text"
@@ -351,7 +351,7 @@ export default function TrashView() {
         <div className="space-y-4">
           
           {/* Subheading info */}
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 px-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 px-1">
             <span>
               إجمالي الأرقام المحذوفة: <strong className="text-slate-800 dark:text-slate-200 font-mono">{filteredWallets.length}</strong> محفظة
               {filteredClients.length > 0 && (
@@ -384,7 +384,7 @@ export default function TrashView() {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 
                 {paginatedWalletItems.map((item) => {
                   if (item.type === 'wallet') {
@@ -423,7 +423,7 @@ export default function TrashView() {
                               </strong>
                             </div>
                             {wallet.deletedAt && (
-                              <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-[11px]">
+                              <div className="flex flex-wrap items-center justify-between gap-1 text-slate-500 dark:text-slate-400 text-[11px]">
                                 <span>تاريخ الحذف:</span>
                                 <span className="font-mono">
                                   {formatDateArabic(wallet.deletedAt)} • {formatTimeArabic(wallet.deletedAt)}
@@ -493,17 +493,17 @@ export default function TrashView() {
                               الأرقام التابعة لهذا العميل:
                             </span>
                             {(client.wallets || []).map((w, idx) => (
-                              <div key={w.id || idx} className="flex items-center justify-between text-xs">
-                                <span className="font-mono font-bold text-slate-700 dark:text-slate-300" dir="ltr">
+                              <div key={w.id || idx} className="flex items-center justify-between gap-2 text-xs">
+                                <span className="font-mono font-bold text-slate-700 dark:text-slate-300 shrink-0" dir="ltr">
                                   {formatPhone(w.phoneNumber)}
                                 </span>
-                                <span className="text-[11px] text-slate-400">
+                                <span className="text-[11px] text-slate-400 truncate max-w-[45%]">
                                   {w.label}
                                 </span>
                               </div>
                             ))}
                             {client.deletedAt && (
-                              <div className="pt-1.5 mt-1.5 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] text-slate-400">
+                              <div className="pt-1.5 mt-1.5 border-t border-slate-200/60 dark:border-slate-700/60 flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-400">
                                 <span>تاريخ الحذف:</span>
                                 <span className="font-mono">
                                   {formatDateArabic(client.deletedAt)}
@@ -548,7 +548,7 @@ export default function TrashView() {
                     عرض <span className="font-bold text-slate-800 dark:text-white font-mono">{(safeWalletPage - 1) * ITEMS_PER_PAGE + 1}</span> - <span className="font-bold text-slate-800 dark:text-white font-mono">{Math.min(combinedWalletItems.length, safeWalletPage * ITEMS_PER_PAGE)}</span> من إجمالي <span className="font-bold text-slate-800 dark:text-white font-mono">{combinedWalletItems.length}</span> عنصر محذوف
                   </div>
 
-                  <div className="flex items-center gap-1.5" dir="rtl">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5" dir="rtl">
                     <button
                       onClick={() => setWalletPage(p => Math.max(1, p - 1))}
                       disabled={safeWalletPage === 1}
@@ -558,7 +558,7 @@ export default function TrashView() {
                       <span>السابق</span>
                     </button>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center justify-center gap-1">
                       {Array.from({ length: totalWalletPages }, (_, i) => i + 1).map((pageNum) => (
                         <button
                           key={pageNum}
@@ -596,7 +596,7 @@ export default function TrashView() {
         <div className="space-y-4">
           
           {/* Subheading info */}
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 px-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 px-1">
             <span>
               إجمالي المنتجات المحذوفة: <strong className="text-slate-800 dark:text-slate-200 font-mono">{filteredProducts.length}</strong> صنف
             </span>
@@ -626,7 +626,7 @@ export default function TrashView() {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {paginatedProducts.map((product) => {
                   const mainImage = product.images?.[0];
 
@@ -715,7 +715,7 @@ export default function TrashView() {
                           )}
 
                           {product.deletedAt && (
-                            <div className="pt-1.5 mt-1.5 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-[11px] text-slate-400">
+                            <div className="pt-1.5 mt-1.5 border-t border-slate-200/60 dark:border-slate-700/60 flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-400">
                               <span>تاريخ الحذف:</span>
                               <span className="font-mono">
                                 {formatDateArabic(product.deletedAt)} • {formatTimeArabic(product.deletedAt)}
@@ -756,7 +756,7 @@ export default function TrashView() {
                     عرض <span className="font-bold text-slate-800 dark:text-white font-mono">{(safeProductPage - 1) * ITEMS_PER_PAGE + 1}</span> - <span className="font-bold text-slate-800 dark:text-white font-mono">{Math.min(filteredProducts.length, safeProductPage * ITEMS_PER_PAGE)}</span> من إجمالي <span className="font-bold text-slate-800 dark:text-white font-mono">{filteredProducts.length}</span> صنف محذوف
                   </div>
 
-                  <div className="flex items-center gap-1.5" dir="rtl">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5" dir="rtl">
                     <button
                       onClick={() => setProductPage(p => Math.max(1, p - 1))}
                       disabled={safeProductPage === 1}
@@ -766,7 +766,7 @@ export default function TrashView() {
                       <span>السابق</span>
                     </button>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center justify-center gap-1">
                       {Array.from({ length: totalProductPages }, (_, i) => i + 1).map((pageNum) => (
                         <button
                           key={pageNum}

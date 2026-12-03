@@ -137,10 +137,10 @@ export default function LimitMatrixView() {
     <div className="space-y-6">
       
       {/* Header and Controls */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
-            <Layers className="w-5 h-5 text-red-600" />
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
+            <Layers className="w-5 h-5 text-red-600 shrink-0" />
             <span>لوحة مراقبة الليميت الشهري لكافة المحافظ</span>
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -149,7 +149,7 @@ export default function LimitMatrixView() {
         </div>
 
         {/* Filter buttons */}
-        <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1.5 rounded-xl border border-slate-200 dark:border-slate-700">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
           <button
             onClick={() => setFilterStatus('all')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
@@ -216,7 +216,7 @@ export default function LimitMatrixView() {
           <p className="text-xs text-slate-400 mt-1">جرّب تغيير خيارات الفلتر أو البحث أعلاه</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {paginatedWallets.map(item => {
             const stats = item.stats;
             const isNear = stats.isNearLimit;
@@ -225,29 +225,29 @@ export default function LimitMatrixView() {
             return (
               <div
                 key={item.id}
-                className="card-hover bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4"
+                className="card-hover bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4"
               >
                 {/* Header */}
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="text-xs font-bold text-slate-400 block">
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold text-slate-400 block truncate">
                       العميل: {item.clientName}
                     </span>
                     <div className="text-base font-black font-mono tracking-wider text-slate-900 dark:text-white mt-0.5" dir="ltr">
                       {formatPhone(item.phoneNumber)}
                     </div>
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
                       {item.label}
                     </span>
                     
                     {/* Reset Date badge */}
                     <div className="flex items-center gap-1 text-[11px] text-slate-400 mt-1">
-                      <Calendar className="w-3 h-3 text-red-500" />
+                      <Calendar className="w-3 h-3 text-red-500 shrink-0" />
                       <span>يتجدد في <strong>{stats.nextResetDateShort}</strong></span>
                     </div>
                   </div>
 
-                  <div className="text-left">
+                  <div className="text-left shrink-0">
                     <span className="text-[10px] text-slate-400 block">{item.isShopWallet ? 'رصيد السيولة الفعلي' : 'الحد المتبقي'}</span>
                     <span
                       className={`text-lg font-black tracking-tight ${
@@ -266,7 +266,7 @@ export default function LimitMatrixView() {
                 </div>
 
                 {/* Daily Limit Tracker */}
-                <div className="flex items-center justify-between text-[11px] bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-slate-200/60 dark:border-slate-700/60">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-slate-200/60 dark:border-slate-700/60">
                   <span className="text-slate-500 dark:text-slate-400">
                     تحويلات اليوم: <strong className={stats.isDailyTransferExhausted ? 'text-rose-600 font-bold' : 'text-slate-700 dark:text-slate-200'}>{formatCurrency(stats.todayTransfersOut)}</strong> / 60,000 ج.م
                   </span>
@@ -383,7 +383,7 @@ export default function LimitMatrixView() {
             عرض <span className="font-bold text-slate-800 dark:text-white">{(safeCurrentPage - 1) * ITEMS_PER_PAGE + 1}</span> - <span className="font-bold text-slate-800 dark:text-white">{Math.min(filteredWallets.length, safeCurrentPage * ITEMS_PER_PAGE)}</span> من إجمالي <span className="font-bold text-slate-800 dark:text-white">{filteredWallets.length}</span> محفظة
           </div>
 
-          <div className="flex items-center gap-1.5" dir="rtl">
+          <div className="flex flex-wrap items-center justify-center gap-1.5" dir="rtl">
             <button
               onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
               disabled={safeCurrentPage === 1}
@@ -393,7 +393,7 @@ export default function LimitMatrixView() {
               <span>السابق</span>
             </button>
 
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center justify-center gap-1">
               {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
                 <button
                   key={pageNum}

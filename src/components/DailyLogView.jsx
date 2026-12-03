@@ -584,112 +584,112 @@ export default function DailyLogView({ onNavigateToInbound }) {
       <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-6 border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-4">
         
         {/* Top Header: Title, Date Label & Action Buttons */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-red-600 to-rose-600 text-white flex items-center justify-center shrink-0 shadow-lg shadow-red-600/25">
-              <CalendarIcon className="w-6 h-6" />
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-start sm:items-center gap-3 sm:gap-3.5 min-w-0">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-red-600 to-rose-600 text-white flex items-center justify-center shrink-0 shadow-lg shadow-red-600/25">
+              <CalendarIcon className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white leading-tight">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base sm:text-xl font-black text-slate-900 dark:text-white leading-tight">
                   دفتر اليومية الشامل • {formatDateArabic(selectedDate)}
                 </h2>
                 {isToday ? (
-                  <span className="px-2.5 py-0.5 text-xs font-bold rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/50 flex items-center gap-1 shadow-2xs">
+                  <span className="px-2.5 py-0.5 text-[11px] sm:text-xs font-bold rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/50 flex items-center gap-1 shadow-2xs">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                     <span>اليوم الحالي</span>
                   </span>
                 ) : (
-                  <span className="px-2.5 py-0.5 text-xs font-bold rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                    أرشيف محفوظات تاريخ ({selectedDate})
+                  <span className="px-2.5 py-0.5 text-[11px] sm:text-xs font-bold rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                    أرشيف تاريخ ({selectedDate})
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                 سجل متكامل يجمع رأس المال الافتتاحي، تحويلات الكاش، سدادات العملاء، المشتريات، مبيعات الأجهزة، وجرد الإقفال
               </p>
             </div>
           </div>
 
           {/* Quick Master Actions */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full xl:w-auto shrink-0">
             <button
               onClick={() => setActiveModal('recordOpeningCapital')}
-              className="btn-interactive flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white text-xs font-black shadow-md shadow-amber-500/25 transition-all"
+              className="btn-interactive flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white text-xs font-black shadow-md shadow-amber-500/25 transition-all whitespace-nowrap"
               title="تسجيل وتثبيت رصيد بداية اليومية والافتتاح"
             >
-              <Sun className="w-4 h-4 text-amber-200" />
-              <span>{dayOpening ? 'تعديل رصيد البداية' : '☀️ تسجيل رصيد بداية اليومية'}</span>
+              <Sun className="w-4 h-4 text-amber-200 shrink-0" />
+              <span>{dayOpening ? 'تعديل رصيد البداية' : 'رصيد بداية اليومية'}</span>
             </button>
 
             <button
               onClick={() => setActiveModal('dailyAudit')}
-              className="btn-interactive flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-600 hover:from-blue-700 hover:to-blue-700 text-white text-xs font-black shadow-md shadow-blue-600/25 transition-all"
+              className="btn-interactive flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-600 hover:from-blue-700 hover:to-blue-700 text-white text-xs font-black shadow-md shadow-blue-600/25 transition-all whitespace-nowrap"
               title="جرد وإقفال اليومية ومطابقة العجز أو الزيادة"
             >
-              <Moon className="w-4 h-4 text-blue-200" />
-              <span>{dayAudit ? 'عرض/تعديل الجرد' : '🌙 جرد وإقفال اليومية'}</span>
+              <Moon className="w-4 h-4 text-blue-200 shrink-0" />
+              <span>{dayAudit ? 'عرض/تعديل الجرد' : 'جرد وإقفال اليومية'}</span>
             </button>
 
             <button
               onClick={handleExportCSV}
-              className="btn-interactive flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold border border-slate-200 dark:border-slate-700 shadow-2xs"
+              className="btn-interactive flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold border border-slate-200 dark:border-slate-700 shadow-2xs"
               title="تصدير شيت إكسل لعمليات هذا اليوم"
             >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-              <span>إكسل</span>
+              <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>تصدير إكسل</span>
             </button>
 
             <button
               onClick={() => window.print()}
-              className="btn-interactive flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold border border-slate-200 dark:border-slate-700 shadow-2xs"
+              className="btn-interactive flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold border border-slate-200 dark:border-slate-700 shadow-2xs"
               title="طباعة تقرير اليوم الشامل"
             >
-              <Printer className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+              <Printer className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />
               <span>طباعة</span>
             </button>
           </div>
         </div>
 
         {/* Date Stepper & Presets */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3">
           
           {/* Stepper with date input */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between sm:justify-start gap-2 w-full md:w-auto">
             <button
               onClick={() => handleShiftDate(-1)}
-              className="btn-interactive flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold border border-slate-200/80 dark:border-slate-700/80 transition-colors shadow-2xs"
+              className="btn-interactive flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold border border-slate-200/80 dark:border-slate-700/80 transition-colors shadow-2xs shrink-0"
               title="اليوم السابق"
             >
               <ChevronRight className="w-4 h-4" />
-              <span className="hidden sm:inline">اليوم السابق</span>
+              <span className="hidden md:inline">اليوم السابق</span>
             </button>
 
-            <div className="relative flex items-center">
+            <div className="relative flex items-center flex-1 sm:flex-initial">
               <input
                 type="date"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
-                className="pl-3 pr-9 py-2 text-xs sm:text-sm font-bold font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-red-500/40 cursor-pointer shadow-2xs"
+                className="w-full sm:w-auto pl-3 pr-9 py-2 text-xs sm:text-sm font-bold font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-red-500/40 cursor-pointer shadow-2xs"
               />
               <CalendarIcon className="w-4 h-4 text-red-600 dark:text-red-400 absolute right-3 pointer-events-none" />
             </div>
 
             <button
               onClick={() => handleShiftDate(1)}
-              className="btn-interactive flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold border border-slate-200/80 dark:border-slate-700/80 transition-colors shadow-2xs"
+              className="btn-interactive flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold border border-slate-200/80 dark:border-slate-700/80 transition-colors shadow-2xs shrink-0"
               title="اليوم التالي"
             >
-              <span className="hidden sm:inline">اليوم التالي</span>
+              <span className="hidden md:inline">اليوم التالي</span>
               <ChevronLeft className="w-4 h-4" />
             </button>
           </div>
 
           {/* Quick Presets */}
-          <div className="flex items-center gap-1 bg-slate-100/90 dark:bg-slate-800/90 p-1 rounded-xl self-start sm:self-auto border border-slate-200/60 dark:border-slate-700/60 shadow-2xs">
+          <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 bg-slate-100/90 dark:bg-slate-800/90 p-1 rounded-xl w-full md:w-auto border border-slate-200/60 dark:border-slate-700/60 shadow-2xs">
             <button
               onClick={() => setPresetDay(0)}
-              className={`btn-interactive px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
+              className={`btn-interactive px-3 py-1.5 text-xs font-bold rounded-lg transition-all text-center ${
                 isToday
                   ? 'bg-red-600 text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -699,7 +699,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
             </button>
             <button
               onClick={() => setPresetDay(1)}
-              className={`btn-interactive px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
+              className={`btn-interactive px-3 py-1.5 text-xs font-bold rounded-lg transition-all text-center ${
                 selectedDate === (() => {
                   const d = new Date();
                   d.setDate(d.getDate() - 1);
@@ -713,7 +713,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
             </button>
             <button
               onClick={() => setPresetDay(2)}
-              className={`btn-interactive px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
+              className={`btn-interactive px-3 py-1.5 text-xs font-bold rounded-lg transition-all text-center ${
                 selectedDate === (() => {
                   const d = new Date();
                   d.setDate(d.getDate() - 2);
@@ -734,7 +734,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
       {/* =========================================================================
           2. Master Financial Position Cards (شريط اليومية المالي الشامل)
       ========================================================================= */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4">
         
         {/* Card 1: Opening Capital (رصيد بداية اليومية والافتتاح) */}
         <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 border border-amber-200/80 dark:border-amber-900/40 shadow-sm relative overflow-hidden flex flex-col justify-between">
@@ -915,144 +915,144 @@ export default function DailyLogView({ onNavigateToInbound }) {
       {/* =========================================================================
           3. Daily Journal Streams Selector (أقسام دفتر اليومية)
       ========================================================================= */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-2 border border-slate-200/90 dark:border-slate-800 shadow-sm flex items-center gap-1.5 overflow-x-auto">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-2 border border-slate-200/90 dark:border-slate-800 shadow-sm grid grid-cols-2 sm:grid-cols-3 xl:flex xl:flex-wrap items-center gap-1.5">
         <button
           onClick={() => setActiveDailyStream('timeline')}
-          className={`btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'timeline'
               ? 'bg-slate-900 text-white dark:bg-red-600 shadow-sm'
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Clock className="w-4 h-4" />
-          <span>🕒 شريط الوقت الموحد</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20">
+          <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <span className="truncate">شريط الوقت</span>
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20 shrink-0">
             {unifiedTimelineItems.length}
           </span>
         </button>
 
         <button
           onClick={() => setActiveDailyStream('transfers')}
-          className={`btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'transfers'
               ? 'bg-slate-900 text-white dark:bg-red-600 shadow-sm'
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Send className="w-4 h-4 rotate-180" />
-          <span>💸 تحويلات الكاش</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20">
+          <Send className="w-3.5 h-3.5 sm:w-4 sm:h-4 rotate-180 shrink-0" />
+          <span className="truncate">تحويلات الكاش</span>
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20 shrink-0">
             {dayTransferTxs.length}
           </span>
         </button>
 
         <button
           onClick={() => setActiveDailyStream('collections')}
-          className={`btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'collections'
               ? 'bg-slate-900 text-white dark:bg-red-600 shadow-sm'
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Coins className="w-4 h-4 text-emerald-400" />
-          <span>👥 تحصيلات وسدادات العملاء</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20">
+          <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
+          <span className="truncate">سدادات العملاء</span>
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20 shrink-0">
             {dayPaymentTxs.length}
           </span>
         </button>
 
         <button
           onClick={() => setActiveDailyStream('purchases')}
-          className={`btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'purchases'
               ? 'bg-slate-900 text-white dark:bg-red-600 shadow-sm'
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <ShoppingBag className="w-4 h-4 text-amber-400" />
-          <span>🛒 المشتريات ومصروفات المحل</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20">
+          <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+          <span className="truncate">المشتريات</span>
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20 shrink-0">
             {dayPurchases.length}
           </span>
         </button>
 
         <button
           onClick={() => setActiveDailyStream('sales')}
-          className={`btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'sales'
               ? 'bg-slate-900 text-white dark:bg-red-600 shadow-sm'
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Smartphone className="w-4 h-4 text-blue-400" />
-          <span>📱 مبيعات الأجهزة والمخزون</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20">
+          <Smartphone className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-400 shrink-0" />
+          <span className="truncate">مبيعات الأجهزة</span>
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20 shrink-0">
             {daySalesTxs.length}
           </span>
         </button>
 
         <button
           onClick={() => setActiveDailyStream('profits')}
-          className={`btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'profits'
               ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/30'
               : 'text-emerald-700 dark:text-emerald-400 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-900/50'
           }`}
         >
-          <TrendingUp className="w-4 h-4" />
-          <span>💰 الأرباح اليومية</span>
-          <span className={`px-2 py-0.2 rounded-full text-[10px] font-mono font-black ${
+          <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <span className="truncate">الأرباح اليومية</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black shrink-0 ${
             activeDailyStream === 'profits'
               ? 'bg-white/20 text-white'
               : dailyProfitSummary.grossDailyProfit >= 0
               ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
               : 'bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300'
           }`}>
-            {dailyProfitSummary.grossDailyProfit >= 0 ? '+' : ''}{dailyProfitSummary.grossDailyProfit.toLocaleString()} ج.م
+            {dailyProfitSummary.grossDailyProfit >= 0 ? '+' : ''}{dailyProfitSummary.grossDailyProfit.toLocaleString()}
           </span>
         </button>
 
         <button
           onClick={() => setActiveDailyStream('inbound')}
-          className={`btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'inbound'
               ? 'bg-slate-900 text-white dark:bg-red-600 shadow-sm'
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <ArrowDownToLine className="w-4 h-4 text-blue-400" />
-          <span>📥 ورديات الوارد والعمولة (له)</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20">
+          <ArrowDownToLine className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-400 shrink-0" />
+          <span className="truncate">ورديات الوارد</span>
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20 shrink-0">
             {dayInboundShifts.length + (activeInboundShift ? 1 : 0)}
           </span>
         </button>
 
         <button
           onClick={() => setActiveDailyStream('treasury')}
-          className={`btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'treasury'
               ? 'bg-slate-900 text-white dark:bg-red-600 shadow-sm'
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Building2 className="w-4 h-4 text-emerald-400" />
-          <span>🏦 حركات الخزينة ورأس المال</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20">
+          <Building2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
+          <span className="truncate">الخزينة ورأس المال</span>
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20 shrink-0">
             {dayTreasuryMovements.length}
           </span>
         </button>
 
         <button
           onClick={() => setActiveDailyStream('audit')}
-          className={`btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive col-span-2 sm:col-span-1 flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'audit'
               ? 'bg-slate-900 text-white dark:bg-red-600 shadow-sm'
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <FileCheck className="w-4 h-4 text-blue-400" />
-          <span>📋 جرد وإقفال اليومية</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${dayAudit ? 'bg-emerald-500 text-white' : 'bg-slate-200 dark:bg-slate-700'}`}>
+          <FileCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-400 shrink-0" />
+          <span className="truncate">جرد وإقفال اليومية</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono shrink-0 ${dayAudit ? 'bg-emerald-500 text-white' : 'bg-slate-200 dark:bg-slate-700'}`}>
             {dayAudit ? 'معتمد' : 'معلق'}
           </span>
         </button>
@@ -1085,9 +1085,9 @@ export default function DailyLogView({ onNavigateToInbound }) {
       {/* STREAM A: UNIFIED TIMELINE (شريط الوقت الموحد) */}
       {activeDailyStream === 'timeline' && (
         <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <Clock className="w-5 h-5 text-red-600" />
+              <Clock className="w-5 h-5 text-red-600 shrink-0" />
               <h3 className="font-black text-slate-900 dark:text-white text-sm sm:text-base">
                 شريط الوقت الموحد لكل حركات وأحداث اليوم ({filteredTimelineItems.length})
               </h3>
@@ -1226,9 +1226,9 @@ export default function DailyLogView({ onNavigateToInbound }) {
       {/* STREAM B: TRANSFERS (تحويلات الكاش) */}
       {activeDailyStream === 'transfers' && (
         <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Send className="w-5 h-5 text-red-600 rotate-180" />
+              <Send className="w-5 h-5 text-red-600 rotate-180 shrink-0" />
               <h3 className="font-black text-slate-900 dark:text-white text-sm sm:text-base">
                 سجل تحويلات الكاش التفصيلي ({dayTransferTxs.length})
               </h3>
@@ -1246,7 +1246,39 @@ export default function DailyLogView({ onNavigateToInbound }) {
               </h4>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div>
+              {/* Mobile Transfer Cards (< md) */}
+              <div className="md:hidden">
+                {dayTransferTxs.map(tx => (
+                  <div key={tx.id} className="p-4 space-y-2 border-b-[3px] last:border-b-0 border-b-rose-300/80 dark:border-b-rose-800/70">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-black text-sm text-slate-900 dark:text-white block truncate">{tx.customerName}</span>
+                        <span className="text-[11px] font-mono text-slate-400 block" dir="ltr">
+                          {formatPhone(tx.walletPhone)} {tx.recipientPhone ? `→ ${formatPhone(tx.recipientPhone)}` : ''}
+                        </span>
+                      </div>
+                      <div className="text-left shrink-0">
+                        <span className="font-black font-mono text-sm text-rose-600 block" dir="ltr">{formatCurrency(tx.amount)}</span>
+                        <span className="text-[10px] font-mono text-emerald-600 font-bold block">+{formatCurrency(tx.fee || 0)}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                      <span>{formatTimeArabic(tx.date)} {tx.transactionCode ? `• ${tx.transactionCode}` : ''}</span>
+                      <div className="flex items-center gap-1">
+                        <button onClick={() => handlePrintReceipt(tx)} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg" title="إيصال">
+                          <Receipt className="w-4 h-4" />
+                        </button>
+                        <button onClick={() => handleDeleteTx(tx)} className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg" title="حذف">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-right border-collapse text-sm">
                 <thead>
                   <tr className="bg-slate-50/80 dark:bg-slate-800/50 text-slate-500 text-xs font-bold border-b border-slate-200 dark:border-slate-800">
@@ -1305,6 +1337,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </div>
@@ -1313,11 +1346,11 @@ export default function DailyLogView({ onNavigateToInbound }) {
       {/* STREAM C: PURCHASES (المشتريات ومصروفات المحل) */}
       {activeDailyStream === 'purchases' && (
         <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <ShoppingBag className="w-5 h-5 text-amber-500" />
+              <ShoppingBag className="w-5 h-5 text-amber-500 shrink-0" />
               <h3 className="font-black text-slate-900 dark:text-white text-sm sm:text-base">
-                فواتير المشتريات ومصروفات المحل في هذا اليوم ({dayPurchases.length})
+                فواتير المشتريات ومصروفات المحل ({dayPurchases.length})
               </h3>
             </div>
             <button
@@ -1336,7 +1369,34 @@ export default function DailyLogView({ onNavigateToInbound }) {
               </h4>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div>
+              {/* Mobile Purchase Cards (< md) */}
+              <div className="md:hidden">
+                {dayPurchases.map(p => (
+                  <div key={p.id} className="p-4 space-y-2 border-b-[3px] last:border-b-0 border-b-amber-300/80 dark:border-b-amber-800/70">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-black text-sm text-slate-900 dark:text-white block truncate">{p.supplierName}</span>
+                        <span className="text-[11px] text-slate-400">
+                          {p.invoiceNumber || 'بدون رقم'} • {p.categoryLabel || p.category}
+                        </span>
+                      </div>
+                      <div className="text-left shrink-0">
+                        <span className="font-mono font-black text-sm text-slate-900 dark:text-white block" dir="ltr">{formatCurrency(p.totalAmount)}</span>
+                        <span className="text-[10px] font-mono text-rose-600 font-bold block" dir="ltr">مدفوع: {formatCurrency(p.paidAmount ?? p.totalAmount)}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                      <span>{p.paymentMethodLabel || p.paymentMethod || 'كاش الدرج'} • {p.remainingDebt > 0 ? `آجل ${formatCurrency(p.remainingDebt)}` : 'مسددة'}</span>
+                      <button onClick={() => handleDeletePurchaseItem(p)} className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg" title="حذف">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-right border-collapse text-sm">
                 <thead>
                   <tr className="bg-slate-50/80 dark:bg-slate-800/50 text-slate-500 text-xs font-bold border-b border-slate-200 dark:border-slate-800">
@@ -1385,6 +1445,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </div>
@@ -1393,9 +1454,9 @@ export default function DailyLogView({ onNavigateToInbound }) {
       {/* STREAM D: COLLECTIONS (تحصيلات وسدادات العملاء) */}
       {activeDailyStream === 'collections' && (
         <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Coins className="w-5 h-5 text-emerald-500" />
+              <Coins className="w-5 h-5 text-emerald-500 shrink-0" />
               <h3 className="font-black text-slate-900 dark:text-white text-sm sm:text-base">
                 سدادات وتحصيلات العملاء في هذا اليوم ({dayPaymentTxs.length})
               </h3>
@@ -1413,7 +1474,33 @@ export default function DailyLogView({ onNavigateToInbound }) {
               </h4>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div>
+              {/* Mobile Collection Cards (< md) */}
+              <div className="md:hidden">
+                {dayPaymentTxs.map(t => (
+                  <div key={t.id} className="p-4 space-y-2 border-b-[3px] last:border-b-0 border-b-emerald-300/80 dark:border-b-emerald-800/70">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-black text-sm text-slate-900 dark:text-white block truncate">{t.customerName}</span>
+                        <span className="text-[11px] text-slate-400 block">
+                          {t.isCreditorPayout ? 'صرف لمستحق دائن' : t.payToClientId ? `تسديد لـ ${t.payToClientName}` : 'سداد دين عميل'} • {formatTimeArabic(t.date)}
+                        </span>
+                      </div>
+                      <span className={`font-mono font-black text-sm shrink-0 ${t.isCreditorPayout || t.payToClientId ? 'text-amber-600' : 'text-emerald-600'}`} dir="ltr">
+                        {t.isCreditorPayout ? '- ' : t.payToClientId ? '' : '+ '}{formatCurrency(t.amount)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                      <span className="truncate">{t.paymentSourceLabel || t.walletPhone || 'كاش بالدرج'}{t.notes ? ` • ${t.notes}` : ''}</span>
+                      <button onClick={() => handleDeleteTx(t)} className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg shrink-0" title="حذف">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-right border-collapse text-sm">
                 <thead>
                   <tr className="bg-slate-50/80 dark:bg-slate-800/50 text-slate-500 text-xs font-bold border-b border-slate-200 dark:border-slate-800">
@@ -1462,6 +1549,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </div>
@@ -1470,9 +1558,9 @@ export default function DailyLogView({ onNavigateToInbound }) {
       {/* STREAM E: SALES (مبيعات الأجهزة والمخزون) */}
       {activeDailyStream === 'sales' && (
         <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Smartphone className="w-5 h-5 text-blue-600" />
+              <Smartphone className="w-5 h-5 text-blue-600 shrink-0" />
               <h3 className="font-black text-slate-900 dark:text-white text-sm sm:text-base">
                 مبيعات الهواتف والإكسسوارات في هذا اليوم ({daySalesTxs.length})
               </h3>
@@ -1490,7 +1578,33 @@ export default function DailyLogView({ onNavigateToInbound }) {
               </h4>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div>
+              {/* Mobile Sales Cards (< md) */}
+              <div className="md:hidden">
+                {daySalesTxs.map(t => (
+                  <div key={t.id} className="p-4 space-y-2 border-b-[3px] last:border-b-0 border-b-blue-300/80 dark:border-b-blue-800/70">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-black text-sm text-slate-900 dark:text-white block truncate">{t.productName}</span>
+                        <span className="text-[11px] text-slate-400">
+                          {t.variantColor || 'قياسي'} • الكمية: {t.quantity || 1} • {formatTimeArabic(t.date)}
+                        </span>
+                      </div>
+                      <span className="font-mono font-black text-sm text-blue-600 shrink-0" dir="ltr">
+                        {formatCurrency(t.amount)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                      <span>العميل: {t.customerName || 'عميل نقدي'}</span>
+                      <button onClick={() => handleDeleteTx(t)} className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg" title="حذف">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-right border-collapse text-sm">
                 <thead>
                   <tr className="bg-slate-50/80 dark:bg-slate-800/50 text-slate-500 text-xs font-bold border-b border-slate-200 dark:border-slate-800">
@@ -1529,6 +1643,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </div>
@@ -1548,7 +1663,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
         return (
           <div className="space-y-4">
             {/* KPI Summary Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
               {/* 1. Gross Profit */}
               <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-600 via-emerald-600 to-emerald-700 text-white shadow-md shadow-emerald-600/20 space-y-1.5">
                 <div className="flex items-center justify-between text-xs font-bold text-emerald-100">
@@ -1638,7 +1753,33 @@ export default function DailyLogView({ onNavigateToInbound }) {
                   </p>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
+                <div>
+                  {/* Mobile Profits Cards (< md) */}
+                  <div className="md:hidden">
+                    {filteredProfitItems.map(item => (
+                      <div key={item.id} className="p-4 space-y-2 border-b-[3px] last:border-b-0 border-b-emerald-300/80 dark:border-b-emerald-800/70">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-black text-sm text-slate-900 dark:text-white block truncate">{item.title}</span>
+                            <span className="text-[11px] text-slate-400">
+                              {item.sourceLabel} • {item.party} {item.date ? `• ${formatTimeArabic(item.date)}` : ''}
+                            </span>
+                          </div>
+                          <span className={`font-mono font-black text-sm shrink-0 ${
+                            item.profit > 0 ? 'text-emerald-600 dark:text-emerald-400' : item.profit < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400'
+                          }`} dir="ltr">
+                            {item.profit > 0 ? '+' : ''}{formatCurrency(item.profit)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] text-slate-500">
+                          <span>القيمة: <strong className="font-mono text-slate-700 dark:text-slate-200">{formatCurrency(item.revenue)}</strong></span>
+                          <span>التكلفة: <strong className="font-mono">{item.cost > 0 ? formatCurrency(item.cost) : '—'}</strong></span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-right border-collapse text-sm">
                     <thead>
                       <tr className="bg-slate-50/80 dark:bg-slate-800/50 text-slate-500 text-xs font-bold border-b border-slate-200 dark:border-slate-800">
@@ -1702,6 +1843,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               )}
             </div>
@@ -1712,9 +1854,9 @@ export default function DailyLogView({ onNavigateToInbound }) {
       {/* STREAM F: INBOUND SHIFTS (ورديات الوارد والعمولة له) */}
       {activeDailyStream === 'inbound' && (
         <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <ArrowDownToLine className="w-5 h-5 text-blue-600" />
+              <ArrowDownToLine className="w-5 h-5 text-blue-600 shrink-0" />
               <h3 className="font-black text-slate-900 dark:text-white text-sm sm:text-base">
                 تقرير ورديات الوارد (له) المقفلة والجارية لهذا اليوم
               </h3>
@@ -1775,9 +1917,9 @@ export default function DailyLogView({ onNavigateToInbound }) {
       {/* STREAM G: TREASURY (حركات الخزينة ورأس المال) */}
       {activeDailyStream === 'treasury' && (
         <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Building2 className="w-5 h-5 text-emerald-600" />
+              <Building2 className="w-5 h-5 text-emerald-600 shrink-0" />
               <h3 className="font-black text-slate-900 dark:text-white text-sm sm:text-base">
                 حركات الخزينة والسيولة ورأس المال في هذا اليوم ({dayTreasuryMovements.length})
               </h3>
@@ -1850,7 +1992,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
           {dayAudit ? (
             <div className="space-y-6">
               {/* Result Banner */}
-              <div className={`p-4 sm:p-5 rounded-2xl border flex items-center justify-between ${
+              <div className={`p-4 sm:p-5 rounded-2xl border flex flex-wrap items-center justify-between gap-2.5 ${
                 auditDiff === 0
                   ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
                   : auditDiff > 0
@@ -1872,7 +2014,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
               </div>
 
               {/* Balances Breakdown */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
                 <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
                   <span className="text-xs text-slate-400 block mb-1">كاش الدرج الفعلي</span>
                   <div className="text-base font-black text-slate-900 dark:text-white font-mono">

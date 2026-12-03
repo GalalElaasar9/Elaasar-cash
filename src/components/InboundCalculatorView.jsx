@@ -655,7 +655,7 @@ export default function InboundCalculatorView() {
           ? 'bg-gradient-to-r from-emerald-500/10 via-emerald-500/5 to-blue-500/10 border-emerald-300 dark:border-emerald-800/80 bg-white dark:bg-slate-900'
           : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
       }`}>
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
+        <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-4">
           
           {/* Status Details */}
           <div className="flex items-start sm:items-center gap-3.5">
@@ -733,34 +733,34 @@ export default function InboundCalculatorView() {
           </div>
 
           {/* Master Shift Buttons (بدء اليوم / إنهاء اليوم وتصفير الكشف / الأرشيف) */}
-          <div className="flex flex-wrap items-center gap-2 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-200 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-2 pt-3 xl:pt-0 border-t xl:border-t-0 border-slate-200 dark:border-slate-800 shrink-0">
             
             {/* Start Day Button */}
             {!shiftSession?.isActive ? (
               <button
                 onClick={handleStartDay}
-                className="btn-interactive flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-600 hover:from-emerald-700 hover:to-emerald-700 text-white font-black text-sm shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400/30"
+                className="btn-interactive w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-600 hover:from-emerald-700 hover:to-emerald-700 text-white font-black text-sm shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400/30"
                 title="بدء تسجيل يوم جديد وتصفير الكشف لاستقبال المعاملات"
               >
                 <Play className="w-4 h-4 fill-white" />
                 <span>بدء اليوم (فتح الوردية)</span>
               </button>
             ) : (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 w-full sm:w-auto">
                 {/* End Day Button */}
                 <button
                   onClick={handleOpenEndDayModal}
-                  className="btn-interactive flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 text-white font-black text-xs sm:text-sm shadow-md shadow-rose-500/25"
+                  className="btn-interactive flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 text-white font-black text-xs sm:text-sm shadow-md shadow-rose-500/25"
                   title="إنهاء اليوم الحالي وتصفير الكشف وحفظ كافة المبالغ في الأرشيف باسم تاريخ اليوم"
                 >
-                  <Square className="w-4 h-4 fill-white" />
+                  <Square className="w-4 h-4 fill-white shrink-0" />
                   <span>إنهاء اليوم وتصفير الكشف</span>
                 </button>
 
                 {/* Restart Day Button (Reset session without closing) */}
                 <button
                   onClick={handleStartDay}
-                  className="btn-interactive p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                  className="btn-interactive p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0"
                   title="إعادة بدء اليوم وتصفير الكشف"
                 >
                   <RefreshCw className="w-4 h-4" />
@@ -771,7 +771,7 @@ export default function InboundCalculatorView() {
             {/* Archive / History Button */}
             <button
               onClick={() => setIsArchiveModalOpen(true)}
-              className="btn-interactive flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+              className="btn-interactive w-full sm:w-auto flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold"
               title="عرض أرشيف الأيام المقفلة وتفاصيل التوريدات والعمولات السابقة"
             >
               <History className="w-4 h-4 text-blue-600 dark:text-blue-400" />
@@ -789,7 +789,7 @@ export default function InboundCalculatorView() {
       </div>
 
       {/* 2. Secondary Action Toolbar (Excel Import, CSV Export, Print, Clear) */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
         <div className="text-xs text-slate-500 dark:text-slate-400">
           <span>أدوات الكشف الفوري: استيراد إكسل، تصدير ملفات، والطباعة</span>
         </div>
@@ -846,8 +846,8 @@ export default function InboundCalculatorView() {
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         
         {/* Card 1: Total Sum (المجموع) */}
-        <div className="card-hover bg-gradient-to-br from-blue-500/10 via-white to-blue-50/50 dark:from-blue-950/40 dark:via-slate-900 dark:to-slate-900 p-5 rounded-2xl border-2 border-blue-300 dark:border-blue-800/60 shadow-sm relative overflow-hidden">
-          <div className="flex items-center justify-between mb-2">
+        <div className="card-hover bg-gradient-to-br from-blue-500/10 via-white to-blue-50/50 dark:from-blue-950/40 dark:via-slate-900 dark:to-slate-900 p-4 sm:p-5 rounded-2xl border-2 border-blue-300 dark:border-blue-800/60 shadow-sm relative overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
             <span className="text-xs font-black uppercase tracking-wider text-blue-700 dark:text-blue-300">
               المجموع (إجمالي الوارد)
             </span>
@@ -855,7 +855,7 @@ export default function InboundCalculatorView() {
               {items.length} مبالغ
             </span>
           </div>
-          <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight font-mono">
+          <div className="text-xl sm:text-2xl xl:text-3xl font-black text-slate-900 dark:text-white tracking-tight font-mono">
             {formatCurrency(totalAmount)}
           </div>
           <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-2 block">
@@ -864,8 +864,8 @@ export default function InboundCalculatorView() {
         </div>
 
         {/* Card 2: Commission Config (نسبة أو مبلغ العمولة) */}
-        <div className="card-hover bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
-          <div className="flex items-center justify-between">
+        <div className="card-hover bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
               <Percent className="w-3.5 h-3.5 text-amber-500" />
               <span>نسبة / ضبط العمولة</span>
@@ -919,8 +919,8 @@ export default function InboundCalculatorView() {
         </div>
 
         {/* Card 3: After Commission (بعد العموله) - Highlighted */}
-        <div className="card-hover bg-gradient-to-br from-blue-600 to-blue-700 text-white p-5 rounded-2xl shadow-lg shadow-blue-600/20 relative overflow-hidden">
-          <div className="flex items-center justify-between mb-2">
+        <div className="card-hover bg-gradient-to-br from-blue-600 to-blue-700 text-white p-4 sm:p-5 rounded-2xl shadow-lg shadow-blue-600/20 relative overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2">
             <span className="text-xs font-bold uppercase tracking-wider text-blue-100 flex items-center gap-1">
               <Calculator className="w-4 h-4" />
               <span>بعد العموله</span>
@@ -929,7 +929,7 @@ export default function InboundCalculatorView() {
               {config.commissionMode === 'deduct' ? 'صافي بعد الخصم' : 'إجمالي مع الإضافة'}
             </span>
           </div>
-          <div className="text-2xl sm:text-3xl font-black tracking-tight font-mono">
+          <div className="text-xl sm:text-2xl xl:text-3xl font-black tracking-tight font-mono">
             {formatCurrency(amountAfterCommission)}
           </div>
           <span className="text-[11px] text-blue-100 mt-2 block">
@@ -940,8 +940,8 @@ export default function InboundCalculatorView() {
         </div>
 
         {/* Card 4: Target & Difference (المتبقي) */}
-        <div className="card-hover bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
-          <div className="flex items-center justify-between">
+        <div className="card-hover bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
               المبلغ المطلوب / المستهدف
             </span>
@@ -974,7 +974,7 @@ export default function InboundCalculatorView() {
       </div>
 
       {/* 4. Fast Input Bar for New Inbound Amounts */}
-      <form onSubmit={handleAddItem} className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row items-center gap-3">
+      <form onSubmit={handleAddItem} className="bg-white dark:bg-slate-900 p-3.5 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row items-stretch md:items-center gap-2.5 sm:gap-3">
         {/* Amount Input */}
         <div className="relative flex-1 w-full">
           <input
@@ -992,7 +992,7 @@ export default function InboundCalculatorView() {
         </div>
 
         {/* Label / Description */}
-        <div className="w-full sm:w-64">
+        <div className="w-full md:w-64">
           <input
             type="text"
             placeholder="البيان / جهة الإيداع (اختياري)..."
@@ -1006,7 +1006,7 @@ export default function InboundCalculatorView() {
         <button
           type="submit"
           disabled={!inputAmount}
-          className="btn-interactive w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-600 hover:from-blue-700 hover:to-blue-700 text-white font-bold text-sm shadow-md shadow-blue-500/20 disabled:opacity-50 shrink-0"
+          className="btn-interactive w-full md:w-auto flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-600 hover:from-blue-700 hover:to-blue-700 text-white font-bold text-sm shadow-md shadow-blue-500/20 disabled:opacity-50 shrink-0"
         >
           <Plus className="w-4 h-4" />
           <span>إضافة للكشف</span>
@@ -1016,9 +1016,9 @@ export default function InboundCalculatorView() {
       {/* 5. The Ledger Table (له / المجموع / بعد العموله) */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
         
-        <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <h3 className="font-bold text-slate-900 dark:text-white text-base flex items-center gap-2">
+        <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base flex flex-wrap items-center gap-1.5 sm:gap-2">
               <span>جدول المبالغ الواردة المقيدة (له)</span>
               {shiftSession?.businessDateLabel && (
                 <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -1062,8 +1062,75 @@ export default function InboundCalculatorView() {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-right border-collapse text-sm">
+          <>
+            {/* Mobile Cards View */}
+            <div className="md:hidden">
+              {items.map((item, index) => (
+                <div
+                  key={item.id}
+                  className="p-3.5 flex items-center justify-between gap-3 border-b-[3px] border-slate-200/80 dark:border-slate-700/80 last:border-b-0 hover:bg-blue-50/30 dark:hover:bg-slate-800/40 transition-colors"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-mono font-bold text-slate-500">
+                        {index + 1}
+                      </span>
+                      <span className="font-mono text-base font-black text-slate-900 dark:text-white" dir="ltr">
+                        {formatNumber(item.amount)} <span className="text-[11px] text-slate-400 font-normal">ج.م</span>
+                      </span>
+                    </div>
+                    {item.label && (
+                      <p className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
+                        {item.label}
+                      </p>
+                    )}
+                    <div className="text-[10px] text-slate-400">
+                      {formatDateArabic(item.date)} • {formatTimeArabic(item.date)}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => handleDeleteItem(item.id, item.amount)}
+                    className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 shrink-0 transition-colors"
+                    title="حذف هذا البند"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+
+              {/* Mobile Footer Summary */}
+              <div className="border-t-2 border-blue-400 dark:border-blue-700">
+                <div className="p-3.5 bg-blue-500/15 dark:bg-blue-950/50 flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-blue-800 dark:text-blue-200">∑ المجموع (إجمالي الوارد)</span>
+                  <span className="font-mono text-base font-black text-blue-700 dark:text-blue-300" dir="ltr">
+                    {formatNumber(totalAmount)} ج.م
+                  </span>
+                </div>
+                <div className="p-3.5 bg-blue-600 dark:bg-blue-900 text-white flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-black">% بعد العموله</div>
+                    <div className="text-[10px] text-blue-200 truncate">
+                      ({config.commissionMode === 'deduct' ? 'خصم' : 'إضافة'} {formatCurrency(commissionValue)})
+                    </div>
+                  </div>
+                  <span className="font-mono text-base font-black text-white shrink-0" dir="ltr">
+                    {formatNumber(amountAfterCommission)} ج.م
+                  </span>
+                </div>
+                {config.targetAmount > 0 && (
+                  <div className="p-3 bg-slate-100 dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-600 dark:text-slate-400 font-bold">Δ الفارق عن المستهدف</span>
+                    <span className={`font-mono font-black ${difference < 0 ? 'text-rose-600' : 'text-emerald-600'}`} dir="ltr">
+                      {formatNumber(difference)} ج.م
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Desktop Table View */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-right border-collapse text-sm">
               <thead>
                 <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-xs font-black border-b border-slate-200 dark:border-slate-800">
                   <th className="py-3.5 px-4 w-12 text-center">#</th>
@@ -1170,6 +1237,7 @@ export default function InboundCalculatorView() {
               </tfoot>
             </table>
           </div>
+          </>
         )}
 
       </div>
@@ -1279,11 +1347,11 @@ export default function InboundCalculatorView() {
             </div>
 
             {/* Footer Buttons */}
-            <div className="p-4 sm:p-5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-3 bg-slate-50 dark:bg-slate-900/90 shrink-0">
+            <div className="p-4 sm:p-5 border-t border-slate-100 dark:border-slate-800 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 sm:gap-3 bg-slate-50 dark:bg-slate-900/90 shrink-0">
               <button
                 type="button"
                 onClick={() => setIsEndDayModalOpen(false)}
-                className="btn-interactive px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 text-xs font-bold cursor-pointer"
+                className="btn-interactive w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 text-xs font-bold text-center cursor-pointer"
               >
                 إلغاء والعودة للكشف
               </button>
@@ -1295,7 +1363,7 @@ export default function InboundCalculatorView() {
                   e.stopPropagation();
                   handleConfirmEndDay();
                 }}
-                className="btn-interactive flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 active:scale-95 text-white text-xs font-black shadow-lg shadow-rose-600/20 cursor-pointer"
+                className="btn-interactive w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 active:scale-95 text-white text-xs font-black shadow-lg shadow-rose-600/20 cursor-pointer"
               >
                 <Check className="w-4 h-4" />
                 <span>تأكيد إنهاء اليوم وتصفير الكشف</span>
@@ -1333,7 +1401,7 @@ export default function InboundCalculatorView() {
                   <History className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
+                  <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
                     <span>أرشيف الأيام السابقة المقفلة</span>
                     <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
                       {archivedDays.length} يوم
@@ -1384,7 +1452,7 @@ export default function InboundCalculatorView() {
                   {/* Day Info Card */}
                   <div className="p-4 rounded-2xl bg-blue-50/60 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-base font-black text-blue-950 dark:text-white">
                           يومية: {selectedArchiveDay.businessDateLabel}
                         </span>
@@ -1443,8 +1511,22 @@ export default function InboundCalculatorView() {
                     </div>
                   </div>
 
-                  {/* Items Table for this day */}
-                  <div className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-x-auto">
+                  {/* Items List (Mobile) + Table (Desktop) for this day */}
+                  <div className="md:hidden border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden bg-white dark:bg-slate-900">
+                    {selectedArchiveDay.items?.map((item, idx) => (
+                      <div key={item.id || idx} className="p-3 border-b-[3px] border-slate-200/80 dark:border-slate-700/80 last:border-b-0 space-y-1 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-black text-slate-900 dark:text-white" dir="ltr">
+                            #{idx + 1} • {formatNumber(item.amount)} ج.م
+                          </span>
+                          <span className="text-[11px] text-slate-400">{formatTimeArabic(item.date)}</span>
+                        </div>
+                        {item.label && <div className="text-slate-600 dark:text-slate-300">{item.label}</div>}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="hidden md:block border border-slate-200 dark:border-slate-800 rounded-2xl overflow-x-auto">
                     <table className="w-full text-right text-xs">
                       <thead className="bg-slate-100 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-300">
                         <tr>
