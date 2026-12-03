@@ -1,9 +1,62 @@
-import { formatCurrency, getSupplierTransferShopProfit } from './formatters.js';
+import { formatCurrency, getLocalDateString, getSupplierTransferShopProfit } from './formatters.js';
+
+const INBOUND_ARCHIVE_KEY = 'elaasar_cash_inbound_days_archive_v2';
+const INBOUND_ITEMS_KEY = 'elaasar_cash_inbound_items_v2';
+const INBOUND_CONFIG_KEY = 'elaasar_cash_inbound_config_v2';
+const INBOUND_SHIFT_KEY = 'elaasar_cash_inbound_shift_session_v2';
 
 /**
- * Pure computation of daily profits across all 5 income streams
+ * Reads closed archive shifts and any live active shift from localStorage (when in browser).
+ */
+export function getInboundShiftsSnapshot() {
+  if (typeof localStorage === 'undefined') {
+    return { closedShifts: [], activeShift: null };
+  }
+  let closedShifts = [];
+  let activeShift = null;
+  try {
+    const archiveRaw = localStorage.getItem(INBOUND_ARCHIVE_KEY);
+    if (archiveRaw) {
+      const parsed = JSON.parse(archiveRaw);
+      if (Array.isArray(parsed)) closedShifts = parsed.filter(Boolean);
+    }
+
+    const liveRaw = localStorage.getItem(INBOUND_SHIFT_KEY);
+    if (liveRaw) {
+      const shift = JSON.parse(liveRaw);
+      if (shift?.isActive) {
+        const itemsRaw = localStorage.getItem(INBOUND_ITEMS_KEY);
+        const items = itemsRaw ? JSON.parse(itemsRaw) : [];
+        const cfgRaw = localStorage.getItem(INBOUND_CONFIG_KEY);
+        const cfg = cfgRaw ? JSON.parse(cfgRaw) : {};
+        const total = Array.isArray(items)
+          ? items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0)
+          : 0;
+        const rate = Number(cfg.commissionRate) || 0;
+        let commVal = 0;
+        if (cfg.commissionType === 'percentage') commVal = (total * rate) / 100;
+        else if (cfg.commissionType === 'perThousand') commVal = (total / 1000) * rate;
+        else commVal = rate;
+
+        activeShift = {
+          ...shift,
+          itemsCount: Array.isArray(items) ? items.length : 0,
+          totalAmount: total,
+          commissionValue: commVal,
+          businessDate: shift.businessDate || getLocalDateString(shift.startedAt || new Date())
+        };
+      }
+    }
+  } catch {
+    // Ignore malformed inbound localStorage data
+  }
+  return { closedShifts, activeShift };
+}
+
+/**
+ * Pure computation of profits across all 5 income streams
  * (product sales, transfer fees, inbound shift commissions, cash liquidity spread, supplier-client transfer spread)
- * minus daily general expenses.
+ * minus general expenses.
  */
 export function computeDailyProfitSummary({
   daySalesTxs = [],
@@ -67,7 +120,7 @@ export function computeDailyProfitSummary({
       id: `prof-inb-${s.id || 'live'}`,
       sourceType: 'inbound_commission',
       sourceLabel: s.isLive ? 'عمولة وارد (جارية)' : 'عمولة وارد (وردية مقفلة)',
-      date: s.closedAt || s.endedAt || s.startedAt || selectedDate,
+      date: s.closedAt || s.endedAt || s.startedAt || s.businessDate || selectedDate,
       title: `وردية وارد (${s.itemsCount || s.items?.length || 0} بند) بإجمالي ${formatCurrency(s.totalAmount || 0)}`,
       party: s.businessDateLabel || selectedDate,
       revenue: Number(s.totalAmount) || 0,
@@ -98,7 +151,9 @@ export function computeDailyProfitSummary({
     })
     .filter(r => r.profit !== 0);
 
+  // Exclude purchase-linked mirror transfers (tr.purchaseId) so cash_liquidity margins aren't counted twice
   const supplierTransferRows = (daySupplierTransfers || [])
+    .filter(tr => tr && !tr.purchaseId)
     .map(tr => {
       const profit = getSupplierTransferShopProfit(tr);
       const clientAmt = Number(tr.clientAmount ?? tr.rawAmount ?? tr.amount) || 0;

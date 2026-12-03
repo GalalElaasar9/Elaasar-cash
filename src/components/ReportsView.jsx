@@ -115,6 +115,7 @@ export default function ReportsView() {
     const list = [];
     (suppliers || []).forEach(sup => {
       (sup.transfers || []).forEach(tr => {
+        if (tr.purchaseId) return;
         if (inPeriod(tr.date || tr.createdAt, tr.dateOnly)) {
           list.push(tr);
         }

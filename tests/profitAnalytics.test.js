@@ -50,6 +50,43 @@ describe('Daily Profit Analytics & Margin Computation', () => {
     expect(result.allProfitItems).toHaveLength(7);
   });
 
+  it('never double-counts purchase-linked mirror transfers against cash_liquidity spread', () => {
+    const result = computeDailyProfitSummary({
+      dayPurchases: [
+        {
+          id: 'liq-1',
+          type: 'cash_liquidity',
+          purchasedCashAmount: 20000,
+          totalAmount: 19800,
+          date: '2026-12-03T10:00:00Z'
+        }
+      ],
+      daySupplierTransfers: [
+        // Mirror transfer generated automatically by addPurchase -> must be skipped
+        {
+          id: 'tr-mirror',
+          purchaseId: 'liq-1',
+          rawAmount: 20000,
+          amount: 19800,
+          date: '2026-12-03T10:00:00Z'
+        },
+        // Independent supplier-to-client transfer -> counted once (10,000 - 9,920 = 80)
+        {
+          id: 'tr-real',
+          rawAmount: 10000,
+          amount: 9920,
+          clientAmount: 10000,
+          date: '2026-12-03T11:00:00Z'
+        }
+      ]
+    });
+
+    expect(result.totalLiquidityMargin).toBe(200);
+    expect(result.totalSupplierTransferProfit).toBe(80);
+    expect(result.grossDailyProfit).toBe(280);
+    expect(result.netDailyProfit).toBe(280);
+  });
+
   it('handles empty day gracefully with zeroed metrics', () => {
     const empty = computeDailyProfitSummary({});
     expect(empty.grossDailyProfit).toBe(0);

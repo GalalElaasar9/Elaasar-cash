@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useCash } from '../context/CashContext';
 import { getPersistedNavValue, setPersistedNavValue } from '../utils/storage';
 import { computeSupplierAccounts, buildSupplierTransfersFeed } from '../utils/supplierAccounting';
+import { computeDailyProfitSummary, getInboundShiftsSnapshot } from '../utils/profitAnalytics';
 import { 
   formatCurrency, 
   formatDateArabic, 
@@ -77,6 +78,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
   const [supplierTabSearch, setSupplierTabSearch] = useState('');
   const [transferSupplierFilter, setTransferSupplierFilter] = useState('all');
   const [transferSearch, setTransferSearch] = useState('');
+  const [analyticsPeriod, setAnalyticsPeriod] = useState('all'); // 'all' | 'today' | 'week' | 'month'
 
   useEffect(() => {
     setPersistedNavValue('elaasar_purchases_subtab', activeSubTab);
@@ -187,26 +189,44 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
     });
   }, [supplierTransfersFeed, transferSupplierFilter, transferSearch]);
 
-  // Net Profit & Analytics Calculations
+  // Net Profit & Analytics Calculations (Unified across all 5 income streams minus operating expenses)
   const analyticsData = useMemo(() => {
-    // 1. Sales revenue and cost from transactions of type 'product_sale'
-    const productSales = (transactions || []).filter(t => t.type === 'product_sale');
-    const totalSalesRevenue = productSales.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-    const totalSalesCost = productSales.reduce((sum, t) => sum + (Number(t.costPrice) || 0), 0);
-    const grossProductProfit = totalSalesRevenue - totalSalesCost;
+    const matchAnalyticsDate = (dateVal, fallbackDateOnly = '') => {
+      if (analyticsPeriod === 'all') return true;
+      const dk = dateVal ? getLocalDateString(dateVal) : fallbackDateOnly;
+      if (!dk) return false;
+      if (analyticsPeriod === 'today') return dk === todayStr;
+      if (analyticsPeriod === 'month') return dk.startsWith(todayStr.slice(0, 7));
+      if (analyticsPeriod === 'week') {
+        const tMs = new Date(dateVal || dk).getTime();
+        return tMs >= (Date.now() - 7 * 24 * 60 * 60 * 1000);
+      }
+      return true;
+    };
 
-    // 2. Cash Transfer Commissions (from transfers)
-    const transferFees = (transactions || []).reduce((sum, t) => sum + (Number(t.fee) || 0), 0);
+    const periodTxs = (transactions || []).filter(t => matchAnalyticsDate(t.date, t.dateOnly));
+    const periodSalesTxs = periodTxs.filter(t => t.type === 'product_sale');
+    const periodPurchasesList = (purchases || []).filter(p => matchAnalyticsDate(p.date, p.dateOnly));
+    const periodSupTransfers = supplierTransfersFeed.filter(tr => !tr.purchaseId && matchAnalyticsDate(tr.date || tr.createdAt, tr.dateOnly));
 
-    // 3. General Store Expenses
-    const storeExpenses = generalExpensesTotal;
+    const { closedShifts, activeShift } = getInboundShiftsSnapshot();
+    const periodClosedShifts = closedShifts.filter(s => matchAnalyticsDate(s.closedAt || s.businessDate, s.businessDate));
+    const periodActiveShift = activeShift && matchAnalyticsDate(activeShift.startedAt || activeShift.businessDate, activeShift.businessDate)
+      ? activeShift
+      : null;
 
-    // 4. Net Operating Profit
-    const netProfit = (grossProductProfit + transferFees) - storeExpenses;
+    const profitSummary = computeDailyProfitSummary({
+      daySalesTxs: periodSalesTxs,
+      dayTransactions: periodTxs,
+      dayPurchases: periodPurchasesList,
+      daySupplierTransfers: periodSupTransfers,
+      dayInboundShifts: periodClosedShifts,
+      activeInboundShift: periodActiveShift,
+      inventory
+    });
 
-    // 5. Expense breakdown by category
     const expenseByCategory = {};
-    (purchases || [])
+    periodPurchasesList
       .filter(p => p.type === 'general_expense')
       .forEach(p => {
         const cat = p.expenseCategory || 'other';
@@ -214,15 +234,19 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
       });
 
     return {
-      totalSalesRevenue,
-      totalSalesCost,
-      grossProductProfit,
-      transferFees,
-      storeExpenses,
-      netProfit,
+      totalSalesRevenue: profitSummary.totalSalesRevenue,
+      totalSalesCost: profitSummary.totalSalesCost,
+      grossProductProfit: profitSummary.totalSalesProfit,
+      transferFees: profitSummary.totalTransfersFees,
+      supplierTransferProfit: profitSummary.totalSupplierTransferProfit,
+      liquidityMargin: profitSummary.totalLiquidityMargin,
+      inboundProfit: profitSummary.totalInboundProfit,
+      storeExpenses: profitSummary.totalGeneralExpenses,
+      grossProfit: profitSummary.grossDailyProfit,
+      netProfit: profitSummary.netDailyProfit,
       expenseByCategory
     };
-  }, [transactions, generalExpensesTotal, purchases]);
+  }, [transactions, purchases, supplierTransfersFeed, inventory, analyticsPeriod, todayStr]);
 
   // Actions
   const handleOpenDetails = (purchase) => {
@@ -1264,54 +1288,95 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
           
           {/* Main Profit Calculation Hero Box */}
           <div className="p-5 sm:p-6 rounded-3xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950 text-white shadow-xl space-y-5 border border-slate-700">
-            <div className="flex items-center justify-between border-b border-slate-700 pb-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-700 pb-4">
               <div>
                 <h2 className="text-lg sm:text-xl font-black flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-amber-400" />
+                  <Sparkles className="w-5 h-5 text-amber-400 shrink-0" />
                   <span>تحليل وحساب صافي الربح التشغيلي للمحل</span>
                 </h2>
                 <p className="text-xs text-slate-300 mt-0.5">
-                  معادلة المحاسبة الدقيقة: (إجمالي أرباح المبيعات + عمولات الكاش) - مصروفات المحل العامة
+                  معادلة المحاسبة الموحّدة: (ربح المبيعات + عمولات الكاش + أرباح تحويلات الموردين + فارق شراء الكاش + عمولات الوارد) - المصروفات العامة
                 </p>
               </div>
 
-              <div className="text-left sm:text-right">
-                <span className="text-xs text-slate-400 block">صافي الربح الفعلي:</span>
-                <span className={`text-xl sm:text-3xl font-black ${
-                  analyticsData.netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                }`}>
-                  {formatCurrency(analyticsData.netProfit)}
-                </span>
+              <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3">
+                <div className="inline-flex items-center bg-white/10 p-1 rounded-xl text-[11px] font-bold">
+                  {[
+                    { key: 'all', label: 'كل الفترات' },
+                    { key: 'month', label: 'هذا الشهر' },
+                    { key: 'week', label: '7 أيام' },
+                    { key: 'today', label: 'اليوم' }
+                  ].map(p => (
+                    <button
+                      key={p.key}
+                      type="button"
+                      onClick={() => setAnalyticsPeriod(p.key)}
+                      className={`px-2.5 py-1 rounded-lg transition-all ${
+                        analyticsPeriod === p.key
+                          ? 'bg-white text-slate-900 font-black shadow-xs'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="text-left sm:text-right">
+                  <span className="text-xs text-slate-400 block">صافي الربح الفعلي:</span>
+                  <span className={`text-xl sm:text-3xl font-black font-mono ${
+                    analyticsData.netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                  }`} dir="ltr">
+                    {formatCurrency(analyticsData.netProfit)}
+                  </span>
+                </div>
               </div>
             </div>
 
             {/* Visual Formula Columns */}
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-center">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 text-center">
               
               <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10">
-                <span className="text-[11px] text-slate-400 block mb-1">1. إجمالي إيرادات بيع البضاعة</span>
-                <span className="text-base sm:text-lg font-black text-white">
-                  {formatCurrency(analyticsData.totalSalesRevenue)}
+                <span className="text-[11px] text-slate-400 block mb-1">1. صافي ربح بيع البضاعة</span>
+                <span className={`text-base sm:text-lg font-black font-mono block ${analyticsData.grossProductProfit >= 0 ? 'text-emerald-300' : 'text-rose-300'}`} dir="ltr">
+                  {analyticsData.grossProductProfit >= 0 ? '+' : ''}{formatCurrency(analyticsData.grossProductProfit)}
+                </span>
+                <span className="text-[10px] text-slate-400 block mt-1">
+                  مبيعات {formatCurrency(analyticsData.totalSalesRevenue)} • تكلفة {formatCurrency(analyticsData.totalSalesCost)}
                 </span>
               </div>
 
               <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10">
-                <span className="text-[11px] text-slate-400 block mb-1">2. تكلفة البضاعة المباعة (شراء)</span>
-                <span className="text-base sm:text-lg font-black text-rose-300">
-                  - {formatCurrency(analyticsData.totalSalesCost)}
-                </span>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10">
-                <span className="text-[11px] text-slate-400 block mb-1">3. عمولات تحويلات الكاش والخطوط</span>
-                <span className="text-base sm:text-lg font-black text-emerald-300">
+                <span className="text-[11px] text-slate-400 block mb-1">2. عمولات التحويلات والشحن</span>
+                <span className="text-base sm:text-lg font-black text-emerald-300 font-mono block" dir="ltr">
                   + {formatCurrency(analyticsData.transferFees)}
                 </span>
               </div>
 
               <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10">
-                <span className="text-[11px] text-slate-400 block mb-1">4. المصروفات التشغيلية للمحل</span>
-                <span className="text-base sm:text-lg font-black text-amber-300">
+                <span className="text-[11px] text-slate-400 block mb-1">3. أرباح تحويلات الموردين</span>
+                <span className="text-base sm:text-lg font-black text-emerald-300 font-mono block" dir="ltr">
+                  + {formatCurrency(analyticsData.supplierTransferProfit)}
+                </span>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                <span className="text-[11px] text-slate-400 block mb-1">4. فارق شراء رصيد الكاش</span>
+                <span className="text-base sm:text-lg font-black text-amber-300 font-mono block" dir="ltr">
+                  + {formatCurrency(analyticsData.liquidityMargin)}
+                </span>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                <span className="text-[11px] text-slate-400 block mb-1">5. عمولات الوارد</span>
+                <span className="text-base sm:text-lg font-black text-blue-300 font-mono block" dir="ltr">
+                  + {formatCurrency(analyticsData.inboundProfit)}
+                </span>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-400/20">
+                <span className="text-[11px] text-rose-200 block mb-1">6. المصروفات التشغيلية</span>
+                <span className="text-base sm:text-lg font-black text-rose-300 font-mono block" dir="ltr">
                   - {formatCurrency(analyticsData.storeExpenses)}
                 </span>
               </div>
@@ -1328,7 +1393,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {Object.entries(analyticsData.expenseByCategory).map(([catId, amount]) => {
-                const percent = generalExpensesTotal > 0 ? Math.round((amount / generalExpensesTotal) * 100) : 0;
+                const percent = analyticsData.storeExpenses > 0 ? Math.round((amount / analyticsData.storeExpenses) * 100) : 0;
 
                 const categoryLabels = {
                   electricity: 'كهرباء ومرافق',
