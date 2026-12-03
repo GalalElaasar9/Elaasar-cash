@@ -7,7 +7,8 @@ import {
   formatPhone,
   getLocalDateString,
   getTodayString,
-  calculateWalletStats
+  calculateWalletStats,
+  getSupplierTransferShopProfit
 } from '../utils/formatters';
 import {
   InteractiveDonutChart,
@@ -48,6 +49,7 @@ export default function ReportsView() {
     shopWallets = [],
     instapayAccounts = [],
     purchases = [],
+    suppliers = [],
     treasury = {},
     totalLiquidCash = 0,
     clientsTotalReceivables = 0,
@@ -108,6 +110,18 @@ export default function ReportsView() {
     () => purchases.filter(p => inPeriod(p.date, p.dateOnly)),
     [purchases, periodCutoffStr, todayStr]
   );
+
+  const periodSupplierTransfers = useMemo(() => {
+    const list = [];
+    (suppliers || []).forEach(sup => {
+      (sup.transfers || []).forEach(tr => {
+        if (inPeriod(tr.date || tr.createdAt, tr.dateOnly)) {
+          list.push(tr);
+        }
+      });
+    });
+    return list;
+  }, [suppliers, periodCutoffStr, todayStr]);
 
   // Inbound Calculator Shifts & Commissions (live + archive)
   const inboundShifts = useMemo(() => {
@@ -204,8 +218,9 @@ export default function ReportsView() {
 
     const totalInboundVolume = inboundShifts.reduce((s, sh) => s + sh.totalAmount, 0);
     const totalInboundCommissions = inboundShifts.reduce((s, sh) => s + sh.commission, 0);
+    const totalSupplierTransferProfit = periodSupplierTransfers.reduce((s, tr) => s + getSupplierTransferShopProfit(tr), 0);
 
-    const grossProfit = totalSalesProfit + totalFees + totalInboundCommissions + totalLiquidityMargin;
+    const grossProfit = totalSalesProfit + totalFees + totalInboundCommissions + totalLiquidityMargin + totalSupplierTransferProfit;
     const netProfit = grossProfit - totalGeneralExpenses;
 
     const totalPurchasesPaid = periodPurchases.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0);
@@ -240,6 +255,7 @@ export default function ReportsView() {
       totalLiquidityMargin,
       totalInboundVolume,
       totalInboundCommissions,
+      totalSupplierTransferProfit,
       grossProfit,
       netProfit,
       totalPurchasesPaid,
@@ -248,7 +264,7 @@ export default function ReportsView() {
       shopWalletTransfers,
       clientWalletTransfers
     };
-  }, [periodTransactions, periodPurchases, inboundShifts, inventory]);
+  }, [periodTransactions, periodPurchases, periodSupplierTransfers, inboundShifts, inventory]);
 
   // Graph 1: Daily Multi-Metric Timeline
   const dailyTimeline = useMemo(() => {
@@ -265,6 +281,10 @@ export default function ReportsView() {
       });
       inboundShifts.forEach(sh => {
         if (sh.dateKey) set.add(sh.dateKey);
+      });
+      periodSupplierTransfers.forEach(tr => {
+        const k = tr.dateOnly || getTxDateKey(tr);
+        if (k) set.add(k);
       });
       const sorted = Array.from(set).sort();
       dayKeys.push(...(sorted.length > 0 ? sorted.slice(-30) : [todayStr]));
@@ -292,7 +312,8 @@ export default function ReportsView() {
         expenses: 0,
         expensesCount: 0,
         inboundComm: 0,
-        liqMargin: 0
+        liqMargin: 0,
+        supplierProfit: 0
       };
     });
 
@@ -339,6 +360,13 @@ export default function ReportsView() {
       }
     });
 
+    periodSupplierTransfers.forEach(tr => {
+      const k = tr.dateOnly || getTxDateKey(tr);
+      if (dayMap[k]) {
+        dayMap[k].supplierProfit += getSupplierTransferShopProfit(tr);
+      }
+    });
+
     const fmtShort = (dk) => {
       const parts = dk.split('-');
       return parts.length === 3 ? `${Number(parts[2])}/${Number(parts[1])}` : dk;
@@ -346,7 +374,7 @@ export default function ReportsView() {
 
     return dayKeys.map(k => {
       const d = dayMap[k];
-      const netProfit = d.salesProfit + d.fees + d.inboundComm + d.liqMargin - (d.generalExpenses || 0);
+      const netProfit = d.salesProfit + d.fees + d.inboundComm + d.liqMargin + d.supplierProfit - (d.generalExpenses || 0);
       return {
         dateKey: k,
         label: fmtShort(k),
@@ -362,7 +390,7 @@ export default function ReportsView() {
         profit: netProfit
       };
     });
-  }, [periodDays, periodTransactions, periodPurchases, inboundShifts, inventory, transactions, purchases, todayStr]);
+  }, [periodDays, periodTransactions, periodPurchases, periodSupplierTransfers, inboundShifts, inventory, transactions, purchases, todayStr]);
 
   const activeTrendConfig = useMemo(() => {
     const map = {
@@ -434,6 +462,7 @@ export default function ReportsView() {
     { key: 'salesProf', label: 'أرباح مبيعات المنتجات', value: Math.max(0, summary.totalSalesProfit), color: '#10b981' },
     { key: 'fees', label: 'رسوم وعمولات التحويل', value: Math.max(0, summary.totalFees), color: '#3b82f6' },
     { key: 'inbound', label: 'عمولات حاسبة الوارد', value: Math.max(0, summary.totalInboundCommissions), color: '#2563eb' },
+    { key: 'supTransfer', label: 'أرباح تحويلات الموردين', value: Math.max(0, summary.totalSupplierTransferProfit), color: '#06b6d4' },
     { key: 'liq', label: 'فارق شراء سيولة كاش', value: Math.max(0, summary.totalLiquidityMargin), color: '#f59e0b' }
   ], [summary]);
 
@@ -566,6 +595,7 @@ export default function ReportsView() {
       ['أرباح مبيعات المنتجات', summary.totalSalesProfit],
       ['رسوم وعمولات التحويل', summary.totalFees],
       ['عمولات حاسبة الوارد', summary.totalInboundCommissions],
+      ['أرباح تحويلات الموردين', summary.totalSupplierTransferProfit],
       ['فارق شراء سيولة كاش', summary.totalLiquidityMargin],
       ['المصروفات العامة', summary.totalGeneralExpenses],
       ['صافي الربح الإجمالي في الفترة', summary.netProfit]

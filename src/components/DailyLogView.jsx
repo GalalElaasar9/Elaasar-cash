@@ -8,7 +8,8 @@ import {
   formatDateArabic,
   formatDateTimeArabic,
   getTodayString,
-  getLocalDateString
+  getLocalDateString,
+  getSupplierTransferShopProfit
 } from '../utils/formatters';
 import { 
   Calendar as CalendarIcon, 
@@ -66,6 +67,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
     transactions, 
     purchases = [],
     inventory = [],
+    suppliers = [],
     treasury = {},
     selectedDate, 
     setSelectedDate, 
@@ -157,6 +159,20 @@ export default function DailyLogView({ onNavigateToInbound }) {
       return pDateOnly === selectedDate;
     });
   }, [purchases, selectedDate]);
+
+  // 4.5. Supplier-to-Client Transfers for the selected date
+  const daySupplierTransfers = useMemo(() => {
+    const list = [];
+    (suppliers || []).forEach(sup => {
+      (sup.transfers || []).forEach(tr => {
+        const dk = tr.dateOnly || (tr.date ? getLocalDateString(tr.date) : '');
+        if (dk === selectedDate) {
+          list.push({ ...tr, supplierName: tr.supplierName || sup.name });
+        }
+      });
+    });
+    return list;
+  }, [suppliers, selectedDate]);
 
   // 5. Treasury Movements for the selected date
   const dayTreasuryMovements = useMemo(() => {
@@ -519,6 +535,27 @@ export default function DailyLogView({ onNavigateToInbound }) {
       })
       .filter(r => r.profit !== 0);
 
+    const supplierTransferRows = daySupplierTransfers
+      .map(tr => {
+        const profit = getSupplierTransferShopProfit(tr);
+        const clientAmt = Number(tr.clientAmount ?? tr.rawAmount ?? tr.amount) || 0;
+        const supAmt = Number(tr.amount) || 0;
+        return {
+          id: `prof-sup-${tr.id}`,
+          sourceType: 'supplier_transfer',
+          sourceLabel: 'ربح تحويل مورد',
+          date: tr.date || tr.createdAt || selectedDate,
+          title: `تحويل ${formatCurrency(tr.rawAmount ?? tr.amount)} للعميل (${tr.recipientName || tr.clientName || 'عميل'}) ← من ${tr.supplierName || 'مورد'}`,
+          party: `${tr.recipientName || tr.clientName || 'عميل'} • ${tr.supplierName || 'مورد'}`,
+          revenue: clientAmt,
+          cost: supAmt,
+          profit,
+          hasCostData: true,
+          raw: tr
+        };
+      })
+      .filter(r => r.profit !== 0);
+
     const dayGeneralExpenses = dayPurchases.filter(p => p.type === 'general_expense');
     const totalGeneralExpenses = dayGeneralExpenses.reduce((s, p) => s + (Number(p.totalAmount) || 0), 0);
 
@@ -528,11 +565,12 @@ export default function DailyLogView({ onNavigateToInbound }) {
     const totalTransfersFees = feeRows.reduce((s, r) => s + r.profit, 0);
     const totalInboundProfit = inboundRows.reduce((s, r) => s + r.profit, 0);
     const totalLiquidityMargin = liquidityRows.reduce((s, r) => s + r.profit, 0);
+    const totalSupplierTransferProfit = supplierTransferRows.reduce((s, r) => s + r.profit, 0);
 
-    const grossDailyProfit = totalSalesProfit + totalTransfersFees + totalInboundProfit + totalLiquidityMargin;
+    const grossDailyProfit = totalSalesProfit + totalTransfersFees + totalInboundProfit + totalLiquidityMargin + totalSupplierTransferProfit;
     const netDailyProfit = grossDailyProfit - totalGeneralExpenses;
 
-    const allProfitItems = [...productRows, ...feeRows, ...inboundRows, ...liquidityRows]
+    const allProfitItems = [...productRows, ...feeRows, ...inboundRows, ...liquidityRows, ...supplierTransferRows]
       .sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
 
     return {
@@ -540,6 +578,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
       feeRows,
       inboundRows,
       liquidityRows,
+      supplierTransferRows,
       dayGeneralExpenses,
       allProfitItems,
       totalSalesRevenue,
@@ -548,11 +587,12 @@ export default function DailyLogView({ onNavigateToInbound }) {
       totalTransfersFees,
       totalInboundProfit,
       totalLiquidityMargin,
+      totalSupplierTransferProfit,
       totalGeneralExpenses,
       grossDailyProfit,
       netDailyProfit
     };
-  }, [daySalesTxs, dayTransactions, dayInboundShifts, activeInboundShift, dayPurchases, inventory, selectedDate]);
+  }, [daySalesTxs, dayTransactions, dayInboundShifts, activeInboundShift, dayPurchases, daySupplierTransfers, inventory, selectedDate]);
 
   const toggleShiftItems = (shiftId) => {
     setExpandedShiftIds(prev => ({
@@ -1595,14 +1635,14 @@ export default function DailyLogView({ onNavigateToInbound }) {
               {/* 3. Transfer Fees & Inbound Commissions */}
               <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-1.5">
                 <div className="flex items-center justify-between text-xs font-bold text-blue-600 dark:text-blue-400">
-                  <span>عمولات التحويلات والوارد (له)</span>
+                  <span>عمولات التحويلات والموردين والوارد</span>
                   <Percent className="w-4 h-4" />
                 </div>
                 <div className="text-xl font-black font-mono text-emerald-600 dark:text-emerald-400">
-                  +{formatCurrency(dailyProfitSummary.totalTransfersFees + dailyProfitSummary.totalInboundProfit + dailyProfitSummary.totalLiquidityMargin)}
+                  +{formatCurrency(dailyProfitSummary.totalTransfersFees + dailyProfitSummary.totalInboundProfit + dailyProfitSummary.totalLiquidityMargin + dailyProfitSummary.totalSupplierTransferProfit)}
                 </div>
                 <div className="text-[11px] text-slate-400">
-                  تحويلات: {formatCurrency(dailyProfitSummary.totalTransfersFees)} • وارد: {formatCurrency(dailyProfitSummary.totalInboundProfit)}
+                  تحويلات: {formatCurrency(dailyProfitSummary.totalTransfersFees)} • موردين: {formatCurrency(dailyProfitSummary.totalSupplierTransferProfit)} • وارد: {formatCurrency(dailyProfitSummary.totalInboundProfit)}
                 </div>
               </div>
 
@@ -1674,6 +1714,8 @@ export default function DailyLogView({ onNavigateToInbound }) {
                                 ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
                                 : item.sourceType === 'transfer_fee'
                                 ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                : item.sourceType === 'supplier_transfer'
+                                ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
                                 : item.sourceType === 'inbound_commission'
                                 ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
                                 : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'

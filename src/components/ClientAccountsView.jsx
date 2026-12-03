@@ -2348,12 +2348,6 @@ ${balanceLine}
                                     {w.carrier.name}
                                   </span>
                                 )}
-                                {w.supplierNames?.length > 0 && (
-                                  <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800 font-bold">
-                                    <Truck className="w-2.5 h-2.5 shrink-0" />
-                                    <span>محوّل من {w.supplierNames.join('، ')}</span>
-                                  </span>
-                                )}
                               </div>
 
                               <div className="flex items-center gap-2 shrink-0">
@@ -2396,24 +2390,38 @@ ${balanceLine}
                             </span>
                           </div>
                         ) : item.hasOnlyPresetCommission ? (
-                          <div className="flex flex-wrap items-center gap-1">
-                            {(item.presetCommissionTx || []).map((ptx, pIdx) => (
-                              <span
-                                key={ptx.id || pIdx}
-                                className={`px-2 py-1 rounded-xl text-[11px] font-black border ${
-                                  ptx.clientCommissionMode === 'add'
-                                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                                    : ptx.clientCommissionMode === 'deduct'
-                                    ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                                }`}
-                              >
-                                {ptx.clientCommissionMode === 'none'
-                                  ? 'نسبة محددة: بدون عمولة'
-                                  : `نسبة التحويل: × ${ptx.clientCommissionFactor} (${ptx.clientCommissionMode === 'add' ? '+' : '-'}${formatCurrency(ptx.clientCommissionAmt || Math.abs((Number(ptx.rawAmount) || 0) - (Number(ptx.amount) || 0)))})`}
-                              </span>
-                            ))}
-                          </div>
+                          (() => {
+                            const uniquePresetMap = new Map();
+                            (item.presetCommissionTx || []).forEach(ptx => {
+                              const mode = ptx.clientCommissionMode || 'none';
+                              const factor = ptx.clientCommissionFactor || '1';
+                              const amt = Number(ptx.clientCommissionAmt) || Math.abs((Number(ptx.rawAmount) || 0) - (Number(ptx.amount) || 0));
+                              const key = mode === 'none' ? 'none' : `${mode}_${factor}`;
+                              const prev = uniquePresetMap.get(key) || { mode, factor, amt: 0 };
+                              prev.amt += amt;
+                              uniquePresetMap.set(key, prev);
+                            });
+                            return (
+                              <div className="flex flex-wrap items-center gap-1">
+                                {Array.from(uniquePresetMap.values()).map((entry, pIdx) => (
+                                  <span
+                                    key={pIdx}
+                                    className={`px-2 py-1 rounded-xl text-[11px] font-black border ${
+                                      entry.mode === 'add'
+                                        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                                        : entry.mode === 'deduct'
+                                        ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                    }`}
+                                  >
+                                    {entry.mode === 'none'
+                                      ? 'بدون عمولة'
+                                      : `× ${entry.factor} (${entry.mode === 'add' ? '+' : '-'}${formatCurrency(entry.amt)})`}
+                                  </span>
+                                ))}
+                              </div>
+                            );
+                          })()
                         ) : (
                           <ClientCommissionControl
                             compact
@@ -2465,7 +2473,7 @@ ${balanceLine}
                                 {formatCurrency(item.remainingDebt)}
                               </div>
                               <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block mt-0.5">
-                                المتبقي مطلوب • مسدد: {formatCurrency(item.paidAmount)} من {formatCurrency(item.finalAmount)}
+                                تم سداد: {formatCurrency(item.paidAmount)}
                               </span>
                             </div>
                           ) : (

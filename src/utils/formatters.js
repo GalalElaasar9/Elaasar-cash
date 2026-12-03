@@ -731,3 +731,17 @@ export function calculateClientCycleTotals(txList = [], commissionMode = 'deduct
     presetTx,
   };
 }
+
+/**
+ * Returns the shop owner's net profit (client charge minus supplier charge)
+ * for a supplier-to-client transfer record.
+ */
+export function getSupplierTransferShopProfit(tr) {
+  if (!tr) return 0;
+  if (tr.shopProfit !== undefined && tr.shopProfit !== null) {
+    return Number(tr.shopProfit) || 0;
+  }
+  const clientAmt = Number(tr.clientAmount ?? tr.rawAmount ?? tr.amount) || 0;
+  const supplierAmt = Number(tr.amount) || 0;
+  return Number((clientAmt - supplierAmt).toFixed(2));
+}
