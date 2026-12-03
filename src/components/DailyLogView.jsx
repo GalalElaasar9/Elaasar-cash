@@ -15,7 +15,6 @@ import {
   Calendar as CalendarIcon, 
   Search, 
   Download, 
-  Printer, 
   Trash2, 
   Receipt, 
   ArrowRight, 
@@ -637,20 +636,11 @@ export default function DailyLogView({ onNavigateToInbound }) {
 
             <button
               onClick={handleExportCSV}
-              className="btn-interactive flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold border border-slate-200 dark:border-slate-700 shadow-2xs"
+              className="btn-interactive col-span-2 sm:col-span-1 flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold border border-slate-200 dark:border-slate-700 shadow-2xs"
               title="تصدير شيت إكسل لعمليات هذا اليوم"
             >
               <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>تصدير إكسل</span>
-            </button>
-
-            <button
-              onClick={() => window.print()}
-              className="btn-interactive flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold border border-slate-200 dark:border-slate-700 shadow-2xs"
-              title="طباعة تقرير اليوم الشامل"
-            >
-              <Printer className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />
-              <span>طباعة</span>
             </button>
           </div>
         </div>
@@ -988,93 +978,93 @@ export default function DailyLogView({ onNavigateToInbound }) {
       {/* =========================================================================
           3. Daily Journal Streams Selector (أقسام دفتر اليومية)
       ========================================================================= */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-1.5 sm:p-2 border border-slate-200/90 dark:border-slate-800 shadow-sm flex items-center gap-1.5 overflow-x-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] xl:flex-wrap">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-2 border border-slate-200/90 dark:border-slate-800 shadow-sm flex items-center gap-1.5 sm:gap-2 overflow-x-auto">
         <button
           onClick={() => setActiveDailyStream('timeline')}
-          className={`btn-interactive shrink-0 flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive shrink-0 flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'timeline'
               ? 'bg-slate-900 text-white dark:bg-red-600 shadow-sm'
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-          <span className="truncate">شريط الوقت</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20 shrink-0">
+          <Clock className="w-4 h-4 shrink-0" />
+          <span>شريط الوقت</span>
+          <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono bg-white/20 shrink-0">
             {unifiedTimelineItems.length}
           </span>
         </button>
 
         <button
           onClick={() => setActiveDailyStream('transfers')}
-          className={`btn-interactive shrink-0 flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive shrink-0 flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'transfers'
               ? 'bg-slate-900 text-white dark:bg-red-600 shadow-sm'
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Send className="w-3.5 h-3.5 sm:w-4 sm:h-4 rotate-180 shrink-0" />
+          <Send className="w-4 h-4 rotate-180 shrink-0" />
           <span>تحويلات الكاش</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20 shrink-0">
+          <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono bg-white/20 shrink-0">
             {dayTransferTxs.length}
           </span>
         </button>
 
         <button
           onClick={() => setActiveDailyStream('collections')}
-          className={`btn-interactive shrink-0 flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive shrink-0 flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'collections'
               ? 'bg-slate-900 text-white dark:bg-red-600 shadow-sm'
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
+          <Coins className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>سدادات العملاء</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20 shrink-0">
+          <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono bg-white/20 shrink-0">
             {dayPaymentTxs.length}
           </span>
         </button>
 
         <button
           onClick={() => setActiveDailyStream('purchases')}
-          className={`btn-interactive shrink-0 flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive shrink-0 flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'purchases'
               ? 'bg-slate-900 text-white dark:bg-red-600 shadow-sm'
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+          <ShoppingBag className="w-4 h-4 text-amber-400 shrink-0" />
           <span>المشتريات</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20 shrink-0">
+          <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono bg-white/20 shrink-0">
             {dayPurchases.length}
           </span>
         </button>
 
         <button
           onClick={() => setActiveDailyStream('sales')}
-          className={`btn-interactive shrink-0 flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive shrink-0 flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'sales'
               ? 'bg-slate-900 text-white dark:bg-red-600 shadow-sm'
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Smartphone className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-400 shrink-0" />
+          <Smartphone className="w-4 h-4 text-blue-400 shrink-0" />
           <span>مبيعات الأجهزة</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20 shrink-0">
+          <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono bg-white/20 shrink-0">
             {daySalesTxs.length}
           </span>
         </button>
 
         <button
           onClick={() => setActiveDailyStream('profits')}
-          className={`btn-interactive shrink-0 flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive shrink-0 flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'profits'
               ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/30'
               : 'text-emerald-700 dark:text-emerald-400 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-900/50'
           }`}
         >
-          <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <TrendingUp className="w-4 h-4 shrink-0" />
           <span>الأرباح اليومية</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black shrink-0 ${
+          <span className={`px-1.5 py-0.5 rounded-full text-[11px] font-mono font-black shrink-0 ${
             activeDailyStream === 'profits'
               ? 'bg-white/20 text-white'
               : dailyProfitSummary.grossDailyProfit >= 0
@@ -1087,45 +1077,45 @@ export default function DailyLogView({ onNavigateToInbound }) {
 
         <button
           onClick={() => setActiveDailyStream('inbound')}
-          className={`btn-interactive shrink-0 flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive shrink-0 flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'inbound'
               ? 'bg-slate-900 text-white dark:bg-red-600 shadow-sm'
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <ArrowDownToLine className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-400 shrink-0" />
+          <ArrowDownToLine className="w-4 h-4 text-blue-400 shrink-0" />
           <span>ورديات الوارد</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20 shrink-0">
+          <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono bg-white/20 shrink-0">
             {dayInboundShifts.length + (activeInboundShift ? 1 : 0)}
           </span>
         </button>
 
         <button
           onClick={() => setActiveDailyStream('treasury')}
-          className={`btn-interactive shrink-0 flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive shrink-0 flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'treasury'
               ? 'bg-slate-900 text-white dark:bg-red-600 shadow-sm'
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Building2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
+          <Building2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>الخزينة ورأس المال</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/20 shrink-0">
+          <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono bg-white/20 shrink-0">
             {dayTreasuryMovements.length}
           </span>
         </button>
 
         <button
           onClick={() => setActiveDailyStream('audit')}
-          className={`btn-interactive shrink-0 flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+          className={`btn-interactive shrink-0 flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
             activeDailyStream === 'audit'
               ? 'bg-slate-900 text-white dark:bg-red-600 shadow-sm'
               : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <FileCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-400 shrink-0" />
+          <FileCheck className="w-4 h-4 text-blue-400 shrink-0" />
           <span>جرد وإقفال اليومية</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono shrink-0 ${dayAudit ? 'bg-emerald-500 text-white' : 'bg-slate-200 dark:bg-slate-700'}`}>
+          <span className={`px-1.5 py-0.5 rounded-full text-[11px] font-mono shrink-0 ${dayAudit ? 'bg-emerald-500 text-white' : 'bg-slate-200 dark:bg-slate-700'}`}>
             {dayAudit ? 'معتمد' : 'معلق'}
           </span>
         </button>
@@ -1253,7 +1243,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
                       <button
                         onClick={() => handlePrintReceipt(item.raw)}
                         className="p-2 text-slate-400 hover:text-red-600 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
-                        title="طباعة إيصال"
+                        title="عرض الإيصال"
                       >
                         <Receipt className="w-4 h-4" />
                       </button>

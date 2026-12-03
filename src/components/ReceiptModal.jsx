@@ -7,7 +7,7 @@ import {
   formatPhone, 
   formatDateTimeArabic 
 } from '../utils/formatters';
-import { Receipt, X, Printer, CheckCircle2, ShieldCheck, ShoppingBag, Smartphone } from 'lucide-react';
+import { Receipt, X, CheckCircle2, ShieldCheck, ShoppingBag, Smartphone } from 'lucide-react';
 
 export default function ReceiptModal() {
   const { activeModal, setActiveModal, modalData } = useCash();
@@ -162,7 +162,7 @@ export default function ReceiptModal() {
 
       </div>
 
-      {/* Action buttons (hidden when printed) */}
+      {/* Action buttons */}
       <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2 no-print">
         <button
           type="button"
@@ -170,14 +170,6 @@ export default function ReceiptModal() {
           className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-xl transition-colors"
         >
           إغلاق
-        </button>
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className="btn-interactive flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-red-600 hover:bg-red-700 text-white rounded-xl shadow-sm"
-        >
-          <Printer className="w-3.5 h-3.5" />
-          <span>طباعة الإيصال</span>
         </button>
       </div>
 

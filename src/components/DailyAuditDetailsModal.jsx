@@ -19,7 +19,6 @@ import {
   Calendar, 
   User, 
   FileText, 
-  Printer, 
   Sparkles,
   Zap
 } from 'lucide-react';
@@ -39,10 +38,6 @@ export default function DailyAuditDetailsModal() {
     dialogRef,
     { onRequestClose: handleClose }
   );
-
-  const handlePrint = () => {
-    window.print();
-  };
 
   if (!shouldRender || !audit) return null;
 
@@ -102,16 +97,6 @@ export default function DailyAuditDetailsModal() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-all border border-slate-700"
-              title="طباعة تقرير الجرد"
-            >
-              <Printer className="w-4 h-4" />
-              <span>طباعة التقرير</span>
-            </button>
-
             <button
               type="button"
               onClick={handleClose}

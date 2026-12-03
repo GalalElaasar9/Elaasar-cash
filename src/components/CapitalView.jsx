@@ -938,7 +938,7 @@ export default function CapitalView({ onNavigateToTab }) {
                           className="btn-interactive flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-bold shadow-sm transition-all"
                         >
                           <ShieldCheck className="w-3.5 h-3.5" />
-                          <span>عرض تفاصيل الجرد والطباعة</span>
+                          <span>عرض تفاصيل الجرد</span>
                         </button>
                       </div>
                     </div>

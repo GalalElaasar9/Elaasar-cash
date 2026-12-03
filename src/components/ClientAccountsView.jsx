@@ -25,7 +25,6 @@ import {
   Calculator,
   Percent,
   Download,
-  Printer,
   ChevronDown,
   ChevronUp,
   ChevronLeft,
@@ -1515,7 +1514,7 @@ ${balanceLine}
           {onNavigateToClients && (
             <button
               onClick={onNavigateToClients}
-              className="btn-interactive col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 text-xs font-bold rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 shadow-xs transition-all whitespace-nowrap"
+              className="btn-interactive flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 shadow-xs transition-all whitespace-nowrap"
               title="العودة لشاشة دليل العملاء"
             >
               <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
@@ -1525,20 +1524,13 @@ ${balanceLine}
 
           <button
             onClick={handleExportCSV}
-            className="btn-interactive flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-xs whitespace-nowrap"
+            className={`btn-interactive flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-xs whitespace-nowrap ${
+              onNavigateToClients ? '' : 'col-span-2 sm:col-span-1'
+            }`}
             title="تصدير كشف حسابات العملاء إلى إكسل"
           >
             <Download className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
             <span>تصدير إكسل</span>
-          </button>
-
-          <button
-            onClick={() => window.print()}
-            className="btn-interactive flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-xs whitespace-nowrap"
-            title="طباعة كشف الحسابات"
-          >
-            <Printer className="w-3.5 h-3.5 shrink-0" />
-            <span>طباعة</span>
           </button>
 
         </div>

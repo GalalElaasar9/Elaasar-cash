@@ -10,7 +10,6 @@ import {
 } from '../utils/formatters';
 import { 
   X, 
-  Printer, 
   MessageSquare, 
   Building2, 
   Phone, 
@@ -52,10 +51,6 @@ export default function PurchaseDetailsModal() {
   );
 
   if (!shouldRender || !purchase) return null;
-
-  const handlePrint = () => {
-    window.print();
-  };
 
   const handleOpenWhatsApp = () => {
     if (!purchase.supplierPhone) {
@@ -127,14 +122,6 @@ export default function PurchaseDetailsModal() {
           </div>
 
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="p-2 text-white/80 hover:text-white rounded-xl hover:bg-white/10 transition-colors"
-              title="طباعة الفاتورة"
-            >
-              <Printer className="w-4 h-4 sm:w-5 sm:h-5" />
-            </button>
             <button
               type="button"
               onClick={handleClose}

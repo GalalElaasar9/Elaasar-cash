@@ -30,7 +30,6 @@ import {
   CheckCircle2, 
   AlertCircle, 
   Download, 
-  Printer, 
   Eye, 
   Trash2, 
   MessageSquare, 
