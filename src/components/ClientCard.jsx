@@ -1048,16 +1048,102 @@ ${balanceLine}
     }
   };
 
+  const renderWalletHistoryPanel = (wallet, walletTxList, stats, compact = false) => (
+    <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200 dark:border-slate-700/80 shadow-md space-y-3">
+      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="p-1.5 rounded-lg bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 shrink-0">
+            <History className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <h4 className="text-xs font-black text-slate-900 dark:text-white truncate">
+              سجل عمليات الرقم ({formatPhone(wallet.phoneNumber)})
+            </h4>
+            <span className="text-[10px] text-slate-400 block truncate">
+              {wallet.label || 'محفظة العميل'} • {walletTxList.length} {walletTxList.length === 1 ? 'عملية مسجلة' : 'عمليات مسجلة'}
+            </span>
+          </div>
+        </div>
+        <button
+          onClick={() => setActiveHistoryWalletId(null)}
+          className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+          title="إغلاق السجل"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Transactions List */}
+      <div className={`${compact ? 'max-h-48' : 'max-h-56'} overflow-y-auto space-y-2 pr-1`}>
+        {walletTxList.length === 0 ? (
+          <div className="text-center py-6 text-slate-400 text-xs">
+            <History className="w-7 h-7 mx-auto text-slate-300 dark:text-slate-600 mb-1" />
+            <p>لا توجد عمليات تحويل أو شحن مسجلة لهذا الرقم حتى الآن.</p>
+          </div>
+        ) : (
+          walletTxList.map(tx => (
+            <div
+              key={tx.id}
+              className={`flex items-center justify-between gap-2 p-2.5 rounded-xl text-xs border ${
+                tx.type === 'recharge'
+                  ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60'
+                  : 'bg-slate-50/90 dark:bg-slate-800/60 border-slate-200/70 dark:border-slate-700/60'
+              }`}
+            >
+              <div className="min-w-0">
+                <div className={`font-mono font-black text-xs sm:text-sm ${tx.type === 'recharge' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                  {tx.type === 'recharge' ? '+' : '-'} {formatCurrency(tx.amount)}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  {tx.type === 'recharge' ? (
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="text-emerald-600 dark:text-emerald-400 font-bold">شحن وإيداع رصيد</span>
+                      {(() => {
+                        const supAttr = extractSupplierAttribution(tx);
+                        return supAttr ? (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-black">
+                            <Truck className="w-2.5 h-2.5" />
+                            <span>محوّل من {supAttr.supplierName}</span>
+                          </span>
+                        ) : null;
+                      })()}
+                    </div>
+                  ) : (
+                    <span>إلى: <span className="font-mono text-slate-600 dark:text-slate-300" dir="ltr">{formatPhone(tx.recipientPhone) || 'غير محدد'}</span></span>
+                  )}
+                </div>
+              </div>
+              <div className="text-left text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                <div className="font-semibold text-slate-700 dark:text-slate-300">{formatTimeArabic(tx.date)}</div>
+                <div className="text-[10px] text-slate-400">{tx.dateOnly}</div>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* History Summary Footer */}
+      {walletTxList.length > 0 && (
+        <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+          <span>إجمالي المحول من الرقم:</span>
+          <span className="font-mono font-black text-slate-800 dark:text-slate-200">
+            {formatCurrency(stats.totalTransfersOut)}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <div className="card-hover bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm relative mb-6 transition-all duration-300">
+    <div className="card-hover bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm relative transition-all duration-300">
 
       {/* Client Header */}
-      <div className="p-4 sm:p-5 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 rounded-t-2xl space-y-4">
+      <div className="p-3.5 sm:p-5 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 rounded-t-2xl space-y-3.5 sm:space-y-4">
 
         {/* Row 1: Clean Identity & Action Controls */}
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 sm:gap-3.5">
           <div className="flex items-start sm:items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-slate-900 to-slate-700 dark:from-red-600 dark:to-rose-700 text-white font-black text-base flex items-center justify-center shadow-xs shrink-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-tr from-slate-900 to-slate-700 dark:from-red-600 dark:to-rose-700 text-white font-black text-base flex items-center justify-center shadow-xs shrink-0">
               {client.name.charAt(0)}
             </div>
             <div className="min-w-0 flex-1">
@@ -1114,38 +1200,43 @@ ${balanceLine}
                 </span>
 
                 {isEditingWhatsapp ? (
-                  <div className="inline-flex items-center gap-1 bg-slate-50 dark:bg-slate-800 border border-emerald-400 rounded-lg px-2 py-0.5">
-                    <MessageCircle className="w-3 h-3 text-emerald-600 shrink-0" />
-                    <input
-                      type="tel"
-                      dir="ltr"
-                      value={whatsappInput}
-                      onChange={(e) => {
-                        setWhatsappInput(e.target.value);
-                        if (whatsappError) setWhatsappError('');
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') handleSaveWhatsapp();
-                        if (e.key === 'Escape') {
-                          setIsEditingWhatsapp(false);
-                          setWhatsappError('');
-                        }
-                      }}
-                      placeholder="010XXXXXXXX"
-                      className="w-24 text-[11px] font-mono font-bold bg-transparent outline-none text-slate-800 dark:text-slate-100"
-                      autoFocus
-                    />
-                    <button type="button" onClick={handleSaveWhatsapp} className="text-emerald-600 hover:text-emerald-700" title="حفظ">
-                      <Check className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setIsEditingWhatsapp(false); setWhatsappError(''); }}
-                      className="text-slate-400 hover:text-slate-600"
-                      title="إلغاء"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
+                  <div className="flex flex-col gap-1">
+                    <div className="inline-flex items-center gap-1 bg-slate-50 dark:bg-slate-800 border border-emerald-400 rounded-lg px-2 py-0.5">
+                      <MessageCircle className="w-3 h-3 text-emerald-600 shrink-0" />
+                      <input
+                        type="tel"
+                        dir="ltr"
+                        value={whatsappInput}
+                        onChange={(e) => {
+                          setWhatsappInput(e.target.value);
+                          if (whatsappError) setWhatsappError('');
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleSaveWhatsapp();
+                          if (e.key === 'Escape') {
+                            setIsEditingWhatsapp(false);
+                            setWhatsappError('');
+                          }
+                        }}
+                        placeholder="010XXXXXXXX"
+                        className="w-28 text-[11px] font-mono font-bold bg-transparent outline-none text-slate-800 dark:text-slate-100"
+                        autoFocus
+                      />
+                      <button type="button" onClick={handleSaveWhatsapp} className="text-emerald-600 hover:text-emerald-700" title="حفظ">
+                        <Check className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setIsEditingWhatsapp(false); setWhatsappError(''); }}
+                        className="text-slate-400 hover:text-slate-600"
+                        title="إلغاء"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                    {whatsappError && (
+                      <span className="text-[10px] font-bold text-rose-500">{whatsappError}</span>
+                    )}
                   </div>
                 ) : client.whatsappPhone ? (
                   <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
@@ -1185,7 +1276,7 @@ ${balanceLine}
                 )}
 
                 {client.notes && (
-                  <span className="truncate max-w-xs text-slate-400 dark:text-slate-500">
+                  <span className="truncate max-w-full sm:max-w-xs text-slate-400 dark:text-slate-500">
                     • {client.notes}
                   </span>
                 )}
@@ -1204,128 +1295,147 @@ ${balanceLine}
           </div>
 
           {/* Clean Action Buttons Group */}
-          <div className="flex flex-wrap items-center gap-1.5 self-end xl:self-auto shrink-0">
-            <button
-              onClick={handleOpenPayment}
-              className="btn-interactive inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors"
-              title="تسجيل سداد دفعة نقدية لهذا العميل"
-            >
-              <Wallet className="w-3.5 h-3.5" />
-              <span>تسجيل سداد</span>
-            </button>
+          <div className="w-full xl:w-auto flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between xl:justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800/80 xl:pt-0 xl:border-t-0 shrink-0">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2">
+              <button
+                onClick={handleOpenPayment}
+                className="btn-interactive inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors whitespace-nowrap"
+                title="تسجيل سداد دفعة نقدية لهذا العميل"
+              >
+                <Wallet className="w-3.5 h-3.5 shrink-0" />
+                <span>تسجيل سداد</span>
+              </button>
 
-            <button
-              onClick={handleAddWallet}
-              className="btn-interactive inline-flex items-center gap-1 px-3 py-2 text-xs font-bold rounded-xl bg-slate-100 hover:bg-red-50 dark:bg-slate-800 dark:hover:bg-red-950/50 text-slate-700 hover:text-red-600 dark:text-slate-200 dark:hover:text-red-400 border border-slate-200/80 dark:border-slate-700 transition-colors"
-              title="إضافة رقم محمول إضافي لهذا العميل"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>إضافة رقم</span>
-            </button>
+              <button
+                onClick={handleAddWallet}
+                className="btn-interactive inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-bold rounded-xl bg-slate-100 hover:bg-red-50 dark:bg-slate-800 dark:hover:bg-red-950/50 text-slate-700 hover:text-red-600 dark:text-slate-200 dark:hover:text-red-400 border border-slate-200/80 dark:border-slate-700 transition-colors whitespace-nowrap"
+                title="إضافة رقم محمول إضافي لهذا العميل"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>إضافة رقم</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={handleSendWhatsAppReport}
-              className="btn-interactive inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl bg-slate-100 hover:bg-emerald-50 dark:bg-slate-800 dark:hover:bg-emerald-950/50 text-slate-700 hover:text-emerald-700 dark:text-slate-200 dark:hover:text-emerald-300 border border-slate-200/80 dark:border-slate-700 transition-colors"
-              title={client.whatsappPhone ? `إرسال كشف الحساب بالواتساب للرقم (${client.whatsappPhone})` : wallets[0]?.phoneNumber ? `إرسال كشف الحساب بالواتساب للرقم (${wallets[0]?.phoneNumber})` : 'إرسال كشف الحساب بالواتساب'}
-            >
-              <MessageCircle className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span className="hidden sm:inline">كشف حساب</span>
-            </button>
-
-            {clientArchiveList.length > 0 && (
               <button
                 type="button"
-                onClick={() => setShowArchiveModal(true)}
-                className="btn-interactive inline-flex items-center gap-1 px-2.5 py-2 text-xs font-bold rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/60 transition-colors"
-                title="عرض أرشيف وتسلسل العمليات لهذا العميل"
+                onClick={handleSendWhatsAppReport}
+                className={`btn-interactive inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl bg-slate-100 hover:bg-emerald-50 dark:bg-slate-800 dark:hover:bg-emerald-950/50 text-slate-700 hover:text-emerald-700 dark:text-slate-200 dark:hover:text-emerald-300 border border-slate-200/80 dark:border-slate-700 transition-colors whitespace-nowrap ${
+                  clientArchiveList.length === 0 ? 'col-span-2 sm:col-span-1' : ''
+                }`}
+                title={client.whatsappPhone ? `إرسال كشف الحساب بالواتساب للرقم (${client.whatsappPhone})` : wallets[0]?.phoneNumber ? `إرسال كشف الحساب بالواتساب للرقم (${wallets[0]?.phoneNumber})` : 'إرسال كشف الحساب بالواتساب'}
               >
-                <Archive className="w-3.5 h-3.5" />
-                <span className="font-mono">{clientArchiveList.length}</span>
+                <MessageCircle className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>كشف حساب</span>
               </button>
-            )}
+
+              {clientArchiveList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowArchiveModal(true)}
+                  className="btn-interactive inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs font-bold rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/60 transition-colors whitespace-nowrap"
+                  title="عرض أرشيف وتسلسل العمليات لهذا العميل"
+                >
+                  <Archive className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sm:hidden">الأرشيف</span>
+                  <span className="font-mono">({clientArchiveList.length})</span>
+                </button>
+              )}
+            </div>
 
             <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 hidden sm:block" />
 
-            {/* Wallets Display Mode Toggle */}
-            <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200/80 dark:border-slate-700">
-              <button
-                type="button"
-                onClick={() => handleToggleViewMode('grid')}
-                className={`p-1.5 rounded-md transition-all ${
-                  walletsViewMode === 'grid'
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
-                }`}
-                title="عرض الأرقام كـ كروت (شبكة)"
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleToggleViewMode('table')}
-                className={`p-1.5 rounded-md transition-all ${
-                  walletsViewMode === 'table'
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
-                }`}
-                title="عرض الأرقام كـ جدول تفصيلي"
-              >
-                <Table className="w-3.5 h-3.5" />
-              </button>
+            {/* Utility Controls Row */}
+            <div className="flex items-center justify-between sm:justify-end gap-1.5 bg-slate-50/90 dark:bg-slate-800/50 sm:bg-transparent px-2.5 py-1.5 sm:p-0 rounded-xl border border-slate-200/70 dark:border-slate-800 sm:border-0">
+              <div className="flex items-center gap-2">
+                <span className="sm:hidden text-[11px] font-bold text-slate-500 dark:text-slate-400">عرض الأرقام:</span>
+                {/* Wallets Display Mode Toggle */}
+                <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200/80 dark:border-slate-700">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleViewMode('grid')}
+                    className={`p-1.5 rounded-md transition-all ${
+                      walletsViewMode === 'grid'
+                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                        : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+                    }`}
+                    title="عرض الأرقام كـ كروت (شبكة)"
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleViewMode('table')}
+                    className={`p-1.5 rounded-md transition-all ${
+                      walletsViewMode === 'table'
+                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                        : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+                    }`}
+                    title="عرض الأرقام كـ جدول تفصيلي"
+                  >
+                    <Table className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={handleDeleteClient}
+                  className="p-2 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                  title="حذف العميل بالكامل"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+
+                <button
+                  onClick={() => setIsExpanded(!isExpanded)}
+                  className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  title={isExpanded ? 'طي الأرقام' : 'عرض الأرقام'}
+                >
+                  <ChevronDown className={`w-4 h-4 transition-transform duration-300 ease-out ${isExpanded ? 'rotate-180' : ''}`} />
+                </button>
+              </div>
             </div>
-
-            <button
-              onClick={handleDeleteClient}
-              className="p-2 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-              title="حذف العميل بالكامل"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
-
-            <button
-              onClick={() => setIsExpanded(!isExpanded)}
-              className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              title={isExpanded ? 'طي الأرقام' : 'عرض الأرقام'}
-            >
-              <ChevronDown className={`w-4 h-4 transition-transform duration-300 ease-out ${isExpanded ? 'rotate-180' : ''}`} />
-            </button>
           </div>
         </div>
 
         {/* Row 2: Clean Financial Summary & Controls (Side by Side) */}
-        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col xl:flex-row xl:items-center justify-between gap-3 xl:gap-2.5">
           {/* Controls Side: Period Filter & Commission */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-bold text-slate-400">الفترة:</span>
-              <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-[11px] font-bold">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full xl:w-auto">
+            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+              <span className="text-[11px] font-bold text-slate-400 hidden sm:inline shrink-0">الفترة:</span>
+              <div className="grid grid-cols-3 sm:inline-flex items-center bg-slate-100 dark:bg-slate-800 p-1 sm:p-0.5 rounded-xl sm:rounded-lg text-[11px] font-bold w-full sm:w-auto gap-1 sm:gap-0">
                 <button
                   type="button"
                   onClick={() => setTimeRange('today')}
-                  className={`px-2 py-1 rounded-md transition-all whitespace-nowrap ${
+                  className={`px-1.5 sm:px-2 py-1.5 sm:py-1 rounded-lg sm:rounded-md transition-all flex flex-col sm:flex-row items-center justify-center sm:gap-1 min-w-0 ${
                     timeRange === 'today'
                       ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs font-black'
                       : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
                   }`}
                 >
-                  اليوم ({formatCurrency(clientStats.today)})
+                  <span>اليوم</span>
+                  <span className="font-mono text-[10px] sm:text-[11px] opacity-85 truncate max-w-full" dir="ltr">
+                    ({formatCurrency(clientStats.today)})
+                  </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setTimeRange('month')}
-                  className={`px-2 py-1 rounded-md transition-all whitespace-nowrap ${
+                  className={`px-1.5 sm:px-2 py-1.5 sm:py-1 rounded-lg sm:rounded-md transition-all flex flex-col sm:flex-row items-center justify-center sm:gap-1 min-w-0 ${
                     timeRange === 'month'
                       ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs font-black'
                       : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
                   }`}
                 >
-                  الشهر ({formatCurrency(clientStats.month)})
+                  <span>الشهر</span>
+                  <span className="font-mono text-[10px] sm:text-[11px] opacity-85 truncate max-w-full" dir="ltr">
+                    ({formatCurrency(clientStats.month)})
+                  </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setTimeRange('all')}
-                  className={`px-2 py-1 rounded-md transition-all whitespace-nowrap ${
+                  className={`px-1.5 sm:px-2 py-1.5 sm:py-1 rounded-lg sm:rounded-md transition-all flex items-center justify-center ${
                     timeRange === 'all'
                       ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs font-black'
                       : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'
@@ -1337,36 +1447,38 @@ ${balanceLine}
             </div>
 
             {!hasExcessDebt && !hasOnlyPresetCommission && !(isSettled || (effectiveClientType === 'عادي' && baseAmount === 0)) && (
-              <ClientCommissionControl
-                compact
-                baseAmount={baseAmount}
-                mode={effectiveMode}
-                factor={commissionPercent}
-                onToggleMode={handleToggleMode}
-                onChangeFactor={setCommissionPercent}
-              />
+              <div className="w-full sm:w-auto flex">
+                <ClientCommissionControl
+                  compact
+                  baseAmount={baseAmount}
+                  mode={effectiveMode}
+                  factor={commissionPercent}
+                  onToggleMode={handleToggleMode}
+                  onChangeFactor={setCommissionPercent}
+                />
+              </div>
             )}
           </div>
 
           {/* Compact Architectural 4-Column Stat Strip */}
-          <div className="w-full xl:w-auto grid grid-cols-2 sm:inline-grid sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-slate-200/70 dark:divide-slate-800 rounded-lg bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 overflow-hidden">
+          <div className="w-full xl:w-auto grid grid-cols-2 sm:inline-grid sm:grid-cols-4 gap-1.5 sm:gap-0 sm:divide-x sm:divide-x-reverse sm:divide-slate-200/70 dark:sm:divide-slate-800 sm:rounded-xl sm:bg-slate-50/70 dark:sm:bg-slate-800/40 sm:border sm:border-slate-200/70 dark:sm:border-slate-800 sm:overflow-hidden">
             {/* 1. قبل العمولة */}
-            <div className="px-2.5 py-1 flex items-center justify-between gap-2">
+            <div className="p-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-none border border-slate-200/80 dark:border-slate-800 sm:border-0 bg-slate-50/80 dark:bg-slate-800/40 sm:bg-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2">
               <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">
                 {hasExcessDebt ? 'الأساسي' : 'قبل العمولة'}
               </span>
-              <span className="font-mono text-[11px] font-black text-slate-800 dark:text-slate-100 whitespace-nowrap" dir="ltr">
+              <span className="font-mono text-xs sm:text-[11px] font-black text-slate-800 dark:text-slate-100 whitespace-nowrap" dir="ltr">
                 {formatCurrency(hasExcessDebt ? clientExcessDebt : baseAmount)}
               </span>
             </div>
 
             {/* 2. المطلوب */}
-            <div className="px-2.5 py-1 flex items-center justify-between gap-2">
+            <div className="p-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-none border border-slate-200/80 dark:border-slate-800 sm:border-0 bg-slate-50/80 dark:bg-slate-800/40 sm:bg-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2">
               <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">
                 {hasExcessDebt ? 'المطلوب الأصلي' : 'المطلوب'}
               </span>
               <span
-                className={`font-mono text-[11px] font-black whitespace-nowrap ${
+                className={`font-mono text-xs sm:text-[11px] font-black whitespace-nowrap ${
                   effectiveClientType === 'دائن' || creditExcess > 0 || (hasExcessDebt ? clientExcessDebt : finalAmount) === 0
                     ? 'text-slate-700 dark:text-slate-200'
                     : effectiveMode === 'add' && !hasExcessDebt
@@ -1380,25 +1492,25 @@ ${balanceLine}
             </div>
 
             {/* 3. المسدد */}
-            <div className="px-2.5 py-1 flex items-center justify-between gap-2">
+            <div className="p-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-none border border-slate-200/80 dark:border-slate-800 sm:border-0 bg-slate-50/80 dark:bg-slate-800/40 sm:bg-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2">
               <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">المسدد</span>
-              <span className="font-mono text-[11px] font-black text-emerald-600 dark:text-emerald-400 whitespace-nowrap" dir="ltr">
+              <span className="font-mono text-xs sm:text-[11px] font-black text-emerald-600 dark:text-emerald-400 whitespace-nowrap" dir="ltr">
                 {formatCurrency(hasExcessDebt ? (clientExcessDebt - remainingDebt) : paidAmount)}
               </span>
             </div>
 
             {/* 4. الصافي / الحالة */}
-            <div className={`px-2.5 py-1 flex items-center justify-between gap-2 ${
+            <div className={`p-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-none border sm:border-0 flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2 ${
               creditExcess > 0
-                ? 'bg-emerald-50/70 dark:bg-emerald-950/30'
+                ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200/80 dark:border-emerald-800/60'
                 : isSettled || (hasExcessDebt && remainingDebt === 0)
-                ? 'bg-emerald-50/60 dark:bg-emerald-950/25'
-                : 'bg-rose-50/70 dark:bg-rose-950/30'
+                ? 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-200/80 dark:border-emerald-800/60'
+                : 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-200/80 dark:border-rose-800/60'
             }`}>
               {creditExcess > 0 ? (
                 <>
                   <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 whitespace-nowrap">دائن</span>
-                  <span className="font-mono text-[11px] font-black text-emerald-700 dark:text-emerald-300 whitespace-nowrap" dir="ltr">
+                  <span className="font-mono text-xs sm:text-[11px] font-black text-emerald-700 dark:text-emerald-300 whitespace-nowrap" dir="ltr">
                     {formatCurrency(creditExcess)}
                   </span>
                 </>
@@ -1408,14 +1520,14 @@ ${balanceLine}
                     <CheckCircle2 className="w-3 h-3 shrink-0" />
                     <span>الحالة</span>
                   </span>
-                  <span className="text-[11px] font-black text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
+                  <span className="text-xs sm:text-[11px] font-black text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
                     خالص (0 ج.م)
                   </span>
                 </>
               ) : (
                 <>
                   <span className="text-[10px] font-bold text-rose-700 dark:text-rose-300 whitespace-nowrap">المتبقي</span>
-                  <span className="font-mono text-[11px] font-black text-rose-600 dark:text-rose-400 whitespace-nowrap" dir="ltr">
+                  <span className="font-mono text-xs sm:text-[11px] font-black text-rose-600 dark:text-rose-400 whitespace-nowrap" dir="ltr">
                     {formatCurrency(remainingDebt)}
                   </span>
                 </>
@@ -1428,8 +1540,8 @@ ${balanceLine}
 
       {/* Wallets List Section (Animated Accordion) */}
       <div className={`accordion-wrapper ${isExpanded ? 'expanded' : 'collapsed'}`}>
-        <div className="accordion-inner sm:overflow-auto">
-          <div className="p-5 sm:p-6 space-y-4">
+        <div className={`accordion-inner ${isExpanded ? 'sm:overflow-visible' : 'overflow-hidden'}`}>
+          <div className="p-3.5 sm:p-5 lg:p-6 space-y-4">
           {wallets.length === 0 ? (
             <div className="text-center py-8 px-4 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
               <Smartphone className="w-8 h-8 mx-auto text-slate-400 mb-2" />
@@ -1447,263 +1559,314 @@ ${balanceLine}
           ) : (
             <>
               {walletsViewMode === 'table' ? (
-                /* Table View Mode (طريقة عرض الجدول التفصيلي) */
-                <div className="overflow-x-auto rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 shadow-xs">
-                  <table className="w-full text-right border-collapse min-w-[760px]">
-                    <thead>
-                      <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-[11px] font-bold border-b border-slate-200/80 dark:border-slate-700">
-                        <th className="py-3 px-3 text-center w-12">#</th>
-                        <th className="py-3 px-3">رقم المحفظة والشبكة</th>
-                        <th className="py-3 px-3">المسمى والحالة</th>
-                        <th className="py-3 px-3">شحن اليوم (حد 60,000 ج.م)</th>
-                        <th className="py-3 px-3">شحن الشهر (حد 200,000 ج.م)</th>
-                        <th className="py-3 px-3 text-center">الإجراءات</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-                      {paginatedWallets.map((wallet, index) => {
-                        const isHistoryOpen = activeHistoryWalletId === wallet.id;
-                        const walletTxList = transactions.filter(t => t.walletId === wallet.id);
-                        const carrier = getEgyptianCarrier(wallet.phoneNumber);
-                        const stats = calculateWalletStats(wallet, transactions);
-                        const rowNumber = (validWalletPage - 1) * WALLETS_PER_PAGE + index + 1;
+                /* Table View Mode (Responsive Compact Rows on Mobile + Full Table on Tablet/Desktop) */
+                <>
+                  {/* Mobile Compact Wallet Rows */}
+                  <div className="md:hidden space-y-2.5">
+                    {paginatedWallets.map((wallet, index) => {
+                      const isHistoryOpen = activeHistoryWalletId === wallet.id;
+                      const walletTxList = transactions.filter(t => t.walletId === wallet.id);
+                      const carrier = getEgyptianCarrier(wallet.phoneNumber);
+                      const stats = calculateWalletStats(wallet, transactions);
+                      const rowNumber = (validWalletPage - 1) * WALLETS_PER_PAGE + index + 1;
+                      const monthlyPct = Math.min(100, (stats.totalRecharges / stats.clientMonthlyLimit) * 100);
 
-                        return (
-                          <React.Fragment key={wallet.id}>
-                            <tr className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors ${
-                              isHistoryOpen ? 'bg-emerald-50/50 dark:bg-emerald-950/25' : ''
-                            }`}>
-                              {/* Row Index */}
-                              <td className="py-3 px-3 text-center font-mono font-bold text-slate-400">
+                      return (
+                        <div
+                          key={wallet.id}
+                          className={`rounded-2xl p-3.5 border transition-colors space-y-2.5 ${
+                            isHistoryOpen
+                              ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-300 dark:border-emerald-800'
+                              : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200/90 dark:border-slate-700/80'
+                          }`}
+                        >
+                          {/* Top Line: Index, Phone, Copy, Carrier */}
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-6 h-6 rounded-lg bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[11px] font-mono font-bold flex items-center justify-center shrink-0">
                                 {rowNumber}
-                              </td>
+                              </span>
+                              <span className="font-mono font-black text-sm tracking-wide text-slate-900 dark:text-white truncate" dir="ltr">
+                                {formatPhone(wallet.phoneNumber)}
+                              </span>
+                              <button
+                                onClick={(e) => handleCopyPhone(wallet.phoneNumber, e)}
+                                className="p-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-emerald-600 transition-colors shrink-0"
+                                title="نسخ الرقم"
+                              >
+                                {copiedPhone === wallet.phoneNumber ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </div>
+                            {carrier && (
+                              <span className="px-2 py-0.5 text-[10px] font-bold rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/40 shrink-0">
+                                {carrier.name}
+                              </span>
+                            )}
+                          </div>
 
-                              {/* Phone Number & Carrier */}
-                              <td className="py-3 px-3">
-                                <div className="flex items-center gap-2">
-                                  <span className="font-mono font-black text-sm tracking-wide text-slate-900 dark:text-white" dir="ltr">
-                                    {formatPhone(wallet.phoneNumber)}
-                                  </span>
-                                  <button
-                                    onClick={(e) => handleCopyPhone(wallet.phoneNumber, e)}
-                                    className="p-1 rounded text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                                    title="نسخ الرقم"
-                                  >
-                                    {copiedPhone === wallet.phoneNumber ? (
-                                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                    ) : (
-                                      <Copy className="w-3.5 h-3.5" />
-                                    )}
-                                  </button>
-                                  {carrier && (
-                                    <span className="px-2 py-0.5 text-[10px] font-bold rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/40">
-                                      {carrier.name}
+                          {/* Label + Daily */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-white dark:bg-slate-900/70 px-2.5 py-1.5 rounded-xl border border-slate-200/70 dark:border-slate-700/60">
+                            <span className="inline-flex items-center gap-1 font-bold text-slate-700 dark:text-slate-200">
+                              <Smartphone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              <span>{wallet.label || 'محفظة العميل'}</span>
+                            </span>
+                            <span className="font-mono text-slate-600 dark:text-slate-300">
+                              اليوم: <strong className={stats.isClientDailyOver ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-white'}>{formatCurrency(stats.todayRecharges)}</strong>
+                              <span className="text-[10px] text-slate-400 mr-1">
+                                ({stats.isClientDailyOver ? `+${formatCurrency(stats.clientDailyOverAmount)}` : `باقي ${formatCurrency(stats.remainingClientDaily)}`})
+                              </span>
+                            </span>
+                          </div>
+
+                          {/* Monthly Progress */}
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                              <span className="text-slate-500 dark:text-slate-400">
+                                الشهر: <strong className="font-mono text-slate-800 dark:text-slate-200">{formatCurrency(stats.totalRecharges)}</strong>
+                                <span className="text-[10px] text-slate-400 mr-1">({monthlyPct.toFixed(0)}%)</span>
+                              </span>
+                              <span className={`font-semibold text-[10px] ${stats.isClientMonthlyOver ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                                {stats.isClientMonthlyOver
+                                  ? `تجاوز: ${formatCurrency(stats.clientMonthlyOverAmount)}`
+                                  : `متبقي: ${formatCurrency(stats.remainingClientMonthly)}`}
+                              </span>
+                            </div>
+                            <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all duration-300 ${stats.isClientMonthlyOver ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                                style={{ width: `${monthlyPct}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          {/* Actions */}
+                          <div className="flex items-center gap-1.5 pt-1">
+                            {!wallet.isShopWallet && (
+                              <button
+                                onClick={() => handleRechargeWallet(wallet)}
+                                className="btn-interactive flex-1 h-9 flex items-center justify-center gap-1 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 text-white font-bold text-xs shadow-xs"
+                              >
+                                <ArrowDownToLine className="w-3.5 h-3.5" />
+                                <span>شحن</span>
+                              </button>
+                            )}
+                            <button
+                              onClick={() => handleEditWallet(wallet)}
+                              className="h-9 px-2.5 rounded-xl bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                              title="تعديل اسم المحفظة"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveHistoryWalletId(isHistoryOpen ? null : wallet.id);
+                              }}
+                              className={`h-9 px-2.5 rounded-xl border inline-flex items-center gap-1 text-xs font-mono font-bold ${
+                                isHistoryOpen
+                                  ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900'
+                                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                              }`}
+                              title="عرض سجل العمليات"
+                            >
+                              <History className="w-3.5 h-3.5" />
+                              <span>({walletTxList.length})</span>
+                            </button>
+                            <button
+                              onClick={() => handleDeleteWallet(wallet)}
+                              className="h-9 w-9 flex items-center justify-center rounded-xl bg-white dark:bg-slate-800 text-slate-400 hover:text-rose-600 border border-slate-200 dark:border-slate-700"
+                              title="حذف هذا الرقم"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          {isHistoryOpen && renderWalletHistoryPanel(wallet, walletTxList, stats, true)}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Tablet & Desktop Table */}
+                  <div className="hidden md:block overflow-x-auto rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900 shadow-xs">
+                    <table className="w-full text-right border-collapse min-w-[760px]">
+                      <thead>
+                        <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-[11px] font-bold border-b border-slate-200/80 dark:border-slate-700">
+                          <th className="py-3 px-3 text-center w-12">#</th>
+                          <th className="py-3 px-3">رقم المحفظة والشبكة</th>
+                          <th className="py-3 px-3">المسمى والحالة</th>
+                          <th className="py-3 px-3">شحن اليوم (حد 60,000 ج.م)</th>
+                          <th className="py-3 px-3">شحن الشهر (حد 200,000 ج.م)</th>
+                          <th className="py-3 px-3 text-center">الإجراءات</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                        {paginatedWallets.map((wallet, index) => {
+                          const isHistoryOpen = activeHistoryWalletId === wallet.id;
+                          const walletTxList = transactions.filter(t => t.walletId === wallet.id);
+                          const carrier = getEgyptianCarrier(wallet.phoneNumber);
+                          const stats = calculateWalletStats(wallet, transactions);
+                          const rowNumber = (validWalletPage - 1) * WALLETS_PER_PAGE + index + 1;
+
+                          return (
+                            <React.Fragment key={wallet.id}>
+                              <tr className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors ${
+                                isHistoryOpen ? 'bg-emerald-50/50 dark:bg-emerald-950/25' : ''
+                              }`}>
+                                {/* Row Index */}
+                                <td className="py-3 px-3 text-center font-mono font-bold text-slate-400">
+                                  {rowNumber}
+                                </td>
+
+                                {/* Phone Number & Carrier */}
+                                <td className="py-3 px-3">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-mono font-black text-sm tracking-wide text-slate-900 dark:text-white" dir="ltr">
+                                      {formatPhone(wallet.phoneNumber)}
                                     </span>
-                                  )}
-                                </div>
-                              </td>
-
-                              {/* Label */}
-                              <td className="py-3 px-3">
-                                <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-200">
-                                  <Smartphone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                  <span>{wallet.label || 'محفظة العميل'}</span>
-                                </div>
-                              </td>
-
-                              {/* Today Recharges (Limit: 60k) */}
-                              <td className="py-3 px-3">
-                                <div className="space-y-0.5">
-                                  <div className="font-black font-mono text-xs text-slate-800 dark:text-slate-200">
-                                    {formatCurrency(stats.todayRecharges)}
-                                    <span className="text-[10px] text-slate-400 font-normal mr-1">/ 60,000 ج.م</span>
-                                  </div>
-                                  <div className={`text-[10px] font-mono ${
-                                    stats.isClientDailyOver ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-emerald-600 dark:text-emerald-400'
-                                  }`}>
-                                    {stats.isClientDailyOver ? `تجاوز (+${formatCurrency(stats.clientDailyOverAmount)})` : `متبقي: ${formatCurrency(stats.remainingClientDaily)}`}
-                                  </div>
-                                </div>
-                              </td>
-
-                              {/* Monthly Recharges (Limit: 200k) */}
-                              <td className="py-3 px-3 min-w-[150px]">
-                                <div className="space-y-1">
-                                  <div className="flex items-center justify-between text-[11px]">
-                                    <span className="font-black font-mono text-slate-800 dark:text-slate-200">
-                                      {formatCurrency(stats.totalRecharges)}
-                                    </span>
-                                    <span className="text-[10px] text-slate-400 font-mono">
-                                      {((stats.totalRecharges / stats.clientMonthlyLimit) * 100).toFixed(0)}%
-                                    </span>
-                                  </div>
-                                  <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
-                                    <div
-                                      className={`h-full rounded-full transition-all duration-300 ${
-                                        stats.isClientMonthlyOver ? 'bg-amber-500' : 'bg-emerald-500'
-                                      }`}
-                                      style={{ width: `${Math.min(100, (stats.totalRecharges / stats.clientMonthlyLimit) * 100)}%` }}
-                                    />
-                                  </div>
-                                  <div className="flex items-center justify-between text-[9px] text-slate-400">
-                                    <span>الليميت: {formatCurrency(stats.clientMonthlyLimit)}</span>
-                                    <span className={`font-semibold ${stats.isClientMonthlyOver ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                                      {stats.isClientMonthlyOver
-                                        ? `تجاوز: ${formatCurrency(stats.clientMonthlyOverAmount)}`
-                                        : `متبقي: ${formatCurrency(stats.remainingClientMonthly)}`}
-                                    </span>
-                                  </div>
-                                </div>
-                              </td>
-
-                              {/* Quick Actions */}
-                              <td className="py-3 px-3 text-center">
-                                <div className="flex items-center justify-center gap-1.5">
-                                  {!wallet.isShopWallet && (
-                                  <button
-                                    onClick={() => handleRechargeWallet(wallet)}
-                                    className="btn-interactive inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white font-bold text-xs shadow-xs shadow-emerald-600/20"
-                                    title="شحن وإضافة رصيد لهذا الخط"
-                                  >
-                                    <ArrowDownToLine className="w-3.5 h-3.5" />
-                                    <span>شحن</span>
-                                  </button>
-                                  )}
-
-                                  <button
-                                    onClick={() => handleEditWallet(wallet)}
-                                    className="p-1.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition-colors shadow-xs"
-                                    title="تعديل اسم المحفظة"
-                                  >
-                                    <Edit2 className="w-3.5 h-3.5" />
-                                  </button>
-
-                                  <button
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setActiveHistoryWalletId(isHistoryOpen ? null : wallet.id);
-                                    }}
-                                    className={`p-1.5 rounded-xl border transition-colors inline-flex items-center gap-1 text-xs font-mono font-semibold shadow-xs ${
-                                      isHistoryOpen
-                                        ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900'
-                                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700'
-                                    }`}
-                                    title="عرض سجل العمليات"
-                                  >
-                                    <History className="w-3.5 h-3.5" />
-                                    <span>({walletTxList.length})</span>
-                                  </button>
-
-                                  <button
-                                    onClick={() => handleDeleteWallet(wallet)}
-                                    className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200 dark:border-slate-700 transition-colors shadow-xs"
-                                    title="حذف هذا الرقم"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-
-                            {/* Expandable History Drawer for Table View */}
-                            {isHistoryOpen && (
-                              <tr className="bg-slate-50/95 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 animate-fadeIn">
-                                <td colSpan={6} className="p-4">
-                                  <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-700/80 shadow-md space-y-3">
-                                    <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800">
-                                      <div className="flex items-center gap-2">
-                                        <div className="p-1.5 rounded-lg bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400">
-                                          <History className="w-4 h-4" />
-                                        </div>
-                                        <div>
-                                          <h4 className="text-xs font-black text-slate-900 dark:text-white">
-                                            سجل عمليات الرقم ({formatPhone(wallet.phoneNumber)})
-                                          </h4>
-                                          <span className="text-[10px] text-slate-400">
-                                            {wallet.label || 'محفظة العميل'} • {walletTxList.length} {walletTxList.length === 1 ? 'عملية مسجلة' : 'عمليات مسجلة'}
-                                          </span>
-                                        </div>
-                                      </div>
-                                      <button
-                                        onClick={() => setActiveHistoryWalletId(null)}
-                                        className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                                        title="إغلاق السجل"
-                                      >
-                                        <X className="w-4 h-4" />
-                                      </button>
-                                    </div>
-
-                                    {/* Transactions List */}
-                                    <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
-                                      {walletTxList.length === 0 ? (
-                                        <div className="text-center py-6 text-slate-400 text-xs">
-                                          <History className="w-7 h-7 mx-auto text-slate-300 dark:text-slate-600 mb-1" />
-                                          <p>لا توجد عمليات تحويل أو شحن مسجلة لهذا الرقم حتى الآن.</p>
-                                        </div>
+                                    <button
+                                      onClick={(e) => handleCopyPhone(wallet.phoneNumber, e)}
+                                      className="p-1 rounded text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                      title="نسخ الرقم"
+                                    >
+                                      {copiedPhone === wallet.phoneNumber ? (
+                                        <Check className="w-3.5 h-3.5 text-emerald-600" />
                                       ) : (
-                                        walletTxList.map(tx => (
-                                          <div
-                                            key={tx.id}
-                                            className={`flex items-center justify-between p-2.5 rounded-xl text-xs border ${
-                                              tx.type === 'recharge'
-                                                ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60'
-                                                : 'bg-slate-50/90 dark:bg-slate-800/60 border-slate-200/70 dark:border-slate-700/60'
-                                            }`}
-                                          >
-                                            <div>
-                                              <div className={`font-mono font-black text-xs sm:text-sm ${tx.type === 'recharge' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                                                {tx.type === 'recharge' ? '+' : '-'} {formatCurrency(tx.amount)}
-                                              </div>
-                                              <div className="text-[10px] text-slate-400 mt-0.5">
-                                                {tx.type === 'recharge' ? (
-                                                  <div className="flex flex-wrap items-center gap-1">
-                                                    <span className="text-emerald-600 dark:text-emerald-400 font-bold">شحن وإيداع رصيد</span>
-                                                    {(() => {
-                                                      const supAttr = extractSupplierAttribution(tx);
-                                                      return supAttr ? (
-                                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-black">
-                                                          <Truck className="w-2.5 h-2.5" />
-                                                          <span>محوّل من {supAttr.supplierName}</span>
-                                                        </span>
-                                                      ) : null;
-                                                    })()}
-                                                  </div>
-                                                ) : (
-                                                  <span>إلى: <span className="font-mono text-slate-600 dark:text-slate-300" dir="ltr">{formatPhone(tx.recipientPhone) || 'غير محدد'}</span></span>
-                                                )}
-                                              </div>
-                                            </div>
-                                            <div className="text-left text-[11px] text-slate-500 dark:text-slate-400">
-                                              <div className="font-semibold text-slate-700 dark:text-slate-300">{formatTimeArabic(tx.date)}</div>
-                                              <div className="text-[10px] text-slate-400">{tx.dateOnly}</div>
-                                            </div>
-                                          </div>
-                                        ))
+                                        <Copy className="w-3.5 h-3.5" />
                                       )}
-                                    </div>
-
-                                    {/* History Summary Footer */}
-                                    {walletTxList.length > 0 && (
-                                      <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                                        <span>إجمالي المحول من الرقم:</span>
-                                        <span className="font-mono font-black text-slate-800 dark:text-slate-200">
-                                          {formatCurrency(stats.totalTransfersOut)}
-                                        </span>
-                                      </div>
+                                    </button>
+                                    {carrier && (
+                                      <span className="px-2 py-0.5 text-[10px] font-bold rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/40">
+                                        {carrier.name}
+                                      </span>
                                     )}
                                   </div>
                                 </td>
+
+                                {/* Label */}
+                                <td className="py-3 px-3">
+                                  <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-200">
+                                    <Smartphone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                    <span>{wallet.label || 'محفظة العميل'}</span>
+                                  </div>
+                                </td>
+
+                                {/* Today Recharges (Limit: 60k) */}
+                                <td className="py-3 px-3">
+                                  <div className="space-y-0.5">
+                                    <div className="font-black font-mono text-xs text-slate-800 dark:text-slate-200">
+                                      {formatCurrency(stats.todayRecharges)}
+                                      <span className="text-[10px] text-slate-400 font-normal mr-1">/ 60,000 ج.م</span>
+                                    </div>
+                                    <div className={`text-[10px] font-mono ${
+                                      stats.isClientDailyOver ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-emerald-600 dark:text-emerald-400'
+                                    }`}>
+                                      {stats.isClientDailyOver ? `تجاوز (+${formatCurrency(stats.clientDailyOverAmount)})` : `متبقي: ${formatCurrency(stats.remainingClientDaily)}`}
+                                    </div>
+                                  </div>
+                                </td>
+
+                                {/* Monthly Recharges (Limit: 200k) */}
+                                <td className="py-3 px-3 min-w-[150px]">
+                                  <div className="space-y-1">
+                                    <div className="flex items-center justify-between text-[11px]">
+                                      <span className="font-black font-mono text-slate-800 dark:text-slate-200">
+                                        {formatCurrency(stats.totalRecharges)}
+                                      </span>
+                                      <span className="text-[10px] text-slate-400 font-mono">
+                                        {((stats.totalRecharges / stats.clientMonthlyLimit) * 100).toFixed(0)}%
+                                      </span>
+                                    </div>
+                                    <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
+                                      <div
+                                        className={`h-full rounded-full transition-all duration-300 ${
+                                          stats.isClientMonthlyOver ? 'bg-amber-500' : 'bg-emerald-500'
+                                        }`}
+                                        style={{ width: `${Math.min(100, (stats.totalRecharges / stats.clientMonthlyLimit) * 100)}%` }}
+                                      />
+                                    </div>
+                                    <div className="flex items-center justify-between text-[9px] text-slate-400">
+                                      <span>الليميت: {formatCurrency(stats.clientMonthlyLimit)}</span>
+                                      <span className={`font-semibold ${stats.isClientMonthlyOver ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                                        {stats.isClientMonthlyOver
+                                          ? `تجاوز: ${formatCurrency(stats.clientMonthlyOverAmount)}`
+                                          : `متبقي: ${formatCurrency(stats.remainingClientMonthly)}`}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </td>
+
+                                {/* Quick Actions */}
+                                <td className="py-3 px-3 text-center">
+                                  <div className="flex items-center justify-center gap-1.5">
+                                    {!wallet.isShopWallet && (
+                                    <button
+                                      onClick={() => handleRechargeWallet(wallet)}
+                                      className="btn-interactive inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white font-bold text-xs shadow-xs shadow-emerald-600/20"
+                                      title="شحن وإضافة رصيد لهذا الخط"
+                                    >
+                                      <ArrowDownToLine className="w-3.5 h-3.5" />
+                                      <span>شحن</span>
+                                    </button>
+                                    )}
+
+                                    <button
+                                      onClick={() => handleEditWallet(wallet)}
+                                      className="p-1.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition-colors shadow-xs"
+                                      title="تعديل اسم المحفظة"
+                                    >
+                                      <Edit2 className="w-3.5 h-3.5" />
+                                    </button>
+
+                                    <button
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setActiveHistoryWalletId(isHistoryOpen ? null : wallet.id);
+                                      }}
+                                      className={`p-1.5 rounded-xl border transition-colors inline-flex items-center gap-1 text-xs font-mono font-semibold shadow-xs ${
+                                        isHistoryOpen
+                                          ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900'
+                                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700'
+                                      }`}
+                                      title="عرض سجل العمليات"
+                                    >
+                                      <History className="w-3.5 h-3.5" />
+                                      <span>({walletTxList.length})</span>
+                                    </button>
+
+                                    <button
+                                      onClick={() => handleDeleteWallet(wallet)}
+                                      className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200 dark:border-slate-700 transition-colors shadow-xs"
+                                      title="حذف هذا الرقم"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </td>
                               </tr>
-                            )}
-                          </React.Fragment>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+
+                              {/* Expandable History Drawer for Table View */}
+                              {isHistoryOpen && (
+                                <tr className="bg-slate-50/95 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 animate-fadeIn">
+                                  <td colSpan={6} className="p-4">
+                                    {renderWalletHistoryPanel(wallet, walletTxList, stats)}
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               ) : (
                 /* Grid Cards View Mode (طريقة عرض الكروت الحالية) */
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3.5 sm:gap-4">
                   {paginatedWallets.map((wallet) => {
                     const isHistoryOpen = activeHistoryWalletId === wallet.id;
                     const walletTxList = transactions.filter(t => t.walletId === wallet.id);
@@ -1713,7 +1876,7 @@ ${balanceLine}
                     return (
                       <div
                         key={wallet.id}
-                        className="relative bg-slate-50/80 dark:bg-slate-800/50 rounded-2xl p-4 sm:p-5 border border-slate-200/90 dark:border-slate-700/70 hover:border-emerald-300 dark:hover:border-emerald-900/60 transition-all duration-200 group flex flex-col justify-between"
+                        className="relative bg-slate-50/80 dark:bg-slate-800/50 rounded-2xl p-3.5 sm:p-5 border border-slate-200/90 dark:border-slate-700/70 hover:border-emerald-300 dark:hover:border-emerald-900/60 transition-all duration-200 group flex flex-col justify-between"
                       >
                         {/* Top Row: Label & Carrier Badge & Warnings */}
                         <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2.5">
@@ -1733,13 +1896,13 @@ ${balanceLine}
                         </div>
 
                         {/* Phone Number Display Box */}
-                        <div className="bg-white dark:bg-slate-900/90 p-3 rounded-xl border border-slate-200/80 dark:border-slate-750 flex items-center justify-between gap-2 mb-2.5">
-                          <span className="text-base sm:text-xl font-black font-mono tracking-wider text-slate-900 dark:text-white" dir="ltr">
+                        <div className="bg-white dark:bg-slate-900/90 p-2.5 sm:p-3 rounded-xl border border-slate-200/80 dark:border-slate-750 flex items-center justify-between gap-2 mb-2.5">
+                          <span className="text-base sm:text-lg xl:text-xl font-black font-mono tracking-wider text-slate-900 dark:text-white truncate" dir="ltr">
                             {formatPhone(wallet.phoneNumber)}
                           </span>
                           <button
                             onClick={(e) => handleCopyPhone(wallet.phoneNumber, e)}
-                            className="btn-interactive flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 bg-slate-100 dark:bg-slate-800 rounded-lg transition-colors"
+                            className="btn-interactive shrink-0 flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 bg-slate-100 dark:bg-slate-800 rounded-lg transition-colors"
                             title="نسخ الرقم"
                           >
                             {copiedPhone === wallet.phoneNumber ? (
@@ -1757,7 +1920,7 @@ ${balanceLine}
                         </div>
 
                         {/* Daily Liquidity / Recharge Tracker */}
-                        <div className="flex items-center justify-between text-[11px] bg-slate-100/90 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-slate-200/60 dark:border-slate-700/60 mb-2">
+                        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] bg-slate-100/90 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-slate-200/60 dark:border-slate-700/60 mb-2">
                           <span className="text-slate-500 dark:text-slate-400">
                             {wallet.isShopWallet ? 'استقبال اليوم:' : 'شحن اليوم:'} <strong className={stats.isClientDailyOver ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-800 dark:text-slate-200'}>{formatCurrency(stats.todayRecharges)}</strong> / 60,000 ج.م
                           </span>
@@ -1768,7 +1931,7 @@ ${balanceLine}
 
                         {/* Monthly Liquidity / Recharge Tracker */}
                         <div className="space-y-1 mb-3 bg-white dark:bg-slate-900/60 p-2.5 rounded-xl border border-slate-200/70 dark:border-slate-750">
-                          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                             <span>
                               {wallet.isShopWallet ? 'استقبال الشهر:' : 'شحن الشهر:'} <strong className={stats.isClientMonthlyOver ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-800 dark:text-slate-200'}>{formatCurrency(stats.totalRecharges)}</strong>
                             </span>
@@ -1784,7 +1947,7 @@ ${balanceLine}
                               style={{ width: `${Math.min(100, (stats.totalRecharges / stats.clientMonthlyLimit) * 100)}%` }}
                             />
                           </div>
-                          <div className="flex items-center justify-between text-[10px]">
+                          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px]">
                             <span className="text-slate-400">
                               نسبة الاستقبال: {((stats.totalRecharges / stats.clientMonthlyLimit) * 100).toFixed(0)}%
                             </span>
@@ -1983,7 +2146,7 @@ ${balanceLine}
                   </div>
 
                   {/* Navigation Controls */}
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
                     
                     {/* Previous Page Button */}
                     <button
@@ -1997,7 +2160,7 @@ ${balanceLine}
                     </button>
 
                     {/* Page Numbers */}
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center justify-center gap-1">
                       {Array.from({ length: totalWalletPages }, (_, i) => i + 1).map(page => {
                         const isActive = page === validWalletPage;
                         return (
@@ -2054,34 +2217,45 @@ ${balanceLine}
               <div className="sm:hidden w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto my-2 shrink-0" />
               
               {/* Sheet Header */}
-              <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-white dark:bg-slate-900 shrink-0">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold shadow-xs">
-                    <Archive className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-                        أرشيف وتسلسل عمليات: {client.name}
-                      </h3>
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-mono">
-                        {clientArchiveList.length} عملية مسجلة
-                      </span>
+              <div className="p-3.5 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 shrink-0">
+                <div className="flex items-start sm:items-center justify-between gap-2.5 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold shadow-xs shrink-0">
+                      <Archive className="w-4 h-4 sm:w-5 sm:h-5" />
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      خطوات الحساب مسجلة بالترتيب الزمني خطوة بخطوة بالوقت والتاريخ بالدقيقة
-                    </p>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        <h3 className="text-sm sm:text-lg font-black text-slate-900 dark:text-white truncate">
+                          أرشيف وتسلسل عمليات: {client.name}
+                        </h3>
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-mono shrink-0">
+                          {clientArchiveList.length} عملية مسجلة
+                        </span>
+                      </div>
+                      <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                        خطوات الحساب مسجلة بالترتيب الزمني خطوة بخطوة بالوقت والتاريخ بالدقيقة
+                      </p>
+                    </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={handleCloseArchiveModal}
+                    className="sm:hidden p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+                    title="إغلاق اللوحة الجانبية"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => setArchiveSortOrder(prev => prev === 'asc' ? 'desc' : 'asc')}
-                    className="btn-interactive flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-750 transition-colors shadow-2xs"
+                    className="btn-interactive flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-750 transition-colors shadow-2xs"
                     title="التبديل بين تسلسل الخطوات من البداية حتى الآن أو عرض الأحدث أولاً"
                   >
-                    <ArrowUpDown className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                    <ArrowUpDown className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                     <span>
                       {archiveSortOrder === 'asc' ? 'الترتيب: خطوات متسلسلة (الأقدم للأحدث)' : 'الترتيب: الأحدث أولاً'}
                     </span>
@@ -2090,7 +2264,7 @@ ${balanceLine}
                   <button
                     type="button"
                     onClick={handleCloseArchiveModal}
-                    className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                    className="hidden sm:inline-flex p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
                     title="إغلاق اللوحة الجانبية"
                   >
                     <X className="w-5 h-5" />
@@ -2099,7 +2273,7 @@ ${balanceLine}
               </div>
 
               {/* Scrollable Sheet Body with Responsive Max-Height */}
-              <div className="p-4 sm:p-6 space-y-4 flex-1 overflow-y-auto overflow-x-hidden min-h-0">
+              <div className="p-3.5 sm:p-6 space-y-4 flex-1 overflow-y-auto overflow-x-hidden min-h-0">
                 {/* Stats Summary: 3 Clean KPI Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">
                   <div className="p-3.5 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60 flex items-center justify-between">
@@ -2155,7 +2329,7 @@ ${balanceLine}
                 </div>
 
                 {/* Sub-tab Navigation */}
-                <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl text-xs font-bold shrink-0">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl text-xs font-bold shrink-0">
                   <button
                     type="button"
                     onClick={() => {
@@ -2532,7 +2706,7 @@ ${balanceLine}
 
                 {/* Pagination inside Archive Sheet if > 10 records */}
                 {totalArchivePages > 1 && (
-                  <div className="shrink-0 pt-2 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 flex items-center justify-between px-2 py-1">
+                  <div className="shrink-0 pt-2 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 flex flex-col sm:flex-row items-center justify-between gap-2 px-2 py-1.5">
                     <span className="text-xs text-slate-500 font-mono">
                       صفحة {safeArchivePage} من {totalArchivePages} ({activeArchiveDisplayList.length} {archiveModalTab === 'recharges' ? 'شحنة' : archiveModalTab === 'payments' ? 'سداد' : 'خطوة'})
                     </span>

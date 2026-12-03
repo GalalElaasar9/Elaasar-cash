@@ -1501,10 +1501,10 @@ ${balanceLine}
             <FileSpreadsheet className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-[0.8rem] sm:text-xl font-black text-slate-900 dark:text-white">
+            <h2 className="text-base sm:text-xl font-black text-slate-900 dark:text-white">
               حسابات العملاء والآجل
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
               رصد رصيد الشحن الآجل لكل عميل، حساب العمولات (خصم أو إضافة)، وتحديث لحظي مباشر مع أي حركة
             </p>
           </div>
@@ -1733,10 +1733,10 @@ ${balanceLine}
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
           
           {/* Time Period Tabs */}
-          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-bold shrink-0">
+          <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-[11px] sm:text-xs font-bold shrink-0 w-full sm:w-auto">
             <button
               onClick={() => setTimeRange('today')}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
+              className={`px-2 sm:px-3 py-1.5 rounded-lg transition-all text-center ${
                 timeRange === 'today'
                   ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-xs font-black'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -1747,7 +1747,7 @@ ${balanceLine}
 
             <button
               onClick={() => setTimeRange('month')}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
+              className={`px-2 sm:px-3 py-1.5 rounded-lg transition-all text-center ${
                 timeRange === 'month'
                   ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-xs font-black'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -1758,13 +1758,13 @@ ${balanceLine}
 
             <button
               onClick={() => setTimeRange('all')}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
+              className={`px-2 sm:px-3 py-1.5 rounded-lg transition-all text-center ${
                 timeRange === 'all'
                   ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-xs font-black'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              الإجمالي العام (الكل)
+              الإجمالي (الكل)
             </button>
           </div>
 
@@ -1807,19 +1807,19 @@ ${balanceLine}
 
       {/* 4 Tabs above the table: مدين / دائن / عادي / أرشيف حسابات العملاء */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-        <div className="flex items-center gap-2 p-1.5 bg-slate-200/80 dark:bg-slate-800/90 rounded-2xl w-fit border border-slate-300/70 dark:border-slate-700 shadow-xs flex-wrap">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 p-1.5 bg-slate-200/80 dark:bg-slate-800/90 rounded-2xl w-full sm:w-fit border border-slate-300/70 dark:border-slate-700 shadow-xs">
           {/* Tab 1: مدين */}
           <button
             type="button"
             onClick={() => setAccountTypeTab('مدين')}
-            className={`btn-interactive flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all ${
+            className={`btn-interactive flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all ${
               accountTypeTab === 'مدين'
                 ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <span>حسابات المدينين (مدين)</span>
-            <span className={`px-2 py-0.5 text-xs rounded-full font-mono font-bold ${
+            <span className={`px-2 py-0.5 text-[11px] sm:text-xs rounded-full font-mono font-bold ${
               accountTypeTab === 'مدين'
                 ? 'bg-white/20 text-white'
                 : 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
@@ -1832,14 +1832,14 @@ ${balanceLine}
           <button
             type="button"
             onClick={() => setAccountTypeTab('دائن')}
-            className={`btn-interactive flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all ${
+            className={`btn-interactive flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all ${
               accountTypeTab === 'دائن'
                 ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <span>حسابات الدائنين (دائن)</span>
-            <span className={`px-2 py-0.5 text-xs rounded-full font-mono font-bold ${
+            <span className={`px-2 py-0.5 text-[11px] sm:text-xs rounded-full font-mono font-bold ${
               accountTypeTab === 'دائن'
                 ? 'bg-white/20 text-white'
                 : 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
@@ -1852,14 +1852,14 @@ ${balanceLine}
           <button
             type="button"
             onClick={() => setAccountTypeTab('عادي')}
-            className={`btn-interactive flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all ${
+            className={`btn-interactive flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all ${
               accountTypeTab === 'عادي'
                 ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <span>حسابات عادية (خالص)</span>
-            <span className={`px-2 py-0.5 text-xs rounded-full font-mono font-bold ${
+            <span className={`px-2 py-0.5 text-[11px] sm:text-xs rounded-full font-mono font-bold ${
               accountTypeTab === 'عادي'
                 ? 'bg-white/20 text-white'
                 : 'bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300'
@@ -1872,15 +1872,15 @@ ${balanceLine}
           <button
             type="button"
             onClick={() => setAccountTypeTab('أرشيف')}
-            className={`btn-interactive flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all ${
+            className={`btn-interactive flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all ${
               accountTypeTab === 'أرشيف'
                 ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Archive className="w-4 h-4" />
+            <Archive className="w-4 h-4 shrink-0" />
             <span>أرشيف حسابات العملاء</span>
-            <span className={`px-2 py-0.5 text-xs rounded-full font-mono font-bold ${
+            <span className={`px-2 py-0.5 text-[11px] sm:text-xs rounded-full font-mono font-bold ${
               accountTypeTab === 'أرشيف'
                 ? 'bg-white/20 text-white'
                 : 'bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300'
@@ -2165,9 +2165,9 @@ ${balanceLine}
         /* ======================================================== */
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
         
-        <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <h3 className="font-bold text-slate-900 dark:text-white text-base">
+        <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base">
               {accountTypeTab === 'مدين' ? 'جدول المبالغ الآجلة على العملاء (المدينين)' : accountTypeTab === 'دائن' ? 'جدول الأرصدة المستحقة للعملاء (الدائنين)' : 'جدول العملاء العاديين (الحسابات الخالصة)'}
             </h3>
             <span className={`px-2.5 py-0.5 text-xs font-bold rounded-full ${

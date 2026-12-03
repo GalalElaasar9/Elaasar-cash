@@ -302,71 +302,77 @@ function MainApp() {
 
         {/* Tab 1: Clients & Wallets */}
         {activeTab === 'clients' && (
-          <section className="space-y-6 animate-view-fade">
+          <section className="space-y-4 sm:space-y-6 animate-view-fade">
             
             {/* Action Bar */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm">
-              <div>
-                <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
-                  <Users className="w-5 h-5 text-red-600" />
-                  <span>دليل العملاء ومحافظ فودافون كاش</span>
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  إدارة المحافظ، تعيين الليميت الشهري (200,000 ج.م تلقائياً)، وحد التحويل اليومي 60,000 ج.م مع إمكانية شحن الرصيد
-                </p>
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5 sm:gap-4 bg-white dark:bg-slate-900 p-3.5 sm:p-5 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm">
+              <div className="flex items-start sm:items-center gap-3 min-w-0">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 border border-red-100 dark:border-red-900/40 flex items-center justify-center shrink-0">
+                  <Users className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-lg font-black text-slate-900 dark:text-white leading-tight">
+                    دليل العملاء ومحافظ فودافون كاش
+                  </h2>
+                  <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                    إدارة المحافظ، تعيين الليميت الشهري (200,000 ج.م تلقائياً)، وحد التحويل اليومي 60,000 ج.م مع إمكانية شحن الرصيد
+                  </p>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                {/* View Mode Toggle Pill (Grid vs Table) */}
-                <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-full border border-slate-200/90 dark:border-slate-700 shadow-2xs">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 w-full xl:w-auto shrink-0">
+                <div className="col-span-2 flex items-center gap-2 sm:contents">
+                  {/* View Mode Toggle Pill (Grid vs Table) */}
+                  <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl sm:rounded-full border border-slate-200/90 dark:border-slate-700 shadow-2xs shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleGlobalWalletsView('grid')}
+                      className={`p-2 rounded-lg sm:rounded-full transition-all ${
+                        globalWalletsView === 'grid'
+                          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+                      }`}
+                      title="طريقة عرض أرقام العملاء: كروت (شبكة)"
+                    >
+                      <LayoutGrid className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleGlobalWalletsView('table')}
+                      className={`p-2 rounded-lg sm:rounded-full transition-all ${
+                        globalWalletsView === 'table'
+                          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+                      }`}
+                      title="طريقة عرض أرقام العملاء: جدول تفصيلي"
+                    >
+                      <Table className="w-4 h-4" />
+                    </button>
+                  </div>
+
                   <button
-                    type="button"
-                    onClick={() => handleToggleGlobalWalletsView('grid')}
-                    className={`p-2 rounded-full transition-all ${
-                      globalWalletsView === 'grid'
-                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                        : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
-                    }`}
-                    title="طريقة عرض أرقام العملاء: كروت (شبكة)"
+                    onClick={() => setActiveTab('accounts')}
+                    className="btn-interactive flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-600/20 ring-1 ring-emerald-500/30 transition-all whitespace-nowrap"
+                    title="فتح دفتر حسابات العملاء الدائن والمدين والآجل"
                   >
-                    <LayoutGrid className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleGlobalWalletsView('table')}
-                    className={`p-2 rounded-full transition-all ${
-                      globalWalletsView === 'table'
-                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                        : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
-                    }`}
-                    title="طريقة عرض أرقام العملاء: جدول تفصيلي"
-                  >
-                    <Table className="w-4 h-4" />
+                    <FileSpreadsheet className="w-4 h-4 text-emerald-100 shrink-0" />
+                    <span>حسابات العملاء (دائن / مدين)</span>
                   </button>
                 </div>
 
                 <button
-                  onClick={() => setActiveTab('accounts')}
-                  className="btn-interactive flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-600/20 ring-1 ring-emerald-500/30 transition-all"
-                  title="فتح دفتر حسابات العملاء الدائن والمدين والآجل"
-                >
-                  <FileSpreadsheet className="w-4 h-4 text-emerald-100 shrink-0" />
-                  <span>حسابات العملاء (دائن / مدين)</span>
-                </button>
-
-                <button
                   onClick={() => setActiveModal('addClient')}
-                  className="btn-interactive flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-red-600 dark:hover:bg-red-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-all"
+                  className="btn-interactive flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-red-600 dark:hover:bg-red-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-all whitespace-nowrap"
                 >
-                  <UserPlus className="w-4 h-4" />
+                  <UserPlus className="w-4 h-4 shrink-0" />
                   <span>إضافة عميل جديد</span>
                 </button>
 
                 <button
                   onClick={() => setActiveModal('transfer')}
-                  className="btn-interactive flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-red-600/25 ring-1 ring-red-500/30"
+                  className="btn-interactive flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-red-600/25 ring-1 ring-red-500/30 whitespace-nowrap"
                 >
-                  <Send className="w-4 h-4 rotate-180" />
+                  <Send className="w-4 h-4 rotate-180 shrink-0" />
                   <span>تحويل سريع</span>
                 </button>
               </div>
@@ -374,7 +380,7 @@ function MainApp() {
 
             {/* Clients List */}
             {filteredClients.length === 0 ? (
-              <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 text-center border border-slate-200/90 dark:border-slate-800 shadow-sm">
+              <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 sm:p-12 text-center border border-slate-200/90 dark:border-slate-800 shadow-sm">
                 <AlertCircle className="w-12 h-12 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
                 <h3 className="text-base font-bold text-slate-700 dark:text-slate-300 mb-1">
                   {searchQuery ? 'لا توجد نتائج بحث مطابقة' : 'لا يوجد عملاء مسجلين حالياً'}
@@ -393,7 +399,7 @@ function MainApp() {
                 </button>
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-4 sm:space-y-5">
                 {filteredClients.map(client => (
                   <ClientCard key={client.id} client={client} />
                 ))}
