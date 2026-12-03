@@ -81,7 +81,6 @@ export default function NewTransferModal() {
   const [immediateInstapayId, setImmediateInstapayId] = useState('');
   const [immediateInstantAccountId, setImmediateInstantAccountId] = useState('');
   const [transactionCode, setTransactionCode] = useState('');
-  const [fee, setFee] = useState('');
   const shopCommission = useClientCommission('none', '0.995');
   const [notes, setNotes] = useState('');
   const [customDate, setCustomDate] = useState('');
@@ -191,7 +190,6 @@ export default function NewTransferModal() {
     setPaymentType('immediate');
     setImmediatePaymentMethod('cash');
     setNotes('');
-    setFee('');
     shopCommission.reset('none', '0.995');
   };
 
@@ -299,8 +297,7 @@ export default function NewTransferModal() {
     () => (isShopMode && currentWallet ? getShopWalletCostRate(currentWallet) : { hasCostBasis: false, costRate: 1, costBalance: 0 }),
     [isShopMode, currentWallet]
   );
-  const manualFeeNum = Number(fee) || 0;
-  const shopSaleAmountTotal = Number((effectiveShopTotal + manualFeeNum).toFixed(2));
+  const shopSaleAmountTotal = Number(effectiveShopTotal.toFixed(2));
   const shopSaleEval = useMemo(() => {
     if (transferChannel !== 'wallet' || !isShopMode || numAmount <= 0) return null;
     return calculateShopSaleProfit({
@@ -557,7 +554,7 @@ export default function NewTransferModal() {
         recipientClientName: isTransferToClient ? selectedRecipientClient.name : null,
         recipientWalletId: isTransferToClient ? selectedRecipientWallet.id : null,
         transactionCode,
-        fee: manualFeeNum,
+        fee: 0,
         commissionMode: hasShopCommission ? shopCommCalc.effectiveMode : 'none',
         commissionFactor: hasShopCommission ? shopCommission.factor : null,
         commissionAmount: hasShopCommission ? shopCommCalc.commissionAmount : 0,
@@ -1655,7 +1652,7 @@ export default function NewTransferModal() {
         )}
 
         {/* Step 3: Transaction Ref Code and Date */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1">
@@ -1667,20 +1664,6 @@ export default function NewTransferModal() {
               value={transactionCode}
               onChange={(e) => setTransactionCode(e.target.value)}
               className="w-full px-3 py-2 text-xs font-mono font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              رسوم / عمولة (اختياري)
-            </label>
-            <input
-              type="number"
-              min="0"
-              placeholder="0"
-              value={fee}
-              onChange={(e) => setFee(e.target.value)}
-              className="w-full px-3 py-2 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
             />
           </div>
 
