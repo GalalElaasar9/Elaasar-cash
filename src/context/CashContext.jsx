@@ -84,7 +84,9 @@ export function CashProvider({ children }) {
   const [toast, setToast] = useState(null);
   const [backendStatus, setBackendStatus] = useState('disconnected'); // 'connected' | 'connecting' | 'disconnected'
   const cloudHydratedRef = useRef(false);
+  const [cloudHydrated, setCloudHydrated] = useState(false);
   const lastSyncedJsonRef = useRef({});
+  const autoLinkedSupplierTransfersRef = useRef(new Set());
 
   // Connect to local Node.js WebSocket backend ONLY when no Firebase account is active
   // (Prevents local server db.json from leaking one email's data into another email)
@@ -179,11 +181,13 @@ export function CashProvider({ children }) {
     const uid = currentUser?.uid;
     if (!uid) {
       cloudHydratedRef.current = false;
+      setCloudHydrated(false);
       lastSyncedJsonRef.current = {};
       return;
     }
 
     cloudHydratedRef.current = false;
+    setCloudHydrated(false);
     lastSyncedJsonRef.current = {};
     setSyncStatus('syncing');
 
@@ -257,11 +261,13 @@ export function CashProvider({ children }) {
         }
 
         cloudHydratedRef.current = true;
+        setCloudHydrated(true);
         setSyncStatus('live');
       },
       () => {
         // Still allow local work if Firestore API is disabled or offline
         cloudHydratedRef.current = true;
+        setCloudHydrated(true);
         setSyncStatus('offline');
       }
     );
@@ -1808,7 +1814,7 @@ export function CashProvider({ children }) {
       unregisteredInstapayFeeAmount: unregInstapayFeeAmt || 0,
       notes: notes.trim() || (
         !isShopWallet && (supplierName || rechargeSource === 'supplier')
-          ? `تحويل من المورد (${supplierName || 'مورد'})${supplierTransactionCode ? ` - كود ${supplierTransactionCode}` : ''}`
+          ? `محوّل من ${supplierName || 'المورد'}${supplierTransactionCode ? ` - كود ${supplierTransactionCode}` : ''}`
           : !isShopWallet && rechargeSource === 'unregistered_client'
           ? `شحن من عميل غير مسجل (${cleanUnregPhone}) وسداد ${unregisteredPayMethod === 'instapay' ? 'إنستاباي' : 'نقدي من الدرج'} — مقيد كدين على العميل`
           : !isShopWallet && rechargeSource === 'shop_balances'
@@ -2858,6 +2864,29 @@ export function CashProvider({ children }) {
 
     setTransactions(prev => prev.filter(t => t.id !== txId));
     realtime.deleteTransaction(txId);
+
+    // Prevent auto-reconciliation from re-creating a supplier transfer debt that was explicitly deleted
+    if (tx.supplierTransferId) {
+      autoLinkedSupplierTransfersRef.current.add(tx.supplierTransferId);
+      setSuppliers(prev =>
+        prev.map(s =>
+          s.id === tx.supplierId || (s.transfers || []).some(tr => tr.id === tx.supplierTransferId)
+            ? {
+                ...s,
+                transfers: (s.transfers || []).map(tr =>
+                  tr.id === tx.supplierTransferId ? { ...tr, clientSyncDismissed: true, alsoRecordedOnClient: false } : tr
+                )
+              }
+            : s
+        )
+      );
+      setDismissedArchiveIds(prev => {
+        const next = new Set(prev);
+        next.add(tx.supplierTransferId);
+        storage.saveDismissedArchiveIds(Array.from(next));
+        return next;
+      });
+    }
 
     if (tx.type === 'assigned_debt' || (tx.type === 'client_payment' && (tx.payToClientId || tx.linkedAssignedDebtId))) {
       const linkedIds = [tx.id, tx.linkedAssignedDebtId, tx.linkedPaymentId].filter(Boolean);
@@ -5496,7 +5525,7 @@ export function CashProvider({ children }) {
         supplierName: supplier.name,
         supplierTransferId: record.id,
         supplierTransactionCode: record.transactionCode,
-        notes: `تحويل من المورد (${supplier.name}) - كود ${record.transactionCode}${record.notes ? ` - ${record.notes}` : ''}`,
+        notes: `محوّل من ${supplier.name}${record.transactionCode ? ` - كود ${record.transactionCode}` : ''}${record.notes ? ` - ${record.notes}` : ''}`,
         date: dateObj.toISOString()
       });
     } else {
@@ -5563,7 +5592,7 @@ export function CashProvider({ children }) {
       supplierName: supplier.name,
       supplierTransferId: tr.id,
       supplierTransactionCode: tr.transactionCode,
-      notes: `تحويل من المورد (${supplier.name}) - كود ${tr.transactionCode}${tr.notes ? ` - ${tr.notes}` : ''}`,
+      notes: `محوّل من ${supplier.name}${tr.transactionCode ? ` - كود ${tr.transactionCode}` : ''}${tr.notes ? ` - ${tr.notes}` : ''}`,
       date: tr.date || new Date().toISOString()
     });
 
@@ -5591,6 +5620,204 @@ export function CashProvider({ children }) {
     }
     return tx;
   };
+
+  // Automatically sync any unlinked deferred supplier-to-client transfers onto the shop client as 'مدين'
+  useEffect(() => {
+    if (currentUser?.uid && !cloudHydrated) return;
+    if (!Array.isArray(suppliers) || suppliers.length === 0 || !Array.isArray(clients) || clients.length === 0) return;
+
+    const toSync = [];
+    for (const sup of suppliers) {
+      for (const tr of (sup.transfers || [])) {
+        if (!tr || tr.clientPaymentType === 'immediate' || tr.clientSyncDismissed) continue;
+        if (dismissedArchiveIds?.has(tr.id)) continue;
+        if (autoLinkedSupplierTransfersRef.current.has(tr.id)) continue;
+
+        const { client: targetClient, wallet: targetWallet } = resolveShopClientAndWallet({
+          clientId: tr.clientId,
+          walletId: tr.walletId,
+          recipientPhone: tr.recipientPhone,
+          recipientName: tr.recipientName || tr.clientName
+        });
+        if (!targetClient) continue;
+
+        const targetWalletIds = new Set((targetClient.wallets || []).map(w => w.id));
+        const trTime = new Date(tr.date || tr.createdAt || 0).getTime();
+
+        let settledAt = targetClient.settledAt;
+        if (!settledAt) {
+          try {
+            settledAt = localStorage.getItem(`elaasar_client_settled_at_${targetClient.id}`);
+          } catch {
+            settledAt = null;
+          }
+        }
+        const settledTime = settledAt ? new Date(settledAt).getTime() : 0;
+        if (settledTime > 0 && trTime > 0 && trTime <= settledTime) {
+          autoLinkedSupplierTransfersRef.current.add(tr.id);
+          continue;
+        }
+
+        const expectedAmt = Number(tr.clientAmount ?? tr.rawAmount ?? tr.amount) || 0;
+        const rawAmt = Number(tr.rawAmount ?? tr.amount) || expectedAmt;
+        if (expectedAmt <= 0) continue;
+
+        const alreadyTx = (transactions || []).some(t => {
+          if (t.type !== 'recharge' && t.type !== 'limit_reset') return false;
+          if (t.isShopWallet) return false;
+          const belongs = targetWalletIds.has(t.walletId) || t.customerId === targetClient.id || t.clientId === targetClient.id;
+          if (!belongs) return false;
+          if (t.supplierTransferId && t.supplierTransferId === tr.id) return true;
+          if (tr.transactionCode && typeof t.notes === 'string' && t.notes.includes(tr.transactionCode)) return true;
+          const tTime = new Date(t.date || 0).getTime();
+          if (
+            (Math.abs((Number(t.amount) || 0) - expectedAmt) < 0.01 ||
+              Math.abs((Number(t.amount) || 0) - rawAmt) < 0.01) &&
+            Math.abs(tTime - trTime) < 10000
+          ) {
+            return true;
+          }
+          return false;
+        });
+
+        const alreadyClosedArchive = Boolean(
+          tr.transactionCode &&
+          (clientArchives || []).some(a => a.clientId === targetClient.id && a.isClosedCycle && typeof a.notes === 'string' && a.notes.includes(tr.transactionCode))
+        );
+
+        if (alreadyTx || alreadyClosedArchive) {
+          autoLinkedSupplierTransfersRef.current.add(tr.id);
+          continue;
+        }
+
+        autoLinkedSupplierTransfersRef.current.add(tr.id);
+        const finalWallet = targetWallet || targetClient.wallets?.[0] || null;
+        const excessDebtTime = targetClient.excessDebtDate ? new Date(targetClient.excessDebtDate).getTime() : 0;
+        const excessCreditTime = targetClient.excessCreditDate ? new Date(targetClient.excessCreditDate).getTime() : 0;
+        const cutoffMax = Math.max(settledTime || 0, excessDebtTime || 0, excessCreditTime || 0);
+        const safeTime = Math.max(trTime || Date.now(), cutoffMax + 1000);
+        const safeDate = new Date(safeTime);
+
+        toSync.push({
+          sup,
+          tr,
+          targetClient,
+          targetWallet: finalWallet,
+          expectedAmt,
+          rawAmt,
+          safeDate,
+          dateOnly: getLocalDateString(safeDate),
+          timeStr: formatTimeArabic(safeDate)
+        });
+      }
+    }
+
+    if (toSync.length === 0) return;
+
+    const nowStamp = Date.now();
+    const newTxs = [];
+    const newArchives = [];
+    const syncedClientIds = new Set();
+    const transferUpdates = new Map();
+
+    toSync.forEach((item, idx) => {
+      const { sup, tr, targetClient, targetWallet, expectedAmt, rawAmt, safeDate, dateOnly, timeStr } = item;
+      const txId = `tx-rc-${nowStamp}-${idx}`;
+      newTxs.push({
+        id: txId,
+        walletId: targetWallet?.id || null,
+        walletPhone: targetWallet?.phoneNumber || targetClient.whatsappPhone || '',
+        walletLabel: targetWallet?.label || 'حساب العميل المباشر',
+        customerId: targetClient.id,
+        clientId: targetClient.id,
+        customerName: targetClient.name,
+        type: 'recharge',
+        isShopWallet: false,
+        amount: expectedAmt,
+        rawAmount: rawAmt,
+        hasPresetClientCommission: Boolean(tr.hasPresetClientCommission || tr.clientCommissionMode !== undefined),
+        clientCommissionMode: tr.clientCommissionMode || 'none',
+        clientCommissionFactor: tr.clientCommissionMode ? (tr.clientCommissionFactor || '0.995') : null,
+        clientCommissionAmt: Number(tr.clientCommissionAmt) || 0,
+        limitAfter: 200000,
+        transactionCode: `RC-${Math.floor(100000 + Math.random() * 900000)}`,
+        paymentType: 'deferred',
+        paidImmediately: false,
+        rechargeSource: 'supplier',
+        supplierId: sup.id,
+        supplierName: sup.name,
+        supplierTransferId: tr.id,
+        supplierTransactionCode: tr.transactionCode || null,
+        notes: `محوّل من ${sup.name}${tr.transactionCode ? ` - كود ${tr.transactionCode}` : ''}${tr.notes ? ` - ${tr.notes}` : ''}`,
+        date: safeDate.toISOString(),
+        dateOnly,
+        time: timeStr,
+        isSettled: false
+      });
+
+      newArchives.push({
+        id: `arch-${nowStamp}-${idx}-${Math.floor(1000 + Math.random() * 9000)}`,
+        transactionId: txId,
+        clientId: targetClient.id,
+        clientName: targetClient.name,
+        cycleType: `محوّل من ${sup.name}`,
+        operationCategory: 'recharge',
+        debtBefore: 0,
+        creditBefore: 0,
+        amountPaid: 0,
+        rechargeAmount: expectedAmt,
+        rawAmount: rawAmt,
+        paymentMethod: 'recharge',
+        excessAmount: 0,
+        finalBalance: expectedAmt,
+        resultingType: 'مدين',
+        supplierId: sup.id,
+        supplierName: sup.name,
+        walletPhone: targetWallet?.phoneNumber || '',
+        walletLabel: targetWallet?.label || '',
+        notes: `محوّل من ${sup.name}`,
+        date: safeDate.toISOString(),
+        dateOnly,
+        time: timeStr
+      });
+
+      syncedClientIds.add(targetClient.id);
+      transferUpdates.set(tr.id, {
+        clientId: targetClient.id,
+        clientName: targetClient.name,
+        walletId: targetWallet?.id || tr.walletId || null,
+        alsoRecordedOnClient: true
+      });
+    });
+
+    setTransactions(prev => [...newTxs, ...prev]);
+    newTxs.forEach(t => realtime.addTransaction(t));
+    setClientArchives(prev => [...newArchives, ...prev]);
+    setClients(prev =>
+      prev.map(c => {
+        if (!syncedClientIds.has(c.id)) return c;
+        const updated = { ...c, clientType: 'مدين', excessCredit: null, excessCreditDate: null };
+        realtime.saveClient(updated);
+        try {
+          localStorage.setItem(`elaasar_client_type_${c.id}`, 'مدين');
+          storage.setScopedMeta(`elaasar_client_type_${c.id}`, 'مدين');
+          localStorage.removeItem(`elaasar_client_excess_credit_${c.id}`);
+          localStorage.removeItem(`elaasar_client_excess_credit_date_${c.id}`);
+        } catch {
+          // ignore storage error
+        }
+        return updated;
+      })
+    );
+    setSuppliers(prev =>
+      prev.map(s => ({
+        ...s,
+        transfers: (s.transfers || []).map(tr =>
+          transferUpdates.has(tr.id) ? { ...tr, ...transferUpdates.get(tr.id) } : tr
+        )
+      }))
+    );
+  }, [currentUser?.uid, cloudHydrated, suppliers, clients, transactions, clientArchives, dismissedArchiveIds]);
 
   const addSupplierPayment = (supplierId, { amount, rawAmount = null, paymentMethod = 'cash', instantBalanceAccountId = null, commissionMode = 'none', commissionAmt = 0, notes = '', date = null }) => {
     const supplier = suppliers.find(s => s.id === supplierId);

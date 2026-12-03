@@ -1194,27 +1194,11 @@ ${balanceLine}
                   <span
                     key={idx}
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
-                    title={`تم التحويل من المورد ${sa.supplierName} بمبلغ ${formatCurrency(sa.amount)}`}
                   >
                     <Truck className="w-3 h-3 shrink-0" />
-                    <span>تحويل من المورد: {sa.supplierName}</span>
+                    <span>محوّل من {sa.supplierName}</span>
                   </span>
                 ))}
-
-                {unlinkedSupplierTransfers.length > 0 && (
-                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                    <span>
-                      تحويل غير مقيد من المورد ({unlinkedSupplierTransfers.map(u => u.supplierName).join('، ')})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => unlinkedSupplierTransfers.forEach(u => recordExistingSupplierTransferOnClient(u.supplierId, u.id, client.id, u.walletId))}
-                      className="px-1.5 py-0.2 rounded bg-amber-600 hover:bg-amber-700 text-white font-black"
-                    >
-                      قيد كمدين الآن
-                    </button>
-                  </span>
-                )}
               </div>
             </div>
           </div>
@@ -1679,7 +1663,7 @@ ${balanceLine}
                                                       return supAttr ? (
                                                         <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-black">
                                                           <Truck className="w-2.5 h-2.5" />
-                                                          <span>من المورد: {supAttr.supplierName}</span>
+                                                          <span>محوّل من {supAttr.supplierName}</span>
                                                         </span>
                                                       ) : null;
                                                     })()}

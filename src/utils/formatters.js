@@ -570,11 +570,18 @@ export function extractSupplierAttribution(record) {
     };
   }
   const notes = typeof record.notes === 'string' ? record.notes : '';
-  const match = notes.match(/(?:شحن بواسطة المورد|تحويل من المورد)\s*\(([^)]+)\)/);
-  if (match && match[1]) {
+  const parenMatch = notes.match(/(?:شحن بواسطة المورد|تحويل من المورد)\s*\(([^)]+)\)/);
+  if (parenMatch && parenMatch[1]) {
     return {
       supplierId: record.supplierId || null,
-      supplierName: match[1].trim()
+      supplierName: parenMatch[1].trim()
+    };
+  }
+  const directMatch = notes.match(/^(?:محوّل من|محول من)\s+([^\-\n]+?)(?:\s+-|$)/);
+  if (directMatch && directMatch[1]) {
+    return {
+      supplierId: record.supplierId || null,
+      supplierName: directMatch[1].trim()
     };
   }
   if (record.rechargeSource === 'supplier') {

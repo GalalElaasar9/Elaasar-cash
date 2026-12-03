@@ -514,10 +514,10 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       }
     }
 
-    // For any registered shop client (or matched manual client), always record debt on the client automatically
+    // For any registered shop client (selected or matched by phone/name), record automatically on client account
     const willRecordClient =
       (chargeRecipientMode === 'client' && Boolean(clientId)) ||
-      (chargeRecipientMode === 'manual' && Boolean(manualMatchedClient) && alsoRecordOnClient);
+      (chargeRecipientMode === 'manual' && Boolean(manualMatchedClient));
 
     const willRecordImmediateClient = willRecordClient && clientPaymentType === 'immediate';
     if (willRecordImmediateClient && isInstantMethodKey(clientImmediateMethod)) {
@@ -1018,38 +1018,11 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                       <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span>{tr.recipientName}</span>
-                          {(() => {
-                            const matchedClient = clients.find(c =>
-                              c.id === tr.clientId ||
-                              (tr.walletId && (c.wallets || []).some(w => w.id === tr.walletId)) ||
-                              (tr.recipientPhone && (c.wallets || []).some(w => cleanEgyptianPhone(w.phoneNumber) === cleanEgyptianPhone(tr.recipientPhone)))
-                            );
-                            if (!matchedClient) return null;
-                            const isLinked = (transactions || []).some(t =>
-                              (t.type === 'recharge' || t.type === 'limit_reset') &&
-                              !t.isShopWallet &&
-                              (t.customerId === matchedClient.id || t.clientId === matchedClient.id) &&
-                              (t.supplierTransferId === tr.id || (tr.transactionCode && t.notes?.includes(tr.transactionCode)))
-                            );
-                            if (isLinked) {
-                              return (
-                                <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
-                                  مقيد على العميل
-                                </span>
-                              );
-                            }
-                            if (tr.clientPaymentType === 'immediate') return null;
-                            return (
-                              <button
-                                type="button"
-                                onClick={() => recordExistingSupplierTransferOnClient(tr.supplierId, tr.id, matchedClient.id, tr.walletId)}
-                                className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 text-[10px] font-black transition-colors"
-                                title="قيد هذا التحويل كمديونية على العميل لصاحب المحل"
-                              >
-                                قيد كمدين على العميل
-                              </button>
-                            );
-                          })()}
+                          {tr.supplierName && (
+                            <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
+                              محوّل من {tr.supplierName}
+                            </span>
+                          )}
                         </div>
                         {tr.notes && <span className="block text-[10px] text-slate-400 font-normal">{tr.notes}</span>}
                       </td>
@@ -1447,16 +1420,10 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                     />
                   </div>
                   {manualMatchedClient && (
-                    <div className="p-2.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 space-y-2">
-                      <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-emerald-900 dark:text-emerald-200">
-                        <input
-                          type="checkbox"
-                          checked={alsoRecordOnClient}
-                          onChange={(e) => setAlsoRecordOnClient(e.target.checked)}
-                          className="w-4 h-4 rounded accent-emerald-600"
-                        />
-                        <span>✓ الرقم مسجل للعميل ({manualMatchedClient.client.name}) — قيد المبلغ في حسابه كـ ({clientPaymentType === 'deferred' ? 'مدين' : 'فوري'})</span>
-                      </label>
+                    <div className="p-2.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800">
+                      <span className="text-xs font-bold text-blue-900 dark:text-blue-200">
+                        ✓ مسجّل للعميل ({manualMatchedClient.client.name}) — سيُقيّد تلقائياً كـ ({clientPaymentType === 'deferred' ? 'مدين لصاحب المحل' : 'سداد فوري'})
+                      </span>
                     </div>
                   )}
                 </div>
