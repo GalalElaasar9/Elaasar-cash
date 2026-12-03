@@ -24,6 +24,7 @@ import {
   calculateClientCycleTotals
 } from '../utils/formatters';
 import { isValidInstantType, getInstantProvider, getDefaultInstantType } from '../utils/instantBalance';
+import { computeTotalSupplierDebt } from '../utils/supplierAccounting';
 import confetti from 'canvas-confetti';
 import { useAuth } from './AuthContext';
 import { realtime } from '../services/realtimeService';
@@ -5018,68 +5019,10 @@ export function CashProvider({ children }) {
   const monthPurchasesAmount = monthPurchases.reduce((sum, p) => sum + (Number(p.totalAmount) || 0), 0);
 
   const totalPurchasesAmount = purchases.reduce((sum, p) => sum + (Number(p.totalAmount) || 0), 0);
-  const { purchaseSupplierDebt, transferSupplierDebt, totalSupplierDebt } = useMemo(() => {
-    const validPurchases = (purchases || []).filter(p => p.type !== 'general_expense');
-    const allPurchaseIds = new Set(validPurchases.map(p => p.id));
-    const matchedPurchaseIds = new Set();
-
-    const purchasesBySupplierId = new Map();
-    const purchasesByName = new Map();
-    validPurchases.forEach(p => {
-      if (p.supplierId) {
-        if (!purchasesBySupplierId.has(p.supplierId)) purchasesBySupplierId.set(p.supplierId, []);
-        purchasesBySupplierId.get(p.supplierId).push(p);
-      }
-      const nk = (p.supplierName || '').trim().toLowerCase();
-      if (nk) {
-        if (!purchasesByName.has(nk)) purchasesByName.set(nk, []);
-        purchasesByName.get(nk).push(p);
-      }
-    });
-
-    let supTransferNetTotal = 0;
-    (suppliers || []).forEach(sup => {
-      const nk = (sup.name || '').trim().toLowerCase();
-      const matched = [];
-      const seenInv = new Set();
-      [...(purchasesBySupplierId.get(sup.id) || []), ...(nk ? (purchasesByName.get(nk) || []) : [])].forEach(p => {
-        if (seenInv.has(p.id)) return;
-        if (p.supplierId && p.supplierId !== sup.id) return;
-        seenInv.add(p.id);
-        matched.push(p);
-        matchedPurchaseIds.add(p.id);
-      });
-
-      const transfers = (sup.transfers || []).filter(t => !(t.purchaseId && allPurchaseIds.has(t.purchaseId)));
-      const payments = sup.payments || [];
-
-      const totalTransferred = transfers.reduce((s, t) => s + (Number(t.amount) || 0), 0);
-      const immediatePaid = transfers
-        .filter(t => t.paymentStatus === 'paid' || t.paymentStatus === 'partial')
-        .reduce((s, t) => s + (t.supplierPaidAmount != null ? Number(t.supplierPaidAmount) : (t.paymentStatus === 'paid' ? (Number(t.amount) || 0) : 0)), 0);
-      const matchedOwed = matched.reduce((s, p) => s + (Number(p.totalAmount) || 0), 0);
-      const matchedPaid = matched.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0);
-      const explicitPaid = payments.reduce((s, p) => {
-        const amt = Number(p.amount) || 0;
-        return s + (p.isDebtorCollection ? -amt : amt);
-      }, 0);
-
-      const net = (totalTransferred + matchedOwed) - (immediatePaid + matchedPaid + explicitPaid);
-      if (net > 0) supTransferNetTotal += net;
-    });
-
-    const unlinkedPurchaseRem = validPurchases
-      .filter(p => !matchedPurchaseIds.has(p.id))
-      .reduce((sum, p) => sum + Math.max(0, Number(p.remainingAmount) || 0), 0);
-
-    const rawPurchaseRem = (purchases || []).reduce((sum, p) => sum + (Number(p.remainingAmount) || 0), 0);
-    const total = Number((supTransferNetTotal + unlinkedPurchaseRem).toFixed(2));
-    return {
-      purchaseSupplierDebt: rawPurchaseRem,
-      transferSupplierDebt: Math.max(0, Number((total - rawPurchaseRem).toFixed(2))),
-      totalSupplierDebt: total
-    };
-  }, [suppliers, purchases]);
+  const { purchaseSupplierDebt, transferSupplierDebt, totalSupplierDebt } = useMemo(
+    () => computeTotalSupplierDebt(suppliers, purchases),
+    [suppliers, purchases]
+  );
   const inventoryPurchasesTotal = purchases.filter(p => p.type === 'inventory_goods').reduce((sum, p) => sum + (Number(p.totalAmount) || 0), 0);
   const generalExpensesTotal = purchases.filter(p => p.type === 'general_expense').reduce((sum, p) => sum + (Number(p.totalAmount) || 0), 0);
   const cashLiquidityPurchasesTotal = purchases.filter(p => p.type === 'cash_liquidity').reduce((sum, p) => sum + (Number(p.totalAmount) || 0), 0);

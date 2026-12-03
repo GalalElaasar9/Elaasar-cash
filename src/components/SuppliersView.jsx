@@ -51,6 +51,7 @@ import {
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ClientCommissionControl, SupplierClientCommissionPanel, useClientCommission } from './CommissionControl';
+import { computeSupplierAccounts } from '../utils/supplierAccounting';
 
 export default function SuppliersView({ embedded = false, onNavigateToAccounts }) {
   const {
@@ -151,46 +152,22 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
     { onRequestClose: () => setShowPayModal(false) }
   );
 
-  // Enrich suppliers with financial stats (deduplicating cash_liquidity purchase transfers)
+  // Enrich suppliers with financial stats using shared supplierAccounting helper
   const suppliersWithStats = useMemo(() => {
-    const validPurchases = (purchases || []).filter(p => p.type !== 'general_expense');
-    const allPurchaseIds = new Set(validPurchases.map(p => p.id));
-
+    const accounts = computeSupplierAccounts({ suppliers, purchases });
+    const byId = new Map(accounts.filter(a => !a.isInvoiceOnly).map(a => [a.supplier.id, a]));
     return (suppliers || []).map(sup => {
-      const nameKey = (sup.name || '').trim().toLowerCase();
-      const matchedPurchases = validPurchases.filter(p => {
-        if (p.supplierId) return p.supplierId === sup.id;
-        return nameKey && (p.supplierName || '').trim().toLowerCase() === nameKey;
-      });
+      const acc = byId.get(sup.id);
       const transfers = sup.transfers || [];
-      const nonPurchaseTransfers = transfers.filter(t => !(t.purchaseId && allPurchaseIds.has(t.purchaseId)));
-      const payments = sup.payments || [];
-
-      const transferOwed = nonPurchaseTransfers.reduce((s, t) => s + (Number(t.amount) || 0), 0);
-      const purchaseOwed = matchedPurchases.reduce((s, p) => s + (Number(p.totalAmount) || 0), 0);
-      const totalTransferred = transferOwed + purchaseOwed;
-
-      const immediatePaidTransfers = nonPurchaseTransfers
-        .filter(t => t.paymentStatus === 'paid' || t.paymentStatus === 'partial')
-        .reduce((s, t) => s + (t.supplierPaidAmount != null ? Number(t.supplierPaidAmount) : (t.paymentStatus === 'paid' ? (Number(t.amount) || 0) : 0)), 0);
-      const purchasePaid = matchedPurchases.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0);
-      const explicitPayments = payments.reduce((s, p) => {
-        const amt = Number(p.amount) || 0;
-        return s + (p.isDebtorCollection ? -amt : amt);
-      }, 0);
-      const totalPaid = immediatePaidTransfers + purchasePaid + explicitPayments;
-      const netBalance = Number((totalTransferred - totalPaid).toFixed(2)); // > 0 means owed to supplier
-      const latestTransfer = transfers[0] || null;
-
       return {
         ...sup,
         transfers,
-        payments,
-        transfersCount: transfers.length + matchedPurchases.filter(p => !transfers.some(t => t.purchaseId === p.id)).length,
-        totalTransferred,
-        totalPaid,
-        netBalance,
-        latestTransfer
+        payments: sup.payments || [],
+        transfersCount: acc ? acc.allOperationsCount : transfers.length,
+        totalTransferred: acc ? acc.allOwed : 0,
+        totalPaid: acc ? acc.allPaid : 0,
+        netBalance: acc ? acc.netBalance : 0,
+        latestTransfer: transfers[0] || null
       };
     });
   }, [suppliers, purchases]);
@@ -788,17 +765,17 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       )}
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
           <span className="text-xs font-bold text-slate-500 dark:text-slate-400 block">عدد الموردين المسجلين</span>
-          <span className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1 block">
+          <span className="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white mt-1 block">
             {summaryStats.suppliersCount}
           </span>
         </div>
 
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
           <span className="text-xs font-bold text-slate-500 dark:text-slate-400 block">عمليات الشحن المتممة</span>
-          <span className="text-2xl font-black font-mono text-blue-600 dark:text-blue-400 mt-1 block">
+          <span className="text-xl sm:text-2xl font-black font-mono text-blue-600 dark:text-blue-400 mt-1 block">
             {summaryStats.totalTransfersCount}
           </span>
           <span className="text-[11px] font-bold text-slate-400 mt-0.5 block">
@@ -808,14 +785,14 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
 
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
           <span className="text-xs font-bold text-slate-500 dark:text-slate-400 block">إجمالي المسدد للموردين</span>
-          <span className="text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1 block">
+          <span className="text-xl sm:text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1 block">
             {formatCurrency(summaryStats.totalPaid)}
           </span>
         </div>
 
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
           <span className="text-xs font-bold text-slate-500 dark:text-slate-400 block">صافي الرصيد المتبقي</span>
-          <span className={`text-2xl font-black font-mono mt-1 block ${
+          <span className={`text-xl sm:text-2xl font-black font-mono mt-1 block ${
             summaryStats.netBalance > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
           }`}>
             {formatCurrency(summaryStats.netBalance)}
@@ -825,7 +802,7 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
 
       {/* Sub-Tabs & Search */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200/80 dark:border-slate-800">
-        <div className="inline-flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+        <div className="flex flex-wrap items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 gap-1">
           <button
             type="button"
             onClick={() => setActiveSubTab('suppliers')}

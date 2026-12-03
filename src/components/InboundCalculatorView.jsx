@@ -842,7 +842,7 @@ export default function InboundCalculatorView() {
       </div>
 
       {/* 3. KPI & Summary Cards (المجموع / العمولة / بعد العموله / الفارق) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         
         {/* Card 1: Total Sum (المجموع) */}
         <div className="card-hover bg-gradient-to-br from-blue-500/10 via-white to-blue-50/50 dark:from-blue-950/40 dark:via-slate-900 dark:to-slate-900 p-5 rounded-2xl border-2 border-blue-300 dark:border-blue-800/60 shadow-sm relative overflow-hidden">

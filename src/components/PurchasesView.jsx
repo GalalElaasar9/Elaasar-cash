@@ -1,8 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useCash } from '../context/CashContext';
 import { getPersistedNavValue, setPersistedNavValue } from '../utils/storage';
-import SuppliersView from './SuppliersView';
-import SupplierAccountsView from './SupplierAccountsView';
+import { computeSupplierAccounts, buildSupplierTransfersFeed } from '../utils/supplierAccounting';
 import { 
   formatCurrency, 
   formatDateArabic, 
@@ -50,7 +49,7 @@ import {
   Landmark
 } from 'lucide-react';
 
-export default function PurchasesView() {
+export default function PurchasesView({ onNavigateToSuppliers }) {
   const { 
     purchases, 
     suppliers = [],
@@ -74,7 +73,10 @@ export default function PurchasesView() {
   const [activeSubTab, setActiveSubTab] = useState(() =>
     getPersistedNavValue('elaasar_purchases_subtab', 'invoices', ['invoices', 'suppliers', 'analytics'])
   );
-  const [suppliersHubTab, setSuppliersHubTab] = useState('directory'); // 'directory' | 'accounts'
+  const [supplierStatusFilter, setSupplierStatusFilter] = useState('all'); // 'all' | 'دائن' | 'مدين' | 'عادي'
+  const [supplierTabSearch, setSupplierTabSearch] = useState('');
+  const [transferSupplierFilter, setTransferSupplierFilter] = useState('all');
+  const [transferSearch, setTransferSearch] = useState('');
 
   useEffect(() => {
     setPersistedNavValue('elaasar_purchases_subtab', activeSubTab);
@@ -146,35 +148,44 @@ export default function PurchasesView() {
     return filteredPurchases.slice(start, start + ITEMS_PER_PAGE);
   }, [filteredPurchases, currentPage]);
 
-  // Aggregated Suppliers Directory
-  const suppliersDirectory = useMemo(() => {
-    const map = {};
-    (purchases || []).forEach(p => {
-      const name = (p.supplierName || 'مورد عام').trim();
-      if (!map[name]) {
-        map[name] = {
-          name,
-          phone: p.supplierPhone || '',
-          totalInvoices: 0,
-          totalAmount: 0,
-          totalPaid: 0,
-          totalDebt: 0,
-          lastInvoiceDate: p.date,
-          latestInvoice: p
-        };
-      }
-      map[name].totalInvoices += 1;
-      map[name].totalAmount += (Number(p.totalAmount) || 0);
-      map[name].totalPaid += (Number(p.paidAmount) || 0);
-      map[name].totalDebt += (Number(p.remainingAmount) || 0);
-      if (new Date(p.date) > new Date(map[name].lastInvoiceDate)) {
-        map[name].lastInvoiceDate = p.date;
-        map[name].latestInvoice = p;
-        if (p.supplierPhone) map[name].phone = p.supplierPhone;
-      }
+  // Aggregated Suppliers Directory & Status (دائن / مدين / عادي)
+  const supplierStatuses = useMemo(
+    () => computeSupplierAccounts({ suppliers, purchases }),
+    [suppliers, purchases]
+  );
+
+  const filteredSupplierStatuses = useMemo(() => {
+    const q = supplierTabSearch.trim().toLowerCase();
+    return supplierStatuses.filter(item => {
+      if (supplierStatusFilter !== 'all' && item.effectiveType !== supplierStatusFilter) return false;
+      if (!q) return true;
+      return (
+        item.supplier.name?.toLowerCase().includes(q) ||
+        item.supplier.phone?.includes(q) ||
+        item.supplier.whatsappPhone?.includes(q)
+      );
     });
-    return Object.values(map).sort((a, b) => b.totalDebt - a.totalDebt || b.totalAmount - a.totalAmount);
-  }, [purchases]);
+  }, [supplierStatuses, supplierStatusFilter, supplierTabSearch]);
+
+  const supplierTransfersFeed = useMemo(
+    () => buildSupplierTransfersFeed(suppliers),
+    [suppliers]
+  );
+
+  const filteredSupplierTransfers = useMemo(() => {
+    const q = transferSearch.trim().toLowerCase();
+    return supplierTransfersFeed.filter(tr => {
+      if (transferSupplierFilter !== 'all' && tr.supplierId !== transferSupplierFilter) return false;
+      if (!q) return true;
+      return (
+        tr.supplierName?.toLowerCase().includes(q) ||
+        tr.recipientName?.toLowerCase().includes(q) ||
+        tr.recipientPhone?.includes(q) ||
+        tr.transactionCode?.toLowerCase().includes(q) ||
+        tr.notes?.toLowerCase().includes(q)
+      );
+    });
+  }, [supplierTransfersFeed, transferSupplierFilter, transferSearch]);
 
   // Net Profit & Analytics Calculations
   const analyticsData = useMemo(() => {
@@ -269,6 +280,120 @@ export default function PurchasesView() {
     showToast('تم تصدير تقرير المشتريات والمصروفات بنجاح!');
   };
 
+  const renderPurchaseCard = (purchase) => {
+    const isGoods = purchase.type === 'inventory_goods';
+    const isLiquidity = purchase.type === 'cash_liquidity';
+    const hasDebt = (purchase.remainingAmount || 0) > 0;
+
+    return (
+      <div
+        key={purchase.id}
+        className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-3 relative group hover:border-red-300 dark:hover:border-red-900/50 transition-all"
+      >
+        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
+          <div className="flex items-center gap-2">
+            {isGoods ? (
+              <div className="p-2 rounded-xl bg-red-50 dark:bg-red-950/40 text-red-600">
+                <Package className="w-4 h-4" />
+              </div>
+            ) : isLiquidity ? (
+              <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600">
+                <Coins className="w-4 h-4" />
+              </div>
+            ) : (
+              <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600">
+                <Zap className="w-4 h-4" />
+              </div>
+            )}
+            <div>
+              <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200 block">
+                {purchase.invoiceNumber}
+              </span>
+              <span className="text-[10px] text-slate-400">
+                {formatDateArabic(purchase.date)}
+              </span>
+            </div>
+          </div>
+
+          <span className={`px-2 py-0.5 text-[10px] font-black rounded-full ${
+            purchase.paymentStatus === 'paid'
+              ? 'bg-emerald-100 text-emerald-700'
+              : purchase.paymentStatus === 'partial'
+              ? 'bg-blue-100 text-blue-700'
+              : 'bg-amber-100 text-amber-700'
+          }`}>
+            {purchase.paymentStatus === 'paid' ? 'خالص' : purchase.paymentStatus === 'partial' ? 'جزئي' : 'آجل'}
+          </span>
+        </div>
+
+        <div>
+          <div className="font-black text-sm text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+            <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span className="truncate">{purchase.supplierName}</span>
+          </div>
+          <p className="text-xs text-slate-500 mt-1 truncate">
+            {isLiquidity ? (
+              <span className="text-amber-700 dark:text-amber-300 font-bold">
+                شحن خط: {formatPhone(purchase.targetWalletPhone || '')} (+{formatCurrency(purchase.purchasedCashAmount || purchase.totalAmount)})
+              </span>
+            ) : (
+              <>
+                {purchase.items?.[0]?.name || 'بند عام'}
+                {purchase.items?.length > 1 && ` (+${purchase.items.length - 1} أصناف إضافية)`}
+              </>
+            )}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-center text-xs">
+          <div>
+            <span className="text-[10px] text-slate-400 block">الإجمالي:</span>
+            <span className="font-bold text-slate-900 dark:text-slate-100 font-mono">{formatCurrency(purchase.totalAmount)}</span>
+          </div>
+          <div>
+            <span className="text-[10px] text-slate-400 block">المسدد:</span>
+            <span className="font-bold text-emerald-600 font-mono">{formatCurrency(purchase.paidAmount)}</span>
+          </div>
+          <div>
+            <span className="text-[10px] text-slate-400 block">المتبقي:</span>
+            <span className={`font-black font-mono ${hasDebt ? 'text-red-600' : 'text-slate-400'}`}>
+              {hasDebt ? formatCurrency(purchase.remainingAmount) : '0'}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between pt-1">
+          <span className="text-[10px] text-slate-400">
+            وسيلة الدفع: {
+              purchase.paymentMethod === 'credit' ? 'آجل' :
+              purchase.paymentMethod === 'partial' ? 'جزئي' :
+              getPaymentMethodLabel(purchase.paymentMethod)
+            }
+          </span>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => handleOpenDetails(purchase)}
+              className="px-2.5 py-1 text-xs font-bold text-red-600 bg-red-50 dark:bg-red-950/40 rounded-lg hover:bg-red-100"
+            >
+              التفاصيل
+            </button>
+            {hasDebt && (
+              <button
+                type="button"
+                onClick={() => handleSettleSupplier(purchase)}
+                className="px-2.5 py-1 text-xs font-bold text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 rounded-lg hover:bg-emerald-100"
+              >
+                سداد
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6 animate-view-fade">
       
@@ -338,7 +463,7 @@ export default function PurchasesView() {
       </div>
 
       {/* 2. KPI Summary Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4">
         
         {/* Card 1: Month Purchases */}
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm relative overflow-hidden group">
@@ -415,7 +540,7 @@ export default function PurchasesView() {
           <div className="mt-2 text-[11px] text-slate-500 flex items-center justify-between">
             <span>موردين لهم آجل:</span>
             <span className="font-bold text-amber-600">
-              {suppliersDirectory.filter(s => s.totalDebt > 0).length} مورد
+              {supplierStatuses.filter(s => s.effectiveType === 'دائن').length} مورد
             </span>
           </div>
         </div>
@@ -444,43 +569,43 @@ export default function PurchasesView() {
       </div>
 
       {/* 3. Sub-Tabs Switcher */}
-      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-1">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
         <button
           type="button"
           onClick={() => { setActiveSubTab('invoices'); setCurrentPage(1); }}
-          className={`py-2 px-4 rounded-xl text-xs sm:text-sm font-black flex items-center gap-2 transition-all ${
+          className={`py-2 px-3.5 sm:px-4 rounded-xl text-xs sm:text-sm font-black flex items-center gap-2 transition-all ${
             activeSubTab === 'invoices'
               ? 'bg-red-600 text-white shadow-md shadow-red-600/25'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <ShoppingBag className="w-4 h-4" />
+          <ShoppingBag className="w-4 h-4 shrink-0" />
           <span>سجل فواتير المشتريات ({filteredPurchases.length})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveSubTab('suppliers')}
-          className={`py-2 px-4 rounded-xl text-xs sm:text-sm font-black flex items-center gap-2 transition-all ${
+          className={`py-2 px-3.5 sm:px-4 rounded-xl text-xs sm:text-sm font-black flex items-center gap-2 transition-all ${
             activeSubTab === 'suppliers'
               ? 'bg-red-600 text-white shadow-md shadow-red-600/25'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <Building2 className="w-4 h-4" />
-          <span>دليل وحسابات الموردين ({new Set([...suppliers.map(s => (s.name || '').trim().toLowerCase()), ...suppliersDirectory.map(s => (s.name || '').trim().toLowerCase())].filter(Boolean)).size})</span>
+          <Building2 className="w-4 h-4 shrink-0" />
+          <span>الموردون والتحويلات ({supplierStatuses.length})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveSubTab('analytics')}
-          className={`py-2 px-4 rounded-xl text-xs sm:text-sm font-black flex items-center gap-2 transition-all ${
+          className={`py-2 px-3.5 sm:px-4 rounded-xl text-xs sm:text-sm font-black flex items-center gap-2 transition-all ${
             activeSubTab === 'analytics'
               ? 'bg-red-600 text-white shadow-md shadow-red-600/25'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
-          <PieChart className="w-4 h-4" />
+          <PieChart className="w-4 h-4 shrink-0" />
           <span>تحليلات صافي الأرباح</span>
         </button>
       </div>
@@ -593,9 +718,15 @@ export default function PurchasesView() {
               </p>
             </div>
           ) : viewMode === 'table' ? (
-            /* Table View */
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
-              <div className="overflow-x-auto">
+            <>
+              {/* Mobile Cards fallback (< md) even when Table View is active */}
+              <div className="md:hidden grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {paginatedPurchases.map(renderPurchaseCard)}
+              </div>
+
+              {/* Desktop & Tablet Table View (md+) */}
+              <div className="hidden md:block bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
+                <div className="overflow-x-auto">
                 <table className="w-full text-right text-xs">
                   <thead className="bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 font-black border-b border-slate-200 dark:border-slate-700">
                     <tr>
@@ -756,122 +887,11 @@ export default function PurchasesView() {
                 </table>
               </div>
             </div>
+            </>
           ) : (
             /* Cards View */
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {paginatedPurchases.map(purchase => {
-                const isGoods = purchase.type === 'inventory_goods';
-                const isLiquidity = purchase.type === 'cash_liquidity';
-                const hasDebt = (purchase.remainingAmount || 0) > 0;
-
-                return (
-                  <div
-                    key={purchase.id}
-                    className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-3 relative group hover:border-red-300 dark:hover:border-red-900/50 transition-all"
-                  >
-                    <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
-                      <div className="flex items-center gap-2">
-                        {isGoods ? (
-                          <div className="p-2 rounded-xl bg-red-50 dark:bg-red-950/40 text-red-600">
-                            <Package className="w-4 h-4" />
-                          </div>
-                        ) : isLiquidity ? (
-                          <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600">
-                            <Coins className="w-4 h-4" />
-                          </div>
-                        ) : (
-                          <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600">
-                            <Zap className="w-4 h-4" />
-                          </div>
-                        )}
-                        <div>
-                          <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200 block">
-                            {purchase.invoiceNumber}
-                          </span>
-                          <span className="text-[10px] text-slate-400">
-                            {formatDateArabic(purchase.date)}
-                          </span>
-                        </div>
-                      </div>
-
-                      <span className={`px-2 py-0.5 text-[10px] font-black rounded-full ${
-                        purchase.paymentStatus === 'paid'
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : purchase.paymentStatus === 'partial'
-                          ? 'bg-blue-100 text-blue-700'
-                          : 'bg-amber-100 text-amber-700'
-                      }`}>
-                        {purchase.paymentStatus === 'paid' ? 'خالص' : purchase.paymentStatus === 'partial' ? 'جزئي' : 'آجل'}
-                      </span>
-                    </div>
-
-                    <div>
-                      <div className="font-black text-sm text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                        <Building2 className="w-3.5 h-3.5 text-slate-400" />
-                        <span className="truncate">{purchase.supplierName}</span>
-                      </div>
-                      <p className="text-xs text-slate-500 mt-1 truncate">
-                        {isLiquidity ? (
-                          <span className="text-amber-700 dark:text-amber-300 font-bold">
-                            شحن خط: {formatPhone(purchase.targetWalletPhone || '')} (+{formatCurrency(purchase.purchasedCashAmount || purchase.totalAmount)})
-                          </span>
-                        ) : (
-                          <>
-                            {purchase.items?.[0]?.name || 'بند عام'}
-                            {purchase.items?.length > 1 && ` (+${purchase.items.length - 1} أصناف إضافية)`}
-                          </>
-                        )}
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-center text-xs">
-                      <div>
-                        <span className="text-[10px] text-slate-400 block">الإجمالي:</span>
-                        <span className="font-bold text-slate-900 dark:text-slate-100">{formatCurrency(purchase.totalAmount)}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-slate-400 block">المسدد:</span>
-                        <span className="font-bold text-emerald-600">{formatCurrency(purchase.paidAmount)}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-slate-400 block">المتبقي:</span>
-                        <span className={`font-black ${hasDebt ? 'text-red-600' : 'text-slate-400'}`}>
-                          {hasDebt ? formatCurrency(purchase.remainingAmount) : '0'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between pt-1">
-                      <span className="text-[10px] text-slate-400">
-                        وسيلة الدفع: {
-                          purchase.paymentMethod === 'credit' ? 'آجل' :
-                          purchase.paymentMethod === 'partial' ? 'جزئي' :
-                          getPaymentMethodLabel(purchase.paymentMethod)
-                        }
-                      </span>
-
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDetails(purchase)}
-                          className="px-2.5 py-1 text-xs font-bold text-red-600 bg-red-50 dark:bg-red-950/40 rounded-lg hover:bg-red-100"
-                        >
-                          التفاصيل
-                        </button>
-                        {hasDebt && (
-                          <button
-                            type="button"
-                            onClick={() => handleSettleSupplier(purchase)}
-                            className="px-2.5 py-1 text-xs font-bold text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 rounded-lg hover:bg-emerald-100"
-                          >
-                            سداد
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+              {paginatedPurchases.map(renderPurchaseCard)}
             </div>
           )}
 
@@ -906,45 +926,335 @@ export default function PurchasesView() {
         </div>
       )}
 
-      {/* 5. Sub-Tab 2: Unified Suppliers Hub (دليل الموردين + حسابات الموردين دائن/مدين + فواتير التوريد) */}
+      {/* 5. Sub-Tab 2: Focused Suppliers Summary (حالة كل مورد دائن/مدين + التحويلات من الموردين فقط) */}
       {activeSubTab === 'suppliers' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs">
-            <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl gap-1">
+        <div className="space-y-6">
+          {/* Quick Info Banner */}
+          <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-blue-600 shrink-0" />
+                <span>حالة الموردين والتحويلات الواردة</span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                عرض مختصر لحالة كل مورد (دائن / مدين / خالص) وسجل التحويلات من الموردين. للإدارة الكاملة افتح دليل الموردين.
+              </p>
+            </div>
+            {onNavigateToSuppliers && (
               <button
                 type="button"
-                onClick={() => setSuppliersHubTab('directory')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-black transition-all ${
-                  suppliersHubTab === 'directory'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
+                onClick={onNavigateToSuppliers}
+                className="btn-interactive inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-xs shrink-0"
               >
-                دليل الموردين والعمليات ({suppliers.length})
+                <span>فتح دليل الموردين الكامل</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
               </button>
-              <button
-                type="button"
-                onClick={() => setSuppliersHubTab('accounts')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-black transition-all ${
-                  suppliersHubTab === 'accounts'
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                حسابات الموردين (دائن / مدين / أرشيف)
-              </button>
-            </div>
-
-            <div className="text-xs font-bold text-slate-500">
-              إجمالي مديونيات الموردين: <strong className="font-mono text-rose-600 dark:text-rose-400">{formatCurrency(totalSupplierDebt)}</strong>
-            </div>
+            )}
           </div>
 
-          {suppliersHubTab === 'directory' ? (
-            <SuppliersView embedded onNavigateToAccounts={() => setSuppliersHubTab('accounts')} />
-          ) : (
-            <SupplierAccountsView embedded onNavigateToSuppliers={() => setSuppliersHubTab('directory')} />
-          )}
+          {/* Section A: حالة كل مورد (دائن / مدين / عادي) */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                {[
+                  { id: 'all', label: `الكل (${supplierStatuses.length})`, activeCls: 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900' },
+                  { id: 'دائن', label: `دائن (${supplierStatuses.filter(s => s.effectiveType === 'دائن').length})`, activeCls: 'bg-rose-600 text-white' },
+                  { id: 'مدين', label: `مدين (${supplierStatuses.filter(s => s.effectiveType === 'مدين').length})`, activeCls: 'bg-emerald-600 text-white' },
+                  { id: 'عادي', label: `خالص (${supplierStatuses.filter(s => s.effectiveType === 'عادي').length})`, activeCls: 'bg-blue-600 text-white' }
+                ].map(pill => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setSupplierStatusFilter(pill.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${
+                      supplierStatusFilter === pill.id
+                        ? `${pill.activeCls} shadow-2xs`
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative w-full md:w-64">
+                <Search className="w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                <input
+                  type="text"
+                  value={supplierTabSearch}
+                  onChange={(e) => setSupplierTabSearch(e.target.value)}
+                  placeholder="بحث باسم المورد أو الرقم..."
+                  className="w-full pl-3 pr-8 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/25"
+                />
+              </div>
+            </div>
+
+            {filteredSupplierStatuses.length === 0 ? (
+              <div className="py-10 text-center text-xs text-slate-400">
+                لا يوجد موردون مطابقون حالياً.
+              </div>
+            ) : (
+              <>
+                {/* Mobile Cards (< md) */}
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredSupplierStatuses.map(item => (
+                    <div
+                      key={item.supplier.id}
+                      className={`p-4 space-y-2.5 border-r-4 ${
+                        item.effectiveType === 'دائن'
+                          ? 'border-r-rose-500'
+                          : item.effectiveType === 'مدين'
+                          ? 'border-r-emerald-500'
+                          : 'border-r-blue-400'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-black text-sm text-slate-900 dark:text-white truncate">
+                            {item.supplier.name}
+                          </div>
+                          {(item.supplier.phone || item.supplier.whatsappPhone) && (
+                            <span className="text-[11px] font-mono text-slate-400 block" dir="ltr">
+                              {formatPhone(item.supplier.phone || item.supplier.whatsappPhone)}
+                            </span>
+                          )}
+                        </div>
+                        <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-black shrink-0 ${
+                          item.effectiveType === 'دائن'
+                            ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
+                            : item.effectiveType === 'مدين'
+                            ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300'
+                        }`}>
+                          {item.effectiveType === 'دائن'
+                            ? `دائن: ${formatCurrency(item.remainingCreditor)}`
+                            : item.effectiveType === 'مدين'
+                            ? `مدين: ${formatCurrency(item.debtorBalance)}`
+                            : 'خالص (0 ج.م)'}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-xl">
+                        <div>
+                          <span className="text-[10px] text-slate-400 block">التوريدات والتحويلات</span>
+                          <span className="font-mono font-bold text-blue-700 dark:text-blue-300" dir="ltr">
+                            {formatCurrency(item.allOwed)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-slate-400 block">المسدد</span>
+                          <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400" dir="ltr">
+                            {formatCurrency(item.allPaid)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop & Tablet Table (md+) */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-right text-xs border-collapse">
+                    <thead className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 font-black border-b border-slate-200 dark:border-slate-700">
+                      <tr>
+                        <th className="py-3 px-4">#</th>
+                        <th className="py-3 px-4">المورد</th>
+                        <th className="py-3 px-4">إجمالي التوريدات/التحويلات</th>
+                        <th className="py-3 px-4">إجمالي المسدد</th>
+                        <th className="py-3 px-4">الحالة والرصيد</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {filteredSupplierStatuses.map((item, idx) => (
+                        <tr
+                          key={item.supplier.id}
+                          className={`border-r-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 ${
+                            item.effectiveType === 'دائن'
+                              ? 'border-r-rose-500'
+                              : item.effectiveType === 'مدين'
+                              ? 'border-r-emerald-500'
+                              : 'border-r-blue-400'
+                          }`}
+                        >
+                          <td className="py-3 px-4 font-mono text-slate-400">{idx + 1}</td>
+                          <td className="py-3 px-4">
+                            <div className="font-black text-slate-900 dark:text-white text-sm">{item.supplier.name}</div>
+                            {(item.supplier.phone || item.supplier.whatsappPhone) && (
+                              <span className="text-[11px] font-mono text-slate-400" dir="ltr">
+                                {formatPhone(item.supplier.phone || item.supplier.whatsappPhone)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 font-mono font-bold text-blue-700 dark:text-blue-300" dir="ltr">
+                            {formatCurrency(item.allOwed)}
+                          </td>
+                          <td className="py-3 px-4 font-mono font-bold text-emerald-600 dark:text-emerald-400" dir="ltr">
+                            {formatCurrency(item.allPaid)}
+                          </td>
+                          <td className="py-3 px-4">
+                            {item.effectiveType === 'دائن' ? (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 font-black font-mono" dir="ltr">
+                                <span>دائن ({formatCurrency(item.remainingCreditor)})</span>
+                              </span>
+                            ) : item.effectiveType === 'مدين' ? (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 font-black font-mono" dir="ltr">
+                                <span>مدين ({formatCurrency(item.debtorBalance)})</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-black">
+                                خالص (0 ج.م)
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Section B: التحويلات الخاصة من الموردين */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                  <ArrowDownToLine className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>التحويلات الواردة من الموردين ({filteredSupplierTransfers.length})</span>
+                </h3>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <select
+                  value={transferSupplierFilter}
+                  onChange={(e) => setTransferSupplierFilter(e.target.value)}
+                  className="px-3 py-2 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-800 dark:text-slate-100"
+                >
+                  <option value="all">كل الموردين</option>
+                  {(suppliers || []).map(sup => (
+                    <option key={sup.id} value={sup.id}>{sup.name}</option>
+                  ))}
+                </select>
+
+                <div className="relative sm:w-56">
+                  <Search className="w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={transferSearch}
+                    onChange={(e) => setTransferSearch(e.target.value)}
+                    placeholder="بحث في التحويلات أو الكود..."
+                    className="w-full pl-3 pr-8 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/25"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {filteredSupplierTransfers.length === 0 ? (
+              <div className="py-10 text-center text-xs text-slate-400">
+                لا توجد تحويلات مسجلة من الموردين تطابق البحث.
+              </div>
+            ) : (
+              <>
+                {/* Mobile Cards (< md) */}
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredSupplierTransfers.slice(0, 50).map(tr => (
+                    <div key={tr.id} className="p-4 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-black text-xs text-blue-700 dark:text-blue-300 block truncate">
+                            من المورد: {tr.supplierName}
+                          </span>
+                          <span className="font-bold text-sm text-slate-900 dark:text-white block truncate">
+                            {tr.recipientName || tr.clientName || 'تحويل رصيد'}
+                          </span>
+                          {tr.recipientPhone && (
+                            <span className="text-[11px] font-mono text-slate-400" dir="ltr">
+                              {formatPhone(tr.recipientPhone)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-left shrink-0">
+                          <span className="font-mono text-sm font-black text-slate-900 dark:text-white block" dir="ltr">
+                            {formatCurrency(tr.amount)}
+                          </span>
+                          <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-black ${
+                            tr.paymentStatus === 'paid'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : tr.paymentStatus === 'partial'
+                              ? 'bg-blue-100 text-blue-700'
+                              : 'bg-rose-100 text-rose-700'
+                          }`}>
+                            {tr.paymentStatus === 'paid' ? 'مسدد' : tr.paymentStatus === 'partial' ? 'جزئي' : 'آجل'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-slate-400">
+                        <span>{formatDateTimeArabic(tr.date || tr.createdAt)}</span>
+                        {tr.transactionCode && <span className="font-mono font-bold text-slate-600 dark:text-slate-300">{tr.transactionCode}</span>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop & Tablet Table (md+) */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-right text-xs border-collapse">
+                    <thead className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 font-black border-b border-slate-200 dark:border-slate-700">
+                      <tr>
+                        <th className="py-3 px-4">التاريخ والوقت</th>
+                        <th className="py-3 px-4">المورد</th>
+                        <th className="py-3 px-4">الوجهة / المستلم</th>
+                        <th className="py-3 px-4">مبلغ التحويلة</th>
+                        <th className="py-3 px-4 text-center">سداد المورد</th>
+                        <th className="py-3 px-4">الكود / الملاحظات</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {filteredSupplierTransfers.slice(0, 50).map(tr => (
+                        <tr key={tr.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                          <td className="py-3 px-4 text-slate-500 whitespace-nowrap">
+                            {formatDateTimeArabic(tr.date || tr.createdAt)}
+                          </td>
+                          <td className="py-3 px-4 font-black text-blue-700 dark:text-blue-300">
+                            {tr.supplierName}
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="font-bold text-slate-900 dark:text-white">
+                              {tr.recipientName || tr.clientName || 'شحن'}
+                            </div>
+                            {tr.recipientPhone && (
+                              <span className="text-[11px] font-mono text-slate-400" dir="ltr">
+                                {formatPhone(tr.recipientPhone)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 font-mono font-black text-slate-900 dark:text-white" dir="ltr">
+                            {formatCurrency(tr.amount)}
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-black ${
+                              tr.paymentStatus === 'paid'
+                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                : tr.paymentStatus === 'partial'
+                                ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                                : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                            }`}>
+                              {tr.paymentStatus === 'paid' ? 'مسدد' : tr.paymentStatus === 'partial' ? 'سداد جزئي' : 'آجل على المحل'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-slate-500 max-w-xs truncate" title={tr.notes}>
+                            {tr.transactionCode ? <span className="font-mono font-bold text-slate-700 dark:text-slate-300 ml-1.5">{tr.transactionCode}</span> : null}
+                            {tr.notes || (!tr.transactionCode ? '—' : '')}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       )}
 

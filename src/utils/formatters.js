@@ -44,11 +44,15 @@ export function cleanEgyptianPhone(value) {
   let str = convertArabicDigits(value);
   let digits = str.replace(/\D/g, '');
 
-  // Strip international prefix if entered (e.g., 002010... or 2010...)
-  if (digits.startsWith('00201') && digits.length >= 13) {
+  // Strip international prefix if entered (e.g., 002010... or 2010... or 20010...)
+  if (digits.startsWith('002001') && digits.length >= 14) {
     digits = digits.slice(4);
-  } else if (digits.startsWith('201') && digits.length >= 12) {
+  } else if (digits.startsWith('00201') && digits.length >= 13) {
+    digits = '0' + digits.slice(4);
+  } else if (digits.startsWith('2001') && digits.length >= 13) {
     digits = digits.slice(2);
+  } else if (digits.startsWith('201') && digits.length >= 12) {
+    digits = '0' + digits.slice(2);
   }
 
   return digits.slice(0, 11);

@@ -437,7 +437,7 @@ function MainApp() {
         {/* Tab: Purchases & Expenses Management (سجل المشتريات والمصروفات والتوريدات) */}
         {activeTab === 'purchases' && (
           <div className="animate-view-fade">
-            <PurchasesView />
+            <PurchasesView onNavigateToSuppliers={() => setActiveTab('suppliers')} />
           </div>
         )}
 

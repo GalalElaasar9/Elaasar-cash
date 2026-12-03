@@ -37,7 +37,7 @@ export default function StatCards({ onSelectDailyTab }) {
             <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </div>
         </div>
-        <div className="text-base sm:text-2xl lg:text-3xl font-black text-slate-900 dark:text-white tracking-tight font-mono">
+        <div className="text-base sm:text-xl xl:text-2xl font-black text-slate-900 dark:text-white tracking-tight font-mono truncate" dir="ltr">
           {formatCurrency(globalRemainingLimit)}
         </div>
         <div className="mt-2 sm:mt-3 flex flex-col sm:flex-row sm:items-center justify-between text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 gap-0.5">
@@ -68,7 +68,7 @@ export default function StatCards({ onSelectDailyTab }) {
             <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </div>
         </div>
-        <div className="text-base sm:text-2xl lg:text-3xl font-black text-rose-600 dark:text-rose-400 tracking-tight font-mono">
+        <div className="text-base sm:text-xl xl:text-2xl font-black text-rose-600 dark:text-rose-400 tracking-tight font-mono truncate" dir="ltr">
           {formatCurrency(todayTotalAmount)}
         </div>
         <div className="mt-2 sm:mt-3 flex flex-col sm:flex-row sm:items-center justify-between text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 gap-0.5">
@@ -95,7 +95,7 @@ export default function StatCards({ onSelectDailyTab }) {
             <Activity className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </div>
         </div>
-        <div className="text-base sm:text-2xl lg:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+        <div className="text-base sm:text-xl xl:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
           {formatNumber(todayTransactions.length)}{' '}
           <span className="text-xs sm:text-sm font-semibold text-slate-400">تحويلة</span>
         </div>
@@ -119,7 +119,7 @@ export default function StatCards({ onSelectDailyTab }) {
             <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </div>
         </div>
-        <div className="text-base sm:text-2xl lg:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+        <div className="text-base sm:text-xl xl:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
           {formatNumber(totalClientsCount)}{' '}
           <span className="text-xs sm:text-sm font-semibold text-slate-400">عميل</span>
         </div>

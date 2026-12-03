@@ -354,7 +354,7 @@ export default function Sidebar({
       {/* =========================================================================
           2. Mobile & Tablet Top Bar (< lg screens)
       ========================================================================= */}
-      <header className="lg:hidden fixed top-0 inset-x-0 h-14 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between px-3">
+      <header className="lg:hidden fixed top-0 inset-x-0 h-14 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between px-2.5 sm:px-4">
         <div className="flex items-center gap-2">
           {/* Mobile Drawer Trigger (Hamburger Menu) */}
           <button
@@ -597,7 +597,7 @@ export default function Sidebar({
           4. Mobile Bottom Quick Bar (< lg screens)
       ========================================================================= */}
       <nav className="fixed bottom-0 inset-x-0 z-40 lg:hidden w-full max-w-full overflow-hidden bg-white/95 dark:bg-slate-900/95 backdrop-blur-lg border-t border-slate-200/80 dark:border-slate-800/80 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] dark:shadow-[0_-4px_16px_rgba(0,0,0,0.3)] pb-[env(safe-area-inset-bottom)]">
-        <div className="grid grid-cols-6 h-15 w-full max-w-full px-1">
+        <div className="grid grid-cols-6 h-16 w-full max-w-full px-1">
           {navItems
             .filter(item => ['clients', 'accounts', 'daily', 'inventory', 'capital'].includes(item.id))
             .map((item) => {

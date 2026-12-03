@@ -17,6 +17,7 @@ import {
 } from '../utils/formatters';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ClientCommissionControl, useClientCommission } from './CommissionControl';
+import { computeSupplierAccounts } from '../utils/supplierAccounting';
 import {
   Truck,
   Search,
@@ -112,251 +113,10 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
   }, [archiveSearchQuery]);
 
   // Unified supplier accounting metrics combining registered suppliers (transfers/payments) and purchases invoices
-  const supplierAccountsData = useMemo(() => {
-    const validPurchases = (purchases || []).filter(p => p.type !== 'general_expense');
-    const allPurchaseIds = new Set(validPurchases.map(p => p.id));
-    const purchasesBySupplierId = new Map();
-    const purchasesBySupplierName = new Map();
-    for (const p of validPurchases) {
-      if (p.supplierId) {
-        if (!purchasesBySupplierId.has(p.supplierId)) purchasesBySupplierId.set(p.supplierId, []);
-        purchasesBySupplierId.get(p.supplierId).push(p);
-      }
-      const nameKey = (p.supplierName || '').trim().toLowerCase();
-      if (nameKey) {
-        if (!purchasesBySupplierName.has(nameKey)) purchasesBySupplierName.set(nameKey, []);
-        purchasesBySupplierName.get(nameKey).push(p);
-      }
-    }
-
-    const handledPurchaseIds = new Set();
-    const handledNameKeys = new Set();
-    const accounts = [];
-
-    const buildAccount = (sup, matchedPurchases = []) => {
-      const transfers = (sup.transfers || []).filter(tr => !(tr.purchaseId && allPurchaseIds.has(tr.purchaseId)));
-      const payments = sup.payments || [];
-
-      const matchRange = (dateStr, fallbackDateOnly = '') => {
-        const dk = fallbackDateOnly || (dateStr ? getLocalDateString(dateStr) : '');
-        if (timeRange === 'today') return dk === todayKey;
-        if (timeRange === 'month') return dk.slice(0, 7) === currentMonthKey;
-        return true;
-      };
-
-      const operationsList = [];
-      const paymentRecordsList = [];
-
-      let allOwed = 0;
-      let allPaid = 0;
-      let periodOwed = 0;
-      let periodPaid = 0;
-
-      // 1. Transfers from supplier (balance charges)
-      for (const tr of transfers) {
-        const amt = Number(tr.amount) || 0;
-        const dStr = tr.date || tr.createdAt || '';
-        const dOnly = tr.dateOnly || (dStr ? getLocalDateString(dStr) : '');
-        allOwed += amt;
-        if (matchRange(dStr, dOnly)) periodOwed += amt;
-
-        operationsList.push({
-          id: tr.id,
-          kind: 'transfer',
-          supplierId: sup.id,
-          label: tr.recipientName ? `تحويل للعميل (${tr.recipientName})` : 'تحويل رصيد من المورد',
-          recipientPhone: tr.recipientPhone || '',
-          amount: amt,
-          rawAmount: Number(tr.rawAmount ?? amt) || amt,
-          code: tr.transactionCode || '',
-          notes: tr.notes || '',
-          date: dStr,
-          dateOnly: dOnly,
-          time: tr.time || formatTimeArabic(dStr)
-        });
-
-        if (tr.paymentStatus === 'paid' || tr.paymentStatus === 'partial') {
-          const immAmt = tr.supplierPaidAmount != null
-            ? Number(tr.supplierPaidAmount)
-            : (tr.paymentStatus === 'paid' ? amt : 0);
-          if (immAmt > 0) {
-            allPaid += immAmt;
-            if (matchRange(dStr, dOnly)) periodPaid += immAmt;
-            paymentRecordsList.push({
-              id: `${tr.id}-imm`,
-              kind: 'immediate_transfer_pay',
-              isDebtorCollection: false,
-              amount: immAmt,
-              paymentMethod: tr.supplierPayMethod || 'cash',
-              notes: `سداد فوري عند الشحن (${tr.recipientName || 'عميل'})`,
-              date: dStr,
-              dateOnly: dOnly,
-              time: tr.time || formatTimeArabic(dStr)
-            });
-          }
-        }
-      }
-
-      // 2. Purchases invoices linked to this supplier
-      for (const inv of matchedPurchases) {
-        const tot = Number(inv.totalAmount) || 0;
-        const paid = Number(inv.paidAmount) || 0;
-        const dStr = inv.date || '';
-        const dOnly = inv.dateOnly || (dStr ? getLocalDateString(dStr) : '');
-        allOwed += tot;
-        allPaid += paid;
-        if (matchRange(dStr, dOnly)) {
-          periodOwed += tot;
-          periodPaid += paid;
-        }
-
-        operationsList.push({
-          id: inv.id,
-          kind: 'purchase',
-          label: inv.type === 'cash_liquidity'
-            ? `تغذية كاش (${inv.invoiceNumber || 'فاتورة'})`
-            : `فاتورة مشتريات (${inv.invoiceNumber || 'بضاعة'})`,
-          recipientPhone: inv.targetWalletPhone || '',
-          amount: tot,
-          rawAmount: tot,
-          code: inv.invoiceNumber || '',
-          notes: inv.notes || '',
-          date: dStr,
-          dateOnly: dOnly,
-          time: formatTimeArabic(dStr)
-        });
-
-        if (paid > 0) {
-          paymentRecordsList.push({
-            id: `${inv.id}-paid`,
-            kind: 'invoice_payment',
-            isDebtorCollection: false,
-            amount: paid,
-            paymentMethod: inv.paymentMethod || 'cash',
-            notes: `سداد من فاتورة (${inv.invoiceNumber || 'مشتريات'})`,
-            date: dStr,
-            dateOnly: dOnly,
-            time: formatTimeArabic(dStr)
-          });
-        }
-      }
-
-      // 3. Explicit supplier payments & debtor collections
-      for (const pm of payments) {
-        const amt = Number(pm.amount) || 0;
-        const netContribution = pm.isDebtorCollection ? -amt : amt;
-        const dStr = pm.date || '';
-        const dOnly = pm.dateOnly || (dStr ? getLocalDateString(dStr) : '');
-        allPaid += netContribution;
-        if (matchRange(dStr, dOnly)) periodPaid += netContribution;
-
-        paymentRecordsList.push({
-          id: pm.id,
-          kind: 'payment',
-          supplierId: sup.id,
-          isDebtorCollection: Boolean(pm.isDebtorCollection),
-          amount: amt,
-          paymentMethod: pm.paymentMethod || 'cash',
-          notes: pm.notes || (pm.isDebtorCollection ? 'تحصيل من المورد' : 'سداد دفعة للمورد'),
-          date: dStr,
-          dateOnly: dOnly,
-          time: pm.time || formatTimeArabic(dStr)
-        });
-      }
-
-      const overallNet = Number((allOwed - allPaid).toFixed(2));
-      const effectiveType = overallNet > 0 ? 'دائن' : overallNet < 0 ? 'مدين' : 'عادي';
-      const remainingCreditor = overallNet > 0 ? overallNet : 0;
-      const debtorBalance = overallNet < 0 ? Math.abs(overallNet) : 0;
-
-      // Chronological running steps (from oldest to newest)
-      const chronologicalRaw = [
-        ...operationsList.map(op => ({ ...op, isCreditIncrease: true })),
-        ...paymentRecordsList.map(pm => ({ ...pm, isCreditIncrease: false }))
-      ].sort((a, b) => new Date(a.date || 0).getTime() - new Date(b.date || 0).getTime());
-
-      let running = 0;
-      const chronologicalSteps = chronologicalRaw.map((step, idx) => {
-        const balanceBefore = running;
-        if (step.isCreditIncrease) {
-          running = Number((running + step.amount).toFixed(2));
-        } else if (step.isDebtorCollection) {
-          running = Number((running + step.amount).toFixed(2));
-        } else {
-          running = Number((running - step.amount).toFixed(2));
-        }
-        return {
-          ...step,
-          stepNumber: idx + 1,
-          balanceBefore,
-          balanceAfter: running
-        };
-      });
-
-      const sortedOps = [...operationsList].sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
-      const sortedPays = [...paymentRecordsList].sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
-      const latestStep = chronologicalSteps[chronologicalSteps.length - 1] || null;
-
-      return {
-        supplier: sup,
-        isInvoiceOnly: Boolean(sup.isInvoiceOnly),
-        effectiveType,
-        transfersCount: transfers.length,
-        invoicesCount: matchedPurchases.length,
-        operationsCount: operationsList.length,
-        paymentsCount: paymentRecordsList.length,
-        allOwed,
-        allPaid,
-        periodOwed,
-        periodPaid,
-        netBalance: overallNet,
-        remainingCreditor,
-        debtorBalance,
-        operations: sortedOps,
-        payments: sortedPays,
-        chronologicalSteps,
-        latestDate: latestStep?.date || sup.createdAt || '',
-        latestStep,
-        openPurchases: matchedPurchases.filter(p => (Number(p.remainingAmount) || 0) > 0)
-      };
-    };
-
-    for (const sup of (suppliers || [])) {
-      const nameKey = (sup.name || '').trim().toLowerCase();
-      if (nameKey) handledNameKeys.add(nameKey);
-      const seenInv = new Set();
-      const matched = [];
-      [...(purchasesBySupplierId.get(sup.id) || []), ...(nameKey ? (purchasesBySupplierName.get(nameKey) || []) : [])].forEach(p => {
-        if (seenInv.has(p.id)) return;
-        if (p.supplierId && p.supplierId !== sup.id) return;
-        seenInv.add(p.id);
-        matched.push(p);
-        handledPurchaseIds.add(p.id);
-      });
-      accounts.push(buildAccount(sup, matched));
-    }
-
-    // Include invoice-only suppliers not yet created in `suppliers`
-    for (const [nameKey, invList] of purchasesBySupplierName.entries()) {
-      const remainingInvs = invList.filter(inv => !handledPurchaseIds.has(inv.id));
-      if (remainingInvs.length === 0) continue;
-      const latestInv = remainingInvs[0];
-      const syntheticSup = {
-        id: `inv-sup-${nameKey}`,
-        name: latestInv?.supplierName || 'مورد',
-        phone: remainingInvs.find(i => i.supplierPhone)?.supplierPhone || '',
-        whatsappPhone: remainingInvs.find(i => i.supplierPhone)?.supplierPhone || '',
-        notes: 'مورد من فواتير المشتريات',
-        transfers: [],
-        payments: [],
-        isInvoiceOnly: true,
-        createdAt: latestInv?.date || ''
-      };
-      accounts.push(buildAccount(syntheticSup, remainingInvs));
-    }
-
-    return accounts;
-  }, [suppliers, purchases, timeRange, todayKey, currentMonthKey]);
+  const supplierAccountsData = useMemo(
+    () => computeSupplierAccounts({ suppliers, purchases, timeRange, todayKey, currentMonthKey }),
+    [suppliers, purchases, timeRange, todayKey, currentMonthKey]
+  );
 
   const creditorSuppliers = useMemo(() => supplierAccountsData.filter(a => a.effectiveType === 'دائن'), [supplierAccountsData]);
   const debtorSuppliers = useMemo(() => supplierAccountsData.filter(a => a.effectiveType === 'مدين'), [supplierAccountsData]);
@@ -640,7 +400,7 @@ ${statusLine}
       )}
 
       {/* 2. KPI Cards (mirroring ClientAccountsView) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         {/* Card 1: Creditor Suppliers (مستحق للموردين) */}
         <div
           onClick={() => setAccountTypeTab('دائن')}
@@ -774,7 +534,7 @@ ${statusLine}
             </div>
           )}
 
-          <div className="relative min-w-[210px] flex-1 sm:flex-initial">
+          <div className="relative min-w-0 w-full sm:w-56">
             <Search className="w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               type="text"
@@ -812,7 +572,63 @@ ${statusLine}
               لا توجد حركات مسجلة للموردين حتى الآن.
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div>
+              {/* Mobile Archive Cards (< md) */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                {paginatedArchive.map((item) => (
+                  <div
+                    key={item.supplier.id}
+                    onClick={() => handleOpenStatement(item)}
+                    className={`p-4 space-y-2.5 cursor-pointer border-r-4 ${
+                      item.effectiveType === 'دائن'
+                        ? 'border-r-rose-500'
+                        : item.effectiveType === 'مدين'
+                        ? 'border-r-emerald-500'
+                        : 'border-r-blue-400'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-black text-sm text-slate-900 dark:text-white truncate">
+                          {item.supplier.name}
+                        </div>
+                        <span className="text-[11px] text-slate-400 font-bold">
+                          {item.chronologicalSteps.length} حركة {item.latestDate ? `• ${formatDateArabic(item.latestDate)}` : ''}
+                        </span>
+                      </div>
+                      {item.effectiveType === 'عادي' ? (
+                        <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 shrink-0">
+                          خالص
+                        </span>
+                      ) : item.effectiveType === 'دائن' ? (
+                        <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 font-mono shrink-0" dir="ltr">
+                          دائن ({formatCurrency(item.remainingCreditor)})
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 font-mono shrink-0" dir="ltr">
+                          مدين ({formatCurrency(item.debtorBalance)})
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-xl">
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">التوريد/الشحن</span>
+                        <span className="font-mono font-black text-blue-700 dark:text-blue-300" dir="ltr">
+                          {formatCurrency(item.allOwed)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">المسدد</span>
+                        <span className="font-mono font-black text-emerald-600 dark:text-emerald-400" dir="ltr">
+                          {formatCurrency(item.allPaid)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-right text-sm border-collapse">
                 <thead>
                   <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-xs font-black border-b border-slate-200 dark:border-slate-800">
@@ -890,6 +706,7 @@ ${statusLine}
                   })}
                 </tbody>
               </table>
+              </div>
               {renderPagination(safeArchivePage, totalArchivePages, archiveSuppliers.length, setArchivePage, 'مورد بالأرشيف')}
             </div>
           )}
@@ -950,7 +767,127 @@ ${statusLine}
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div>
+              {/* Mobile Accounts Cards (< md) */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                {paginatedAccounts.map((item) => (
+                  <div
+                    key={item.supplier.id}
+                    className={`p-4 space-y-3 border-r-4 ${
+                      item.effectiveType === 'دائن'
+                        ? 'border-r-rose-500'
+                        : item.effectiveType === 'مدين'
+                        ? 'border-r-emerald-500'
+                        : 'border-r-blue-400'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className={`w-9 h-9 rounded-xl text-white font-bold text-sm flex items-center justify-center shrink-0 ${
+                          item.effectiveType === 'دائن'
+                            ? 'bg-gradient-to-tr from-slate-900 to-rose-900'
+                            : item.effectiveType === 'مدين'
+                            ? 'bg-gradient-to-tr from-slate-900 to-emerald-900'
+                            : 'bg-gradient-to-tr from-slate-800 to-blue-900'
+                        }`}>
+                          {item.supplier.name.charAt(0)}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-black text-slate-900 dark:text-white text-sm truncate">
+                              {item.supplier.name}
+                            </span>
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                              item.effectiveType === 'دائن'
+                                ? 'bg-rose-600 text-white'
+                                : item.effectiveType === 'مدين'
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-blue-600 text-white'
+                            }`}>
+                              {item.effectiveType}
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-slate-400 block">
+                            {item.operationsCount} عملية ({item.paymentsCount} سداد)
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="text-left shrink-0">
+                        {accountTypeTab === 'دائن' ? (
+                          <span className="font-mono text-sm font-black text-rose-700 dark:text-rose-300 block" dir="ltr">
+                            {formatCurrency(item.remainingCreditor)}
+                          </span>
+                        ) : accountTypeTab === 'مدين' ? (
+                          <span className="font-mono text-sm font-black text-emerald-700 dark:text-emerald-300 block" dir="ltr">
+                            {formatCurrency(item.debtorBalance)}
+                          </span>
+                        ) : (
+                          <span className="text-xs font-black text-blue-600">خالص (0 ج.م)</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-xl">
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">التوريد/الشحن</span>
+                        <span className="font-mono font-black text-blue-700 dark:text-blue-300" dir="ltr">
+                          {formatCurrency(item.periodOwed)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">المسدد للمورد</span>
+                        <span className="font-mono font-black text-emerald-600 dark:text-emerald-400" dir="ltr">
+                          {formatCurrency(item.periodPaid)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenPayModal(item)}
+                        className={`btn-interactive flex-1 flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-white text-xs font-bold ${
+                          item.effectiveType === 'دائن'
+                            ? 'bg-rose-600 hover:bg-rose-700'
+                            : item.effectiveType === 'مدين'
+                            ? 'bg-emerald-600 hover:bg-emerald-700'
+                            : 'bg-blue-600 hover:bg-blue-700'
+                        }`}
+                      >
+                        <Wallet className="w-3.5 h-3.5" />
+                        <span>{item.effectiveType === 'مدين' ? 'تحصيل' : item.effectiveType === 'دائن' ? 'سداد' : 'تسوية'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenStatement(item)}
+                        className="btn-interactive px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>كشف</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenWhatsApp(item)}
+                        className="btn-interactive p-2 rounded-xl bg-emerald-600 text-white"
+                        title="واتساب"
+                      >
+                        <MessageCircle className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyStatement(item)}
+                        className="btn-interactive p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400"
+                        title="نسخ"
+                      >
+                        {copiedId === item.supplier.id ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-right border-collapse text-sm">
                 <thead>
                   <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-xs font-black border-b border-slate-200 dark:border-slate-800">
@@ -1136,6 +1073,7 @@ ${statusLine}
                   </tr>
                 </tfoot>
               </table>
+              </div>
               {renderPagination(safeAccountsPage, totalAccountsPages, filteredAccounts.length, setAccountsPage, 'مورد')}
             </div>
           )}
