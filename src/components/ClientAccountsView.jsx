@@ -13,7 +13,9 @@ import {
   getCurrentMonthKey,
   buildWhatsAppUrl,
   getPaymentMethodLabel,
-  calculateMultiplierCommission
+  calculateMultiplierCommission,
+  extractSupplierAttribution,
+  getClientSupplierSummary
 } from '../utils/formatters';
 import ClientCommissionControl from './CommissionControl';
 import {
@@ -50,7 +52,8 @@ import {
   Archive,
   History,
   Receipt,
-  MessageCircle
+  MessageCircle,
+  Truck
 } from 'lucide-react';
 
 export default function ClientAccountsView({ onNavigateToClients }) {
@@ -67,7 +70,9 @@ export default function ClientAccountsView({ onNavigateToClients }) {
     dismissedArchiveIds,
     deleteClientArchive,
     clearClientArchive,
-    archiveClientCycle
+    archiveClientCycle,
+    suppliers = [],
+    recordExistingSupplierTransferOnClient
   } = useCash();
 
   // Selected time range for activity display: 'all' (default: shows all open balances from yesterday & today) | 'month' | 'today'
@@ -274,6 +279,13 @@ export default function ClientAccountsView({ onNavigateToClients }) {
           : walletAllRecharge;
 
         const carrier = getEgyptianCarrier(wallet.phoneNumber);
+        const walletSupplierNames = Array.from(
+          new Set(
+            walletRechargeTx
+              .map(t => extractSupplierAttribution(t)?.supplierName)
+              .filter(Boolean)
+          )
+        );
 
         return {
           id: wallet.id,
@@ -283,13 +295,15 @@ export default function ClientAccountsView({ onNavigateToClients }) {
           todayRecharges: walletTodayRecharge,
           monthRecharges: walletMonthRecharge,
           allRecharges: walletAllRecharge,
-          amount: walletActiveAmount
+          amount: walletActiveAmount,
+          supplierNames: walletSupplierNames
         };
       });
 
-      // 3. Client-level sums (include any direct-client recharges recorded without a walletId)
+      // 3. Client-level sums (include any direct-client recharges recorded for this client)
       const directClientRecharges = transactions.filter(t =>
-        !t.walletId &&
+        !walletIds.has(t.walletId) &&
+        !t.isShopWallet &&
         (t.customerId === client.id || t.clientId === client.id) &&
         (t.type === 'recharge' || t.type === 'limit_reset') &&
         isTxInActiveCycle(t)
@@ -368,7 +382,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
 
       // Active transactions list for statement modal
       const clientTxList = transactions.filter(t => {
-        const matchesClient = walletIds.has(t.walletId) || (!t.walletId && (t.customerId === client.id || t.clientId === client.id));
+        const matchesClient = walletIds.has(t.walletId) || (!t.isShopWallet && (t.customerId === client.id || t.clientId === client.id));
         if (!matchesClient) return false;
         if (t.type !== 'recharge' && t.type !== 'limit_reset') return false;
         if (!isTxInActiveCycle(t)) return false;
@@ -383,10 +397,19 @@ export default function ClientAccountsView({ onNavigateToClients }) {
 
       // Active ALL unsettled cycle transactions (ignores timeRange so previous days' unpaid debt NEVER disappears at midnight!)
       const clientAllActiveRechargesTx = transactions.filter(t =>
-        (walletIds.has(t.walletId) || (!t.walletId && (t.customerId === client.id || t.clientId === client.id))) &&
+        (walletIds.has(t.walletId) || (!t.isShopWallet && (t.customerId === client.id || t.clientId === client.id))) &&
         (t.type === 'recharge' || t.type === 'limit_reset') &&
         isTxInActiveCycle(t)
       );
+
+      const { supplierAttributions, unlinkedSupplierTransfers } = getClientSupplierSummary({
+        client,
+        transactions,
+        suppliers,
+        isTxInActiveCycle,
+        settledTimestamp,
+        dismissedArchiveIds
+      });
 
       // Helper: apply client's commission factor cleanly to any base recharge amount
       const applyCommission = (rawBase) =>
@@ -525,10 +548,12 @@ export default function ClientAccountsView({ onNavigateToClients }) {
         excessCredit: clientExcessCredit,
         payments: clientPayments,
         transactionsCount: clientTxList.length,
-        transactions: clientTxList
+        transactions: clientTxList,
+        supplierAttributions,
+        unlinkedSupplierTransfers
       };
     });
-  }, [clients, transactions, timeRange, todayKey, currentMonthKey]);
+  }, [clients, transactions, suppliers, dismissedArchiveIds, timeRange, todayKey, currentMonthKey]);
 
   // Pre-filtered client groups for counts and live stats
   const debtorClients = useMemo(() => {
@@ -2287,6 +2312,36 @@ ${balanceLine}
                             <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                               {wallets.length} {wallets.length === 1 ? 'رقم مسجل' : 'أرقام مسجلة'}
                             </div>
+
+                            {item.supplierAttributions?.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1 mt-1">
+                                {item.supplierAttributions.map((sa, idx) => (
+                                  <span
+                                    key={idx}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
+                                    title={`تم التحويل من المورد ${sa.supplierName} بمبلغ ${formatCurrency(sa.amount)}`}
+                                  >
+                                    <Truck className="w-3 h-3 shrink-0" />
+                                    <span>تحويل من المورد: {sa.supplierName}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+
+                            {item.unlinkedSupplierTransfers?.length > 0 && (
+                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 p-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[10px]">
+                                <span className="font-bold text-amber-800 dark:text-amber-300">
+                                  تحويل غير مقيد من المورد ({item.unlinkedSupplierTransfers.map(u => u.supplierName).join('، ')}) — {formatCurrency(item.unlinkedSupplierTransfers.reduce((s, u) => s + (Number(u.rawAmount ?? u.amount) || 0), 0))}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => item.unlinkedSupplierTransfers.forEach(u => recordExistingSupplierTransferOnClient(u.supplierId, u.id, client.id, u.walletId))}
+                                  className="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white font-black transition-colors"
+                                >
+                                  قيد كمدين الآن
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -2299,7 +2354,7 @@ ${balanceLine}
                               key={w.id}
                               className="flex items-center justify-between gap-2 p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-750 text-xs"
                             >
-                              <div className="flex items-center gap-1.5 min-w-0">
+                              <div className="flex items-center flex-wrap gap-1.5 min-w-0">
                                 <Smartphone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                                 <span className="font-mono font-bold text-slate-800 dark:text-slate-200" dir="ltr">
                                   {formatPhone(w.phoneNumber)}
@@ -2307,6 +2362,12 @@ ${balanceLine}
                                 {w.carrier && (
                                   <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
                                     {w.carrier.name}
+                                  </span>
+                                )}
+                                {w.supplierNames?.length > 0 && (
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800 font-bold">
+                                    <Truck className="w-2.5 h-2.5 shrink-0" />
+                                    <span>من المورد: {w.supplierNames.join('، ')}</span>
                                   </span>
                                 )}
                               </div>
@@ -2763,16 +2824,27 @@ ${balanceLine}
                                 </div>
                               </td>
                               <td className="py-2.5 px-3 font-bold">
-                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold ${
-                                  isRec
-                                    ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
-                                    : step.cycleType?.includes('فائض')
-                                    ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
-                                    : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                                }`}>
-                                  {isRec ? <ArrowDownToLine className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
-                                  <span>{step.cycleType || (isRec ? 'شحن رصيد للخط' : 'سداد دفعة من الحساب')}</span>
-                                </span>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold ${
+                                    isRec
+                                      ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
+                                      : step.cycleType?.includes('فائض')
+                                      ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
+                                      : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                                  }`}>
+                                    {isRec ? <ArrowDownToLine className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
+                                    <span>{step.cycleType || (isRec ? 'شحن رصيد للخط' : 'سداد دفعة من الحساب')}</span>
+                                  </span>
+                                  {(() => {
+                                    const supAttr = extractSupplierAttribution(step);
+                                    return supAttr ? (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                                        <Truck className="w-2.5 h-2.5" />
+                                        <span>تحويل من المورد: {supAttr.supplierName}</span>
+                                      </span>
+                                    ) : null;
+                                  })()}
+                                </div>
                               </td>
                               <td className="py-2.5 px-3 font-mono font-bold">
                                 {rechargeAmt > 0 ? (
@@ -2870,6 +2942,15 @@ ${balanceLine}
                                 {tx.walletLabel && (
                                   <span className="text-[10px] text-slate-400 block mt-0.5">{tx.walletLabel}</span>
                                 )}
+                                {(() => {
+                                  const supAttr = extractSupplierAttribution(tx);
+                                  return supAttr ? (
+                                    <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                                      <Truck className="w-2.5 h-2.5" />
+                                      <span>تحويل من المورد: {supAttr.supplierName}</span>
+                                    </span>
+                                  ) : null;
+                                })()}
                               </td>
                               <td className="py-2.5 px-3 font-mono font-black text-blue-700 dark:text-blue-300 text-sm" dir="ltr">
                                 +{formatCurrency(tx.amount)}

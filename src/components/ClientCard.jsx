@@ -17,7 +17,9 @@ import {
   getEgyptianPhoneError,
   getPaymentMethodLabel,
   calculateMultiplierCommission,
-  toggleCommissionFactor
+  toggleCommissionFactor,
+  extractSupplierAttribution,
+  getClientSupplierSummary
 } from '../utils/formatters';
 import ClientCommissionControl from './CommissionControl';
 import {
@@ -50,7 +52,8 @@ import {
   Clock,
   ArrowUpDown,
   MessageCircle,
-  ExternalLink
+  ExternalLink,
+  Truck
 } from 'lucide-react';
 
 export default function ClientCard({ client }) {
@@ -66,7 +69,9 @@ export default function ClientCard({ client }) {
     clientArchives,
     dismissedArchiveIds,
     deleteClientArchive,
-    archiveClientCycle
+    archiveClientCycle,
+    suppliers = [],
+    recordExistingSupplierTransferOnClient
   } = useCash();
 
   const [isExpanded, setIsExpanded] = useState(true);
@@ -684,9 +689,9 @@ export default function ClientCard({ client }) {
     const todayKey = getTodayString();
     const currentMonthKey = getCurrentMonthKey();
 
-    // Only active recharges occurring after effectiveCutoff (including direct-client recharges without walletId)
+    // Only active recharges occurring after effectiveCutoff (including direct-client recharges)
     const activeRecharges = transactions.filter(t => 
-      (clientWalletIds.has(t.walletId) || (!t.walletId && (t.customerId === client.id || t.clientId === client.id))) && 
+      (clientWalletIds.has(t.walletId) || (!t.isShopWallet && (t.customerId === client.id || t.clientId === client.id))) && 
       (t.type === 'recharge' || t.type === 'limit_reset') &&
       isTxInActiveCycle(t)
     );
@@ -838,6 +843,19 @@ export default function ClientCard({ client }) {
       finalAmount = overallFinalAmount;
     }
   }
+
+  const { supplierAttributions, unlinkedSupplierTransfers } = useMemo(
+    () =>
+      getClientSupplierSummary({
+        client,
+        transactions,
+        suppliers,
+        isTxInActiveCycle,
+        settledTimestamp,
+        dismissedArchiveIds
+      }),
+    [client, transactions, suppliers, effectiveCutoff, settledTimestamp, dismissedArchiveIds]
+  );
 
   const handleOpenPayment = () => {
     const isCreditor = effectiveClientType === 'دائن';
@@ -1164,6 +1182,32 @@ ${balanceLine}
                 {client.notes && (
                   <span className="truncate max-w-xs text-slate-400 dark:text-slate-500">
                     • {client.notes}
+                  </span>
+                )}
+
+                {supplierAttributions.map((sa, idx) => (
+                  <span
+                    key={idx}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
+                    title={`تم التحويل من المورد ${sa.supplierName} بمبلغ ${formatCurrency(sa.amount)}`}
+                  >
+                    <Truck className="w-3 h-3 shrink-0" />
+                    <span>تحويل من المورد: {sa.supplierName}</span>
+                  </span>
+                ))}
+
+                {unlinkedSupplierTransfers.length > 0 && (
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                    <span>
+                      تحويل غير مقيد من المورد ({unlinkedSupplierTransfers.map(u => u.supplierName).join('، ')})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => unlinkedSupplierTransfers.forEach(u => recordExistingSupplierTransferOnClient(u.supplierId, u.id, client.id, u.walletId))}
+                      className="px-1.5 py-0.2 rounded bg-amber-600 hover:bg-amber-700 text-white font-black"
+                    >
+                      قيد كمدين الآن
+                    </button>
                   </span>
                 )}
               </div>
@@ -1623,7 +1667,18 @@ ${balanceLine}
                                               </div>
                                               <div className="text-[10px] text-slate-400 mt-0.5">
                                                 {tx.type === 'recharge' ? (
-                                                  <span className="text-emerald-600 dark:text-emerald-400 font-bold">شحن وإيداع رصيد</span>
+                                                  <div className="flex flex-wrap items-center gap-1">
+                                                    <span className="text-emerald-600 dark:text-emerald-400 font-bold">شحن وإيداع رصيد</span>
+                                                    {(() => {
+                                                      const supAttr = extractSupplierAttribution(tx);
+                                                      return supAttr ? (
+                                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-black">
+                                                          <Truck className="w-2.5 h-2.5" />
+                                                          <span>من المورد: {supAttr.supplierName}</span>
+                                                        </span>
+                                                      ) : null;
+                                                    })()}
+                                                  </div>
                                                 ) : (
                                                   <span>إلى: <span className="font-mono text-slate-600 dark:text-slate-300" dir="ltr">{formatPhone(tx.recipientPhone) || 'غير محدد'}</span></span>
                                                 )}

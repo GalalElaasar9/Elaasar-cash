@@ -1564,7 +1564,11 @@ export function CashProvider({ children }) {
     unregisteredPayMethod = 'cash',
     unregisteredInstapayAccountId = null,
     unregisteredInstapayFeeRate = 5,
-    unregisteredInstapayFeeAmount = 0
+    unregisteredInstapayFeeAmount = 0,
+    supplierId = null,
+    supplierName = null,
+    supplierTransferId = null,
+    supplierTransactionCode = null
   }) => {
     const resolved = walletId
       ? findWalletAndClient(walletId)
@@ -1754,10 +1758,13 @@ export function CashProvider({ children }) {
       }
     }
     const settledTime = clientSettledAt ? new Date(clientSettledAt).getTime() : 0;
+    const excessDebtTime = client?.excessDebtDate ? new Date(client.excessDebtDate).getTime() : 0;
+    const excessCreditTime = client?.excessCreditDate ? new Date(client.excessCreditDate).getTime() : 0;
+    const cutoffMax = Math.max(settledTime || 0, excessDebtTime || 0, excessCreditTime || 0);
     const nowTime = Date.now();
-    // Guarantee that this new transaction's timestamp is strictly after any prior settlement cutoff
+    // Guarantee that this new transaction's timestamp is strictly after any prior settlement/cycle cutoff
     const requestedTime = date ? new Date(date).getTime() : nowTime;
-    const txTime = Math.max(requestedTime, (settledTime || 0) + 1000);
+    const txTime = Math.max(requestedTime, cutoffMax + 1000);
     const dateObj = new Date(txTime);
     const dateOnly = getLocalDateString(dateObj);
     // For shop lines, monthly limit is only an outgoing transfer counter (not increased by recharging liquidity)
@@ -1769,6 +1776,7 @@ export function CashProvider({ children }) {
       walletPhone: wallet.phoneNumber,
       walletLabel: wallet.label,
       customerId: client?.id,
+      clientId: client?.id || null,
       customerName: client?.name,
       type: 'recharge',
       isShopWallet,
@@ -1778,13 +1786,19 @@ export function CashProvider({ children }) {
       paymentType: isShopWallet ? 'shop' : effectivePaymentType,
       paidImmediately: isImmediateClientPayment,
       paymentMethod: isImmediateClientPayment ? paymentMethod : undefined,
-      rechargeSource: isShopWallet ? 'shop' : rechargeSource,
+      rechargeSource: isShopWallet ? 'shop' : (supplierName || rechargeSource === 'supplier' ? 'supplier' : rechargeSource),
+      supplierId: !isShopWallet && supplierId ? supplierId : null,
+      supplierName: !isShopWallet && supplierName ? supplierName : null,
+      supplierTransferId: !isShopWallet && supplierTransferId ? supplierTransferId : null,
+      supplierTransactionCode: !isShopWallet && supplierTransactionCode ? supplierTransactionCode : null,
       sourceChannel: !isShopWallet && rechargeSource === 'shop_balances' ? sourceChannel : null,
       unregisteredPhone: !isShopWallet && rechargeSource === 'unregistered_client' ? cleanUnregPhone : null,
       unregisteredPayMethod: !isShopWallet && rechargeSource === 'unregistered_client' ? unregisteredPayMethod : null,
       unregisteredInstapayFeeAmount: unregInstapayFeeAmt || 0,
       notes: notes.trim() || (
-        !isShopWallet && rechargeSource === 'unregistered_client'
+        !isShopWallet && (supplierName || rechargeSource === 'supplier')
+          ? `تحويل من المورد (${supplierName || 'مورد'})${supplierTransactionCode ? ` - كود ${supplierTransactionCode}` : ''}`
+          : !isShopWallet && rechargeSource === 'unregistered_client'
           ? `شحن من عميل غير مسجل (${cleanUnregPhone}) وسداد ${unregisteredPayMethod === 'instapay' ? 'إنستاباي' : 'نقدي من الدرج'} — مقيد كدين على العميل`
           : !isShopWallet && rechargeSource === 'shop_balances'
           ? `شحن من أرصدة المحل (${srcInstantObj ? `${getInstantProvider(srcInstantObj.provider)?.label || srcInstantObj.provider} ${srcInstantObj.label || srcInstantObj.phoneNumber}` : srcInstapayObj ? `إنستاباي ${srcInstapayObj.accountName}` : srcShopWalletObj ? `فودافون كاش ${srcShopWalletObj.label || srcShopWalletObj.phoneNumber}` : sourceChannel || ''})`
@@ -2292,7 +2306,7 @@ export function CashProvider({ children }) {
         archiveClientCycle({
           clientId: client.id,
           clientName: client.name,
-          cycleType: 'شحن رصيد للخط',
+          cycleType: supplierName ? `شحن وتحويل من المورد (${supplierName})` : 'شحن رصيد للخط',
           operationCategory: 'recharge',
           rechargeAmount: numAmount,
           amountPaid: 0,
@@ -2302,9 +2316,11 @@ export function CashProvider({ children }) {
           finalBalance: numAmount,
           resultingType: 'مدين',
           paymentMethod: 'recharge',
+          supplierId: supplierId || null,
+          supplierName: supplierName || null,
           notes: notes.trim()
-            ? `${notes.trim()} (شحن لرقم ${wallet.phoneNumber})`
-            : `شحن رصيد للرقم ${wallet.phoneNumber}`,
+            ? `${notes.trim()} (شحن لرقم ${wallet.phoneNumber || 'حساب العميل'})`
+            : `شحن رصيد للرقم ${wallet.phoneNumber || 'حساب العميل'}`,
           date: dateObj.toISOString(),
           dateOnly,
           time: formatTimeArabic(dateObj),
@@ -5081,7 +5097,7 @@ export function CashProvider({ children }) {
       };
 
       const baseAmount = (transactions || [])
-        .filter(t => (walletIds.has(t.walletId) || (!t.walletId && (t.customerId === client.id || t.clientId === client.id))) && (t.type === 'recharge' || t.type === 'limit_reset') && isTxInActiveCycle(t))
+        .filter(t => (walletIds.has(t.walletId) || (!t.isShopWallet && (t.customerId === client.id || t.clientId === client.id))) && (t.type === 'recharge' || t.type === 'limit_reset') && isTxInActiveCycle(t))
         .reduce((s, t) => s + (Number(t.amount) || 0), 0);
 
       let commissionMode = client.commissionMode;
@@ -5172,6 +5188,55 @@ export function CashProvider({ children }) {
   const deleteSupplier = (supplierId) => {
     setSuppliers(prev => prev.filter(s => s.id !== supplierId));
     showToast('تم حذف المورد بنجاح', 'info');
+  };
+
+  /**
+   * Resolves a target registered shop client & wallet from walletId, clientId, phone, or unique exact name.
+   */
+  const resolveShopClientAndWallet = ({ clientId = null, walletId = null, recipientPhone = '', recipientName = '' } = {}) => {
+    let resolvedClient = null;
+    let resolvedWallet = null;
+    if (walletId) {
+      const found = findWalletAndClient(walletId);
+      if (!found.isShopWallet && found.client) {
+        resolvedClient = found.client;
+        resolvedWallet = found.wallet;
+      }
+    }
+    if (!resolvedClient && clientId) {
+      resolvedClient = clients.find(c => c.id === clientId) || null;
+      if (resolvedClient && walletId) {
+        resolvedWallet = (resolvedClient.wallets || []).find(w => w.id === walletId) || null;
+      }
+    }
+    const cleanRecPhone = cleanEgyptianPhone(recipientPhone || '');
+    if (!resolvedClient && cleanRecPhone.length >= 11) {
+      for (const c of clients) {
+        const w = (c.wallets || []).find(wl => cleanEgyptianPhone(wl.phoneNumber) === cleanRecPhone);
+        if (w) {
+          resolvedClient = c;
+          resolvedWallet = w;
+          break;
+        }
+        if (cleanEgyptianPhone(c.whatsappPhone || '') === cleanRecPhone) {
+          resolvedClient = c;
+          resolvedWallet = c.wallets?.[0] || null;
+          break;
+        }
+      }
+    }
+    const cleanRecName = (recipientName || '').trim();
+    if (!resolvedClient && cleanRecName) {
+      const nameMatches = clients.filter(c => (c.name || '').trim() === cleanRecName);
+      if (nameMatches.length === 1) {
+        resolvedClient = nameMatches[0];
+        resolvedWallet = resolvedClient.wallets?.[0] || null;
+      }
+    }
+    if (resolvedClient && !resolvedWallet && resolvedClient.wallets?.length === 1) {
+      resolvedWallet = resolvedClient.wallets[0];
+    }
+    return { client: resolvedClient, wallet: resolvedWallet, cleanPhone: cleanRecPhone };
   };
 
   const addSupplierTransfer = (supplierId, transferData) => {
@@ -5275,6 +5340,16 @@ export function CashProvider({ children }) {
       ? `${supWalletObj.label} (${supWalletObj.phoneNumber})`
       : null;
 
+    // Resolve target shop client & wallet robustly (handles walletId, clientId, phone, or unique client name)
+    const { client: resolvedClient, wallet: resolvedWallet, cleanPhone: cleanRecPhone } = resolveShopClientAndWallet({
+      clientId: transferData.clientId,
+      walletId: transferData.walletId,
+      recipientPhone: transferData.recipientPhone,
+      recipientName: transferData.recipientName || transferData.clientName
+    });
+
+    const shouldRecordOnClient = Boolean(resolvedClient && transferData.alsoRecordOnClient !== false);
+
     const record = {
       id: `str-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
       supplierId,
@@ -5283,11 +5358,11 @@ export function CashProvider({ children }) {
       rawAmount: rawAmt,
       commissionMode: commMode,
       commissionAmt: commAmt,
-      clientId: transferData.clientId || null,
-      clientName: transferData.recipientName || transferData.clientName || '',
-      walletId: transferData.walletId || null,
-      recipientPhone: cleanEgyptianPhone(transferData.recipientPhone || '') || (transferData.recipientPhone || ''),
-      recipientName: transferData.recipientName || transferData.clientName || 'عميل',
+      clientId: resolvedClient?.id || transferData.clientId || null,
+      clientName: resolvedClient?.name || transferData.recipientName || transferData.clientName || '',
+      walletId: resolvedWallet?.id || transferData.walletId || null,
+      recipientPhone: cleanRecPhone || (transferData.recipientPhone || ''),
+      recipientName: resolvedClient?.name || transferData.recipientName || transferData.clientName || 'عميل',
       transactionCode: (transferData.transactionCode || `SUP-${Math.floor(100000 + Math.random() * 900000)}`).trim(),
       paymentStatus,
       supplierPaidAmount: isPaidToSupplier ? supPayAmt : 0,
@@ -5299,7 +5374,7 @@ export function CashProvider({ children }) {
       supplierPayAccountLabel: isPaidToSupplier ? supPayAccountLabel : null,
       supplierPayCommissionMode: isPaidToSupplier ? supPayCommMode : 'none',
       supplierPayCommissionAmt: isPaidToSupplier ? supPayCommAmt : 0,
-      alsoRecordedOnClient: Boolean(transferData.alsoRecordOnClient && (transferData.walletId || transferData.clientId)),
+      alsoRecordedOnClient: shouldRecordOnClient,
       clientPaymentType: transferData.clientPaymentType || 'deferred',
       notes: ((transferData.notes || '').trim() + commNote).trim(),
       date: dateObj.toISOString(),
@@ -5377,21 +5452,26 @@ export function CashProvider({ children }) {
       });
     }
 
-    // Optional: also record this recharge directly on the client's wallet/account with supplier attribution!
-    if (transferData.alsoRecordOnClient && (transferData.walletId || transferData.clientId)) {
+    // Record recharge on client's wallet/account with supplier attribution!
+    if (shouldRecordOnClient) {
       const clientRechargeAmt = transferData.clientRechargeAmount != null
         ? Number(transferData.clientRechargeAmount)
         : rawAmt;
       addRecharge({
-        walletId: transferData.walletId || null,
-        clientId: transferData.clientId || null,
+        walletId: record.walletId || null,
+        clientId: resolvedClient.id,
         amount: clientRechargeAmt > 0 ? clientRechargeAmt : numAmount,
         paymentType: transferData.clientPaymentType || 'deferred',
         paymentMethod: transferData.clientImmediateMethod || 'cash',
         shopWalletId: transferData.clientShopWalletId || null,
         instapayAccountId: transferData.clientInstapayAccountId || null,
         instantBalanceAccountId: transferData.clientInstantBalanceAccountId || null,
-        notes: `شحن بواسطة المورد (${supplier.name}) - كود ${record.transactionCode}${record.notes ? ` - ${record.notes}` : ''}`,
+        rechargeSource: 'supplier',
+        supplierId: supplier.id,
+        supplierName: supplier.name,
+        supplierTransferId: record.id,
+        supplierTransactionCode: record.transactionCode,
+        notes: `تحويل من المورد (${supplier.name}) - كود ${record.transactionCode}${record.notes ? ` - ${record.notes}` : ''}`,
         date: dateObj.toISOString()
       });
     } else {
@@ -5414,6 +5494,71 @@ export function CashProvider({ children }) {
       )
     );
     showToast('تم حذف سجل التحويل من أرشيف المورد', 'info');
+  };
+
+  /**
+   * Records an existing unlinked supplier-to-client transfer as debt onto the matched client.
+   */
+  const recordExistingSupplierTransferOnClient = (supplierId, transferId, overrideClientId = null, overrideWalletId = null) => {
+    const supplier = suppliers.find(s => s.id === supplierId);
+    const tr = supplier?.transfers?.find(t => t.id === transferId);
+    if (!supplier || !tr) {
+      showToast('لم يتم العثور على سجل التحويل الخاص بالمورد', 'error');
+      return null;
+    }
+
+    const resolved = resolveShopClientAndWallet({
+      clientId: overrideClientId || tr.clientId,
+      walletId: overrideWalletId || tr.walletId,
+      recipientPhone: tr.recipientPhone,
+      recipientName: tr.recipientName || tr.clientName
+    });
+    const targetClient = resolved.client;
+    const targetWallet = resolved.wallet || targetClient?.wallets?.[0] || null;
+
+    if (!targetClient) {
+      showToast('لم يتم العثور على عميل مسجل مطابق لهذه التحويلة', 'error');
+      return null;
+    }
+
+    const clientAmt = Number(tr.rawAmount ?? tr.amount) || 0;
+    const tx = addRecharge({
+      walletId: targetWallet?.id || null,
+      clientId: targetClient.id,
+      amount: clientAmt,
+      paymentType: 'deferred',
+      rechargeSource: 'supplier',
+      supplierId: supplier.id,
+      supplierName: supplier.name,
+      supplierTransferId: tr.id,
+      supplierTransactionCode: tr.transactionCode,
+      notes: `تحويل من المورد (${supplier.name}) - كود ${tr.transactionCode}${tr.notes ? ` - ${tr.notes}` : ''}`,
+      date: tr.date || new Date().toISOString()
+    });
+
+    if (tx) {
+      setSuppliers(prev =>
+        prev.map(s =>
+          s.id === supplierId
+            ? {
+                ...s,
+                transfers: (s.transfers || []).map(t =>
+                  t.id === transferId
+                    ? {
+                        ...t,
+                        clientId: targetClient.id,
+                        clientName: targetClient.name,
+                        walletId: targetWallet?.id || t.walletId || null,
+                        alsoRecordedOnClient: true
+                      }
+                    : t
+                )
+              }
+            : s
+        )
+      );
+    }
+    return tx;
   };
 
   const addSupplierPayment = (supplierId, { amount, rawAmount = null, paymentMethod = 'cash', instantBalanceAccountId = null, commissionMode = 'none', commissionAmt = 0, notes = '', date = null }) => {
@@ -5640,6 +5785,7 @@ export function CashProvider({ children }) {
         deleteSupplier,
         addSupplierTransfer,
         deleteSupplierTransfer,
+        recordExistingSupplierTransferOnClient,
         addSupplierPayment,
         deleteSupplierPayment
       }}

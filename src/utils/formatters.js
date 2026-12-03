@@ -556,3 +556,123 @@ export function toggleCommissionFactor(currentFactor, nextMode) {
   }
   return String(currentFactor);
 }
+
+/**
+ * Extracts supplier attribution ({ supplierId, supplierName }) from a transaction or archive record.
+ * Supports both structured fields (`supplierName`, `rechargeSource === 'supplier'`) and legacy notes.
+ */
+export function extractSupplierAttribution(record) {
+  if (!record) return null;
+  if (record.supplierName) {
+    return {
+      supplierId: record.supplierId || null,
+      supplierName: String(record.supplierName).trim()
+    };
+  }
+  const notes = typeof record.notes === 'string' ? record.notes : '';
+  const match = notes.match(/(?:شحن بواسطة المورد|تحويل من المورد)\s*\(([^)]+)\)/);
+  if (match && match[1]) {
+    return {
+      supplierId: record.supplierId || null,
+      supplierName: match[1].trim()
+    };
+  }
+  if (record.rechargeSource === 'supplier') {
+    return {
+      supplierId: record.supplierId || null,
+      supplierName: 'مورد'
+    };
+  }
+  return null;
+}
+
+/**
+ * Computes active supplier-funded attribution summary and any unlinked supplier transfers
+ * for a given client so both ClientAccountsView and ClientCard stay consistent without duplication.
+ */
+export function getClientSupplierSummary({
+  client,
+  transactions = [],
+  suppliers = [],
+  isTxInActiveCycle,
+  settledTimestamp = 0,
+  dismissedArchiveIds = null
+}) {
+  if (!client) {
+    return { supplierAttributions: [], unlinkedSupplierTransfers: [] };
+  }
+  const walletIds = new Set((client.wallets || []).map(w => w.id));
+  const walletPhones = new Set(
+    (client.wallets || []).map(w => cleanEgyptianPhone(w.phoneNumber || '')).filter(Boolean)
+  );
+  const cleanWhatsapp = cleanEgyptianPhone(client.whatsappPhone || '');
+  const trimmedClientName = (client.name || '').trim();
+
+  // 1. Active supplier-funded recharges in the current cycle
+  const supplierTotals = new Map();
+  for (const t of (transactions || [])) {
+    if (t.type !== 'recharge' && t.type !== 'limit_reset') continue;
+    const matchesClient =
+      walletIds.has(t.walletId) ||
+      (!t.isShopWallet && (t.customerId === client.id || t.clientId === client.id));
+    if (!matchesClient) continue;
+    if (typeof isTxInActiveCycle === 'function' && !isTxInActiveCycle(t)) continue;
+    const attr = extractSupplierAttribution(t);
+    if (!attr) continue;
+    const key = attr.supplierName;
+    const prev = supplierTotals.get(key) || { supplierId: attr.supplierId, supplierName: attr.supplierName, amount: 0, count: 0 };
+    prev.amount += Number(t.amount) || 0;
+    prev.count += 1;
+    supplierTotals.set(key, prev);
+  }
+
+  // 2. Unlinked supplier transfers targeting this client that are not yet reflected in active transactions
+  const unlinkedSupplierTransfers = [];
+  for (const sup of (suppliers || [])) {
+    for (const tr of (sup.transfers || [])) {
+      if (tr.clientPaymentType === 'immediate') continue;
+      if (dismissedArchiveIds?.has(tr.id)) continue;
+      const trTime = new Date(tr.date || tr.createdAt || 0).getTime();
+      if (settledTimestamp > 0 && trTime > 0 && trTime <= settledTimestamp) continue;
+
+      const trCleanPhone = cleanEgyptianPhone(tr.recipientPhone || '');
+      const trName = (tr.recipientName || tr.clientName || '').trim();
+      const matchesThisClient =
+        tr.clientId === client.id ||
+        (tr.walletId && walletIds.has(tr.walletId)) ||
+        (trCleanPhone && (walletPhones.has(trCleanPhone) || (cleanWhatsapp && cleanWhatsapp === trCleanPhone))) ||
+        (trimmedClientName && trName === trimmedClientName);
+
+      if (!matchesThisClient) continue;
+
+      const expectedAmt = Number(tr.rawAmount ?? tr.amount) || 0;
+      const alreadyRecorded = (transactions || []).some(t => {
+        if (t.type !== 'recharge' && t.type !== 'limit_reset') return false;
+        if (t.isShopWallet) return false;
+        const belongsToClient =
+          walletIds.has(t.walletId) || t.customerId === client.id || t.clientId === client.id;
+        if (!belongsToClient) return false;
+        if (t.supplierTransferId && t.supplierTransferId === tr.id) return true;
+        if (tr.transactionCode && typeof t.notes === 'string' && t.notes.includes(tr.transactionCode)) return true;
+        const tTime = new Date(t.date || 0).getTime();
+        if (expectedAmt > 0 && Math.abs((Number(t.amount) || 0) - expectedAmt) < 0.01 && Math.abs(tTime - trTime) < 10000) {
+          return true;
+        }
+        return false;
+      });
+
+      if (!alreadyRecorded) {
+        unlinkedSupplierTransfers.push({
+          ...tr,
+          supplierId: sup.id,
+          supplierName: sup.name
+        });
+      }
+    }
+  }
+
+  return {
+    supplierAttributions: Array.from(supplierTotals.values()),
+    unlinkedSupplierTransfers
+  };
+}

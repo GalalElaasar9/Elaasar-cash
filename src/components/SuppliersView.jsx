@@ -65,6 +65,7 @@ export default function SuppliersView() {
     deleteSupplier,
     addSupplierTransfer,
     deleteSupplierTransfer,
+    recordExistingSupplierTransferOnClient,
     addSupplierPayment,
     deleteSupplierPayment,
     showToast,
@@ -404,10 +405,15 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
   const filteredChargeClients = useMemo(() => {
     if (!chargeClientSearch.trim()) return clients;
     const q = chargeClientSearch.trim().toLowerCase();
+    const cleanQ = cleanEgyptianPhone(q);
     return clients.filter(
       c =>
         c.name?.toLowerCase().includes(q) ||
-        (c.wallets || []).some(w => w.phoneNumber?.includes(q))
+        (cleanQ && cleanEgyptianPhone(c.whatsappPhone || '').includes(cleanQ)) ||
+        (c.wallets || []).some(w =>
+          w.phoneNumber?.includes(q) ||
+          (cleanQ && cleanEgyptianPhone(w.phoneNumber || '').includes(cleanQ))
+        )
     );
   }, [clients, chargeClientSearch]);
 
@@ -435,13 +441,25 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
   const manualMatchedClient = useMemo(() => {
     if (chargeRecipientMode !== 'manual') return null;
     const clean = cleanEgyptianPhone(chargeManualPhone);
-    if (!clean || clean.length < 11) return null;
-    for (const c of clients) {
-      const w = (c.wallets || []).find(wl => cleanEgyptianPhone(wl.phoneNumber) === clean);
-      if (w) return { client: c, wallet: w };
+    if (clean && clean.length >= 11) {
+      for (const c of clients) {
+        const w = (c.wallets || []).find(wl => cleanEgyptianPhone(wl.phoneNumber) === clean);
+        if (w) return { client: c, wallet: w };
+        if (cleanEgyptianPhone(c.whatsappPhone || '') === clean) {
+          return { client: c, wallet: c.wallets?.[0] || null };
+        }
+      }
+    }
+    const cleanName = chargeManualName.trim();
+    if (cleanName) {
+      const nameMatches = clients.filter(c => (c.name || '').trim() === cleanName);
+      if (nameMatches.length === 1) {
+        const matched = nameMatches[0];
+        return { client: matched, wallet: matched.wallets?.[0] || null };
+      }
     }
     return null;
-  }, [chargeRecipientMode, chargeManualPhone, clients]);
+  }, [chargeRecipientMode, chargeManualPhone, chargeManualName, clients]);
 
   const selectedChargeWallet = useMemo(
     () => selectedChargeClient?.wallets?.find(w => w.id === chargeWalletId) || selectedChargeClient?.wallets?.[0] || null,
@@ -496,8 +514,9 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       }
     }
 
+    // For any registered shop client (or matched manual client), always record debt on the client automatically
     const willRecordClient =
-      (chargeRecipientMode === 'client' && alsoRecordOnClient && Boolean(clientId)) ||
+      (chargeRecipientMode === 'client' && Boolean(clientId)) ||
       (chargeRecipientMode === 'manual' && Boolean(manualMatchedClient) && alsoRecordOnClient);
 
     const willRecordImmediateClient = willRecordClient && clientPaymentType === 'immediate';
@@ -987,7 +1006,41 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                     <tr key={tr.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
                       <td className="py-3 px-4 font-black text-blue-600 dark:text-blue-400">{tr.supplierName}</td>
                       <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
-                        {tr.recipientName}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>{tr.recipientName}</span>
+                          {(() => {
+                            const matchedClient = clients.find(c =>
+                              c.id === tr.clientId ||
+                              (tr.walletId && (c.wallets || []).some(w => w.id === tr.walletId)) ||
+                              (tr.recipientPhone && (c.wallets || []).some(w => cleanEgyptianPhone(w.phoneNumber) === cleanEgyptianPhone(tr.recipientPhone)))
+                            );
+                            if (!matchedClient) return null;
+                            const isLinked = (transactions || []).some(t =>
+                              (t.type === 'recharge' || t.type === 'limit_reset') &&
+                              !t.isShopWallet &&
+                              (t.customerId === matchedClient.id || t.clientId === matchedClient.id) &&
+                              (t.supplierTransferId === tr.id || (tr.transactionCode && t.notes?.includes(tr.transactionCode)))
+                            );
+                            if (isLinked) {
+                              return (
+                                <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
+                                  مقيد على العميل
+                                </span>
+                              );
+                            }
+                            if (tr.clientPaymentType === 'immediate') return null;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => recordExistingSupplierTransferOnClient(tr.supplierId, tr.id, matchedClient.id, tr.walletId)}
+                                className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 text-[10px] font-black transition-colors"
+                                title="قيد هذا التحويل كمديونية على العميل لصاحب المحل"
+                              >
+                                قيد كمدين على العميل
+                              </button>
+                            );
+                          })()}
+                        </div>
                         {tr.notes && <span className="block text-[10px] text-slate-400 font-normal">{tr.notes}</span>}
                       </td>
                       <td className="py-3 px-4 font-mono text-slate-600 dark:text-slate-300" dir="ltr">
@@ -1253,46 +1306,39 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
 
                     {selectedChargeClient && (
                       <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700 space-y-2">
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={alsoRecordOnClient}
-                            onChange={(e) => setAlsoRecordOnClient(e.target.checked)}
-                            className="w-4 h-4 rounded accent-blue-600"
-                          />
-                          <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                            قيد عملية الشحن أيضاً في حساب العميل ({selectedChargeClient.name})
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800">
+                          <span className="text-[11px] font-black text-blue-800 dark:text-blue-200">
+                            ✓ يُقيد تلقائياً في حساب العميل ({selectedChargeClient.name}) لصاحب المحل مع توضيح أن التحويل من المورد
                           </span>
-                        </label>
+                        </div>
 
-                        {alsoRecordOnClient && (
-                          <div className="space-y-2 pr-6">
-                            <div className="grid grid-cols-2 gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setClientPaymentType('immediate')}
-                                className={`py-1.5 px-2.5 rounded-lg border text-[11px] font-black ${
-                                  clientPaymentType === 'immediate'
-                                    ? 'bg-emerald-600 text-white border-emerald-600'
-                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                                }`}
-                              >
-                                العميل يسد في وقتها (فوري)
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setClientPaymentType('deferred')}
-                                className={`py-1.5 px-2.5 rounded-lg border text-[11px] font-black ${
-                                  clientPaymentType === 'deferred'
-                                    ? 'bg-amber-500 text-white border-amber-500'
-                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                                }`}
-                              >
-                                آجل على العميل
-                              </button>
-                            </div>
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setClientPaymentType('immediate')}
+                              className={`py-1.5 px-2.5 rounded-lg border text-[11px] font-black ${
+                                clientPaymentType === 'immediate'
+                                  ? 'bg-emerald-600 text-white border-emerald-600'
+                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              العميل يسد في وقتها (فوري)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setClientPaymentType('deferred')}
+                              className={`py-1.5 px-2.5 rounded-lg border text-[11px] font-black ${
+                                clientPaymentType === 'deferred'
+                                  ? 'bg-amber-500 text-white border-amber-500'
+                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              آجل على العميل (مدين)
+                            </button>
+                          </div>
 
-                            {clientPaymentType === 'immediate' && (
+                          {clientPaymentType === 'immediate' && (
                               <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-900/50 space-y-2">
                                 <span className="block text-[11px] font-bold text-emerald-900 dark:text-emerald-200">
                                   وسيلة تحصيل المبلغ من العميل:
@@ -1360,7 +1406,6 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                               </div>
                             )}
                           </div>
-                        )}
                       </div>
                     )}
                   </div>
