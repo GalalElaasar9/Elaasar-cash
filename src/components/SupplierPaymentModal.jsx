@@ -4,7 +4,8 @@ import { useDialogPresence } from '../design-system';
 import { 
   formatCurrency, 
   calculateWalletStats, 
-  formatPhone 
+  formatPhone,
+  calculateMultiplierCommission
 } from '../utils/formatters';
 import { 
   CreditCard, 
@@ -22,7 +23,7 @@ import {
   Plus
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
-import { FeeCommissionControl } from './CommissionControl';
+import { ClientCommissionControl, useClientCommission } from './CommissionControl';
 
 export default function SupplierPaymentModal() {
   const { 
@@ -47,10 +48,8 @@ export default function SupplierPaymentModal() {
   const [selectedInstapayAccountId, setSelectedInstapayAccountId] = useState('');
   const [selectedInstantAccountId, setSelectedInstantAccountId] = useState('');
   const [notes, setNotes] = useState('');
-  // Commission states (for wallet/vodafone cash)
-  const [commissionMode, setCommissionMode] = useState('none'); // 'none'|'add'|'deduct'
-  const [commissionValue, setCommissionValue] = useState('');
-  const [commissionType, setCommissionType] = useState('amount'); // 'amount'|'percent'
+  // Commission state (unified multiplier control)
+  const walletCommission = useClientCommission('none', '0.995');
 
   const handleClose = () => {
     setActiveModal(null);
@@ -69,9 +68,7 @@ export default function SupplierPaymentModal() {
       setSelectedInstapayAccountId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
       setSelectedInstantAccountId('');
       setNotes('');
-      setCommissionMode('none');
-      setCommissionValue('');
-      setCommissionType('amount');
+      walletCommission.reset('none', '0.995');
     }
   }, [isOpen, modalData, purchase, shopWallets, instapayAccounts]);
 
@@ -84,13 +81,12 @@ export default function SupplierPaymentModal() {
   const selectedInstantObj = isInstant ? instantBalanceAccounts.find(a => a.id === selectedInstantAccountId) : null;
   const selectedWalletStats = selectedWalletObj ? calculateWalletStats({ ...selectedWalletObj, isShopWallet: true }, transactions) : null;
 
-  // Commission calculation (wallet only)
-  const commissionNum = paymentMethod === 'wallet' ? (Number(commissionValue) || 0) : 0;
-  const commissionAmt = paymentMethod === 'wallet' && commissionMode !== 'none'
-    ? (commissionType === 'percent' ? (payAmt * commissionNum / 100) : commissionNum)
-    : 0;
-  const effectivePayAmt = paymentMethod === 'wallet'
-    ? (commissionMode === 'deduct' ? Math.max(0, payAmt - commissionAmt) : commissionMode === 'add' ? payAmt + commissionAmt : payAmt)
+  // Commission calculation (wallet)
+  const walletCommCalc = paymentMethod === 'wallet'
+    ? calculateMultiplierCommission(payAmt, walletCommission.mode, walletCommission.factor)
+    : { finalAmount: payAmt, commissionAmount: 0, effectiveMode: 'none' };
+  const effectivePayAmt = paymentMethod === 'wallet' && walletCommission.mode !== 'none'
+    ? walletCommCalc.finalAmount
     : payAmt;
 
   const sourceAvailableBalance =
@@ -409,17 +405,12 @@ export default function SupplierPaymentModal() {
 
               {/* Commission Section */}
               <div className="border-t border-rose-200/60 dark:border-rose-900/50 pt-2">
-                <FeeCommissionControl
-                  label="عمولة (اختياري):"
+                <ClientCommissionControl
+                  compact={false}
+                  allowNone
                   baseAmount={payAmt}
-                  mode={commissionMode}
-                  onChangeMode={setCommissionMode}
-                  value={commissionValue}
-                  onChangeValue={setCommissionValue}
-                  type={commissionType}
-                  onChangeType={setCommissionType}
-                  tone="rose"
-                  resultLabel="المخصوم"
+                  commission={walletCommission}
+                  summaryLabel="المخصوم"
                 />
               </div>
             </div>

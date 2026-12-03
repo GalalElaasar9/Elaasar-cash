@@ -1,12 +1,47 @@
-import React from 'react';
-import { formatCurrency, calculateMultiplierCommission } from '../utils/formatters';
+import React, { useState } from 'react';
+import { formatCurrency, calculateMultiplierCommission, toggleCommissionFactor } from '../utils/formatters';
 
 /**
- * Unified Client-style Multiplier Commission Control (إضافة + / خصم - / × 0.995).
- * Used consistently in ClientCard, ClientAccountsView, and SuppliersView (شحن باسم المورد).
+ * Shared React hook for the unified multiplier Commission Control (بدون | إضافة + | خصم - | × 0.995).
+ */
+export function useClientCommission(defaultMode = 'none', defaultFactor = '0.995') {
+  const [mode, setMode] = useState(defaultMode);
+  const [factor, setFactor] = useState(defaultFactor);
+
+  const selectMode = (nextMode) => {
+    setMode(nextMode);
+    if (nextMode !== 'none') {
+      setFactor((prev) => toggleCommissionFactor(prev, nextMode));
+    }
+  };
+
+  const changeFactor = (val) => {
+    setFactor(val);
+    const n = Number(val);
+    if (!val || isNaN(n) || n <= 0 || n === 1) {
+      setMode('none');
+    } else if (n >= 0.5) {
+      setMode(n < 1 ? 'deduct' : 'add');
+    } else if (mode === 'none') {
+      setMode('deduct');
+    }
+  };
+
+  const reset = (nextMode = defaultMode, nextFactor = defaultFactor) => {
+    setMode(nextMode);
+    setFactor(nextFactor);
+  };
+
+  return { mode, setMode, factor, setFactor, selectMode, changeFactor, reset };
+}
+
+/**
+ * Unified Client-style Multiplier Commission Control (بدون | إضافة + | خصم - / × 0.995).
+ * Used consistently across Clients, Suppliers, and Purchases popups.
  */
 export function ClientCommissionControl({
   baseAmount = 0,
+  commission = null,
   mode = 'deduct', // 'none' | 'add' | 'deduct'
   factor = '0.995',
   onToggleMode,
@@ -17,13 +52,18 @@ export function ClientCommissionControl({
   summaryLabel = 'المسجّل',
   className = '',
 }) {
+  const resolvedMode = commission ? commission.mode : mode;
+  const resolvedFactor = commission ? commission.factor : factor;
+  const handleSelectMode = commission ? commission.selectMode : onSelectMode;
+  const handleChangeFactor = commission ? commission.changeFactor : onChangeFactor;
+
   const { finalAmount, commissionAmount, effectiveMode } = calculateMultiplierCommission(
     baseAmount,
-    mode,
-    factor
+    resolvedMode,
+    resolvedFactor
   );
 
-  const activeMode = mode === 'none' ? 'none' : effectiveMode;
+  const activeMode = resolvedMode === 'none' ? 'none' : effectiveMode;
   const isAdd = activeMode === 'add';
   const isDeduct = activeMode === 'deduct';
 
@@ -41,7 +81,7 @@ export function ClientCommissionControl({
             <div className="inline-flex items-center bg-slate-200/70 dark:bg-slate-900 p-0.5 rounded-lg gap-0.5">
               <button
                 type="button"
-                onClick={() => onSelectMode?.('none')}
+                onClick={() => handleSelectMode?.('none')}
                 className={`px-2 py-0.5 rounded-md text-[11px] font-black transition-all whitespace-nowrap ${
                   activeMode === 'none'
                     ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
@@ -52,7 +92,7 @@ export function ClientCommissionControl({
               </button>
               <button
                 type="button"
-                onClick={() => onSelectMode?.('add')}
+                onClick={() => handleSelectMode?.('add')}
                 className={`px-2 py-0.5 rounded-md text-[11px] font-black transition-all whitespace-nowrap ${
                   isAdd
                     ? 'bg-emerald-600 text-white shadow-xs'
@@ -63,7 +103,7 @@ export function ClientCommissionControl({
               </button>
               <button
                 type="button"
-                onClick={() => onSelectMode?.('deduct')}
+                onClick={() => handleSelectMode?.('deduct')}
                 className={`px-2 py-0.5 rounded-md text-[11px] font-black transition-all whitespace-nowrap ${
                   isDeduct
                     ? 'bg-rose-600 text-white shadow-xs'
@@ -95,8 +135,8 @@ export function ClientCommissionControl({
             <input
               type="number"
               step="any"
-              value={factor}
-              onChange={(e) => onChangeFactor(e.target.value)}
+              value={resolvedFactor}
+              onChange={(e) => handleChangeFactor?.(e.target.value)}
               placeholder={isAdd ? '1.005' : '0.995'}
               title="معامل الحساب (مثال: 0.995 أو 1.005)"
               className="w-16 text-xs font-black font-mono text-center bg-transparent border-none p-0 text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"

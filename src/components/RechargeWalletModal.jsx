@@ -13,7 +13,7 @@ import {
 } from '../utils/formatters';
 import { INSTANT_PROVIDERS } from '../utils/instantBalance';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
-import { ClientCommissionControl, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
+import { ClientCommissionControl, useClientCommission, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
 import {
   ArrowDownToLine,
   X,
@@ -66,8 +66,7 @@ export default function RechargeWalletModal() {
   // Choice 2: From a Registered Supplier
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
   const [supplierCode, setSupplierCode] = useState('');
-  const [supplierCommMode, setSupplierCommMode] = useState('none');
-  const [supplierCommFactor, setSupplierCommFactor] = useState('0.995');
+  const supplierCommission = useClientCommission('none', '0.995');
   const [supplierPayStatus, setSupplierPayStatus] = useState('deferred'); // 'deferred' | 'paid'
   const [supplierPayMethod, setSupplierPayMethod] = useState('cash');
   const [supplierPayWalletId, setSupplierPayWalletId] = useState('');
@@ -102,8 +101,7 @@ export default function RechargeWalletModal() {
     setUnregisteredPayMethod('cash');
     setUnregisteredInstapayFeeRate('5');
     setSupplierCode('');
-    setSupplierCommMode('none');
-    setSupplierCommFactor('0.995');
+    supplierCommission.reset('none', '0.995');
     setSupplierPayStatus('deferred');
     setPaymentType('deferred');
     setPaymentMethod('cash');
@@ -140,8 +138,7 @@ export default function RechargeWalletModal() {
       setSrcInstantAccountId('');
       setSelectedSupplierId(suppliers?.[0]?.id || '');
       setSupplierCode(`SUP-${Math.floor(100000 + Math.random() * 900000)}`);
-      setSupplierCommMode('none');
-      setSupplierCommFactor('0.995');
+      supplierCommission.reset('none', '0.995');
       setSupplierPayStatus('deferred');
       setSupplierPayMethod('cash');
       setSupplierPayWalletId(defShopWallet);
@@ -250,7 +247,7 @@ export default function RechargeWalletModal() {
   const selectedSupplierObj = rechargeSource === 'supplier'
     ? (suppliers.find(s => s.id === selectedSupplierId) || null)
     : null;
-  const supplierCommCalc = calculateMultiplierCommission(numAmount, supplierCommMode, supplierCommFactor);
+  const supplierCommCalc = calculateMultiplierCommission(numAmount, supplierCommission.mode, supplierCommission.factor);
   const supplierImmediateInstant = rechargeSource === 'supplier' && supplierPayStatus === 'paid' && isInstantMethodKey(supplierPayMethod);
   const resolvedSupplierInstantAcc = supplierImmediateInstant
     ? (getMasterAccountsForProvider(instantBalanceAccounts, supplierPayMethod).find(a => a.id === supplierPayInstantId) ||
@@ -332,9 +329,9 @@ export default function RechargeWalletModal() {
       setIsSubmitting(true);
       try {
         const res = addSupplierTransfer(selectedSupplierObj.id, {
-          amount: supplierCommMode === 'none' ? numAmount : supplierCommCalc.finalAmount,
+          amount: supplierCommission.mode === 'none' ? numAmount : supplierCommCalc.finalAmount,
           rawAmount: numAmount,
-          commissionMode: supplierCommMode,
+          commissionMode: supplierCommCalc.effectiveMode,
           commissionAmt: supplierCommCalc.commissionAmount,
           clientId: modalData?.clientId,
           walletId: wallet.id,
@@ -342,7 +339,7 @@ export default function RechargeWalletModal() {
           recipientName: clientName,
           transactionCode: supplierCode,
           paymentStatus: supplierPayStatus,
-          supplierPaidAmount: supplierPayStatus === 'paid' ? (supplierCommMode === 'none' ? numAmount : supplierCommCalc.finalAmount) : 0,
+          supplierPaidAmount: supplierPayStatus === 'paid' ? (supplierCommission.mode === 'none' ? numAmount : supplierCommCalc.finalAmount) : 0,
           supplierPayRawAmount: supplierPayStatus === 'paid' ? numAmount : 0,
           supplierPayMethod: supplierPayMethod,
           supplierPayWalletId: supplierPayMethod === 'vodafone_cash' ? supplierPayWalletId : null,
@@ -816,10 +813,7 @@ export default function RechargeWalletModal() {
                   <>
                     <ClientCommissionControl
                       baseAmount={numAmount}
-                      mode={supplierCommMode}
-                      factor={supplierCommFactor}
-                      onSelectMode={setSupplierCommMode}
-                      onChangeFactor={setSupplierCommFactor}
+                      commission={supplierCommission}
                       allowNone={true}
                       compact={false}
                       summaryLabel="على حساب المورد"

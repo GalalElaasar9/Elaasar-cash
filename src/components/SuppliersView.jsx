@@ -49,7 +49,7 @@ import {
   Minus
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
-import { ClientCommissionControl, FeeCommissionControl } from './CommissionControl';
+import { ClientCommissionControl, useClientCommission } from './CommissionControl';
 
 export default function SuppliersView() {
   const {
@@ -124,9 +124,7 @@ export default function SuppliersView() {
   const [payMethod, setPayMethod] = useState('cash');
   const [payNotes, setPayNotes] = useState('');
   const [paySelectedInstantAccountId, setPaySelectedInstantAccountId] = useState('');
-  const [payCommissionMode, setPayCommissionMode] = useState('none'); // 'none'|'add'|'deduct'
-  const [payCommissionValue, setPayCommissionValue] = useState('');
-  const [payCommissionType, setPayCommissionType] = useState('amount'); // 'amount'|'percent'
+  const payCommission = useClientCommission('none', '0.995');
   const payDialogRef = useRef(null);
 
   // Per-Supplier Archive Sheet / Modal
@@ -554,9 +552,7 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
     setPayMethod('cash');
     setPayNotes('');
     setPaySelectedInstantAccountId('');
-    setPayCommissionMode('none');
-    setPayCommissionValue('');
-    setPayCommissionType('amount');
+    payCommission.reset('none', '0.995');
     setShowPayModal(true);
   };
 
@@ -573,21 +569,20 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       showToast('يرجى اختيار حساب ماستر لإتمام السداد', 'error');
       return;
     }
-    // Commission calc (vodafone_cash only)
-    const commNum = payMethod === 'vodafone_cash' ? (Number(payCommissionValue) || 0) : 0;
-    const commAmt = payMethod === 'vodafone_cash' && payCommissionMode !== 'none' && commNum > 0
-      ? (payCommissionType === 'percent' ? (amt * commNum / 100) : commNum)
-      : 0;
-    const effectiveAmt = payMethod === 'vodafone_cash'
-      ? (payCommissionMode === 'deduct' ? Math.max(0, amt - commAmt) : payCommissionMode === 'add' ? amt + commAmt : amt)
+    // Commission calc (vodafone_cash only — unified multiplier control)
+    const payCommCalc = payMethod === 'vodafone_cash'
+      ? calculateMultiplierCommission(amt, payCommission.mode, payCommission.factor)
+      : { finalAmount: amt, commissionAmount: 0, effectiveMode: 'none' };
+    const effectiveAmt = payMethod === 'vodafone_cash' && payCommission.mode !== 'none'
+      ? payCommCalc.finalAmount
       : amt;
     addSupplierPayment(paySupplier.id, {
       amount: effectiveAmt,
       rawAmount: amt,
       paymentMethod: payMethod,
       instantBalanceAccountId: isInstant ? paySelectedInstantAccountId : null,
-      commissionMode: payMethod === 'vodafone_cash' ? payCommissionMode : 'none',
-      commissionAmt: payMethod === 'vodafone_cash' ? commAmt : 0,
+      commissionMode: payMethod === 'vodafone_cash' ? payCommCalc.effectiveMode : 'none',
+      commissionAmt: payMethod === 'vodafone_cash' && payCommission.mode !== 'none' ? payCommCalc.commissionAmount : 0,
       notes: payNotes.trim()
     });
     setShowPayModal(false);
@@ -1708,12 +1703,11 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       {shouldRenderPayModal && paySupplier && (() => {
         const payAmt = Number(payAmount) || 0;
         const isInstant = isInstantMethodKey(payMethod);
-        const commNum = payMethod === 'vodafone_cash' ? (Number(payCommissionValue) || 0) : 0;
-        const commAmt = payMethod === 'vodafone_cash' && payCommissionMode !== 'none' && commNum > 0
-          ? (payCommissionType === 'percent' ? (payAmt * commNum / 100) : commNum)
-          : 0;
-        const effectiveAmt = payMethod === 'vodafone_cash'
-          ? (payCommissionMode === 'deduct' ? Math.max(0, payAmt - commAmt) : payCommissionMode === 'add' ? payAmt + commAmt : payAmt)
+        const payCommCalc = payMethod === 'vodafone_cash'
+          ? calculateMultiplierCommission(payAmt, payCommission.mode, payCommission.factor)
+          : { finalAmount: payAmt, commissionAmount: 0, effectiveMode: 'none' };
+        const effectiveAmt = payMethod === 'vodafone_cash' && payCommission.mode !== 'none'
+          ? payCommCalc.finalAmount
           : payAmt;
         const isMissingInstant = isInstant && getMasterAccountsForProvider(instantBalanceAccounts, payMethod).length > 0 && !paySelectedInstantAccountId;
         const isDisabled = payAmt <= 0 || isMissingInstant;
@@ -1823,19 +1817,14 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                   </div>
                 </div>
 
-                {/* Commission (vodafone_cash only) */}
+                {/* Commission (vodafone_cash only — unified multiplier style) */}
                 {payMethod === 'vodafone_cash' && (
-                  <FeeCommissionControl
-                    label="عمولة (اختياري):"
+                  <ClientCommissionControl
+                    compact={false}
+                    allowNone
                     baseAmount={payAmt}
-                    mode={payCommissionMode}
-                    onChangeMode={setPayCommissionMode}
-                    value={payCommissionValue}
-                    onChangeValue={setPayCommissionValue}
-                    type={payCommissionType}
-                    onChangeType={setPayCommissionType}
-                    tone="rose"
-                    resultLabel="المسدد"
+                    commission={payCommission}
+                    summaryLabel="المسدد"
                   />
                 )}
 

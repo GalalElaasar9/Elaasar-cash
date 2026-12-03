@@ -6,7 +6,8 @@ import {
   cleanEgyptianPhone, 
   isValidEgyptianPhone,
   calculateWalletStats,
-  formatPhone 
+  formatPhone,
+  calculateMultiplierCommission
 } from '../utils/formatters';
 import { 
   Package, 
@@ -35,7 +36,7 @@ import {
   Percent
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
-import { FeeCommissionControl, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
+import { ClientCommissionControl, useClientCommission, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
 
 const GOODS_CATEGORIES = [
   { id: 'phones', label: 'أجهزة هواتف ذكية' },
@@ -123,10 +124,9 @@ export default function AddPurchaseModal() {
   const [isCustomCost, setIsCustomCost] = useState(false);
   const [applyVodafoneDiscount, setApplyVodafoneDiscount] = useState(true); // × 0.99 default
   const [instapayFeeRate, setInstapayFeeRate] = useState('5'); // 5 / 1000 default
-  // Commission for cash_liquidity (شراء رصيد فودافون كاش)
-  const [cashCommissionMode, setCashCommissionMode] = useState('none'); // 'none'|'add'|'deduct'
-  const [cashCommissionValue, setCashCommissionValue] = useState('');
-  const [cashCommissionType, setCashCommissionType] = useState('amount'); // 'amount'|'percent'
+  // Commission for cash_liquidity & wallet payments (unified multiplier style)
+  const cashCommission = useClientCommission('none', '0.995');
+  const walletPayCommission = useClientCommission('none', '0.995');
 
   // General Expense Specific State
   const [expenseCategory, setExpenseCategory] = useState('other');
@@ -213,9 +213,8 @@ export default function AddPurchaseModal() {
       setSelectedInstapayAccountId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
       setSelectedInstantAccountId('');
       setCustomPaidAmount('');
-      setCashCommissionMode('none');
-      setCashCommissionValue('');
-      setCashCommissionType('amount');
+      cashCommission.reset('none', '0.995');
+      walletPayCommission.reset('none', '0.995');
     }
   }, [isOpen, activeModal, modalData, shopWallets, instapayAccounts]);
 
@@ -246,16 +245,16 @@ export default function AddPurchaseModal() {
     return sum + (q * c);
   }, 0);
 
-  // Commission calculation for cash_liquidity purchases
+  // Commission calculation for cash_liquidity purchases (unified multiplier control)
   const rawCashCost = purchaseType === 'cash_liquidity' ? (Number(cashCostAmount) || Number(purchasedCashAmount) || 0) : 0;
-  const cashCommissionNum = purchaseType === 'cash_liquidity' ? (Number(cashCommissionValue) || 0) : 0;
-  const cashCommissionAmt = purchaseType === 'cash_liquidity' && cashCommissionMode !== 'none' && cashCommissionNum > 0
-    ? (cashCommissionType === 'percent' ? (rawCashCost * cashCommissionNum / 100) : cashCommissionNum)
+  const cashCommCalc = purchaseType === 'cash_liquidity'
+    ? calculateMultiplierCommission(rawCashCost, cashCommission.mode, cashCommission.factor)
+    : { finalAmount: 0, commissionAmount: 0, effectiveMode: 'none' };
+  const cashCommissionAmt = purchaseType === 'cash_liquidity' && cashCommission.mode !== 'none'
+    ? cashCommCalc.commissionAmount
     : 0;
   const effectiveCashCostAmount = purchaseType === 'cash_liquidity'
-    ? (cashCommissionMode === 'add' ? rawCashCost + cashCommissionAmt
-      : cashCommissionMode === 'deduct' ? Math.max(0, rawCashCost - cashCommissionAmt)
-      : rawCashCost)
+    ? (cashCommission.mode === 'none' ? rawCashCost : cashCommCalc.finalAmount)
     : 0;
 
   const totalInvoiceAmount = purchaseType === 'inventory_goods' 
@@ -299,6 +298,13 @@ export default function AddPurchaseModal() {
     : { feeAmount: 0, rateNum: 0, totalWithFee: finalPaidAmount };
   const totalInstapayWithFee = isPayingViaInstapay ? instapayFeeCalc.totalWithFee : finalPaidAmount;
 
+  const walletCommCalc = isPayingViaWallet
+    ? calculateMultiplierCommission(finalPaidAmount, walletPayCommission.mode, walletPayCommission.factor)
+    : { finalAmount: finalPaidAmount, commissionAmount: 0, effectiveMode: 'none' };
+  const effectiveWalletPaid = isPayingViaWallet && walletPayCommission.mode !== 'none'
+    ? walletCommCalc.finalAmount
+    : finalPaidAmount;
+
   // Outbound payment available balance & limit checks
   const chosenWalletObj = isPayingViaWallet ? shopWallets.find(w => w.id === selectedWalletId) : null;
   const chosenInstapayObj = isPayingViaInstapay ? instapayAccounts.find(a => a.id === selectedInstapayAccountId) : null;
@@ -313,7 +319,11 @@ export default function AddPurchaseModal() {
       : isPayingViaInstant && chosenInstantObj
       ? (Number(chosenInstantObj.balance) || 0)
       : (Number(treasury?.[effectivePaidChannel]) || 0);
-  const effectiveRequiredSourceAmount = isPayingViaInstapay ? totalInstapayWithFee : finalPaidAmount;
+  const effectiveRequiredSourceAmount = isPayingViaInstapay
+    ? totalInstapayWithFee
+    : isPayingViaWallet
+    ? effectiveWalletPaid
+    : finalPaidAmount;
   const purchaseSourceLabel = isPayingViaWallet
     ? (chosenWalletObj ? `خط فودافون كاش (${chosenWalletObj.label})` : 'فودافون كاش')
     : isPayingViaInstapay
@@ -461,17 +471,17 @@ export default function AddPurchaseModal() {
       const walletObj = shopWallets.find(w => w.id === selectedWalletId);
       if (walletObj) {
         const wBal = Number(walletObj.balance) || 0;
-        if (finalPaidAmount > wBal) {
-          showToast(`رصيد السيولة في خط ${walletObj.label} (${formatCurrency(wBal)}) لا يكفي لسداد المبلغ المطلوب (${formatCurrency(finalPaidAmount)})!`, 'error');
+        if (effectiveWalletPaid > wBal) {
+          showToast(`رصيد السيولة في خط ${walletObj.label} (${formatCurrency(wBal)}) لا يكفي لسداد المبلغ المطلوب (${formatCurrency(effectiveWalletPaid)})!`, 'error');
           return;
         }
         const stats = calculateWalletStats({ ...walletObj, isShopWallet: true }, transactions);
-        if (finalPaidAmount > stats.remainingDailyTransfer) {
-          showToast(`الحد اليومي لخط ${walletObj.label} المتبقي (${formatCurrency(stats.remainingDailyTransfer)} من 60 ألف) لا يكفي لسداد (${formatCurrency(finalPaidAmount)})!`, 'error');
+        if (effectiveWalletPaid > stats.remainingDailyTransfer) {
+          showToast(`الحد اليومي لخط ${walletObj.label} المتبقي (${formatCurrency(stats.remainingDailyTransfer)} من 60 ألف) لا يكفي لسداد (${formatCurrency(effectiveWalletPaid)})!`, 'error');
           return;
         }
-        if (finalPaidAmount > stats.remainingLimit) {
-          showToast(`ليميت محفظة ${walletObj.label} المتبقي (${formatCurrency(stats.remainingLimit)}) لا يكفي لسداد المبلغ المطلوب (${formatCurrency(finalPaidAmount)})!`, 'error');
+        if (effectiveWalletPaid > stats.remainingLimit) {
+          showToast(`ليميت محفظة ${walletObj.label} المتبقي (${formatCurrency(stats.remainingLimit)}) لا يكفي لسداد المبلغ المطلوب (${formatCurrency(effectiveWalletPaid)})!`, 'error');
           return;
         }
       }
@@ -568,8 +578,10 @@ export default function AddPurchaseModal() {
       instapayFeeAmount: purchaseType === 'cash_liquidity' && isPayingViaInstapay ? instapayFeeCalc.feeAmount : 0,
       expenseCategory: purchaseType === 'general_expense' ? expenseCategory : null,
       items: finalItems,
-      totalAmount: totalInvoiceAmount,
-      paidAmount: finalPaidAmount,
+      totalAmount: purchaseType !== 'cash_liquidity' && isPayingViaWallet && walletPayCommission.mode !== 'none'
+        ? (paymentMethod === 'wallet' ? effectiveWalletPaid : totalInvoiceAmount)
+        : totalInvoiceAmount,
+      paidAmount: isPayingViaWallet ? effectiveWalletPaid : finalPaidAmount,
       remainingAmount: remainingDebt,
       paymentMethod,
       initialPaymentMethod: paymentMethod === 'partial' ? (selectedPaidChannel === 'drawerCash' ? 'cash' : selectedPaidChannel === 'bankAccounts' ? 'bank' : selectedPaidChannel === 'vodafoneCash' ? 'wallet' : selectedPaidChannel) : paymentMethod,
@@ -577,11 +589,11 @@ export default function AddPurchaseModal() {
       paidFromWalletId: isPayingViaWallet ? selectedWalletId : null,
       paidFromInstapayAccountId: isPayingViaInstapay ? selectedInstapayAccountId : null,
       paidFromInstantAccountId: isPayingViaInstant ? selectedInstantAccountId : null,
-      cashCommissionMode: purchaseType === 'cash_liquidity' ? cashCommissionMode : 'none',
-      cashCommissionValue: purchaseType === 'cash_liquidity' ? cashCommissionNum : 0,
-      cashCommissionType: purchaseType === 'cash_liquidity' ? cashCommissionType : 'amount',
-      cashCommissionAmt: purchaseType === 'cash_liquidity' ? cashCommissionAmt : 0,
-      rawCashCost: purchaseType === 'cash_liquidity' ? rawCashCost : 0,
+      cashCommissionMode: purchaseType === 'cash_liquidity' ? cashCommission.mode : (isPayingViaWallet ? walletPayCommission.mode : 'none'),
+      cashCommissionValue: purchaseType === 'cash_liquidity' ? cashCommission.factor : (isPayingViaWallet ? walletPayCommission.factor : ''),
+      cashCommissionType: 'multiplier',
+      cashCommissionAmt: purchaseType === 'cash_liquidity' ? cashCommissionAmt : (isPayingViaWallet ? walletCommCalc.commissionAmount : 0),
+      rawCashCost: purchaseType === 'cash_liquidity' ? rawCashCost : (isPayingViaWallet ? finalPaidAmount : 0),
       updateInventory: purchaseType === 'inventory_goods' ? updateInventory : false,
       notes: notes.trim()
     };
@@ -1074,17 +1086,12 @@ export default function AddPurchaseModal() {
               </div>
 
               {/* Commission Section for cash_liquidity */}
-              <FeeCommissionControl
-                label="عمولة التوريد / الشحن (اختياري):"
+              <ClientCommissionControl
+                compact={false}
+                allowNone
                 baseAmount={rawCashCost}
-                mode={cashCommissionMode}
-                onChangeMode={setCashCommissionMode}
-                value={cashCommissionValue}
-                onChangeValue={setCashCommissionValue}
-                type={cashCommissionType}
-                onChangeType={setCashCommissionType}
-                tone="amber"
-                resultLabel="التكلفة الفعلية"
+                commission={cashCommission}
+                summaryLabel="التكلفة الفعلية"
               />
             </div>
           )}
@@ -1684,7 +1691,7 @@ export default function AddPurchaseModal() {
                   const chosenWallet = shopWallets.find(w => w.id === selectedWalletId);
                   if (!chosenWallet) return null;
                   const bal = Number(chosenWallet.balance) || 0;
-                  const after = bal - finalPaidAmount;
+                  const after = bal - effectiveWalletPaid;
                   return (
                     <div className="flex items-center justify-between text-[11px] px-2 pt-1 text-rose-800 dark:text-rose-300">
                       <span>
@@ -1696,6 +1703,16 @@ export default function AddPurchaseModal() {
                     </div>
                   );
                 })()}
+
+                <div className="pt-2 border-t border-rose-200/60 dark:border-rose-900/50">
+                  <ClientCommissionControl
+                    compact={false}
+                    allowNone
+                    baseAmount={finalPaidAmount}
+                    commission={walletPayCommission}
+                    summaryLabel="المخصوم من الخط"
+                  />
+                </div>
               </div>
             )}
 
