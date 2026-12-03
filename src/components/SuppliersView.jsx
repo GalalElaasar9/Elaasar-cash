@@ -712,7 +712,7 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                 className="btn-interactive flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-600/20"
               >
                 <FileSpreadsheet className="w-4 h-4" />
-                <span>حسابات الموردين (دائن / مدين)</span>
+                <span>حسابات الموردين</span>
               </button>
             )}
 

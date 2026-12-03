@@ -406,15 +406,15 @@ ${statusLine}
           onClick={() => setAccountTypeTab('دائن')}
           className={`cursor-pointer p-4 rounded-2xl border transition-all ${
             accountTypeTab === 'دائن'
-              ? 'bg-rose-50/90 dark:bg-rose-950/35 border-rose-300 dark:border-rose-800 shadow-sm'
-              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-rose-300'
+              ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-800 shadow-sm'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-emerald-300'
           }`}
         >
-          <div className="flex items-center justify-between text-xs font-bold text-rose-700 dark:text-rose-300 mb-1.5">
+          <div className="flex items-center justify-between text-xs font-bold text-emerald-700 dark:text-emerald-300 mb-1.5">
             <span>دائنون (مستحق للموردين)</span>
             <TrendingDown className="w-4 h-4" />
           </div>
-          <div className="text-xl sm:text-2xl font-black font-mono text-rose-600 dark:text-rose-400" dir="ltr">
+          <div className="text-xl sm:text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400" dir="ltr">
             {formatCurrency(creditorTotal)}
           </div>
           <span className="text-[11px] text-slate-500 mt-1 block">
@@ -427,15 +427,15 @@ ${statusLine}
           onClick={() => setAccountTypeTab('مدين')}
           className={`cursor-pointer p-4 rounded-2xl border transition-all ${
             accountTypeTab === 'مدين'
-              ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-800 shadow-sm'
-              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-emerald-300'
+              ? 'bg-rose-50/90 dark:bg-rose-950/35 border-rose-300 dark:border-rose-800 shadow-sm'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-rose-300'
           }`}
         >
-          <div className="flex items-center justify-between text-xs font-bold text-emerald-700 dark:text-emerald-300 mb-1.5">
+          <div className="flex items-center justify-between text-xs font-bold text-rose-700 dark:text-rose-300 mb-1.5">
             <span>مدينون (رصيد لصالح المحل)</span>
             <TrendingUp className="w-4 h-4" />
           </div>
-          <div className="text-xl sm:text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400" dir="ltr">
+          <div className="text-xl sm:text-2xl font-black font-mono text-rose-600 dark:text-rose-400" dir="ltr">
             {formatCurrency(debtorTotal)}
           </div>
           <span className="text-[11px] text-slate-500 mt-1 block">
@@ -490,8 +490,8 @@ ${statusLine}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 sm:p-4 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex items-center flex-wrap gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl">
           {[
-            { id: 'دائن', label: `دائن (${creditorSuppliers.length})`, activeCls: 'bg-rose-600 text-white shadow-sm' },
-            { id: 'مدين', label: `مدين (${debtorSuppliers.length})`, activeCls: 'bg-emerald-600 text-white shadow-sm' },
+            { id: 'دائن', label: `دائن (${creditorSuppliers.length})`, activeCls: 'bg-emerald-600 text-white shadow-sm' },
+            { id: 'مدين', label: `مدين (${debtorSuppliers.length})`, activeCls: 'bg-rose-600 text-white shadow-sm' },
             { id: 'عادي', label: `عادي (${normalSuppliers.length})`, activeCls: 'bg-blue-600 text-white shadow-sm' },
             { id: 'أرشيف', label: `أرشيف الموردين (${archiveSuppliers.length})`, activeCls: 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-sm' }
           ].map(tab => (
@@ -581,9 +581,9 @@ ${statusLine}
                     onClick={() => handleOpenStatement(item)}
                     className={`p-4 space-y-2.5 cursor-pointer border-r-4 ${
                       item.effectiveType === 'دائن'
-                        ? 'border-r-rose-500'
-                        : item.effectiveType === 'مدين'
                         ? 'border-r-emerald-500'
+                        : item.effectiveType === 'مدين'
+                        ? 'border-r-rose-500'
                         : 'border-r-blue-400'
                     }`}
                   >
@@ -601,11 +601,11 @@ ${statusLine}
                           خالص
                         </span>
                       ) : item.effectiveType === 'دائن' ? (
-                        <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 font-mono shrink-0" dir="ltr">
+                        <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 font-mono shrink-0" dir="ltr">
                           دائن ({formatCurrency(item.remainingCreditor)})
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 font-mono shrink-0" dir="ltr">
+                        <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 font-mono shrink-0" dir="ltr">
                           مدين ({formatCurrency(item.debtorBalance)})
                         </span>
                       )}
@@ -651,9 +651,9 @@ ${statusLine}
                         onClick={() => handleOpenStatement(item)}
                         className={`cursor-pointer transition-colors border-r-4 ${
                           item.effectiveType === 'دائن'
-                            ? 'border-r-rose-500 hover:bg-rose-50/50 dark:hover:bg-rose-950/20'
-                            : item.effectiveType === 'مدين'
                             ? 'border-r-emerald-500 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20'
+                            : item.effectiveType === 'مدين'
+                            ? 'border-r-rose-500 hover:bg-rose-50/50 dark:hover:bg-rose-950/20'
                             : 'border-r-blue-400 hover:bg-blue-50/40 dark:hover:bg-blue-950/15'
                         }`}
                       >
@@ -682,11 +682,11 @@ ${statusLine}
                               خالص (0 ج.م)
                             </span>
                           ) : item.effectiveType === 'دائن' ? (
-                            <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 font-mono" dir="ltr">
+                            <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 font-mono" dir="ltr">
                               دائن ({formatCurrency(item.remainingCreditor)})
                             </span>
                           ) : (
-                            <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 font-mono" dir="ltr">
+                            <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 font-mono" dir="ltr">
                               مدين ({formatCurrency(item.debtorBalance)})
                             </span>
                           )}
@@ -714,31 +714,31 @@ ${statusLine}
       ) : (
         <div className={`bg-white dark:bg-slate-900 rounded-2xl border shadow-sm overflow-hidden ${
           accountTypeTab === 'دائن'
-            ? 'border-rose-200 dark:border-rose-900/60'
-            : accountTypeTab === 'مدين'
             ? 'border-emerald-200 dark:border-emerald-900/60'
+            : accountTypeTab === 'مدين'
+            ? 'border-rose-200 dark:border-rose-900/60'
             : 'border-blue-200 dark:border-blue-900/60'
         }`}>
           <div className={`p-4 sm:p-5 border-b flex items-center justify-between ${
             accountTypeTab === 'دائن'
-              ? 'bg-rose-50/75 dark:bg-rose-950/25 border-rose-200 dark:border-rose-900/50'
-              : accountTypeTab === 'مدين'
               ? 'bg-emerald-50/75 dark:bg-emerald-950/25 border-emerald-200 dark:border-emerald-900/50'
+              : accountTypeTab === 'مدين'
+              ? 'bg-rose-50/75 dark:bg-rose-950/25 border-rose-200 dark:border-rose-900/50'
               : 'bg-blue-50/75 dark:bg-blue-950/25 border-blue-200 dark:border-blue-900/50'
           }`}>
             <div className="flex items-center gap-2.5">
               <div className={`w-2.5 h-7 rounded-full ${
                 accountTypeTab === 'دائن'
-                  ? 'bg-rose-600'
-                  : accountTypeTab === 'مدين'
                   ? 'bg-emerald-600'
+                  : accountTypeTab === 'مدين'
+                  ? 'bg-rose-600'
                   : 'bg-blue-600'
               }`} />
               <h3 className={`font-black text-base ${
                 accountTypeTab === 'دائن'
-                  ? 'text-rose-900 dark:text-rose-200'
-                  : accountTypeTab === 'مدين'
                   ? 'text-emerald-900 dark:text-emerald-200'
+                  : accountTypeTab === 'مدين'
+                  ? 'text-rose-900 dark:text-rose-200'
                   : 'text-blue-900 dark:text-blue-200'
               }`}>
                 {accountTypeTab === 'دائن'
@@ -749,9 +749,9 @@ ${statusLine}
               </h3>
               <span className={`px-2.5 py-0.5 text-xs font-black rounded-full ${
                 accountTypeTab === 'دائن'
-                  ? 'bg-rose-600 text-white'
-                  : accountTypeTab === 'مدين'
                   ? 'bg-emerald-600 text-white'
+                  : accountTypeTab === 'مدين'
+                  ? 'bg-rose-600 text-white'
                   : 'bg-blue-600 text-white'
               }`}>
                 {filteredAccounts.length} مورد
@@ -775,9 +775,9 @@ ${statusLine}
                     key={item.supplier.id}
                     className={`p-4 space-y-3 border-r-4 ${
                       item.effectiveType === 'دائن'
-                        ? 'border-r-rose-500'
-                        : item.effectiveType === 'مدين'
                         ? 'border-r-emerald-500'
+                        : item.effectiveType === 'مدين'
+                        ? 'border-r-rose-500'
                         : 'border-r-blue-400'
                     }`}
                   >
@@ -785,9 +785,9 @@ ${statusLine}
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className={`w-9 h-9 rounded-xl text-white font-bold text-sm flex items-center justify-center shrink-0 ${
                           item.effectiveType === 'دائن'
-                            ? 'bg-gradient-to-tr from-slate-900 to-rose-900'
-                            : item.effectiveType === 'مدين'
                             ? 'bg-gradient-to-tr from-slate-900 to-emerald-900'
+                            : item.effectiveType === 'مدين'
+                            ? 'bg-gradient-to-tr from-slate-900 to-rose-900'
                             : 'bg-gradient-to-tr from-slate-800 to-blue-900'
                         }`}>
                           {item.supplier.name.charAt(0)}
@@ -799,9 +799,9 @@ ${statusLine}
                             </span>
                             <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
                               item.effectiveType === 'دائن'
-                                ? 'bg-rose-600 text-white'
-                                : item.effectiveType === 'مدين'
                                 ? 'bg-emerald-600 text-white'
+                                : item.effectiveType === 'مدين'
+                                ? 'bg-rose-600 text-white'
                                 : 'bg-blue-600 text-white'
                             }`}>
                               {item.effectiveType}
@@ -815,11 +815,11 @@ ${statusLine}
 
                       <div className="text-left shrink-0">
                         {accountTypeTab === 'دائن' ? (
-                          <span className="font-mono text-sm font-black text-rose-700 dark:text-rose-300 block" dir="ltr">
+                          <span className="font-mono text-sm font-black text-emerald-700 dark:text-emerald-300 block" dir="ltr">
                             {formatCurrency(item.remainingCreditor)}
                           </span>
                         ) : accountTypeTab === 'مدين' ? (
-                          <span className="font-mono text-sm font-black text-emerald-700 dark:text-emerald-300 block" dir="ltr">
+                          <span className="font-mono text-sm font-black text-rose-700 dark:text-rose-300 block" dir="ltr">
                             {formatCurrency(item.debtorBalance)}
                           </span>
                         ) : (
@@ -849,9 +849,9 @@ ${statusLine}
                         onClick={() => handleOpenPayModal(item)}
                         className={`btn-interactive flex-1 flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-white text-xs font-bold ${
                           item.effectiveType === 'دائن'
-                            ? 'bg-rose-600 hover:bg-rose-700'
-                            : item.effectiveType === 'مدين'
                             ? 'bg-emerald-600 hover:bg-emerald-700'
+                            : item.effectiveType === 'مدين'
+                            ? 'bg-rose-600 hover:bg-rose-700'
                             : 'bg-blue-600 hover:bg-blue-700'
                         }`}
                       >
@@ -898,9 +898,9 @@ ${statusLine}
                     <th className="py-3.5 px-4 min-w-[140px] text-emerald-700 dark:text-emerald-300">المسدد للمورد</th>
                     <th className={`py-3.5 px-4 min-w-[170px] ${
                       accountTypeTab === 'مدين'
-                        ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20'
-                        : accountTypeTab === 'دائن'
                         ? 'text-rose-700 dark:text-rose-300 bg-rose-50/50 dark:bg-rose-950/20'
+                        : accountTypeTab === 'دائن'
+                        ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20'
                         : 'text-blue-700 dark:text-blue-300 bg-blue-50/50 dark:bg-blue-950/20'
                     }`}>
                       {accountTypeTab === 'دائن'
@@ -920,9 +920,9 @@ ${statusLine}
                         key={item.supplier.id}
                         className={`transition-colors border-r-4 ${
                           item.effectiveType === 'دائن'
-                            ? 'border-r-rose-500 hover:bg-rose-50/40 dark:hover:bg-rose-950/15'
-                            : item.effectiveType === 'مدين'
                             ? 'border-r-emerald-500 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/15'
+                            : item.effectiveType === 'مدين'
+                            ? 'border-r-rose-500 hover:bg-rose-50/40 dark:hover:bg-rose-950/15'
                             : 'border-r-blue-400 hover:bg-blue-50/40 dark:hover:bg-blue-950/15'
                         }`}
                       >
@@ -931,9 +931,9 @@ ${statusLine}
                           <div className="flex items-center gap-2.5">
                             <div className={`w-9 h-9 rounded-xl text-white font-bold text-sm flex items-center justify-center shrink-0 ${
                               item.effectiveType === 'دائن'
-                                ? 'bg-gradient-to-tr from-slate-900 to-rose-900'
-                                : item.effectiveType === 'مدين'
                                 ? 'bg-gradient-to-tr from-slate-900 to-emerald-900'
+                                : item.effectiveType === 'مدين'
+                                ? 'bg-gradient-to-tr from-slate-900 to-rose-900'
                                 : 'bg-gradient-to-tr from-slate-800 to-blue-900'
                             }`}>
                               {item.supplier.name.charAt(0)}
@@ -945,9 +945,9 @@ ${statusLine}
                                 </span>
                                 <span className={`px-2 py-0.5 rounded text-[10px] font-black ${
                                   item.effectiveType === 'دائن'
-                                    ? 'bg-rose-600 text-white'
-                                    : item.effectiveType === 'مدين'
                                     ? 'bg-emerald-600 text-white'
+                                    : item.effectiveType === 'مدين'
+                                    ? 'bg-rose-600 text-white'
                                     : 'bg-blue-600 text-white'
                                 }`}>
                                   {item.effectiveType}
@@ -972,24 +972,24 @@ ${statusLine}
                         </td>
                         <td className={`py-3.5 px-4 font-mono ${
                           accountTypeTab === 'مدين'
-                            ? 'bg-emerald-50/40 dark:bg-emerald-950/20'
-                            : accountTypeTab === 'دائن'
                             ? 'bg-rose-50/40 dark:bg-rose-950/20'
+                            : accountTypeTab === 'دائن'
+                            ? 'bg-emerald-50/40 dark:bg-emerald-950/20'
                             : 'bg-blue-50/30 dark:bg-blue-950/15'
                         }`}>
                           {accountTypeTab === 'دائن' ? (
                             <div>
-                              <div className="text-lg font-black text-rose-700 dark:text-rose-300" dir="ltr">
+                              <div className="text-lg font-black text-emerald-700 dark:text-emerald-300" dir="ltr">
                                 {formatCurrency(item.remainingCreditor)}
                               </div>
                               <span className="text-[10px] text-slate-500 font-sans block">مستحق للمورد</span>
                             </div>
                           ) : accountTypeTab === 'مدين' ? (
                             <div>
-                              <div className="text-lg font-black text-emerald-700 dark:text-emerald-300" dir="ltr">
+                              <div className="text-lg font-black text-rose-700 dark:text-rose-300" dir="ltr">
                                 {formatCurrency(item.debtorBalance)}
                               </div>
-                              <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-sans block">رصيد لصالح المحل</span>
+                              <span className="text-[10px] text-rose-700 dark:text-rose-400 font-sans block">رصيد لصالح المحل</span>
                             </div>
                           ) : (
                             <div className="flex items-center gap-1.5 text-blue-700 dark:text-blue-400 font-black text-sm">
@@ -1005,9 +1005,9 @@ ${statusLine}
                               onClick={() => handleOpenPayModal(item)}
                               className={`btn-interactive flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-white text-xs font-bold shadow-xs ${
                                 item.effectiveType === 'دائن'
-                                  ? 'bg-rose-600 hover:bg-rose-700'
-                                  : item.effectiveType === 'مدين'
                                   ? 'bg-emerald-600 hover:bg-emerald-700'
+                                  : item.effectiveType === 'مدين'
+                                  ? 'bg-rose-600 hover:bg-rose-700'
                                   : 'bg-blue-600 hover:bg-blue-700'
                               }`}
                               title={item.effectiveType === 'مدين' ? 'تحصيل الرصيد المستحق من المورد' : item.effectiveType === 'دائن' ? 'تسجيل دفعة سداد للمورد' : 'تسجيل حركة / دفعة تسوية'}
@@ -1058,9 +1058,9 @@ ${statusLine}
                     </td>
                     <td className={`py-3.5 px-4 font-mono text-lg ${
                       accountTypeTab === 'دائن'
-                        ? 'text-rose-700 dark:text-rose-300 bg-rose-50/60 dark:bg-rose-950/25'
-                        : accountTypeTab === 'مدين'
                         ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/60 dark:bg-emerald-950/25'
+                        : accountTypeTab === 'مدين'
+                        ? 'text-rose-700 dark:text-rose-300 bg-rose-50/60 dark:bg-rose-950/25'
                         : 'text-blue-700 dark:text-blue-300 bg-blue-50/60 dark:bg-blue-950/25'
                     }`} dir="ltr">
                       {accountTypeTab === 'دائن'
@@ -1094,17 +1094,17 @@ ${statusLine}
           }`}>
             <div className={`p-4 sm:p-5 border-b flex items-center justify-between ${
               activeStatementAccount.effectiveType === 'دائن'
-                ? 'bg-rose-50/75 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/60'
-                : activeStatementAccount.effectiveType === 'مدين'
                 ? 'bg-emerald-50/75 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60'
+                : activeStatementAccount.effectiveType === 'مدين'
+                ? 'bg-rose-50/75 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/60'
                 : 'bg-blue-50/75 dark:bg-blue-950/30 border-blue-200 dark:border-blue-900/60'
             }`}>
               <div className="flex items-center gap-3">
                 <div className={`w-10 h-10 rounded-2xl flex items-center justify-center font-bold text-white shadow-sm ${
                   activeStatementAccount.effectiveType === 'دائن'
-                    ? 'bg-rose-600'
-                    : activeStatementAccount.effectiveType === 'مدين'
                     ? 'bg-emerald-600'
+                    : activeStatementAccount.effectiveType === 'مدين'
+                    ? 'bg-rose-600'
                     : 'bg-blue-600'
                 }`}>
                   <FileSpreadsheet className="w-5 h-5" />
@@ -1116,9 +1116,9 @@ ${statusLine}
                     </h3>
                     <span className={`px-2.5 py-0.5 rounded-full text-xs font-black ${
                       activeStatementAccount.effectiveType === 'دائن'
-                        ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300'
-                        : activeStatementAccount.effectiveType === 'مدين'
                         ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+                        : activeStatementAccount.effectiveType === 'مدين'
+                        ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300'
                         : 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300'
                     }`}>
                       {activeStatementAccount.effectiveType}
@@ -1152,9 +1152,9 @@ ${statusLine}
                 </div>
                 <div className={`p-3.5 rounded-2xl border ${
                   activeStatementAccount.effectiveType === 'دائن'
-                    ? 'bg-rose-50/80 dark:bg-rose-950/40 border-rose-300 text-rose-800 dark:text-rose-200'
-                    : activeStatementAccount.effectiveType === 'مدين'
                     ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-300 text-emerald-800 dark:text-emerald-200'
+                    : activeStatementAccount.effectiveType === 'مدين'
+                    ? 'bg-rose-50/80 dark:bg-rose-950/40 border-rose-300 text-rose-800 dark:text-rose-200'
                     : 'bg-blue-50/80 dark:bg-blue-950/40 border-blue-300 text-blue-800 dark:text-blue-200'
                 }`}>
                   <span className="text-[11px] font-bold block">
@@ -1237,9 +1237,9 @@ ${statusLine}
                           {statementTab === 'steps' && (
                             <td className="py-2.5 px-3 font-mono font-black" dir="ltr">
                               {row.balanceAfter > 0 ? (
-                                <span className="text-rose-600">دائن {formatCurrency(row.balanceAfter)}</span>
+                                <span className="text-emerald-600">دائن {formatCurrency(row.balanceAfter)}</span>
                               ) : row.balanceAfter < 0 ? (
-                                <span className="text-emerald-600">مدين {formatCurrency(Math.abs(row.balanceAfter))}</span>
+                                <span className="text-rose-600">مدين {formatCurrency(Math.abs(row.balanceAfter))}</span>
                               ) : (
                                 <span className="text-blue-600">خالص (0 ج.م)</span>
                               )}
@@ -1270,9 +1270,9 @@ ${statusLine}
         >
           <div className={`p-5 bg-gradient-to-r text-white flex items-center justify-between ${
             payTarget.effectiveType === 'مدين'
-              ? 'from-emerald-600 to-teal-700'
-              : payTarget.effectiveType === 'دائن'
               ? 'from-rose-600 to-rose-700'
+              : payTarget.effectiveType === 'دائن'
+              ? 'from-emerald-600 to-teal-700'
               : 'from-blue-600 to-indigo-700'
           }`}>
             <div>
@@ -1285,9 +1285,9 @@ ${statusLine}
               </h3>
               <p className={`text-xs mt-0.5 ${
                 payTarget.effectiveType === 'مدين'
-                  ? 'text-emerald-100'
-                  : payTarget.effectiveType === 'دائن'
                   ? 'text-rose-100'
+                  : payTarget.effectiveType === 'دائن'
+                  ? 'text-emerald-100'
                   : 'text-blue-100'
               }`}>
                 {payTarget.effectiveType === 'مدين'
@@ -1430,9 +1430,9 @@ ${statusLine}
                 type="submit"
                 className={`btn-interactive px-6 py-2.5 rounded-xl text-white text-xs sm:text-sm font-black shadow-md ${
                   payTarget.effectiveType === 'مدين'
-                    ? 'bg-emerald-600 hover:bg-emerald-700'
-                    : payTarget.effectiveType === 'دائن'
                     ? 'bg-rose-600 hover:bg-rose-700'
+                    : payTarget.effectiveType === 'دائن'
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
                     : 'bg-blue-600 hover:bg-blue-700'
                 }`}
               >

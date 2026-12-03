@@ -982,8 +982,8 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
               <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
                 {[
                   { id: 'all', label: `الكل (${supplierStatuses.length})`, activeCls: 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900' },
-                  { id: 'دائن', label: `دائن (${supplierStatuses.filter(s => s.effectiveType === 'دائن').length})`, activeCls: 'bg-rose-600 text-white' },
-                  { id: 'مدين', label: `مدين (${supplierStatuses.filter(s => s.effectiveType === 'مدين').length})`, activeCls: 'bg-emerald-600 text-white' },
+                  { id: 'دائن', label: `دائن (${supplierStatuses.filter(s => s.effectiveType === 'دائن').length})`, activeCls: 'bg-emerald-600 text-white' },
+                  { id: 'مدين', label: `مدين (${supplierStatuses.filter(s => s.effectiveType === 'مدين').length})`, activeCls: 'bg-rose-600 text-white' },
                   { id: 'عادي', label: `خالص (${supplierStatuses.filter(s => s.effectiveType === 'عادي').length})`, activeCls: 'bg-blue-600 text-white' }
                 ].map(pill => (
                   <button
@@ -1026,9 +1026,9 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                       key={item.supplier.id}
                       className={`p-4 space-y-2.5 border-r-4 ${
                         item.effectiveType === 'دائن'
-                          ? 'border-r-rose-500'
-                          : item.effectiveType === 'مدين'
                           ? 'border-r-emerald-500'
+                          : item.effectiveType === 'مدين'
+                          ? 'border-r-rose-500'
                           : 'border-r-blue-400'
                       }`}
                     >
@@ -1045,9 +1045,9 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                         </div>
                         <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-black shrink-0 ${
                           item.effectiveType === 'دائن'
-                            ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
-                            : item.effectiveType === 'مدين'
                             ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                            : item.effectiveType === 'مدين'
+                            ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
                             : 'bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300'
                         }`}>
                           {item.effectiveType === 'دائن'
@@ -1094,9 +1094,9 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                           key={item.supplier.id}
                           className={`border-r-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 ${
                             item.effectiveType === 'دائن'
-                              ? 'border-r-rose-500'
-                              : item.effectiveType === 'مدين'
                               ? 'border-r-emerald-500'
+                              : item.effectiveType === 'مدين'
+                              ? 'border-r-rose-500'
                               : 'border-r-blue-400'
                           }`}
                         >
@@ -1117,11 +1117,11 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                           </td>
                           <td className="py-3 px-4">
                             {item.effectiveType === 'دائن' ? (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 font-black font-mono" dir="ltr">
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 font-black font-mono" dir="ltr">
                                 <span>دائن ({formatCurrency(item.remainingCreditor)})</span>
                               </span>
                             ) : item.effectiveType === 'مدين' ? (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 font-black font-mono" dir="ltr">
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 font-black font-mono" dir="ltr">
                                 <span>مدين ({formatCurrency(item.debtorBalance)})</span>
                               </span>
                             ) : (
