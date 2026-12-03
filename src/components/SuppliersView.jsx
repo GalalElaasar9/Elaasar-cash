@@ -2044,11 +2044,12 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
         );
       })()}
 
-      {/* MODAL 4: Per-Supplier Completed Transfers Archive & WhatsApp Statement */}
+      {/* MODAL 4: Per-Supplier Completed Transfers Archive & WhatsApp Statement (Always Right Sheet) */}
       {shouldRenderArchiveModal && activeArchiveSupplier && createPortal(
         <div
           data-modal-overlay="true"
-          className="fixed inset-0 z-50 overflow-hidden lg:flex lg:items-center lg:justify-center lg:p-4"
+          dir="rtl"
+          className="fixed inset-0 z-[9999] overflow-hidden"
         >
           <div
             className={`fixed inset-0 bg-slate-950/65 backdrop-blur-xs transition-opacity ${
@@ -2056,8 +2057,8 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
             }`}
             onClick={() => setArchiveModalSupplierId(null)}
           />
-          <div className={`fixed inset-y-0 right-0 z-10 h-full w-full max-w-full sm:max-w-3xl bg-white dark:bg-slate-900 sm:rounded-l-3xl border-l border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col lg:relative lg:inset-auto lg:h-auto lg:max-h-[90dvh] lg:rounded-3xl lg:border ${
-            closingArchiveModal ? 'animate-responsive-sheet-out' : 'animate-responsive-sheet'
+          <div className={`fixed top-0 bottom-0 right-0 left-auto z-10 h-full max-h-dvh w-full max-w-full sm:max-w-3xl lg:max-w-5xl bg-white dark:bg-slate-900 rounded-none sm:rounded-l-3xl border-l border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col ${
+            closingArchiveModal ? 'animate-right-sheet-out' : 'animate-right-sheet'
           }`}>
             {/* Modal Header */}
             <div className="p-5 bg-gradient-to-r from-blue-600 to-blue-700 text-white flex items-center justify-between gap-3">

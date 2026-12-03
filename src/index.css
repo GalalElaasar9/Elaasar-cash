@@ -335,29 +335,15 @@
   }
 }
 
-/* Responsive Overlay Transition: Right Sheet on <1024px, Centered Popup on >=1024px */
-@media (max-width: 1023px) {
-  .animate-responsive-sheet {
-    animation: rightSheetSlideIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    will-change: transform, opacity;
-  }
-
-  .animate-responsive-sheet-out {
-    animation: rightSheetSlideOut 0.25s cubic-bezier(0.4, 0, 1, 1) forwards;
-    will-change: transform, opacity;
-  }
+/* Sheet Slide Transition: Always slides flush from the right side across all screens */
+.animate-responsive-sheet {
+  animation: rightSheetSlideIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
 }
 
-@media (min-width: 1024px) {
-  .animate-responsive-sheet {
-    animation: modalPopupZoom 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    will-change: transform, opacity;
-  }
-
-  .animate-responsive-sheet-out {
-    animation: modalPopupZoomOut 0.18s cubic-bezier(0.4, 0, 1, 1) forwards;
-    will-change: transform, opacity;
-  }
+.animate-responsive-sheet-out {
+  animation: rightSheetSlideOut 0.25s cubic-bezier(0.4, 0, 1, 1) forwards;
+  will-change: transform, opacity;
 }
 
 /* Right Sheet Drawer Smooth Slide Transition */

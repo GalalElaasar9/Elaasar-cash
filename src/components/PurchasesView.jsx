@@ -1302,10 +1302,10 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
               <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3">
                 <div className="inline-flex items-center bg-white/10 p-1 rounded-xl text-[11px] font-bold">
                   {[
-                    { key: 'all', label: 'كل الفترات' },
-                    { key: 'month', label: 'هذا الشهر' },
+                    { key: 'today', label: 'اليوم' },
                     { key: 'week', label: '7 أيام' },
-                    { key: 'today', label: 'اليوم' }
+                    { key: 'month', label: 'هذا الشهر' },
+                    { key: 'all', label: 'كل الفترات' },
                   ].map(p => (
                     <button
                       key={p.key}

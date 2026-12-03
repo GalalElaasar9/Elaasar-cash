@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useCash } from '../context/CashContext';
 import { useOverlayPresence } from '../design-system';
 import { getTodayString } from '../utils/formatters';
@@ -197,13 +198,13 @@ export default function RecordOpeningCapitalModal() {
     setActiveModal(null);
   };
 
-  if (!shouldRender) return null;
+  if (!shouldRender || typeof document === 'undefined') return null;
 
-  return (
-    <div data-modal-overlay="true" className="fixed inset-0 z-50 overflow-hidden lg:flex lg:items-center lg:justify-center lg:p-4" dir="rtl" onClick={() => setActiveModal(null)}>
+  return createPortal(
+    <div data-modal-overlay="true" className="fixed inset-0 z-[9999] overflow-hidden" dir="rtl" onClick={() => setActiveModal(null)}>
       <div className={`fixed inset-0 bg-slate-950/55 backdrop-blur-xs ${isClosing ? 'animate-right-sheet-backdrop-out' : 'animate-right-sheet-backdrop'}`} />
       <div 
-        className={`fixed inset-y-0 right-0 z-10 h-full w-full max-w-full sm:max-w-2xl bg-white dark:bg-slate-900 sm:rounded-l-3xl border-l border-slate-200/90 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col ${isClosing ? 'animate-responsive-sheet-out' : 'animate-responsive-sheet'} lg:relative lg:inset-auto lg:h-auto lg:max-h-[90dvh] lg:rounded-3xl lg:border`}
+        className={`fixed top-0 bottom-0 right-0 left-auto z-10 h-full max-h-dvh w-full max-w-full sm:max-w-2xl bg-white dark:bg-slate-900 rounded-none sm:rounded-l-3xl border-l border-slate-200/90 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col ${isClosing ? 'animate-right-sheet-out' : 'animate-right-sheet'}`}
         onClick={e => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -548,6 +549,7 @@ export default function RecordOpeningCapitalModal() {
 
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

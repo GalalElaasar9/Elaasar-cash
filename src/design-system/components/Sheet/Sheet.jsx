@@ -126,23 +126,22 @@ export function Sheet({
     };
   }, [open, dismissOnBackdrop, preventClose, onClose]);
 
-  const isHorizontal = side === 'right' || side === 'left';
-  const isVertical = side === 'bottom' || side === 'top';
-  const isResponsive = side === 'responsive';
+  const effectiveSide = side === 'responsive' ? 'right' : side;
+  const isHorizontal = effectiveSide === 'right' || effectiveSide === 'left';
+  const isVertical = effectiveSide === 'bottom' || effectiveSide === 'top';
 
   return (
     <dialog
       ref={dialogRef}
-      data-side={isResponsive ? undefined : side}
+      data-side={effectiveSide}
       closedby={preventClose ? 'none' : dismissOnBackdrop ? 'any' : 'closerequest'}
       aria-labelledby={title ? titleId : undefined}
       aria-label={!title ? ariaLabel || 'لوحة جانبية' : undefined}
       className={cn(
-        !isResponsive && 'ds-sheet',
+        'ds-sheet',
         'p-0 border shadow-2xl overflow-hidden open:flex flex-col text-neutral-900 dark:text-neutral-100',
         isHorizontal && (SHEET_SIDE_WIDTHS[size] || SHEET_SIDE_WIDTHS.md),
         isVertical && 'w-full max-w-3xl',
-        isResponsive && (SHEET_SIDE_WIDTHS[size] || SHEET_SIDE_WIDTHS.lg),
         SHEET_VARIANTS[variant] || SHEET_VARIANTS.default,
         className
       )}
