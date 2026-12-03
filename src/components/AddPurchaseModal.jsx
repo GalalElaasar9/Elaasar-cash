@@ -998,55 +998,9 @@ export default function AddPurchaseModal() {
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between gap-1 mb-1">
-                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                      المبلغ المطلوب سداده (التكلفة) *
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const nextDisc = !applyVodafoneDiscount;
-                          setApplyVodafoneDiscount(nextDisc);
-                          setIsCustomCost(false);
-                          const numP = Number(purchasedCashAmount) || 0;
-                          if (numP > 0) {
-                            setCashCostAmount(
-                              nextDisc
-                                ? String(Number((numP * 0.99).toFixed(2)))
-                                : String(numP)
-                            );
-                          }
-                        }}
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-black font-mono transition-all ${
-                          applyVodafoneDiscount && !isCustomCost
-                            ? 'bg-rose-600 text-white shadow-2xs'
-                            : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
-                        }`}
-                        title="شراء رصيد فودافون كاش (المبلغ × 0.99)"
-                        dir="ltr"
-                      >
-                        × 0.99
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsCustomCost(!isCustomCost);
-                          if (isCustomCost) {
-                            const numP = Number(purchasedCashAmount) || 0;
-                            setCashCostAmount(
-                              numP > 0
-                                ? (applyVodafoneDiscount ? String(Number((numP * 0.99).toFixed(2))) : String(numP))
-                                : ''
-                            );
-                          }
-                        }}
-                        className="text-[10px] text-amber-600 dark:text-amber-400 hover:underline font-bold"
-                      >
-                        {isCustomCost ? 'تلقائي (×0.99)' : 'تعديل يدوي'}
-                      </button>
-                    </div>
-                  </div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    المبلغ المطلوب سداده (التكلفة) *
+                  </label>
                   <div className="relative">
                     <input
                       type="number"
