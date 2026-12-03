@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import ElaasarLogo from './ElaasarLogo';
 import { 
   formatCurrency, 
@@ -14,22 +15,17 @@ export default function ReceiptModal() {
 
   const tx = modalData;
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (activeModal === 'receipt') {
-      if (!dialog.open) dialog.showModal();
-    } else {
-      if (dialog.open) dialog.close();
-    }
-  }, [activeModal]);
-
   const handleClose = () => {
     setActiveModal(null);
   };
 
-  if (activeModal !== 'receipt' || !tx) return null;
+  const shouldRender = useDialogPresence(
+    activeModal === 'receipt' && Boolean(tx),
+    dialogRef,
+    { onRequestClose: handleClose }
+  );
+
+  if (!shouldRender || !tx) return null;
 
   const isSale = tx.type === 'product_sale';
 

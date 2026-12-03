@@ -1,5 +1,6 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { 
   formatCurrency, 
   formatDateArabic, 
@@ -29,24 +30,21 @@ export default function DailyAuditDetailsModal() {
 
   const audit = modalData?.audit;
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (activeModal === 'auditDetails' && audit) {
-      if (dialog && !dialog.open) dialog.showModal();
-    } else {
-      if (dialog && dialog.open) dialog.close();
-    }
-  }, [activeModal, audit]);
-
   const handleClose = () => {
     setActiveModal(null);
   };
+
+  const shouldRender = useDialogPresence(
+    activeModal === 'auditDetails' && Boolean(audit),
+    dialogRef,
+    { onRequestClose: handleClose }
+  );
 
   const handlePrint = () => {
     window.print();
   };
 
-  if (!audit) return null;
+  if (!shouldRender || !audit) return null;
 
   const {
     date,
@@ -70,8 +68,8 @@ export default function DailyAuditDetailsModal() {
   return (
     <dialog
       ref={dialogRef}
-      onClose={handleClose}
-      className="p-0 rounded-3xl bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl border border-slate-200 dark:border-slate-800 backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm max-w-4xl w-[96vw] overflow-hidden transition-all animate-dialog-zoom"
+      onClick={(e) => e.target === dialogRef.current && handleClose()}
+      className="p-0 rounded-3xl bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl border border-slate-200 dark:border-slate-800 backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm max-w-4xl w-[96vw] overflow-hidden"
     >
       <div className="flex flex-col max-h-[92vh]">
         {/* Header */}

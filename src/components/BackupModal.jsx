@@ -1,5 +1,6 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { Database, Download, Upload, RefreshCw, Trash2, X, ShieldAlert } from 'lucide-react';
 
 export default function BackupModal() {
@@ -17,20 +18,13 @@ export default function BackupModal() {
   const dialogRef = useRef(null);
   const fileInputRef = useRef(null);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (activeModal === 'backup') {
-      if (!dialog.open) dialog.showModal();
-    } else {
-      if (dialog.open) dialog.close();
-    }
-  }, [activeModal]);
-
   const handleClose = () => {
     setActiveModal(null);
   };
+
+  const shouldRender = useDialogPresence(activeModal === 'backup', dialogRef, {
+    onRequestClose: handleClose,
+  });
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
@@ -53,7 +47,7 @@ export default function BackupModal() {
     reader.readAsText(file);
   };
 
-  if (activeModal !== 'backup') return null;
+  if (!shouldRender) return null;
 
   return (
     <dialog

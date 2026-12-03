@@ -1,6 +1,7 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence, useOverlayPresence } from '../design-system';
 import {
   formatCurrency,
   formatNumber,
@@ -133,36 +134,18 @@ export default function SuppliersView() {
   const [archiveModalTab, setArchiveModalTab] = useState('all'); // 'all' | 'transfers' | 'payments'
   const [archiveSortOrder, setArchiveSortOrder] = useState('desc');
 
-  // Manage <dialog> elements cleanly
-  useEffect(() => {
-    const dlg = supplierDialogRef.current;
-    if (!dlg) return;
-    if (showSupplierModal) {
-      if (!dlg.open) dlg.showModal();
-    } else if (dlg.open) {
-      dlg.close();
-    }
-  }, [showSupplierModal]);
-
-  useEffect(() => {
-    const dlg = chargeDialogRef.current;
-    if (!dlg) return;
-    if (showChargeModal) {
-      if (!dlg.open) dlg.showModal();
-    } else if (dlg.open) {
-      dlg.close();
-    }
-  }, [showChargeModal]);
-
-  useEffect(() => {
-    const dlg = payDialogRef.current;
-    if (!dlg) return;
-    if (showPayModal) {
-      if (!dlg.open) dlg.showModal();
-    } else if (dlg.open) {
-      dlg.close();
-    }
-  }, [showPayModal]);
+  // Manage <dialog> elements cleanly with open/close transitions
+  const shouldRenderSupplierModal = useDialogPresence(showSupplierModal, supplierDialogRef, {
+    onRequestClose: () => setShowSupplierModal(false),
+  });
+  const shouldRenderChargeModal = useDialogPresence(showChargeModal, chargeDialogRef, {
+    onRequestClose: () => setShowChargeModal(false),
+  });
+  const shouldRenderPayModal = useDialogPresence(
+    showPayModal && Boolean(paySupplier),
+    payDialogRef,
+    { onRequestClose: () => setShowPayModal(false) }
+  );
 
   // Enrich suppliers with financial stats
   const suppliersWithStats = useMemo(() => {
@@ -244,11 +227,19 @@ export default function SuppliersView() {
     );
   }, [suppliersWithStats, archiveSupplierFilter, archiveSearchQuery]);
 
-  // Active supplier for archive modal
-  const activeArchiveSupplier = useMemo(() => {
+  // Active supplier for archive modal (preserved during exit animation)
+  const { shouldRender: shouldRenderArchiveModal, isClosing: closingArchiveModal } = useOverlayPresence(
+    Boolean(archiveModalSupplierId)
+  );
+  const lastArchiveSupplierRef = useRef(null);
+  const currentArchiveSupplier = useMemo(() => {
     if (!archiveModalSupplierId) return null;
     return suppliersWithStats.find(s => s.id === archiveModalSupplierId) || null;
   }, [suppliersWithStats, archiveModalSupplierId]);
+  if (currentArchiveSupplier) {
+    lastArchiveSupplierRef.current = currentArchiveSupplier;
+  }
+  const activeArchiveSupplier = currentArchiveSupplier || (shouldRenderArchiveModal ? lastArchiveSupplierRef.current : null);
 
   const activeArchiveTimeline = useMemo(() => {
     if (!activeArchiveSupplier) return [];
@@ -1014,7 +1005,7 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       )}
 
       {/* MODAL 1: Add / Edit Supplier (Dialog: popup on laptop, sheet on mobile) */}
-      {showSupplierModal && (
+      {shouldRenderSupplierModal && (
         <dialog
           ref={supplierDialogRef}
           onClick={(e) => e.target === supplierDialogRef.current && setShowSupplierModal(false)}
@@ -1121,7 +1112,7 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       )}
 
       {/* MODAL 2: Charge Client in Supplier's Name */}
-      {showChargeModal && (
+      {shouldRenderChargeModal && (
         <dialog
           ref={chargeDialogRef}
           onClick={(e) => e.target === chargeDialogRef.current && setShowChargeModal(false)}
@@ -1714,7 +1705,7 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       )}
 
       {/* MODAL 3: Record Payment to Supplier */}
-      {showPayModal && paySupplier && (() => {
+      {shouldRenderPayModal && paySupplier && (() => {
         const payAmt = Number(payAmount) || 0;
         const isInstant = isInstantMethodKey(payMethod);
         const commNum = payMethod === 'vodafone_cash' ? (Number(payCommissionValue) || 0) : 0;
@@ -1876,16 +1867,20 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       })()}
 
       {/* MODAL 4: Per-Supplier Completed Transfers Archive & WhatsApp Statement */}
-      {activeArchiveSupplier && createPortal(
+      {shouldRenderArchiveModal && activeArchiveSupplier && createPortal(
         <div
           data-modal-overlay="true"
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 overflow-hidden lg:flex lg:items-center lg:justify-center lg:p-4"
         >
           <div
-            className="fixed inset-0 bg-slate-950/65 backdrop-blur-xs"
+            className={`fixed inset-0 bg-slate-950/65 backdrop-blur-xs transition-opacity ${
+              closingArchiveModal ? 'animate-right-sheet-backdrop-out' : 'animate-right-sheet-backdrop'
+            }`}
             onClick={() => setArchiveModalSupplierId(null)}
           />
-          <div className="relative z-10 w-full sm:max-w-3xl bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+          <div className={`fixed inset-y-0 right-0 z-10 h-full w-full max-w-full sm:max-w-3xl bg-white dark:bg-slate-900 sm:rounded-l-3xl border-l border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col lg:relative lg:inset-auto lg:h-auto lg:max-h-[90dvh] lg:rounded-3xl lg:border ${
+            closingArchiveModal ? 'animate-responsive-sheet-out' : 'animate-responsive-sheet'
+          }`}>
             {/* Modal Header */}
             <div className="p-5 bg-gradient-to-r from-blue-600 to-blue-700 text-white flex items-center justify-between gap-3">
               <div>

@@ -241,6 +241,7 @@ dialog.ds-sheet {
   margin: 0 !important;
   max-height: 100dvh !important;
   overscroll-behavior: contain;
+  transition-duration: 0.28s;
 }
 
 dialog.ds-sheet[data-side='right'] {
@@ -251,6 +252,7 @@ dialog.ds-sheet[data-side='right'] {
   left: auto !important;
   height: 100dvh !important;
   border-radius: 1.5rem 0 0 1.5rem !important;
+  transform: translateX(100%);
 }
 
 dialog.ds-sheet[data-side='left'] {
@@ -261,6 +263,7 @@ dialog.ds-sheet[data-side='left'] {
   right: auto !important;
   height: 100dvh !important;
   border-radius: 0 1.5rem 1.5rem 0 !important;
+  transform: translateX(-100%);
 }
 
 dialog.ds-sheet[data-side='bottom'] {
@@ -274,6 +277,7 @@ dialog.ds-sheet[data-side='bottom'] {
   height: auto !important;
   max-height: 90dvh !important;
   border-radius: 1.5rem 1.5rem 0 0 !important;
+  transform: translateY(100%);
 }
 
 dialog.ds-sheet[data-side='top'] {
@@ -287,36 +291,38 @@ dialog.ds-sheet[data-side='top'] {
   height: auto !important;
   max-height: 90dvh !important;
   border-radius: 0 0 1.5rem 1.5rem !important;
+  transform: translateY(-100%);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  dialog.ds-sheet[open][data-side='right'] {
-    animation: rightSheetSlideIn 0.3s var(--ds-ease-out) forwards !important;
-  }
-  dialog.ds-sheet[open][data-side='left'] {
-    animation: dsSheetSlideLeft 0.3s var(--ds-ease-out) forwards !important;
-  }
-  dialog.ds-sheet[open][data-side='bottom'] {
-    animation: bottomSheetSlideUp 0.28s var(--ds-ease-out) forwards !important;
-  }
-  dialog.ds-sheet[open][data-side='top'] {
-    animation: dsSheetSlideDown 0.28s var(--ds-ease-out) forwards !important;
-  }
+dialog.ds-sheet[open]:where(:not([data-closing])) {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
 }
 
-@keyframes dsSheetSlideLeft {
-  from { transform: translateX(-100%); opacity: 0.6; }
-  to { transform: translateX(0); opacity: 1; }
-}
-
-@keyframes dsSheetSlideDown {
-  from { transform: translateY(-100%); opacity: 0.6; }
-  to { transform: translateY(0); opacity: 1; }
+@starting-style {
+  dialog.ds-sheet[open][data-side='right']:where(:not([data-closing])) {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+  dialog.ds-sheet[open][data-side='left']:where(:not([data-closing])) {
+    opacity: 0;
+    transform: translateX(-100%);
+  }
+  dialog.ds-sheet[open][data-side='bottom']:where(:not([data-closing])) {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  dialog.ds-sheet[open][data-side='top']:where(:not([data-closing])) {
+    opacity: 0;
+    transform: translateY(-100%);
+  }
 }
 
 /* Reduced Motion overrides */
 @media (prefers-reduced-motion: reduce) {
-  [popover].ds-popover {
+  [popover].ds-popover,
+  dialog.ds-dialog,
+  dialog.ds-sheet {
     transition-duration: 100ms;
     transform: none !important;
   }

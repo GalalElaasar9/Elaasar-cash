@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { 
   formatCurrency, 
   formatDateTimeArabic, 
@@ -40,22 +41,17 @@ export default function PurchaseDetailsModal() {
   const dialogRef = useRef(null);
   const purchase = modalData?.purchase;
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (activeModal === 'purchaseDetails') {
-      if (!dialog.open) dialog.showModal();
-    } else {
-      if (dialog.open) dialog.close();
-    }
-  }, [activeModal]);
-
   const handleClose = () => {
     setActiveModal(null);
   };
 
-  if (activeModal !== 'purchaseDetails' || !purchase) return null;
+  const shouldRender = useDialogPresence(
+    activeModal === 'purchaseDetails' && Boolean(purchase),
+    dialogRef,
+    { onRequestClose: handleClose }
+  );
+
+  if (!shouldRender || !purchase) return null;
 
   const handlePrint = () => {
     window.print();
@@ -96,7 +92,7 @@ export default function PurchaseDetailsModal() {
       ref={dialogRef}
       onClick={(e) => e.target === dialogRef.current && handleClose()}
       aria-labelledby="purchase-details-title"
-      className="fixed inset-0 m-auto z-50 w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/70 overflow-hidden animate-scale-in"
+      className="fixed inset-0 m-auto z-50 w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/70 overflow-hidden"
     >
       <div className="flex flex-col max-h-[90vh]">
         {/* Header */}

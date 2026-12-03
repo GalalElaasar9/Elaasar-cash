@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { CreditCard, X, AlertCircle, Building2, Smartphone, ShieldCheck, Sparkles, CheckCircle2 } from 'lucide-react';
 import { cleanEgyptianPhone, isValidEgyptianPhone, formatCurrency } from '../utils/formatters';
 
@@ -44,12 +45,18 @@ export default function AddInstapayAccountModal() {
   const [isDefault, setIsDefault] = useState(false);
   const [notes, setNotes] = useState('');
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
+  const isOpen = activeModal === 'addInstapayAccount' || activeModal === 'editInstapayAccount';
 
-    if (activeModal === 'addInstapayAccount' || activeModal === 'editInstapayAccount') {
-      if (!dialog.open) dialog.showModal();
+  const handleClose = () => {
+    setActiveModal(null);
+  };
+
+  const shouldRender = useDialogPresence(isOpen, dialogRef, {
+    onRequestClose: handleClose,
+  });
+
+  useEffect(() => {
+    if (isOpen) {
 
       if (isEdit && editingAccount) {
         setAccountName(editingAccount.accountName || '');
@@ -75,14 +82,8 @@ export default function AddInstapayAccountModal() {
         setIsDefault(false);
         setNotes('');
       }
-    } else {
-      if (dialog.open) dialog.close();
     }
-  }, [activeModal, isEdit, editingAccount]);
-
-  const handleClose = () => {
-    setActiveModal(null);
-  };
+  }, [isOpen, isEdit, editingAccount]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -129,7 +130,7 @@ export default function AddInstapayAccountModal() {
     }
   };
 
-  if (activeModal !== 'addInstapayAccount' && activeModal !== 'editInstapayAccount') {
+  if (!shouldRender) {
     return null;
   }
 

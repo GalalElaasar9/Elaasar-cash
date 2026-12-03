@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { PackagePlus, X, Plus, Palette } from 'lucide-react';
 
 export default function RestockModal() {
@@ -13,29 +14,25 @@ export default function RestockModal() {
   const [quantity, setQuantity] = useState(5);
   const [isAddingNewColor, setIsAddingNewColor] = useState(false);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (activeModal === 'restockProduct') {
-      if (!dialog.open) dialog.showModal();
-
-      if (product) {
-        setSelectedColor(product.variants?.[0]?.color || '');
-        setNewColorName('');
-        setQuantity(5);
-        setIsAddingNewColor(false);
-      }
-    } else {
-      if (dialog.open) dialog.close();
-    }
-  }, [activeModal, modalData, product]);
-
   const handleClose = () => {
     setActiveModal(null);
   };
 
-  if (activeModal !== 'restockProduct' || !product) return null;
+  const isOpen = activeModal === 'restockProduct' && Boolean(product);
+  const shouldRender = useDialogPresence(isOpen, dialogRef, {
+    onRequestClose: handleClose,
+  });
+
+  useEffect(() => {
+    if (isOpen && product) {
+      setSelectedColor(product.variants?.[0]?.color || '');
+      setNewColorName('');
+      setQuantity(5);
+      setIsAddingNewColor(false);
+    }
+  }, [isOpen, modalData, product]);
+
+  if (!shouldRender || !product) return null;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -60,7 +57,7 @@ export default function RestockModal() {
       ref={dialogRef}
       onClick={(e) => e.target === dialogRef.current && handleClose()}
       aria-labelledby="restock-product-title"
-      className="fixed inset-0 m-auto z-50 w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/65 overflow-hidden animate-scale-in"
+      className="fixed inset-0 m-auto z-50 w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/65 overflow-hidden"
     >
       <div className="p-5 bg-gradient-to-r from-blue-600 to-blue-700 text-white flex items-center justify-between">
         <div className="flex items-center gap-2.5">

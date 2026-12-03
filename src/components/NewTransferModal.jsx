@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { 
   formatCurrency, 
   formatNumber,
@@ -173,31 +174,7 @@ export default function NewTransferModal() {
     }
   }, [sourceType, selectedClientId, clients, shopWallets, selectedWalletId]);
 
-  // Manage native <dialog>
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (activeModal === 'transfer') {
-      if (!dialog.open) {
-        dialog.showModal();
-      }
-    } else {
-      if (dialog.open) {
-        dialog.close();
-      }
-    }
-  }, [activeModal]);
-
-  // Light dismiss on backdrop click adhering to modern-web-guidance
-  const handleDialogClick = (e) => {
-    if (e.target === dialogRef.current) {
-      handleClose();
-    }
-  };
-
-  const handleClose = () => {
-    setActiveModal(null);
+  const resetForm = () => {
     setAmount('');
     setRecipientPhone('');
     setRecipientMode('unregistered');
@@ -209,6 +186,22 @@ export default function NewTransferModal() {
     setImmediatePaymentMethod('cash');
     setNotes('');
     setFee('');
+  };
+
+  const handleClose = () => {
+    setActiveModal(null);
+  };
+
+  const shouldRender = useDialogPresence(activeModal === 'transfer', dialogRef, {
+    onRequestClose: handleClose,
+    onExited: resetForm,
+  });
+
+  // Light dismiss on backdrop click adhering to modern-web-guidance
+  const handleDialogClick = (e) => {
+    if (e.target === dialogRef.current) {
+      handleClose();
+    }
   };
 
   const isShopMode = sourceType === 'shop';
@@ -550,7 +543,7 @@ export default function NewTransferModal() {
     }
   };
 
-  if (activeModal !== 'transfer') return null;
+  if (!shouldRender) return null;
 
   return (
     <dialog

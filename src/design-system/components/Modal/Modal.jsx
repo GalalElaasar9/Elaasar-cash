@@ -1,7 +1,11 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../../utils/cn';
-import { supportsDialogClosedBy, isPointerOutsideRect } from '../../utils/topLayer';
+import {
+  supportsDialogClosedBy,
+  isPointerOutsideRect,
+  closeTopLayer,
+} from '../../utils/topLayer';
 
 const MODAL_SIZES = {
   xs: 'max-w-xs',
@@ -57,19 +61,39 @@ export function Modal({
   const dialogRef = useRef(null);
   const titleId = useId();
   const pressedOutsideRef = useRef(false);
+  const cancelCloseRef = useRef(null);
 
-  // Sync React `open` state with native dialog.showModal() / dialog.close()
+  // Sync React `open` state with native dialog.showModal() / smooth top-layer close
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
     if (open) {
+      if (cancelCloseRef.current) {
+        cancelCloseRef.current();
+        cancelCloseRef.current = null;
+      }
+      dialog.removeAttribute('data-closing');
       if (!dialog.open) {
         dialog.showModal();
       }
-    } else if (dialog.open) {
-      dialog.close();
+      return undefined;
     }
+
+    if (dialog.open) {
+      cancelCloseRef.current = closeTopLayer(dialog, {
+        onFinish: () => {
+          cancelCloseRef.current = null;
+        },
+      });
+    }
+
+    return () => {
+      if (cancelCloseRef.current) {
+        cancelCloseRef.current();
+        cancelCloseRef.current = null;
+      }
+    };
   }, [open]);
 
   // Sync native `cancel` (Esc key / requestClose) and `close` events
@@ -131,7 +155,7 @@ export function Modal({
       aria-labelledby={title ? titleId : undefined}
       aria-label={!title ? ariaLabel || 'نافذة منبثقة' : undefined}
       className={cn(
-        'ds-dialog fixed inset-0 m-auto w-[calc(100%-2rem)] max-h-[90dvh] p-0 rounded-3xl shadow-2xl overflow-hidden flex flex-col text-neutral-900 dark:text-neutral-100',
+        'ds-dialog fixed inset-0 m-auto w-[calc(100%-2rem)] max-h-[90dvh] p-0 rounded-3xl shadow-2xl overflow-hidden open:flex flex-col text-neutral-900 dark:text-neutral-100',
         confirmDialog && 'confirm-dialog',
         MODAL_SIZES[size] || MODAL_SIZES.md,
         MODAL_VARIANTS[variant] || MODAL_VARIANTS.default,

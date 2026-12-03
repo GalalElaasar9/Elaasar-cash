@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { formatCurrency } from '../utils/formatters';
 import { 
   Package, 
@@ -247,12 +248,17 @@ export default function AddProductModal() {
   // Models for currently selected brand
   const currentModelsList = PHONE_MODELS_BY_BRAND[brand] || [];
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
+  const handleClose = () => {
+    setActiveModal(null);
+  };
 
-    if (activeModal === 'addProduct') {
-      if (!dialog.open) dialog.showModal();
+  const isOpen = activeModal === 'addProduct';
+  const shouldRender = useDialogPresence(isOpen, dialogRef, {
+    onRequestClose: handleClose,
+  });
+
+  useEffect(() => {
+    if (isOpen) {
 
       if (modalData?.product) {
         const p = modalData.product;
@@ -299,10 +305,8 @@ export default function AddProductModal() {
           { color: 'أسود كحلي', hex: '#1e293b', quantity: 2 }
         ]);
       }
-    } else {
-      if (dialog.open) dialog.close();
     }
-  }, [activeModal, modalData]);
+  }, [isOpen, modalData]);
 
   const handleBrandChange = (newBrand) => {
     if (newBrand === '__custom__') {
@@ -325,10 +329,6 @@ export default function AddProductModal() {
         }
       }
     }
-  };
-
-  const handleClose = () => {
-    setActiveModal(null);
   };
 
   // Image Upload handler (supports multi-images via file picker)
@@ -464,14 +464,14 @@ export default function AddProductModal() {
     handleClose();
   };
 
-  if (activeModal !== 'addProduct') return null;
+  if (!shouldRender) return null;
 
   return (
     <dialog
       ref={dialogRef}
       onClick={(e) => e.target === dialogRef.current && handleClose()}
       aria-labelledby="add-product-title"
-      className="fixed inset-0 m-auto z-50 w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/65 overflow-hidden animate-scale-in"
+      className="fixed inset-0 m-auto z-50 w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/65 overflow-hidden"
     >
       {/* Header */}
       <div className="p-5 sm:p-6 bg-gradient-to-r from-red-600 via-rose-600 to-red-700 text-white flex items-center justify-between">

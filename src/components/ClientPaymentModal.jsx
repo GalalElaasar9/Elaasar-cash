@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { formatCurrency, formatTimeArabic, getTodayString, calculateWalletStats } from '../utils/formatters';
 import { INSTANT_PROVIDERS } from '../utils/instantBalance';
 import {
@@ -76,12 +77,23 @@ export default function ClientPaymentModal() {
   const [selectedPayToClientId, setSelectedPayToClientId] = useState('');
   const [payToSearch, setPayToSearch] = useState('');
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
+  const resetForm = () => {
+    setAmount('');
+    setNotes('');
+  };
 
-    if (activeModal === 'clientPayment' && client) {
-      if (!dialog.open) dialog.showModal();
+  const handleClose = () => {
+    setActiveModal(null);
+  };
+
+  const isOpen = activeModal === 'clientPayment' && Boolean(client);
+  const shouldRender = useDialogPresence(isOpen, dialogRef, {
+    onRequestClose: handleClose,
+    onExited: resetForm,
+  });
+
+  useEffect(() => {
+    if (isOpen && client) {
       setAmount('');
       setDate(getTodayISO());
       setTime(getCurrentTimeStr());
@@ -93,16 +105,8 @@ export default function ClientPaymentModal() {
       setPaymentDestination('shop');
       setSelectedPayToClientId('');
       setPayToSearch('');
-    } else if (dialog.open) {
-      dialog.close();
     }
-  }, [activeModal, client, instapayAccounts, shopWallets]);
-
-  const handleClose = () => {
-    setActiveModal(null);
-    setAmount('');
-    setNotes('');
-  };
+  }, [isOpen, client, instapayAccounts, shopWallets]);
 
   const handleDialogClick = (e) => {
     if (e.target === dialogRef.current) {
@@ -615,7 +619,7 @@ export default function ClientPaymentModal() {
     }
   };
 
-  if (activeModal !== 'clientPayment' || !client) return null;
+  if (!shouldRender || !client) return null;
 
   const classicBalances = {
     cash: Number(treasury?.drawerCash) || 0,

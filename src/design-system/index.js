@@ -6,6 +6,11 @@ export {
   supportsNativePopover,
   supportsAnchorPositioning,
   announceForScreenReader,
+  canTransitionDisplay,
+  supportsTopLayerExit,
+  closeTopLayer,
+  useDialogPresence,
+  useOverlayPresence,
 } from './utils/topLayer';
 
 export { Button, IconButton, ButtonGroup } from './components/Button';

@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { 
   cleanEgyptianPhone, 
   isValidEgyptianPhone, 
@@ -20,29 +21,27 @@ export default function AddClientModal() {
     { phoneNumber: '', label: 'محفظة 1', totalLimit: 200000 }
   ]);
 
-  const whatsappCarrier = getEgyptianCarrier(whatsappPhone);
-  const whatsappPhoneError = whatsappPhone.length >= 3 ? getEgyptianPhoneError(whatsappPhone) : null;
-  const isWhatsappValid = isValidEgyptianPhone(whatsappPhone);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (activeModal === 'addClient') {
-      if (!dialog.open) dialog.showModal();
-    } else {
-      if (dialog.open) dialog.close();
-    }
-  }, [activeModal]);
-
-  const handleClose = () => {
-    setActiveModal(null);
+  const resetForm = () => {
     setName('');
     setWhatsappPhone('');
     setNotes('');
     setClientType('عادي');
     setWallets([{ phoneNumber: '', label: 'محفظة 1', totalLimit: 200000 }]);
   };
+
+  const handleClose = () => {
+    setActiveModal(null);
+  };
+
+  const isOpen = activeModal === 'addClient';
+  const shouldRender = useDialogPresence(isOpen, dialogRef, {
+    onRequestClose: handleClose,
+    onExited: resetForm,
+  });
+
+  const whatsappCarrier = getEgyptianCarrier(whatsappPhone);
+  const whatsappPhoneError = whatsappPhone.length >= 3 ? getEgyptianPhoneError(whatsappPhone) : null;
+  const isWhatsappValid = isValidEgyptianPhone(whatsappPhone);
 
   const handleAddWalletRow = () => {
     setWallets(prev => [
@@ -124,7 +123,7 @@ export default function AddClientModal() {
     handleClose();
   };
 
-  if (activeModal !== 'addClient') return null;
+  if (!shouldRender) return null;
 
   return (
     <dialog

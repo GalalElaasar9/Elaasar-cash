@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { formatCurrency, calculateWalletStats } from '../utils/formatters';
 import { 
   ShoppingBag, 
@@ -45,34 +46,29 @@ export default function SellProductModal() {
   const [selectedInstapayId, setSelectedInstapayId] = useState('');
   const [selectedInstantAccountId, setSelectedInstantAccountId] = useState('');
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (activeModal === 'sellProduct') {
-      if (!dialog.open) dialog.showModal();
-
-      if (product) {
-        // Find first variant with quantity > 0
-        const availableVariant = product.variants?.find(v => v.quantity > 0);
-        setSelectedColor(availableVariant ? availableVariant.color : product.variants?.[0]?.color || '');
-        setQuantity(1);
-        setSalePrice(product.salePrice || '');
-        setCustomerName('');
-        setPaymentMethod('cash');
-        setSelectedWalletId(shopWallets[0]?.id || '');
-        setSelectedInstapayId(instapayAccounts[0]?.id || '');
-      }
-    } else {
-      if (dialog.open) dialog.close();
-    }
-  }, [activeModal, modalData, product]);
-
   const handleClose = () => {
     setActiveModal(null);
   };
 
-  if (activeModal !== 'sellProduct' || !product) return null;
+  const isOpen = activeModal === 'sellProduct' && Boolean(product);
+  const shouldRender = useDialogPresence(isOpen, dialogRef, {
+    onRequestClose: handleClose,
+  });
+
+  useEffect(() => {
+    if (isOpen && product) {
+      const availableVariant = product.variants?.find(v => v.quantity > 0);
+      setSelectedColor(availableVariant ? availableVariant.color : product.variants?.[0]?.color || '');
+      setQuantity(1);
+      setSalePrice(product.salePrice || '');
+      setCustomerName('');
+      setPaymentMethod('cash');
+      setSelectedWalletId(shopWallets[0]?.id || '');
+      setSelectedInstapayId(instapayAccounts[0]?.id || '');
+    }
+  }, [isOpen, modalData, product]);
+
+  if (!shouldRender || !product) return null;
 
   const currentVariant = product.variants?.find(v => v.color === selectedColor);
   const availableInColor = currentVariant ? currentVariant.quantity : 0;
@@ -150,7 +146,7 @@ export default function SellProductModal() {
       ref={dialogRef}
       onClick={(e) => e.target === dialogRef.current && handleClose()}
       aria-labelledby="sell-product-title"
-      className="fixed inset-0 m-auto z-50 w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/65 overflow-hidden animate-scale-in"
+      className="fixed inset-0 m-auto z-50 w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/65 overflow-hidden"
     >
       {/* Header */}
       <div className="p-5 bg-gradient-to-r from-emerald-600 to-emerald-700 text-white flex items-center justify-between">

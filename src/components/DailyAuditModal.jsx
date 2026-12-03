@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { 
   formatCurrency, 
   formatDateArabic, 
@@ -61,12 +62,18 @@ export default function DailyAuditModal() {
   // Per-instapay-account actual counts: { [accountId]: number|string }
   const [actualInstapayAccounts, setActualInstapayAccounts] = useState({});
 
+  const handleClose = () => {
+    setActiveModal(null);
+  };
+
+  const isOpen = activeModal === 'dailyAudit';
+  const shouldRender = useDialogPresence(isOpen, dialogRef, {
+    onRequestClose: handleClose,
+  });
+
   // Initialize/Reset values when modal opens
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (activeModal === 'dailyAudit') {
-      if (dialog && !dialog.open) dialog.showModal();
-      
+    if (isOpen) {
       // Default to today
       setAuditDate(getTodayString());
       setAuditorName('محمود الأعصر (صاحب المحل)');
@@ -87,14 +94,8 @@ export default function DailyAuditModal() {
         initialInstapay[a.id] = String(Number(a.balance) || 0);
       });
       setActualInstapayAccounts(initialInstapay);
-    } else {
-      if (dialog && dialog.open) dialog.close();
     }
-  }, [activeModal, treasury, shopWallets, instapayAccounts]);
-
-  const handleClose = () => {
-    setActiveModal(null);
-  };
+  }, [isOpen, treasury, shopWallets, instapayAccounts]);
 
   // Today's Activity Metrics
   const todayStr = getTodayString();
@@ -298,11 +299,13 @@ export default function DailyAuditModal() {
     }
   };
 
+  if (!shouldRender) return null;
+
   return (
     <dialog
       ref={dialogRef}
-      onClose={handleClose}
-      className="p-0 rounded-3xl bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl border border-slate-200 dark:border-slate-800 backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm max-w-4xl w-[96vw] overflow-hidden transition-all animate-dialog-zoom"
+      onClick={(e) => e.target === dialogRef.current && handleClose()}
+      className="p-0 rounded-3xl bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-2xl border border-slate-200 dark:border-slate-800 backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm max-w-4xl w-[96vw] overflow-hidden"
     >
       <div className="flex flex-col max-h-[92vh]">
         {/* 1. Modal Header */}

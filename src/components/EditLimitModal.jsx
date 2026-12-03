@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { 
   cleanEgyptianPhone, 
   isValidEgyptianPhone, 
@@ -21,24 +22,23 @@ export default function EditLimitModal() {
 
   const isShopWallet = modalData?.isShopWallet || modalData?.wallet?.isShopWallet || modalData?.clientId === 'shop';
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
+  const handleClose = () => {
+    setActiveModal(null);
+  };
 
-    if (activeModal === 'editLimit' && modalData?.wallet) {
-      if (!dialog.open) dialog.showModal();
+  const isOpen = activeModal === 'editLimit' && Boolean(modalData?.wallet);
+  const shouldRender = useDialogPresence(isOpen, dialogRef, {
+    onRequestClose: handleClose,
+  });
+
+  useEffect(() => {
+    if (isOpen) {
       setPhoneNumber(modalData.wallet.phoneNumber || '');
       setLabel(modalData.wallet.label || '');
       setTotalLimit(modalData.wallet.totalLimit || 200000);
       setBalance(String(modalData.wallet.balance !== undefined ? modalData.wallet.balance : 0));
-    } else {
-      if (dialog.open) dialog.close();
     }
-  }, [activeModal, modalData]);
-
-  const handleClose = () => {
-    setActiveModal(null);
-  };
+  }, [isOpen, modalData]);
 
   const clean = cleanEgyptianPhone(phoneNumber);
   const carrier = getEgyptianCarrier(phoneNumber);
@@ -98,7 +98,7 @@ export default function EditLimitModal() {
     }
   };
 
-  if (activeModal !== 'editLimit') return null;
+  if (!shouldRender) return null;
 
   return (
     <dialog

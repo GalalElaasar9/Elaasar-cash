@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { formatCurrency, formatPhone, calculateWalletStats } from '../utils/formatters';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ArrowDownToLine, X, AlertTriangle, CheckCircle2, ShieldCheck, Wallet, Clock, Banknote, Smartphone, Landmark, Store, CreditCard } from 'lucide-react';
@@ -21,12 +22,25 @@ export default function RechargeWalletModal() {
   const clientName = modalData?.clientName || 'عميل';
   const stats = wallet ? calculateWalletStats(wallet, transactions) : null;
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
+  const resetForm = () => {
+    setAmount('');
+    setNotes('');
+    setPaymentType('deferred');
+    setPaymentMethod('cash');
+  };
 
-    if (activeModal === 'rechargeWallet' && wallet) {
-      if (!dialog.open) dialog.showModal();
+  const handleClose = () => {
+    setActiveModal(null);
+  };
+
+  const isOpen = activeModal === 'rechargeWallet' && Boolean(wallet);
+  const shouldRender = useDialogPresence(isOpen, dialogRef, {
+    onRequestClose: handleClose,
+    onExited: resetForm,
+  });
+
+  useEffect(() => {
+    if (isOpen && wallet) {
       setAmount('');
       setNotes('');
       setPaymentType('deferred');
@@ -34,18 +48,8 @@ export default function RechargeWalletModal() {
       setSelectedShopWalletId(shopWallets?.[0]?.id || '');
       setSelectedInstapayId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
       setSelectedInstantAccountId('');
-    } else {
-      if (dialog.open) dialog.close();
     }
-  }, [activeModal, wallet, shopWallets, instapayAccounts]);
-
-  const handleClose = () => {
-    setActiveModal(null);
-    setAmount('');
-    setNotes('');
-    setPaymentType('deferred');
-    setPaymentMethod('cash');
-  };
+  }, [isOpen, wallet, shopWallets, instapayAccounts]);
 
   const handleDialogClick = (e) => {
     if (e.target === dialogRef.current) {
@@ -134,7 +138,7 @@ export default function RechargeWalletModal() {
     }
   };
 
-  if (activeModal !== 'rechargeWallet' || !wallet || !stats) return null;
+  if (!shouldRender || !wallet || !stats) return null;
 
   return (
     <dialog

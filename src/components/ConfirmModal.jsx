@@ -1,25 +1,15 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { AlertTriangle, AlertCircle, Info, CheckCircle2, X } from 'lucide-react';
 
 export default function ConfirmModal() {
   const { confirmModal, handleConfirmClose } = useCash();
   const dialogRef = useRef(null);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (confirmModal.isOpen) {
-      if (!dialog.open) {
-        dialog.showModal();
-      }
-    } else {
-      if (dialog.open) {
-        dialog.close();
-      }
-    }
-  }, [confirmModal.isOpen]);
+  const shouldRender = useDialogPresence(confirmModal.isOpen, dialogRef, {
+    onRequestClose: () => handleConfirmClose(false),
+  });
 
   const handleBackdropClick = (e) => {
     if (e.target === dialogRef.current) {
@@ -27,7 +17,7 @@ export default function ConfirmModal() {
     }
   };
 
-  if (!confirmModal.isOpen) return null;
+  if (!shouldRender) return null;
 
   const isDanger = confirmModal.type === 'danger';
   const isWarning = confirmModal.type === 'warning';
@@ -39,7 +29,7 @@ export default function ConfirmModal() {
       ref={dialogRef}
       onClick={handleBackdropClick}
       aria-labelledby="confirm-modal-title"
-      className="confirm-dialog fixed inset-0 m-auto z-50 w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/65 overflow-hidden flex flex-col justify-center"
+      className="confirm-dialog fixed inset-0 m-auto z-50 w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/65 overflow-hidden open:flex flex-col justify-center"
     >
       <div className="p-6 text-center space-y-4 my-auto">
         

@@ -21,7 +21,16 @@
     font-variant-numeric: lining-nums tabular-nums;
   }
 
-  /* Modern Dialog styling adhering to modern-web-guidance */
+  /* Modern Dialog styling adhering to modern-web-guidance (animate-to-from-top-layer) */
+  dialog {
+    opacity: 0;
+    transform: scale(0.95) translateY(8px);
+    transition-property: opacity, transform, display, overlay, background-color, border-color, color;
+    transition-duration: 0.22s;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    transition-behavior: allow-discrete;
+  }
+
   dialog:modal {
     overscroll-behavior: contain;
   }
@@ -32,7 +41,31 @@
     touch-action: none;
     background: rgba(15, 23, 42, 0.65);
     backdrop-filter: blur(4px);
-    animation: backdropFade 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    opacity: 0;
+    transition-property: opacity, display, overlay;
+    transition-duration: 0.22s;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    transition-behavior: allow-discrete;
+  }
+
+  dialog[open]:where(:not([data-closing])) {
+    opacity: 1;
+    transform: none;
+  }
+
+  dialog[open]:where(:not([data-closing]))::backdrop {
+    opacity: 1;
+  }
+
+  @starting-style {
+    dialog[open]:where(:not([data-closing])) {
+      opacity: 0;
+      transform: scale(0.95) translateY(8px);
+    }
+
+    dialog[open]:where(:not([data-closing]))::backdrop {
+      opacity: 0;
+    }
   }
 
   [data-modal-overlay="true"] {
@@ -54,6 +87,22 @@
 
   /* Responsive Sheets (<1024px): Right Sheet Drawer sliding from right side */
   @media (max-width: 1023px) {
+    dialog:not(.confirm-dialog):not(.ds-dialog):not(.ds-sheet) {
+      transform: translateX(100%);
+      transition-duration: 0.26s;
+    }
+
+    dialog[open]:not(.confirm-dialog):not(.ds-dialog):not(.ds-sheet):where(:not([data-closing])) {
+      transform: translateX(0);
+    }
+
+    @starting-style {
+      dialog[open]:not(.confirm-dialog):not(.ds-dialog):not(.ds-sheet):where(:not([data-closing])) {
+        opacity: 0;
+        transform: translateX(100%);
+      }
+    }
+
     dialog[open]:not(.confirm-dialog):not(.ds-dialog):not(.ds-sheet) {
       position: fixed !important;
       inset-block-start: 0px !important;
@@ -77,7 +126,6 @@
       border-bottom: 0px !important;
       border-left: 1px solid rgba(226, 232, 240, 0.85) !important;
       box-shadow: -12px 0 40px -5px rgba(0, 0, 0, 0.25) !important;
-      animation: rightSheetSlideIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
       display: flex !important;
       flex-direction: column !important;
       overflow: hidden !important;
@@ -219,12 +267,6 @@
     }
   }
 
-  @media (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
-    dialog[open]:not(.confirm-dialog):not(.ds-dialog):not(.ds-sheet) {
-      animation: modalPopupZoom 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
-    }
-  }
-
   /* Confirmation Alert Popups stay centered on top of any open Right Sheet */
   dialog[open].confirm-dialog {
     position: fixed !important;
@@ -235,7 +277,6 @@
     height: fit-content !important;
     max-height: 90dvh !important;
     border-radius: 1.5rem !important;
-    animation: modalPopupZoom 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
   }
 }
 
@@ -527,7 +568,7 @@
 }
 
 /* Global Theme & Element Transitions */
-body, header, nav, main, footer, dialog, .card-hover {
+body, header, nav, main, footer, .card-hover {
   transition: background-color 0.25s cubic-bezier(0.4, 0, 0.2, 1), 
               border-color 0.25s cubic-bezier(0.4, 0, 0.2, 1), 
               color 0.25s cubic-bezier(0.4, 0, 0.2, 1);

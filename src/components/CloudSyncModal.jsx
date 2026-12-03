@@ -1,6 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { 
   Cloud, 
   Database,
@@ -67,20 +68,13 @@ export default function CloudSyncModal() {
     storedConfig ? JSON.stringify(storedConfig, null, 2) : ''
   );
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (activeModal === 'cloudSync') {
-      if (!dialog.open) dialog.showModal();
-    } else {
-      if (dialog.open) dialog.close();
-    }
-  }, [activeModal]);
-
   const handleClose = () => {
     setActiveModal(null);
   };
+
+  const shouldRender = useDialogPresence(activeModal === 'cloudSync', dialogRef, {
+    onRequestClose: handleClose,
+  });
 
   const handleGoogleLogin = async () => {
     try {
@@ -148,14 +142,14 @@ export default function CloudSyncModal() {
     }
   };
 
-  if (activeModal !== 'cloudSync') return null;
+  if (!shouldRender) return null;
 
   return (
     <dialog
       ref={dialogRef}
       onClick={(e) => e.target === dialogRef.current && handleClose()}
       aria-labelledby="cloud-sync-title"
-      className="fixed inset-0 m-auto z-50 w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/65 overflow-hidden animate-scale-in"
+      className="fixed inset-0 m-auto z-50 w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/65 overflow-hidden"
     >
       {/* Header */}
       <div className="p-5 sm:p-6 bg-gradient-to-r from-blue-600 via-blue-600 to-blue-700 text-white flex items-center justify-between">

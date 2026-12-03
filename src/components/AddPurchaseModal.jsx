@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { 
   formatCurrency, 
   cleanEgyptianPhone, 
@@ -136,13 +137,18 @@ export default function AddPurchaseModal() {
   const [selectedPaidChannel, setSelectedPaidChannel] = useState('drawerCash');
   const [customPaidAmount, setCustomPaidAmount] = useState('');
 
+  const isOpen =
+    activeModal === 'addPurchase' ||
+    activeModal === 'addExpense' ||
+    activeModal === 'addCashLiquidity';
+
+  const shouldRender = useDialogPresence(isOpen, dialogRef, {
+    onRequestClose: () => setActiveModal(null),
+  });
+
   // Initialize or reset when opening
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (activeModal === 'addPurchase' || activeModal === 'addExpense' || activeModal === 'addCashLiquidity') {
-      if (!dialog.open) dialog.showModal();
+    if (isOpen) {
 
       let defaultType = 'inventory_goods';
       if (activeModal === 'addExpense') defaultType = 'general_expense';
@@ -200,10 +206,8 @@ export default function AddPurchaseModal() {
       setCashCommissionMode('none');
       setCashCommissionValue('');
       setCashCommissionType('amount');
-    } else {
-      if (dialog.open) dialog.close();
     }
-  }, [activeModal, modalData, shopWallets, instapayAccounts]);
+  }, [isOpen, activeModal, modalData, shopWallets, instapayAccounts]);
 
   // Update invoice number prefix on tab switch if it wasn't manually customized
   const handleSwitchTab = (newType) => {
@@ -578,14 +582,14 @@ export default function AddPurchaseModal() {
     handleClose();
   };
 
-  if (activeModal !== 'addPurchase' && activeModal !== 'addExpense' && activeModal !== 'addCashLiquidity') return null;
+  if (!shouldRender) return null;
 
   return (
     <dialog
       ref={dialogRef}
       onClick={(e) => e.target === dialogRef.current && handleClose()}
       aria-labelledby="add-purchase-title"
-      className="fixed inset-0 m-auto z-50 w-full max-w-3xl bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/70 overflow-hidden animate-scale-in"
+      className="fixed inset-0 m-auto z-50 w-full max-w-3xl bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/70 overflow-hidden"
     >
       <div className="flex flex-col max-h-[90vh]">
         

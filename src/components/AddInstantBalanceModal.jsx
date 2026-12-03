@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import {
   cleanEgyptianPhone,
   isValidEgyptianPhone,
@@ -40,13 +41,16 @@ export default function AddInstantBalanceModal() {
 
   const isOpen = activeModal === 'addInstantBalance' || activeModal === 'editInstantBalance';
 
+  const handleClose = () => {
+    setActiveModal(null);
+  };
+
+  const shouldRender = useDialogPresence(isOpen, dialogRef, {
+    onRequestClose: handleClose,
+  });
+
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
     if (isOpen) {
-      if (!dialog.open) dialog.showModal();
-
       if (isEdit && editingAccount) {
         const nextProvider = editingAccount.provider || 'fawry';
         setProvider(nextProvider);
@@ -74,14 +78,8 @@ export default function AddInstantBalanceModal() {
         setBalance('0');
         setNotes('');
       }
-    } else if (dialog.open) {
-      dialog.close();
     }
   }, [isOpen, isEdit, editingAccount, modalData]);
-
-  const handleClose = () => {
-    setActiveModal(null);
-  };
 
   const types = getInstantProviderTypes(provider);
   const clean = cleanEgyptianPhone(phoneNumber);
@@ -145,7 +143,7 @@ export default function AddInstantBalanceModal() {
     if (added) handleClose();
   };
 
-  if (!isOpen) return null;
+  if (!shouldRender) return null;
 
   const providerMeta = INSTANT_PROVIDERS[provider];
 

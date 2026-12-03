@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { 
   formatCurrency, 
   calculateWalletStats, 
@@ -51,34 +52,30 @@ export default function SupplierPaymentModal() {
   const [commissionValue, setCommissionValue] = useState('');
   const [commissionType, setCommissionType] = useState('amount'); // 'amount'|'percent'
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (activeModal === 'supplierPayment') {
-      if (!dialog.open) dialog.showModal();
-
-      if (purchase) {
-        setAmount(purchase.remainingAmount || '');
-        setPaymentMethod('cash');
-        setSelectedWalletId(shopWallets?.[0]?.id || '');
-        setSelectedInstapayAccountId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
-        setSelectedInstantAccountId('');
-        setNotes('');
-        setCommissionMode('none');
-        setCommissionValue('');
-        setCommissionType('amount');
-      }
-    } else {
-      if (dialog.open) dialog.close();
-    }
-  }, [activeModal, modalData, purchase, shopWallets, instapayAccounts]);
-
   const handleClose = () => {
     setActiveModal(null);
   };
 
-  if (activeModal !== 'supplierPayment' || !purchase) return null;
+  const isOpen = activeModal === 'supplierPayment' && Boolean(purchase);
+  const shouldRender = useDialogPresence(isOpen, dialogRef, {
+    onRequestClose: handleClose,
+  });
+
+  useEffect(() => {
+    if (isOpen && purchase) {
+      setAmount(purchase.remainingAmount || '');
+      setPaymentMethod('cash');
+      setSelectedWalletId(shopWallets?.[0]?.id || '');
+      setSelectedInstapayAccountId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
+      setSelectedInstantAccountId('');
+      setNotes('');
+      setCommissionMode('none');
+      setCommissionValue('');
+      setCommissionType('amount');
+    }
+  }, [isOpen, modalData, purchase, shopWallets, instapayAccounts]);
+
+  if (!shouldRender || !purchase) return null;
 
   const payAmt = Number(amount) || 0;
   const isInstant = isInstantMethodKey(paymentMethod);
@@ -207,7 +204,7 @@ export default function SupplierPaymentModal() {
       ref={dialogRef}
       onClick={(e) => e.target === dialogRef.current && handleClose()}
       aria-labelledby="supplier-payment-title"
-      className="fixed inset-0 m-auto z-50 w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/70 overflow-hidden animate-scale-in"
+      className="fixed inset-0 m-auto z-50 w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/70 overflow-hidden"
     >
       <div className="flex flex-col max-h-[90vh]">
         {/* Header */}

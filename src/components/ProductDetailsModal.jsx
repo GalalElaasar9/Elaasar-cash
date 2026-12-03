@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { formatCurrency, formatNumber } from '../utils/formatters';
 import { 
   X, 
@@ -25,23 +26,22 @@ export default function ProductDetailsModal() {
   const product = modalData?.product;
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (activeModal === 'productDetails') {
-      if (!dialog.open) dialog.showModal();
-      setSelectedImageIndex(0);
-    } else {
-      if (dialog.open) dialog.close();
-    }
-  }, [activeModal, modalData]);
-
   const handleClose = () => {
     setActiveModal(null);
   };
 
-  if (activeModal !== 'productDetails' || !product) return null;
+  const isOpen = activeModal === 'productDetails' && Boolean(product);
+  const shouldRender = useDialogPresence(isOpen, dialogRef, {
+    onRequestClose: handleClose,
+  });
+
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedImageIndex(0);
+    }
+  }, [isOpen, modalData]);
+
+  if (!shouldRender || !product) return null;
 
   const images = Array.isArray(product.images) && product.images.length > 0 
     ? product.images 
@@ -83,7 +83,7 @@ export default function ProductDetailsModal() {
       ref={dialogRef}
       onClick={(e) => e.target === dialogRef.current && handleClose()}
       aria-labelledby="product-details-title"
-      className="fixed inset-0 m-auto z-50 w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/65 overflow-hidden animate-scale-in"
+      className="fixed inset-0 m-auto z-50 w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/65 overflow-hidden"
     >
       {/* Header */}
       <div className="p-4 sm:p-5 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white flex items-center justify-between">

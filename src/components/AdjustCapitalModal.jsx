@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { formatCurrency, calculateWalletStats } from '../utils/formatters';
 import { 
   DollarSign, 
@@ -70,13 +71,17 @@ export default function AdjustCapitalModal() {
     return '';
   };
 
+  const handleClose = () => {
+    setActiveModal(null);
+  };
+
+  const isOpen = activeModal === 'adjustCapital';
+  const shouldRender = useDialogPresence(isOpen, dialogRef, {
+    onRequestClose: handleClose,
+  });
+
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (activeModal === 'adjustCapital') {
-      if (!dialog.open) dialog.showModal();
-
+    if (isOpen) {
       const defaultTab = modalData?.mode || 'transfer';
       setActiveTab(defaultTab);
 
@@ -102,16 +107,10 @@ export default function AdjustCapitalModal() {
       setAdjustReason('');
       setDwAmount('');
       setDwNotes('');
-    } else {
-      if (dialog.open) dialog.close();
     }
-  }, [activeModal, modalData, treasury, shopWallets, instapayAccounts]);
+  }, [isOpen, modalData, treasury, shopWallets, instapayAccounts]);
 
-  const handleClose = () => {
-    setActiveModal(null);
-  };
-
-  if (activeModal !== 'adjustCapital') return null;
+  if (!shouldRender) return null;
 
   const getSubAccountBalance = (channel, subId) => {
     if (channel === 'vodafoneCash' && subId) {
@@ -221,7 +220,7 @@ export default function AdjustCapitalModal() {
       ref={dialogRef}
       onClick={(e) => e.target === dialogRef.current && handleClose()}
       aria-labelledby="adjust-capital-title"
-      className="fixed inset-0 m-auto z-50 w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/70 overflow-hidden animate-scale-in"
+      className="fixed inset-0 m-auto z-50 w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/70 overflow-hidden"
     >
       <div className="flex flex-col max-h-[90vh]">
         {/* Header */}

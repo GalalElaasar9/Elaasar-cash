@@ -1,7 +1,11 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../../utils/cn';
-import { supportsDialogClosedBy, isPointerOutsideRect } from '../../utils/topLayer';
+import {
+  supportsDialogClosedBy,
+  isPointerOutsideRect,
+  closeTopLayer,
+} from '../../utils/topLayer';
 
 const SHEET_SIDE_WIDTHS = {
   sm: 'w-full sm:max-w-sm',
@@ -42,16 +46,36 @@ export function Sheet({
   const dialogRef = useRef(null);
   const titleId = useId();
   const pressedOutsideRef = useRef(false);
+  const cancelCloseRef = useRef(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
     if (open) {
+      if (cancelCloseRef.current) {
+        cancelCloseRef.current();
+        cancelCloseRef.current = null;
+      }
+      dialog.removeAttribute('data-closing');
       if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
+      return undefined;
     }
+
+    if (dialog.open) {
+      cancelCloseRef.current = closeTopLayer(dialog, {
+        onFinish: () => {
+          cancelCloseRef.current = null;
+        },
+      });
+    }
+
+    return () => {
+      if (cancelCloseRef.current) {
+        cancelCloseRef.current();
+        cancelCloseRef.current = null;
+      }
+    };
   }, [open]);
 
   useEffect(() => {
@@ -115,7 +139,7 @@ export function Sheet({
       aria-label={!title ? ariaLabel || 'لوحة جانبية' : undefined}
       className={cn(
         !isResponsive && 'ds-sheet',
-        'p-0 border shadow-2xl overflow-hidden flex flex-col text-neutral-900 dark:text-neutral-100',
+        'p-0 border shadow-2xl overflow-hidden open:flex flex-col text-neutral-900 dark:text-neutral-100',
         isHorizontal && (SHEET_SIDE_WIDTHS[size] || SHEET_SIDE_WIDTHS.md),
         isVertical && 'w-full max-w-3xl',
         isResponsive && (SHEET_SIDE_WIDTHS[size] || SHEET_SIDE_WIDTHS.lg),

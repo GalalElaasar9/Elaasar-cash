@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useCash } from '../context/CashContext';
 import { useAuth } from '../context/AuthContext';
+import { useOverlayPresence } from '../design-system';
 import ElaasarLogo from './ElaasarLogo';
 import { 
   Sun, 
@@ -50,6 +51,7 @@ export default function Sidebar({
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const { shouldRender: shouldRenderDrawer, isClosing: closingDrawer } = useOverlayPresence(mobileDrawerOpen);
 
   const navItems = [
     { id: 'clients', label: 'دليل العملاء', shortLabel: 'العملاء', icon: Wallet },
@@ -455,16 +457,20 @@ export default function Sidebar({
       {/* =========================================================================
           3. Mobile Drawer Sidebar (Slides from Right)
       ========================================================================= */}
-      {mobileDrawerOpen && (
+      {shouldRenderDrawer && (
         <div data-modal-overlay="true" className="lg:hidden fixed inset-0 z-50">
           {/* Backdrop */}
           <div 
-            className="fixed inset-0 bg-slate-950/65 backdrop-blur-xs animate-right-sheet-backdrop" 
+            className={`fixed inset-0 bg-slate-950/65 backdrop-blur-xs ${
+              closingDrawer ? 'animate-right-sheet-backdrop-out' : 'animate-right-sheet-backdrop'
+            }`}
             onClick={() => setMobileDrawerOpen(false)}
           />
 
           {/* Drawer Body (Fixed on Right) */}
-          <div className="fixed top-0 bottom-0 right-0 w-72 max-w-[85vw] h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col justify-between z-10 animate-right-sheet-in">
+          <div className={`fixed top-0 bottom-0 right-0 w-72 max-w-[85vw] h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col justify-between z-10 ${
+            closingDrawer ? 'animate-right-sheet-out' : 'animate-right-sheet'
+          }`}>
             
             <div className="flex flex-col flex-1 min-h-0">
               {/* Drawer Header */}

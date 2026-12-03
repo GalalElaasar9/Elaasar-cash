@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { 
   cleanEgyptianPhone, 
   isValidEgyptianPhone, 
@@ -18,25 +19,23 @@ export default function AddWalletModal() {
   const [initialBalance, setInitialBalance] = useState('0');
 
   const isShopWallet = modalData?.isShopWallet;
+  const handleClose = () => {
+    setActiveModal(null);
+  };
+
+  const isOpen = activeModal === 'addWallet';
+  const shouldRender = useDialogPresence(isOpen, dialogRef, {
+    onRequestClose: handleClose,
+  });
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (activeModal === 'addWallet') {
-      if (!dialog.open) dialog.showModal();
+    if (isOpen) {
       setPhoneNumber('');
       setLabel(isShopWallet ? 'خط مبيعات المحل' : '');
       setTotalLimit(200000);
       setInitialBalance('0');
-    } else {
-      if (dialog.open) dialog.close();
     }
-  }, [activeModal, isShopWallet]);
-
-  const handleClose = () => {
-    setActiveModal(null);
-  };
+  }, [isOpen, isShopWallet]);
 
   const clean = cleanEgyptianPhone(phoneNumber);
   const carrier = getEgyptianCarrier(phoneNumber);
@@ -102,7 +101,7 @@ export default function AddWalletModal() {
     }
   };
 
-  if (activeModal !== 'addWallet') return null;
+  if (!shouldRender) return null;
 
   return (
     <dialog
