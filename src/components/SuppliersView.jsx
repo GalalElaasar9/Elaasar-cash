@@ -38,6 +38,7 @@ import {
   CreditCard,
   Hash,
   FileText,
+  FileSpreadsheet,
   Users,
   Calendar,
   AlertCircle,
@@ -51,7 +52,7 @@ import {
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ClientCommissionControl, SupplierClientCommissionPanel, useClientCommission } from './CommissionControl';
 
-export default function SuppliersView() {
+export default function SuppliersView({ embedded = false, onNavigateToAccounts }) {
   const {
     suppliers = [],
     clients = [],
@@ -106,6 +107,7 @@ export default function SuppliersView() {
   const [clientInstapayAccountId, setClientInstapayAccountId] = useState('');
   const [clientInstantAccountId, setClientInstantAccountId] = useState('');
   const [chargeNotes, setChargeNotes] = useState('');
+  const [createClientIfMissing, setCreateClientIfMissing] = useState(true);
   const chargeSupplierCommission = useClientCommission('none', '0.995');
   const chargeClientCommission = useClientCommission('none', '0.995');
   // Immediate supplier payment details when chargePaymentStatus === 'paid'
@@ -155,7 +157,10 @@ export default function SuppliersView() {
       const immediatePaidTransfers = transfers
         .filter(t => t.paymentStatus === 'paid' || t.paymentStatus === 'partial')
         .reduce((s, t) => s + (t.supplierPaidAmount != null ? Number(t.supplierPaidAmount) : (t.paymentStatus === 'paid' ? (Number(t.amount) || 0) : 0)), 0);
-      const explicitPayments = payments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+      const explicitPayments = payments.reduce((s, p) => {
+        const amt = Number(p.amount) || 0;
+        return s + (p.isDebtorCollection ? -amt : amt);
+      }, 0);
       const totalPaid = immediatePaidTransfers + explicitPayments;
       const netBalance = totalTransferred - totalPaid; // > 0 means owed to supplier
       const latestTransfer = transfers[0] || null;
@@ -390,6 +395,7 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
     setClientInstapayAccountId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
     setClientInstantAccountId('');
     setChargeNotes('');
+    setCreateClientIfMissing(true);
     chargeSupplierCommission.reset('none', '0.995');
     chargeClientCommission.reset('none', '0.995');
     setSupplierPayAmount('');
@@ -514,10 +520,10 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       }
     }
 
-    // For any registered shop client (selected or matched by phone/name), record automatically on client account
+    // For any registered shop client (selected or matched by phone/name) or newly saved client, record on client account
     const willRecordClient =
       (chargeRecipientMode === 'client' && Boolean(clientId)) ||
-      (chargeRecipientMode === 'manual' && Boolean(manualMatchedClient));
+      (chargeRecipientMode === 'manual' && (Boolean(manualMatchedClient) || createClientIfMissing));
 
     const willRecordImmediateClient = willRecordClient && clientPaymentType === 'immediate';
     if (willRecordImmediateClient && isInstantMethodKey(clientImmediateMethod)) {
@@ -597,6 +603,7 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       transactionCode: chargeCode,
       paymentStatus: chargePaymentStatus,
       alsoRecordOnClient: willRecordClient,
+      createClientIfMissing: chargeRecipientMode === 'manual' && !manualMatchedClient && createClientIfMissing,
       clientPaymentType,
       clientImmediateMethod,
       clientShopWalletId: clientImmediateMethod === 'vodafone_cash' ? clientShopWalletId : null,
@@ -671,41 +678,81 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
   return (
     <section className="space-y-6 animate-view-fade">
       {/* Header Banner */}
-      <div className="bg-white dark:bg-slate-900 p-4 sm:p-6 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="p-3 rounded-2xl bg-gradient-to-br from-blue-600 to-blue-700 text-white shadow-md shadow-blue-600/25 shrink-0">
-            <Truck className="w-6 h-6" />
+      {!embedded ? (
+        <div className="bg-white dark:bg-slate-900 p-4 sm:p-6 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="p-3 rounded-2xl bg-gradient-to-br from-blue-600 to-blue-700 text-white shadow-md shadow-blue-600/25 shrink-0">
+              <Truck className="w-6 h-6" />
+            </div>
+            <div>
+              <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+                دليل الموردين
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+                إدارة الموردين، تنفيذ عمليات شحن للعملاء باسم المورد (تُقيد تلقائياً في دليل العملاء وحساباتهم)، وأرشيف العمليات
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
-              حسابات الموردين
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-              إدارة الموردين، تنفيذ عمليات شحن للعملاء باسم المورد، أرشفة كل العمليات المتممة، وإرسال كشف الحساب على واتساب
-            </p>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {onNavigateToAccounts && (
+              <button
+                type="button"
+                onClick={onNavigateToAccounts}
+                className="btn-interactive flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-600/20"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>حسابات الموردين (دائن / مدين)</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => openChargeModal()}
+              className="btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white text-xs sm:text-sm font-black shadow-md shadow-blue-600/25"
+            >
+              <Send className="w-4 h-4 rotate-180" />
+              <span>شحن عميل باسم مورد</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openAddSupplierModal}
+              className="btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs sm:text-sm font-black shadow-sm"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>إضافة مورد جديد</span>
+            </button>
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => openChargeModal()}
-            className="btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-600 hover:from-emerald-700 hover:to-emerald-700 text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-600/25"
-          >
-            <Send className="w-4 h-4 rotate-180" />
-            <span>شحن عميل باسم مورد</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={openAddSupplierModal}
-            className="btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-black shadow-md shadow-blue-600/25"
-          >
-            <UserPlus className="w-4 h-4" />
-            <span>إضافة مورد جديد</span>
-          </button>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs">
+          <div className="flex items-center gap-2">
+            <Truck className="w-4 h-4 text-blue-600" />
+            <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+              إدارة الموردين وعمليات التحويل ({suppliers.length})
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openChargeModal()}
+              className="btn-interactive flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-xs"
+            >
+              <Send className="w-3.5 h-3.5 rotate-180" />
+              <span>شحن عميل باسم مورد</span>
+            </button>
+            <button
+              type="button"
+              onClick={openAddSupplierModal}
+              className="btn-interactive flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>إضافة مورد جديد</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -1419,11 +1466,23 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                       className="px-3 py-2 text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
                     />
                   </div>
-                  {manualMatchedClient && (
+                  {manualMatchedClient ? (
                     <div className="p-2.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800">
                       <span className="text-xs font-bold text-blue-900 dark:text-blue-200">
                         ✓ مسجّل للعميل ({manualMatchedClient.client.name}) — سيُقيّد تلقائياً كـ ({clientPaymentType === 'deferred' ? 'مدين لصاحب المحل' : 'سداد فوري'})
                       </span>
+                    </div>
+                  ) : (
+                    <div className="p-2.5 rounded-xl bg-slate-100/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                      <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700 dark:text-slate-200">
+                        <input
+                          type="checkbox"
+                          checked={createClientIfMissing}
+                          onChange={(e) => setCreateClientIfMissing(e.target.checked)}
+                          className="w-4 h-4 rounded accent-blue-600"
+                        />
+                        <span>إضافة هذا العميل تلقائياً في دليل العملاء وتسجيله كمدين للمحل</span>
+                      </label>
                     </div>
                   )}
                 </div>

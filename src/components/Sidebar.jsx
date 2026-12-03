@@ -58,10 +58,16 @@ export default function Sidebar({
     { id: 'accounts', label: 'حسابات العملاء', shortLabel: 'الحسابات', icon: FileSpreadsheet, isEmerald: true },
     { 
       id: 'suppliers', 
-      label: 'حسابات الموردين', 
-      shortLabel: 'الموردين', 
+      label: 'دليل الموردين', 
+      shortLabel: 'دليل الموردين', 
       icon: Truck,
       badge: suppliers?.length > 0 ? suppliers.length : null
+    },
+    {
+      id: 'supplierAccounts',
+      label: 'حسابات الموردين',
+      shortLabel: 'حسابات الموردين',
+      icon: FileSpreadsheet
     },
     { 
       id: 'daily', 
@@ -639,7 +645,7 @@ export default function Sidebar({
 
           {/* More Menu Button for secondary sections (suppliers, purchases, matrix, inbound, reports, trash) */}
           {(() => {
-            const isMoreActive = ['suppliers', 'purchases', 'matrix', 'inbound', 'reports', 'trash'].includes(activeTab);
+            const isMoreActive = ['suppliers', 'supplierAccounts', 'purchases', 'matrix', 'inbound', 'reports', 'trash'].includes(activeTab);
             return (
               <button
                 type="button"

@@ -1,0 +1,1350 @@
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { useCash } from '../context/CashContext';
+import { useDialogPresence, useOverlayPresence } from '../design-system';
+import {
+  formatCurrency,
+  formatNumber,
+  formatPhone,
+  formatTimeArabic,
+  formatDateArabic,
+  getTodayString,
+  getCurrentMonthKey,
+  getLocalDateString,
+  buildWhatsAppUrl,
+  getPaymentMethodLabel,
+  calculateMultiplierCommission
+} from '../utils/formatters';
+import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
+import { ClientCommissionControl, useClientCommission } from './CommissionControl';
+import {
+  Truck,
+  Search,
+  Calendar,
+  X,
+  Eye,
+  Copy,
+  Check,
+  Wallet,
+  Clock,
+  CheckCircle2,
+  TrendingUp,
+  TrendingDown,
+  Archive,
+  History,
+  FileSpreadsheet,
+  MessageCircle,
+  ArrowDownToLine,
+  ChevronLeft,
+  ChevronRight,
+  Banknote,
+  Smartphone,
+  CreditCard,
+  AlertCircle,
+  ExternalLink
+} from 'lucide-react';
+
+export default function SupplierAccountsView({ embedded = false, onNavigateToSuppliers }) {
+  const {
+    suppliers = [],
+    purchases = [],
+    treasury = {},
+    instantBalanceAccounts = [],
+    addSupplierPayment,
+    recordSupplierPayment,
+    deleteSupplierPayment,
+    deleteSupplierTransfer,
+    showToast,
+    askConfirm
+  } = useCash();
+
+  // Period filter & account type tabs mirroring ClientAccountsView
+  const [timeRange, setTimeRange] = useState('all'); // 'all' | 'month' | 'today'
+  const [accountTypeTab, setAccountTypeTab] = useState('دائن'); // 'دائن' (لهم مستحقات) | 'مدين' (لنا رصيد عندهم) | 'عادي' | 'أرشيف'
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterActiveOnly, setFilterActiveOnly] = useState(false);
+  const [accountsPage, setAccountsPage] = useState(1);
+
+  // Archive & Statement Sheet state
+  const [selectedSupplierForStatement, setSelectedSupplierForStatement] = useState(null);
+  const [statementTab, setStatementTab] = useState('steps'); // 'steps' | 'operations' | 'payments'
+  const [statementPage, setStatementPage] = useState(1);
+  const [archiveSearchQuery, setArchiveSearchQuery] = useState('');
+  const [archivePage, setArchivePage] = useState(1);
+  const [copiedId, setCopiedId] = useState(null);
+
+  // Payment / Settlement Modal state
+  const [payTarget, setPayTarget] = useState(null); // { accountItem }
+  const [payAmount, setPayAmount] = useState('');
+  const [payMethod, setPayMethod] = useState('cash');
+  const [payInstantId, setPayInstantId] = useState('');
+  const [payNotes, setPayNotes] = useState('');
+  const payCommission = useClientCommission('none', '0.995');
+  const payDialogRef = useRef(null);
+
+  const shouldRenderPayModal = useDialogPresence(Boolean(payTarget), payDialogRef, {
+    onRequestClose: () => setPayTarget(null)
+  });
+
+  const { shouldRender: shouldRenderStatement, isClosing: closingStatement } = useOverlayPresence(
+    Boolean(selectedSupplierForStatement)
+  );
+  const lastStatementRef = useRef(null);
+  if (selectedSupplierForStatement) {
+    lastStatementRef.current = selectedSupplierForStatement;
+  }
+  const activeStatementAccount = selectedSupplierForStatement || (shouldRenderStatement ? lastStatementRef.current : null);
+
+  const ITEMS_PER_PAGE = 10;
+  const todayKey = getTodayString();
+  const currentMonthKey = getCurrentMonthKey();
+
+  useEffect(() => {
+    setAccountsPage(1);
+  }, [searchQuery, filterActiveOnly, accountTypeTab]);
+
+  useEffect(() => {
+    setArchivePage(1);
+  }, [archiveSearchQuery]);
+
+  // Unified supplier accounting metrics combining registered suppliers (transfers/payments) and purchases invoices
+  const supplierAccountsData = useMemo(() => {
+    const purchasesBySupplierName = new Map();
+    for (const p of (purchases || [])) {
+      if (p.type === 'general_expense') continue;
+      const nameKey = (p.supplierName || '').trim().toLowerCase();
+      if (!nameKey) continue;
+      if (!purchasesBySupplierName.has(nameKey)) {
+        purchasesBySupplierName.set(nameKey, []);
+      }
+      purchasesBySupplierName.get(nameKey).push(p);
+    }
+
+    const handledNameKeys = new Set();
+    const accounts = [];
+
+    const buildAccount = (sup, matchedPurchases = []) => {
+      const transfers = sup.transfers || [];
+      const payments = sup.payments || [];
+
+      const matchRange = (dateStr, fallbackDateOnly = '') => {
+        const dk = fallbackDateOnly || (dateStr ? getLocalDateString(dateStr) : '');
+        if (timeRange === 'today') return dk === todayKey;
+        if (timeRange === 'month') return dk.slice(0, 7) === currentMonthKey;
+        return true;
+      };
+
+      const operationsList = [];
+      const paymentRecordsList = [];
+
+      let allOwed = 0;
+      let allPaid = 0;
+      let periodOwed = 0;
+      let periodPaid = 0;
+
+      // 1. Transfers from supplier (balance charges)
+      for (const tr of transfers) {
+        const amt = Number(tr.amount) || 0;
+        const dStr = tr.date || tr.createdAt || '';
+        const dOnly = tr.dateOnly || (dStr ? getLocalDateString(dStr) : '');
+        allOwed += amt;
+        if (matchRange(dStr, dOnly)) periodOwed += amt;
+
+        operationsList.push({
+          id: tr.id,
+          kind: 'transfer',
+          supplierId: sup.id,
+          label: tr.recipientName ? `تحويل للعميل (${tr.recipientName})` : 'تحويل رصيد من المورد',
+          recipientPhone: tr.recipientPhone || '',
+          amount: amt,
+          rawAmount: Number(tr.rawAmount ?? amt) || amt,
+          code: tr.transactionCode || '',
+          notes: tr.notes || '',
+          date: dStr,
+          dateOnly: dOnly,
+          time: tr.time || formatTimeArabic(dStr)
+        });
+
+        if (tr.paymentStatus === 'paid' || tr.paymentStatus === 'partial') {
+          const immAmt = tr.supplierPaidAmount != null
+            ? Number(tr.supplierPaidAmount)
+            : (tr.paymentStatus === 'paid' ? amt : 0);
+          if (immAmt > 0) {
+            allPaid += immAmt;
+            if (matchRange(dStr, dOnly)) periodPaid += immAmt;
+            paymentRecordsList.push({
+              id: `${tr.id}-imm`,
+              kind: 'immediate_transfer_pay',
+              isDebtorCollection: false,
+              amount: immAmt,
+              paymentMethod: tr.supplierPayMethod || 'cash',
+              notes: `سداد فوري عند الشحن (${tr.recipientName || 'عميل'})`,
+              date: dStr,
+              dateOnly: dOnly,
+              time: tr.time || formatTimeArabic(dStr)
+            });
+          }
+        }
+      }
+
+      // 2. Purchases invoices linked to this supplier
+      for (const inv of matchedPurchases) {
+        const tot = Number(inv.totalAmount) || 0;
+        const paid = Number(inv.paidAmount) || 0;
+        const dStr = inv.date || '';
+        const dOnly = inv.dateOnly || (dStr ? getLocalDateString(dStr) : '');
+        allOwed += tot;
+        allPaid += paid;
+        if (matchRange(dStr, dOnly)) {
+          periodOwed += tot;
+          periodPaid += paid;
+        }
+
+        operationsList.push({
+          id: inv.id,
+          kind: 'purchase',
+          label: inv.type === 'cash_liquidity'
+            ? `تغذية كاش (${inv.invoiceNumber || 'فاتورة'})`
+            : `فاتورة مشتريات (${inv.invoiceNumber || 'بضاعة'})`,
+          recipientPhone: inv.targetWalletPhone || '',
+          amount: tot,
+          rawAmount: tot,
+          code: inv.invoiceNumber || '',
+          notes: inv.notes || '',
+          date: dStr,
+          dateOnly: dOnly,
+          time: formatTimeArabic(dStr)
+        });
+
+        if (paid > 0) {
+          paymentRecordsList.push({
+            id: `${inv.id}-paid`,
+            kind: 'invoice_payment',
+            isDebtorCollection: false,
+            amount: paid,
+            paymentMethod: inv.paymentMethod || 'cash',
+            notes: `سداد من فاتورة (${inv.invoiceNumber || 'مشتريات'})`,
+            date: dStr,
+            dateOnly: dOnly,
+            time: formatTimeArabic(dStr)
+          });
+        }
+      }
+
+      // 3. Explicit supplier payments & debtor collections
+      for (const pm of payments) {
+        const amt = Number(pm.amount) || 0;
+        const netContribution = pm.isDebtorCollection ? -amt : amt;
+        const dStr = pm.date || '';
+        const dOnly = pm.dateOnly || (dStr ? getLocalDateString(dStr) : '');
+        allPaid += netContribution;
+        if (matchRange(dStr, dOnly)) periodPaid += netContribution;
+
+        paymentRecordsList.push({
+          id: pm.id,
+          kind: 'payment',
+          supplierId: sup.id,
+          isDebtorCollection: Boolean(pm.isDebtorCollection),
+          amount: amt,
+          paymentMethod: pm.paymentMethod || 'cash',
+          notes: pm.notes || (pm.isDebtorCollection ? 'تحصيل من المورد' : 'سداد دفعة للمورد'),
+          date: dStr,
+          dateOnly: dOnly,
+          time: pm.time || formatTimeArabic(dStr)
+        });
+      }
+
+      const overallNet = Number((allOwed - allPaid).toFixed(2));
+      const effectiveType = overallNet > 0 ? 'دائن' : overallNet < 0 ? 'مدين' : 'عادي';
+      const remainingCreditor = overallNet > 0 ? overallNet : 0;
+      const debtorBalance = overallNet < 0 ? Math.abs(overallNet) : 0;
+
+      // Chronological running steps (from oldest to newest)
+      const chronologicalRaw = [
+        ...operationsList.map(op => ({ ...op, isCreditIncrease: true })),
+        ...paymentRecordsList.map(pm => ({ ...pm, isCreditIncrease: false }))
+      ].sort((a, b) => new Date(a.date || 0).getTime() - new Date(b.date || 0).getTime());
+
+      let running = 0;
+      const chronologicalSteps = chronologicalRaw.map((step, idx) => {
+        const balanceBefore = running;
+        if (step.isCreditIncrease) {
+          running = Number((running + step.amount).toFixed(2));
+        } else if (step.isDebtorCollection) {
+          running = Number((running + step.amount).toFixed(2));
+        } else {
+          running = Number((running - step.amount).toFixed(2));
+        }
+        return {
+          ...step,
+          stepNumber: idx + 1,
+          balanceBefore,
+          balanceAfter: running
+        };
+      });
+
+      const sortedOps = [...operationsList].sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
+      const sortedPays = [...paymentRecordsList].sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
+      const latestStep = chronologicalSteps[chronologicalSteps.length - 1] || null;
+
+      return {
+        supplier: sup,
+        isInvoiceOnly: Boolean(sup.isInvoiceOnly),
+        effectiveType,
+        transfersCount: transfers.length,
+        invoicesCount: matchedPurchases.length,
+        operationsCount: operationsList.length,
+        paymentsCount: paymentRecordsList.length,
+        allOwed,
+        allPaid,
+        periodOwed,
+        periodPaid,
+        netBalance: overallNet,
+        remainingCreditor,
+        debtorBalance,
+        operations: sortedOps,
+        payments: sortedPays,
+        chronologicalSteps,
+        latestDate: latestStep?.date || sup.createdAt || '',
+        latestStep,
+        openPurchases: matchedPurchases.filter(p => (Number(p.remainingAmount) || 0) > 0)
+      };
+    };
+
+    for (const sup of (suppliers || [])) {
+      const nameKey = (sup.name || '').trim().toLowerCase();
+      if (nameKey) handledNameKeys.add(nameKey);
+      const matched = nameKey ? (purchasesBySupplierName.get(nameKey) || []) : [];
+      accounts.push(buildAccount(sup, matched));
+    }
+
+    // Include invoice-only suppliers not yet created in `suppliers`
+    for (const [nameKey, invList] of purchasesBySupplierName.entries()) {
+      if (handledNameKeys.has(nameKey)) continue;
+      const latestInv = invList[0];
+      const syntheticSup = {
+        id: `inv-sup-${nameKey}`,
+        name: latestInv?.supplierName || 'مورد',
+        phone: invList.find(i => i.supplierPhone)?.supplierPhone || '',
+        whatsappPhone: invList.find(i => i.supplierPhone)?.supplierPhone || '',
+        notes: 'مورد من فواتير المشتريات',
+        transfers: [],
+        payments: [],
+        isInvoiceOnly: true,
+        createdAt: latestInv?.date || ''
+      };
+      accounts.push(buildAccount(syntheticSup, invList));
+    }
+
+    return accounts;
+  }, [suppliers, purchases, timeRange, todayKey, currentMonthKey]);
+
+  const creditorSuppliers = useMemo(() => supplierAccountsData.filter(a => a.effectiveType === 'دائن'), [supplierAccountsData]);
+  const debtorSuppliers = useMemo(() => supplierAccountsData.filter(a => a.effectiveType === 'مدين'), [supplierAccountsData]);
+  const normalSuppliers = useMemo(() => supplierAccountsData.filter(a => a.effectiveType === 'عادي'), [supplierAccountsData]);
+
+  const creditorTotal = useMemo(() => creditorSuppliers.reduce((s, i) => s + i.remainingCreditor, 0), [creditorSuppliers]);
+  const debtorTotal = useMemo(() => debtorSuppliers.reduce((s, i) => s + i.debtorBalance, 0), [debtorSuppliers]);
+
+  // Filtered active table rows
+  const filteredAccounts = useMemo(() => {
+    return supplierAccountsData.filter(item => {
+      if (item.effectiveType !== accountTypeTab) return false;
+      if (filterActiveOnly && item.netBalance === 0) return false;
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.trim().toLowerCase();
+      return (
+        item.supplier.name?.toLowerCase().includes(q) ||
+        item.supplier.phone?.includes(q) ||
+        item.supplier.whatsappPhone?.includes(q) ||
+        item.supplier.notes?.toLowerCase().includes(q)
+      );
+    });
+  }, [supplierAccountsData, accountTypeTab, filterActiveOnly, searchQuery]);
+
+  const summaryTotals = useMemo(() => {
+    return filteredAccounts.reduce(
+      (acc, item) => {
+        acc.totalOwed += item.periodOwed;
+        acc.totalPaid += item.periodPaid;
+        acc.totalRemaining += item.remainingCreditor;
+        acc.totalDebtor += item.debtorBalance;
+        return acc;
+      },
+      { totalOwed: 0, totalPaid: 0, totalRemaining: 0, totalDebtor: 0 }
+    );
+  }, [filteredAccounts]);
+
+  const archiveSuppliers = useMemo(() => {
+    const withActivity = supplierAccountsData.filter(item => item.chronologicalSteps.length > 0);
+    withActivity.sort((a, b) => new Date(b.latestDate || 0).getTime() - new Date(a.latestDate || 0).getTime());
+    if (!archiveSearchQuery.trim()) return withActivity;
+    const q = archiveSearchQuery.trim().toLowerCase();
+    return withActivity.filter(
+      item =>
+        item.supplier.name?.toLowerCase().includes(q) ||
+        item.supplier.phone?.includes(q) ||
+        item.chronologicalSteps.some(s => (s.notes || '').toLowerCase().includes(q) || (s.label || '').toLowerCase().includes(q))
+    );
+  }, [supplierAccountsData, archiveSearchQuery]);
+
+  // Pagination helpers
+  const totalAccountsPages = Math.ceil(filteredAccounts.length / ITEMS_PER_PAGE) || 1;
+  const safeAccountsPage = Math.min(Math.max(1, accountsPage), totalAccountsPages);
+  const paginatedAccounts = useMemo(() => {
+    const start = (safeAccountsPage - 1) * ITEMS_PER_PAGE;
+    return filteredAccounts.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredAccounts, safeAccountsPage]);
+
+  const totalArchivePages = Math.ceil(archiveSuppliers.length / ITEMS_PER_PAGE) || 1;
+  const safeArchivePage = Math.min(Math.max(1, archivePage), totalArchivePages);
+  const paginatedArchive = useMemo(() => {
+    const start = (safeArchivePage - 1) * ITEMS_PER_PAGE;
+    return archiveSuppliers.slice(start, start + ITEMS_PER_PAGE);
+  }, [archiveSuppliers, safeArchivePage]);
+
+  // Statement Drawer lists
+  const activeStatementList = useMemo(() => {
+    if (!activeStatementAccount) return [];
+    if (statementTab === 'operations') return activeStatementAccount.operations || [];
+    if (statementTab === 'payments') return activeStatementAccount.payments || [];
+    return activeStatementAccount.chronologicalSteps || [];
+  }, [activeStatementAccount, statementTab]);
+
+  const totalStatementPages = Math.ceil(activeStatementList.length / ITEMS_PER_PAGE) || 1;
+  const safeStatementPage = Math.min(Math.max(1, statementPage), totalStatementPages);
+  const paginatedStatementList = useMemo(() => {
+    const start = (safeStatementPage - 1) * ITEMS_PER_PAGE;
+    return activeStatementList.slice(start, start + ITEMS_PER_PAGE);
+  }, [activeStatementList, safeStatementPage]);
+
+  const handleOpenStatement = (item) => {
+    setSelectedSupplierForStatement(item);
+    setStatementTab('steps');
+    setStatementPage(1);
+  };
+
+  const handleOpenPayModal = (item) => {
+    const isDebtor = item.effectiveType === 'مدين';
+    setPayTarget(item);
+    setPayAmount(
+      isDebtor
+        ? String(item.debtorBalance)
+        : item.remainingCreditor > 0
+        ? String(item.remainingCreditor)
+        : ''
+    );
+    setPayMethod('cash');
+    setPayInstantId('');
+    setPayNotes('');
+    payCommission.reset('none', '0.995');
+  };
+
+  const handleSubmitPayment = (e) => {
+    e.preventDefault();
+    if (!payTarget) return;
+    const rawAmt = Number(payAmount) || 0;
+    if (rawAmt <= 0) {
+      showToast('يرجى إدخال مبلغ صحيح أكبر من 0', 'error');
+      return;
+    }
+    const isInstant = isInstantMethodKey(payMethod);
+    if (isInstant && getMasterAccountsForProvider(instantBalanceAccounts, payMethod).length > 0 && !payInstantId) {
+      showToast('يرجى اختيار حساب ماستر لإتمام العملية', 'error');
+      return;
+    }
+
+    const payCommCalc = payMethod === 'vodafone_cash'
+      ? calculateMultiplierCommission(rawAmt, payCommission.mode, payCommission.factor)
+      : { finalAmount: rawAmt, commissionAmount: 0, effectiveMode: 'none' };
+    const effectiveAmt = payMethod === 'vodafone_cash' && payCommission.mode !== 'none'
+      ? payCommCalc.finalAmount
+      : rawAmt;
+
+    const isDebtorMode = payTarget.effectiveType === 'مدين';
+
+    if (payTarget.isInvoiceOnly) {
+      const targetInvoice = payTarget.openPurchases?.[0] || null;
+      if (!targetInvoice) {
+        showToast('لا توجد فواتير آجلة مفتوحة لهذا المورد، يمكنك إضافته من دليل الموردين لإدارة الدفعات الحرة.', 'warning');
+        return;
+      }
+      recordSupplierPayment(targetInvoice.id, {
+        amount: effectiveAmt,
+        paymentMethod: payMethod,
+        notes: payNotes.trim() || `سداد حساب المورد (${payTarget.supplier.name})`
+      });
+    } else {
+      const nextNet = isDebtorMode
+        ? payTarget.netBalance + effectiveAmt
+        : payTarget.netBalance - effectiveAmt;
+      const result = addSupplierPayment(payTarget.supplier.id, {
+        amount: effectiveAmt,
+        rawAmount: rawAmt,
+        paymentMethod: payMethod,
+        instantBalanceAccountId: isInstant ? payInstantId : null,
+        commissionMode: payMethod === 'vodafone_cash' ? payCommCalc.effectiveMode : 'none',
+        commissionAmt: payMethod === 'vodafone_cash' && payCommission.mode !== 'none' ? payCommCalc.commissionAmount : 0,
+        isDebtorCollection: isDebtorMode,
+        notes: payNotes.trim()
+      });
+      if (!result) return;
+
+      // Mirror ClientAccountsView: auto-switch tab when supplier transitions between دائن / مدين / عادي
+      if (nextNet < 0) setAccountTypeTab('مدين');
+      else if (nextNet > 0) setAccountTypeTab('دائن');
+      else setAccountTypeTab('عادي');
+    }
+    setPayTarget(null);
+  };
+
+  const generateWhatsAppText = (item) => {
+    const statusLine =
+      item.effectiveType === 'دائن'
+        ? `المستحق لحضرتكم (دائن): ${formatNumber(item.remainingCreditor)} ج.م`
+        : item.effectiveType === 'مدين'
+        ? `الرصيد المتبقي لصالح المحل (مدين): ${formatNumber(item.debtorBalance)} ج.م`
+        : 'الحساب خالص تماماً (0 ج.م)';
+
+    return `السلام عليكم ورحمة الله،
+كشف حساب مورد - محلات الأعصر:
+المورد: ${item.supplier.name}
+-----------------------------
+إجمالي التوريدات والتحويلات: ${formatNumber(item.allOwed)} ج.م
+إجمالي المدفوعات المسددة: ${formatNumber(item.allPaid)} ج.م
+${statusLine}
+-----------------------------
+شاكرين لحضرتك، نسعد بالتعاون الدائم معكم.`;
+  };
+
+  const handleOpenWhatsApp = (item) => {
+    const targetPhone = item.supplier.whatsappPhone || item.supplier.phone;
+    if (!targetPhone) {
+      showToast(`لا يوجد رقم واتساب أو هاتف مسجل للمورد (${item.supplier.name})`, 'warning');
+      return;
+    }
+    window.open(buildWhatsAppUrl(targetPhone, generateWhatsAppText(item)), '_blank');
+  };
+
+  const handleCopyStatement = (item) => {
+    navigator.clipboard.writeText(generateWhatsAppText(item));
+    setCopiedId(item.supplier.id);
+    showToast(`تم نسخ كشف حساب المورد (${item.supplier.name})`);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const renderPagination = (currentPage, totalPages, totalItems, onPageChange, label = 'مورد') => {
+    if (totalItems <= ITEMS_PER_PAGE && totalPages <= 1) return null;
+    const startItem = totalItems === 0 ? 0 : (currentPage - 1) * ITEMS_PER_PAGE + 1;
+    const endItem = Math.min(currentPage * ITEMS_PER_PAGE, totalItems);
+    return (
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+        <div className="flex items-center gap-1 font-bold">
+          <span>عرض</span>
+          <span className="font-mono text-slate-800 dark:text-slate-200">{startItem} - {endItem}</span>
+          <span>من إجمالي</span>
+          <span className="font-mono text-slate-800 dark:text-slate-200">{totalItems}</span>
+          <span>{label}</span>
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={currentPage <= 1}
+            onClick={() => onPageChange(currentPage - 1)}
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-750 disabled:opacity-30"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+          <span className="px-2 font-mono font-bold text-slate-700 dark:text-slate-200">
+            {currentPage} / {totalPages}
+          </span>
+          <button
+            type="button"
+            disabled={currentPage >= totalPages}
+            onClick={() => onPageChange(currentPage + 1)}
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-750 disabled:opacity-30"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-6 animate-view-fade">
+      {/* 1. Header Banner (hidden title clutter when embedded inside PurchasesView if preferred, or concise header) */}
+      {!embedded && (
+        <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-600 to-blue-700 text-white flex items-center justify-center shrink-0 shadow-md shadow-blue-600/25">
+              <FileSpreadsheet className="w-6 h-6" />
+            </div>
+            <div>
+              <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white leading-tight">
+                حسابات الموردين (دائن / مدين / عادي)
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                متابعة مستحقات الموردين (دائن) والأرصدة المدفوعة بالزيادة لصالح المحل (مدين) وسجل التسويات
+              </p>
+            </div>
+          </div>
+
+          {onNavigateToSuppliers && (
+            <button
+              type="button"
+              onClick={onNavigateToSuppliers}
+              className="btn-interactive inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-colors self-start lg:self-auto"
+            >
+              <Truck className="w-4 h-4 text-blue-600" />
+              <span>الانتقال إلى دليل الموردين</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 2. KPI Cards (mirroring ClientAccountsView) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        {/* Card 1: Creditor Suppliers (مستحق للموردين) */}
+        <div
+          onClick={() => setAccountTypeTab('دائن')}
+          className={`cursor-pointer p-4 rounded-2xl border transition-all ${
+            accountTypeTab === 'دائن'
+              ? 'bg-rose-50/90 dark:bg-rose-950/35 border-rose-300 dark:border-rose-800 shadow-sm'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-rose-300'
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs font-bold text-rose-700 dark:text-rose-300 mb-1.5">
+            <span>دائنون (مستحق للموردين)</span>
+            <TrendingDown className="w-4 h-4" />
+          </div>
+          <div className="text-xl sm:text-2xl font-black font-mono text-rose-600 dark:text-rose-400" dir="ltr">
+            {formatCurrency(creditorTotal)}
+          </div>
+          <span className="text-[11px] text-slate-500 mt-1 block">
+            {creditorSuppliers.length} مورد لهم مستحقات
+          </span>
+        </div>
+
+        {/* Card 2: Debtor Suppliers (رصيد للمحل عند الموردين) */}
+        <div
+          onClick={() => setAccountTypeTab('مدين')}
+          className={`cursor-pointer p-4 rounded-2xl border transition-all ${
+            accountTypeTab === 'مدين'
+              ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-800 shadow-sm'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-emerald-300'
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs font-bold text-emerald-700 dark:text-emerald-300 mb-1.5">
+            <span>مدينون (رصيد لصالح المحل)</span>
+            <TrendingUp className="w-4 h-4" />
+          </div>
+          <div className="text-xl sm:text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400" dir="ltr">
+            {formatCurrency(debtorTotal)}
+          </div>
+          <span className="text-[11px] text-slate-500 mt-1 block">
+            {debtorSuppliers.length} مورد عليهم رصيد لنا
+          </span>
+        </div>
+
+        {/* Card 3: Settled / Normal */}
+        <div
+          onClick={() => setAccountTypeTab('عادي')}
+          className={`cursor-pointer p-4 rounded-2xl border transition-all ${
+            accountTypeTab === 'عادي'
+              ? 'bg-blue-50/90 dark:bg-blue-950/35 border-blue-300 dark:border-blue-800 shadow-sm'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-blue-300'
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs font-bold text-blue-700 dark:text-blue-300 mb-1.5">
+            <span>موردون عاديون (خالص)</span>
+            <CheckCircle2 className="w-4 h-4" />
+          </div>
+          <div className="text-xl sm:text-2xl font-black font-mono text-blue-600 dark:text-blue-400">
+            {normalSuppliers.length} مورد
+          </div>
+          <span className="text-[11px] text-slate-500 mt-1 block">
+            الحساب مصفّر (0 ج.م)
+          </span>
+        </div>
+
+        {/* Card 4: Total Operations & Period Paid */}
+        <div
+          onClick={() => setAccountTypeTab('أرشيف')}
+          className={`cursor-pointer p-4 rounded-2xl border transition-all ${
+            accountTypeTab === 'أرشيف'
+              ? 'bg-slate-100 dark:bg-slate-800 border-slate-400 dark:border-slate-600 shadow-sm'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-400'
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+            <span>إجمالي الموردين والأرشيف</span>
+            <Archive className="w-4 h-4" />
+          </div>
+          <div className="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white">
+            {supplierAccountsData.length} مورد
+          </div>
+          <span className="text-[11px] text-slate-500 mt-1 block">
+            {archiveSuppliers.length} مورد لهم سجل حركات
+          </span>
+        </div>
+      </div>
+
+      {/* 3. Account Type Switcher + Filters */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 sm:p-4 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center flex-wrap gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl">
+          {[
+            { id: 'دائن', label: `دائن (${creditorSuppliers.length})`, activeCls: 'bg-rose-600 text-white shadow-sm' },
+            { id: 'مدين', label: `مدين (${debtorSuppliers.length})`, activeCls: 'bg-emerald-600 text-white shadow-sm' },
+            { id: 'عادي', label: `عادي (${normalSuppliers.length})`, activeCls: 'bg-blue-600 text-white shadow-sm' },
+            { id: 'أرشيف', label: `أرشيف الموردين (${archiveSuppliers.length})`, activeCls: 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-sm' }
+          ].map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setAccountTypeTab(tab.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all ${
+                accountTypeTab === tab.id
+                  ? tab.activeCls
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {accountTypeTab !== 'أرشيف' && (
+            <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-[11px] font-bold">
+              {[
+                { key: 'all', label: 'الكل' },
+                { key: 'month', label: 'الشهر' },
+                { key: 'today', label: 'اليوم' }
+              ].map(p => (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => setTimeRange(p.key)}
+                  className={`px-2.5 py-1 rounded-lg transition-all ${
+                    timeRange === p.key
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs font-black'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="relative min-w-[210px] flex-1 sm:flex-initial">
+            <Search className="w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="بحث باسم المورد أو الرقم..."
+              value={accountTypeTab === 'أرشيف' ? archiveSearchQuery : searchQuery}
+              onChange={(e) => accountTypeTab === 'أرشيف' ? setArchiveSearchQuery(e.target.value) : setSearchQuery(e.target.value)}
+              className="w-full pl-7 pr-8 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/25"
+            />
+            {(accountTypeTab === 'أرشيف' ? archiveSearchQuery : searchQuery) && (
+              <button
+                type="button"
+                onClick={() => accountTypeTab === 'أرشيف' ? setArchiveSearchQuery('') : setSearchQuery('')}
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 4. Main Table (Either Archive OR دائن / مدين / عادي) */}
+      {accountTypeTab === 'أرشيف' ? (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <h3 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base flex items-center gap-2">
+              <Archive className="w-5 h-5 text-blue-600" />
+              <span>أرشيف حركات وتسويات حسابات الموردين</span>
+            </h3>
+            <span className="text-xs text-slate-500 font-bold">{archiveSuppliers.length} مورد</span>
+          </div>
+
+          {archiveSuppliers.length === 0 ? (
+            <div className="py-16 text-center text-slate-400 text-sm">
+              لا توجد حركات مسجلة للموردين حتى الآن.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-sm border-collapse">
+                <thead>
+                  <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-xs font-black border-b border-slate-200 dark:border-slate-800">
+                    <th className="py-3.5 px-4 w-12 text-center">#</th>
+                    <th className="py-3.5 px-4">المورد</th>
+                    <th className="py-3.5 px-4 text-center">العمليات</th>
+                    <th className="py-3.5 px-4">آخر حركة</th>
+                    <th className="py-3.5 px-4 text-blue-700 dark:text-blue-300">إجمالي التوريد/الشحن</th>
+                    <th className="py-3.5 px-4 text-emerald-700 dark:text-emerald-300">إجمالي المسدد</th>
+                    <th className="py-3.5 px-4">الحالة الحالية</th>
+                    <th className="py-3.5 px-4 text-center">كشف الحساب</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {paginatedArchive.map((item, idx) => {
+                    const rowNum = (safeArchivePage - 1) * ITEMS_PER_PAGE + idx + 1;
+                    return (
+                      <tr
+                        key={item.supplier.id}
+                        onClick={() => handleOpenStatement(item)}
+                        className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 cursor-pointer transition-colors"
+                      >
+                        <td className="py-3.5 px-4 text-center font-mono text-xs text-slate-400">{rowNum}</td>
+                        <td className="py-3.5 px-4 font-black text-slate-900 dark:text-white">{item.supplier.name}</td>
+                        <td className="py-3.5 px-4 text-center font-mono text-xs font-bold text-blue-700 dark:text-blue-300">
+                          {item.chronologicalSteps.length} حركة
+                        </td>
+                        <td className="py-3.5 px-4 text-xs">
+                          {item.latestDate ? (
+                            <>
+                              <div className="font-bold text-slate-800 dark:text-slate-200">{formatDateArabic(item.latestDate)}</div>
+                              <div className="text-[11px] text-slate-400 font-mono">{formatTimeArabic(item.latestDate)}</div>
+                            </>
+                          ) : '—'}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono font-black text-blue-700 dark:text-blue-300" dir="ltr">
+                          {formatCurrency(item.allOwed)}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono font-black text-emerald-600 dark:text-emerald-400" dir="ltr">
+                          {formatCurrency(item.allPaid)}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          {item.effectiveType === 'عادي' ? (
+                            <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300">
+                              خالص (0 ج.م)
+                            </span>
+                          ) : item.effectiveType === 'دائن' ? (
+                            <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 font-mono" dir="ltr">
+                              دائن ({formatCurrency(item.remainingCreditor)})
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 font-mono" dir="ltr">
+                              مدين ({formatCurrency(item.debtorBalance)})
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-center" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenStatement(item)}
+                            className="btn-interactive inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>عرض السجل</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {renderPagination(safeArchivePage, totalArchivePages, archiveSuppliers.length, setArchivePage, 'مورد بالأرشيف')}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <h3 className="font-bold text-slate-900 dark:text-white text-base">
+                {accountTypeTab === 'دائن'
+                  ? 'الموردون الدائنون (المستحق لهم على المحل)'
+                  : accountTypeTab === 'مدين'
+                  ? 'الموردون المدينون (رصيد مدفوع بالزيادة لصالح المحل)'
+                  : 'الموردون العاديون (الحسابات الخالصة)'}
+              </h3>
+              <span className={`px-2.5 py-0.5 text-xs font-bold rounded-full ${
+                accountTypeTab === 'دائن'
+                  ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                  : accountTypeTab === 'مدين'
+                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+              }`}>
+                {filteredAccounts.length} مورد
+              </span>
+            </div>
+          </div>
+
+          {filteredAccounts.length === 0 ? (
+            <div className="py-16 text-center px-4 text-slate-400">
+              <Truck className="w-12 h-12 mx-auto text-slate-300 dark:text-slate-600 mb-3" />
+              <p className="text-sm font-bold text-slate-600 dark:text-slate-300">
+                لا يوجد موردون في تبويب «{accountTypeTab}» حالياً
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-right border-collapse text-sm">
+                <thead>
+                  <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-xs font-black border-b border-slate-200 dark:border-slate-800">
+                    <th className="py-3.5 px-4 w-12 text-center">#</th>
+                    <th className="py-3.5 px-4 min-w-[180px]">المورد</th>
+                    <th className="py-3.5 px-4 min-w-[130px] text-center">العمليات</th>
+                    <th className="py-3.5 px-4 min-w-[150px] text-blue-700 dark:text-blue-300">إجمالي التوريد/الشحن</th>
+                    <th className="py-3.5 px-4 min-w-[140px] text-emerald-700 dark:text-emerald-300">المسدد للمورد</th>
+                    <th className={`py-3.5 px-4 min-w-[170px] ${
+                      accountTypeTab === 'مدين'
+                        ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/20'
+                        : accountTypeTab === 'دائن'
+                        ? 'text-rose-700 dark:text-rose-300 bg-rose-50/50 dark:bg-rose-950/20'
+                        : 'text-blue-700 dark:text-blue-300 bg-blue-50/50 dark:bg-blue-950/20'
+                    }`}>
+                      {accountTypeTab === 'دائن'
+                        ? 'المتبقي المستحق للمورد'
+                        : accountTypeTab === 'مدين'
+                        ? 'الرصيد المستحق لنا'
+                        : 'حالة الحساب'}
+                    </th>
+                    <th className="py-3.5 px-4 w-44 text-center">إجراءات</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {paginatedAccounts.map((item, index) => {
+                    const rowNum = (safeAccountsPage - 1) * ITEMS_PER_PAGE + index + 1;
+                    return (
+                      <tr key={item.supplier.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                        <td className="py-3.5 px-4 text-center font-mono text-xs text-slate-400">{rowNum}</td>
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <div className={`w-9 h-9 rounded-xl text-white font-bold text-sm flex items-center justify-center shrink-0 ${
+                              item.effectiveType === 'دائن'
+                                ? 'bg-gradient-to-tr from-slate-900 to-rose-900'
+                                : item.effectiveType === 'مدين'
+                                ? 'bg-gradient-to-tr from-slate-900 to-emerald-900'
+                                : 'bg-gradient-to-tr from-slate-800 to-blue-900'
+                            }`}>
+                              {item.supplier.name.charAt(0)}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-black text-slate-900 dark:text-white text-sm">
+                                  {item.supplier.name}
+                                </span>
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-black ${
+                                  item.effectiveType === 'دائن'
+                                    ? 'bg-rose-600 text-white'
+                                    : item.effectiveType === 'مدين'
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-blue-600 text-white'
+                                }`}>
+                                  {item.effectiveType}
+                                </span>
+                              </div>
+                              {(item.supplier.phone || item.supplier.whatsappPhone) && (
+                                <span className="text-[11px] font-mono text-slate-500 block mt-0.5" dir="ltr">
+                                  {formatPhone(item.supplier.phone || item.supplier.whatsappPhone)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-center text-xs font-bold text-slate-600 dark:text-slate-300">
+                          {item.operationsCount} عملية ({item.paymentsCount} سداد)
+                        </td>
+                        <td className="py-3.5 px-4 font-mono text-base font-black text-blue-700 dark:text-blue-300" dir="ltr">
+                          {formatCurrency(item.periodOwed)}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono text-base font-black text-emerald-600 dark:text-emerald-400" dir="ltr">
+                          {formatCurrency(item.periodPaid)}
+                        </td>
+                        <td className={`py-3.5 px-4 font-mono ${
+                          accountTypeTab === 'مدين'
+                            ? 'bg-emerald-50/40 dark:bg-emerald-950/20'
+                            : accountTypeTab === 'دائن'
+                            ? 'bg-rose-50/40 dark:bg-rose-950/20'
+                            : 'bg-blue-50/30 dark:bg-blue-950/15'
+                        }`}>
+                          {accountTypeTab === 'دائن' ? (
+                            <div>
+                              <div className="text-lg font-black text-rose-700 dark:text-rose-300" dir="ltr">
+                                {formatCurrency(item.remainingCreditor)}
+                              </div>
+                              <span className="text-[10px] text-slate-500 font-sans block">مستحق للمورد</span>
+                            </div>
+                          ) : accountTypeTab === 'مدين' ? (
+                            <div>
+                              <div className="text-lg font-black text-emerald-700 dark:text-emerald-300" dir="ltr">
+                                {formatCurrency(item.debtorBalance)}
+                              </div>
+                              <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-sans block">رصيد لصالح المحل</span>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1.5 text-blue-700 dark:text-blue-400 font-black text-sm">
+                              <CheckCircle2 className="w-4 h-4" />
+                              <span>خالص (0 ج.م)</span>
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-center">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPayModal(item)}
+                              className="btn-interactive flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs"
+                              title={item.effectiveType === 'مدين' ? 'تحصيل الرصيد المستحق من المورد' : 'تسجيل دفعة سداد للمورد'}
+                            >
+                              <Wallet className="w-3.5 h-3.5" />
+                              <span>{item.effectiveType === 'مدين' ? 'تحصيل' : 'سداد'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenStatement(item)}
+                              className="btn-interactive p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300"
+                              title="كشف حساب المورد"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenWhatsApp(item)}
+                              className="btn-interactive p-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white"
+                              title="واتساب"
+                            >
+                              <MessageCircle className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyStatement(item)}
+                              className="btn-interactive p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-600 dark:text-emerald-400"
+                              title="نسخ كشف الحساب"
+                            >
+                              {copiedId === item.supplier.id ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-slate-100/90 dark:bg-slate-800/90 border-t-2 border-slate-300 dark:border-slate-700 font-black">
+                    <td className="py-3.5 px-4 text-center text-xs">∑</td>
+                    <td className="py-3.5 px-4 text-sm">الإجمالي ({filteredAccounts.length} مورد)</td>
+                    <td className="py-3.5 px-4 text-center text-xs text-slate-500">-</td>
+                    <td className="py-3.5 px-4 font-mono text-base text-blue-700 dark:text-blue-300" dir="ltr">
+                      {formatCurrency(summaryTotals.totalOwed)}
+                    </td>
+                    <td className="py-3.5 px-4 font-mono text-base text-emerald-600 dark:text-emerald-400" dir="ltr">
+                      {formatCurrency(summaryTotals.totalPaid)}
+                    </td>
+                    <td className="py-3.5 px-4 font-mono text-lg" dir="ltr">
+                      {accountTypeTab === 'دائن'
+                        ? formatCurrency(summaryTotals.totalRemaining)
+                        : accountTypeTab === 'مدين'
+                        ? formatCurrency(summaryTotals.totalDebtor)
+                        : '0 ج.م'}
+                    </td>
+                    <td className="py-3.5 px-4 text-center text-xs text-slate-400">-</td>
+                  </tr>
+                </tfoot>
+              </table>
+              {renderPagination(safeAccountsPage, totalAccountsPages, filteredAccounts.length, setAccountsPage, 'مورد')}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 5. Right Sheet Statement Drawer */}
+      {shouldRenderStatement && activeStatementAccount && typeof document !== 'undefined' && createPortal(
+        <div data-modal-overlay="true" className="fixed inset-0 z-[9999] overflow-hidden" dir="rtl">
+          <div
+            className={`fixed inset-0 bg-slate-950/40 backdrop-blur-xs transition-opacity ${
+              closingStatement ? 'animate-right-sheet-backdrop-out' : 'animate-right-sheet-backdrop'
+            }`}
+            onClick={() => setSelectedSupplierForStatement(null)}
+          />
+          <div className={`fixed top-0 bottom-0 right-0 z-10 h-full max-h-dvh w-full max-w-full sm:max-w-2xl md:max-w-3xl lg:max-w-5xl bg-white dark:bg-slate-900 shadow-2xl border-l border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden rounded-none sm:rounded-l-3xl ${
+            closingStatement ? 'animate-right-sheet-out' : 'animate-right-sheet'
+          }`}>
+            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center font-bold">
+                  <FileSpreadsheet className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
+                      كشف حساب المورد: {activeStatementAccount.supplier.name}
+                    </h3>
+                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-black ${
+                      activeStatementAccount.effectiveType === 'دائن'
+                        ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300'
+                        : activeStatementAccount.effectiveType === 'مدين'
+                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+                        : 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300'
+                    }`}>
+                      {activeStatementAccount.effectiveType}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">تسلسل العمليات، التوريدات والتحويلات، وسجل المدفوعات</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedSupplierForStatement(null)}
+                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-6 space-y-4 flex-1 flex flex-col overflow-y-auto min-h-0">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">
+                <div className="p-3.5 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60">
+                  <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300 block">إجمالي التوريد والتحويل</span>
+                  <strong className="font-mono text-lg font-black text-blue-700 dark:text-blue-300" dir="ltr">
+                    {formatCurrency(activeStatementAccount.allOwed)}
+                  </strong>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60">
+                  <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 block">إجمالي المسدد</span>
+                  <strong className="font-mono text-lg font-black text-emerald-700 dark:text-emerald-300" dir="ltr">
+                    {formatCurrency(activeStatementAccount.allPaid)}
+                  </strong>
+                </div>
+                <div className={`p-3.5 rounded-2xl border ${
+                  activeStatementAccount.effectiveType === 'دائن'
+                    ? 'bg-rose-50/80 dark:bg-rose-950/40 border-rose-300 text-rose-800 dark:text-rose-200'
+                    : activeStatementAccount.effectiveType === 'مدين'
+                    ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-300 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-blue-50/80 dark:bg-blue-950/40 border-blue-300 text-blue-800 dark:text-blue-200'
+                }`}>
+                  <span className="text-[11px] font-bold block">
+                    {activeStatementAccount.effectiveType === 'دائن'
+                      ? 'المتبقي المستحق للمورد'
+                      : activeStatementAccount.effectiveType === 'مدين'
+                      ? 'رصيد لنا عند المورد'
+                      : 'الحالة'}
+                  </span>
+                  <strong className="font-mono text-lg font-black" dir="ltr">
+                    {activeStatementAccount.effectiveType === 'دائن'
+                      ? formatCurrency(activeStatementAccount.remainingCreditor)
+                      : activeStatementAccount.effectiveType === 'مدين'
+                      ? formatCurrency(activeStatementAccount.debtorBalance)
+                      : 'خالص (0 ج.م)'}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl text-xs font-bold shrink-0">
+                {[
+                  { id: 'steps', label: `تسلسل العمليات (${activeStatementAccount.chronologicalSteps.length})` },
+                  { id: 'operations', label: `التوريدات والتحويلات (${activeStatementAccount.operations.length})` },
+                  { id: 'payments', label: `المدفوعات (${activeStatementAccount.payments.length})` }
+                ].map(t => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => { setStatementTab(t.id); setStatementPage(1); }}
+                    className={`flex-1 py-2 px-3 rounded-xl font-black transition-all ${
+                      statementTab === t.id
+                        ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="overflow-auto flex-1 border border-slate-200 dark:border-slate-800 rounded-2xl">
+                <table className="w-full text-right text-xs border-collapse">
+                  <thead className="sticky top-0 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-black border-b border-slate-200 dark:border-slate-700">
+                    <tr>
+                      <th className="py-2.5 px-3 w-12 text-center">#</th>
+                      <th className="py-2.5 px-3">التاريخ والوقت</th>
+                      <th className="py-2.5 px-3">البيان</th>
+                      <th className="py-2.5 px-3">المبلغ</th>
+                      {statementTab === 'steps' && <th className="py-2.5 px-3">الرصيد بعد العملية</th>}
+                      <th className="py-2.5 px-3">الملاحظات</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {paginatedStatementList.length === 0 ? (
+                      <tr>
+                        <td colSpan={statementTab === 'steps' ? 6 : 5} className="py-10 text-center text-slate-400">
+                          لا توجد حركات مسجلة في هذا القسم.
+                        </td>
+                      </tr>
+                    ) : (
+                      paginatedStatementList.map((row, idx) => (
+                        <tr key={row.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                          <td className="py-2.5 px-3 text-center font-mono text-slate-400">
+                            {row.stepNumber || ((safeStatementPage - 1) * ITEMS_PER_PAGE + idx + 1)}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <div className="font-bold text-slate-900 dark:text-white">{formatDateArabic(row.date)}</div>
+                            <div className="text-[10px] text-slate-400 font-mono">{row.time || formatTimeArabic(row.date)}</div>
+                          </td>
+                          <td className="py-2.5 px-3 font-bold text-slate-800 dark:text-slate-200">
+                            {row.label || (row.isDebtorCollection ? 'تحصيل من المورد' : `سداد (${getPaymentMethodLabel(row.paymentMethod)})`)}
+                          </td>
+                          <td className={`py-2.5 px-3 font-mono font-black ${
+                            row.isCreditIncrease === false && !row.isDebtorCollection
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-blue-700 dark:text-blue-300'
+                          }`} dir="ltr">
+                            {formatCurrency(row.amount)}
+                          </td>
+                          {statementTab === 'steps' && (
+                            <td className="py-2.5 px-3 font-mono font-black" dir="ltr">
+                              {row.balanceAfter > 0 ? (
+                                <span className="text-rose-600">دائن {formatCurrency(row.balanceAfter)}</span>
+                              ) : row.balanceAfter < 0 ? (
+                                <span className="text-emerald-600">مدين {formatCurrency(Math.abs(row.balanceAfter))}</span>
+                              ) : (
+                                <span className="text-blue-600">خالص (0 ج.م)</span>
+                              )}
+                            </td>
+                          )}
+                          <td className="py-2.5 px-3 text-slate-500 max-w-xs truncate" title={row.notes}>
+                            {row.notes || '—'}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+                {renderPagination(safeStatementPage, totalStatementPages, activeStatementList.length, setStatementPage, 'حركة')}
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* 6. Payment / Settlement Dialog */}
+      {shouldRenderPayModal && payTarget && (
+        <dialog
+          ref={payDialogRef}
+          onClick={(e) => e.target === payDialogRef.current && setPayTarget(null)}
+          className="fixed inset-x-0 bottom-0 sm:inset-0 sm:m-auto z-50 w-full sm:max-w-lg bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
+        >
+          <div className="p-5 bg-gradient-to-r from-emerald-600 to-emerald-700 text-white flex items-center justify-between">
+            <div>
+              <h3 className="text-base sm:text-lg font-black">
+                {payTarget.effectiveType === 'مدين'
+                  ? `تحصيل رصيد من المورد: ${payTarget.supplier.name}`
+                  : `سداد مستحقات المورد: ${payTarget.supplier.name}`}
+              </h3>
+              <p className="text-xs text-emerald-100 mt-0.5">
+                {payTarget.effectiveType === 'مدين'
+                  ? `الرصيد المستحق لنا: ${formatCurrency(payTarget.debtorBalance)}`
+                  : `المستحق للمورد: ${formatCurrency(payTarget.remainingCreditor)}`}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPayTarget(null)}
+              className="p-1.5 text-white/80 hover:text-white rounded-xl hover:bg-white/10"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <form onSubmit={handleSubmitPayment} className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                المبلغ (ج.م) *
+              </label>
+              <input
+                type="number"
+                min="1"
+                step="any"
+                required
+                autoFocus
+                value={payAmount}
+                onChange={(e) => setPayAmount(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-lg font-black font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                وسيلة الدفع / التحصيل:
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2">
+                {[
+                  { key: 'cash', label: 'كاش الدرج', Icon: Banknote },
+                  { key: 'vodafone_cash', label: 'فودافون كاش', Icon: Smartphone },
+                  { key: 'instapay', label: 'إنستاباي', Icon: CreditCard },
+                  { key: 'bank', label: 'تحويل بنكي', Icon: CreditCard }
+                ].map(({ key, label, Icon }) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setPayMethod(key)}
+                    className={`p-2 rounded-xl border text-center transition-all ${
+                      payMethod === key
+                        ? 'bg-emerald-600 text-white border-emerald-600 font-black'
+                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 mx-auto mb-1" />
+                    <span className="text-[11px] block">{label}</span>
+                  </button>
+                ))}
+              </div>
+              <InstantMasterPicker
+                paymentMethod={payMethod}
+                onSelectMethod={(key, defId) => {
+                  setPayMethod(key);
+                  if (defId) setPayInstantId(defId);
+                }}
+                selectedAccountId={payInstantId}
+                onSelectAccountId={setPayInstantId}
+                accounts={instantBalanceAccounts}
+              />
+            </div>
+
+            {payMethod === 'vodafone_cash' && (
+              <ClientCommissionControl
+                compact={false}
+                allowNone
+                baseAmount={Number(payAmount) || 0}
+                commission={payCommission}
+                summaryLabel={payTarget.effectiveType === 'مدين' ? 'المحصل' : 'المسدد'}
+              />
+            )}
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                ملاحظات (اختياري)
+              </label>
+              <input
+                type="text"
+                placeholder="مثال: تسوية حساب..."
+                value={payNotes}
+                onChange={(e) => setPayNotes(e.target.value)}
+                className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+              <button type="button" onClick={() => setPayTarget(null)} className="px-4 py-2 text-xs font-bold text-slate-500">
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                className="btn-interactive px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black shadow-md"
+              >
+                {payTarget.effectiveType === 'مدين' ? 'تأكيد التحصيل' : 'تأكيد السداد'}
+              </button>
+            </div>
+          </form>
+        </dialog>
+      )}
+    </div>
+  );
+}

@@ -1580,9 +1580,17 @@ export function CashProvider({ children }) {
     hasPresetClientCommission = false,
     clientCommissionMode = 'none',
     clientCommissionFactor = '0.995',
-    clientCommissionAmt = 0
+    clientCommissionAmt = 0,
+    explicitClient = null,
+    explicitWallet = null
   }) => {
-    const resolved = walletId
+    const resolved = explicitClient
+      ? {
+          client: explicitClient,
+          wallet: explicitWallet || { id: null, phoneNumber: (explicitClient.whatsappPhone || ''), label: 'حساب العميل المباشر', totalLimit: 200000, isShopWallet: false },
+          isShopWallet: false
+        }
+      : walletId
       ? findWalletAndClient(walletId)
       : {
           client: clientId ? (clients.find(c => c.id === clientId) || null) : null,
@@ -5010,7 +5018,24 @@ export function CashProvider({ children }) {
   const monthPurchasesAmount = monthPurchases.reduce((sum, p) => sum + (Number(p.totalAmount) || 0), 0);
 
   const totalPurchasesAmount = purchases.reduce((sum, p) => sum + (Number(p.totalAmount) || 0), 0);
-  const totalSupplierDebt = purchases.reduce((sum, p) => sum + (Number(p.remainingAmount) || 0), 0);
+  const purchaseSupplierDebt = purchases.reduce((sum, p) => sum + (Number(p.remainingAmount) || 0), 0);
+  const transferSupplierDebt = useMemo(() => {
+    return (suppliers || []).reduce((sum, sup) => {
+      const transfers = sup.transfers || [];
+      const payments = sup.payments || [];
+      const totalTransferred = transfers.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const immediatePaid = transfers
+        .filter(t => t.paymentStatus === 'paid' || t.paymentStatus === 'partial')
+        .reduce((s, t) => s + (t.supplierPaidAmount != null ? Number(t.supplierPaidAmount) : (t.paymentStatus === 'paid' ? (Number(t.amount) || 0) : 0)), 0);
+      const explicitPaid = payments.reduce((s, p) => {
+        const amt = Number(p.amount) || 0;
+        return s + (p.isDebtorCollection ? -amt : amt);
+      }, 0);
+      const net = totalTransferred - (immediatePaid + explicitPaid);
+      return sum + (net > 0 ? net : 0);
+    }, 0);
+  }, [suppliers]);
+  const totalSupplierDebt = purchaseSupplierDebt + transferSupplierDebt;
   const inventoryPurchasesTotal = purchases.filter(p => p.type === 'inventory_goods').reduce((sum, p) => sum + (Number(p.totalAmount) || 0), 0);
   const generalExpensesTotal = purchases.filter(p => p.type === 'general_expense').reduce((sum, p) => sum + (Number(p.totalAmount) || 0), 0);
   const cashLiquidityPurchasesTotal = purchases.filter(p => p.type === 'cash_liquidity').reduce((sum, p) => sum + (Number(p.totalAmount) || 0), 0);
@@ -5378,12 +5403,29 @@ export function CashProvider({ children }) {
       : null;
 
     // Resolve target shop client & wallet robustly (handles walletId, clientId, phone, or unique client name)
-    const { client: resolvedClient, wallet: resolvedWallet, cleanPhone: cleanRecPhone } = resolveShopClientAndWallet({
+    let { client: resolvedClient, wallet: resolvedWallet, cleanPhone: cleanRecPhone } = resolveShopClientAndWallet({
       clientId: transferData.clientId,
       walletId: transferData.walletId,
       recipientPhone: transferData.recipientPhone,
       recipientName: transferData.recipientName || transferData.clientName
     });
+
+    const cleanManualName = (transferData.recipientName || transferData.clientName || '').trim();
+    let newlyCreatedClient = null;
+    if (!resolvedClient && transferData.createClientIfMissing && cleanManualName) {
+      newlyCreatedClient = addClient({
+        name: cleanManualName,
+        clientType: (transferData.clientPaymentType || 'deferred') === 'immediate' ? 'عادي' : 'مدين',
+        whatsappPhone: cleanRecPhone || '',
+        initialPhoneNumber: cleanRecPhone || '',
+        initialWalletLabel: 'المحفظة الأساسية',
+        initialLimit: 200000
+      });
+      if (newlyCreatedClient) {
+        resolvedClient = newlyCreatedClient;
+        resolvedWallet = newlyCreatedClient.wallets?.[0] || null;
+      }
+    }
 
     const shouldRecordOnClient = Boolean(resolvedClient && transferData.alsoRecordOnClient !== false);
 
@@ -5509,6 +5551,8 @@ export function CashProvider({ children }) {
       addRecharge({
         walletId: record.walletId || null,
         clientId: resolvedClient.id,
+        explicitClient: newlyCreatedClient || null,
+        explicitWallet: newlyCreatedClient ? (newlyCreatedClient.wallets?.[0] || null) : null,
         amount: clientEffectiveAmt > 0 ? clientEffectiveAmt : numAmount,
         rawAmount: rawAmt,
         hasPresetClientCommission: hasPresetClientComm,
@@ -5819,28 +5863,28 @@ export function CashProvider({ children }) {
     );
   }, [currentUser?.uid, cloudHydrated, suppliers, clients, transactions, clientArchives, dismissedArchiveIds]);
 
-  const addSupplierPayment = (supplierId, { amount, rawAmount = null, paymentMethod = 'cash', instantBalanceAccountId = null, commissionMode = 'none', commissionAmt = 0, notes = '', date = null }) => {
+  const addSupplierPayment = (supplierId, { amount, rawAmount = null, paymentMethod = 'cash', instantBalanceAccountId = null, commissionMode = 'none', commissionAmt = 0, isDebtorCollection = false, notes = '', date = null }) => {
     const supplier = suppliers.find(s => s.id === supplierId);
     if (!supplier) return null;
     const numAmount = Number(amount) || 0;
     if (numAmount <= 0) {
-      showToast('يرجى إدخال مبلغ سداد صحيح أكبر من 0', 'error');
+      showToast('يرجى إدخال مبلغ صحيح أكبر من 0', 'error');
       return null;
     }
 
-    // Deduct from instant balance account if instant method used
+    // Update instant balance account if instant method used
     const INSTANT_KEYS = ['fawry', 'obay', 'masary'];
     if (INSTANT_KEYS.includes(paymentMethod) && instantBalanceAccountId) {
       const instObj = instantBalanceAccounts.find(a => a.id === instantBalanceAccountId);
       if (instObj) {
         const instBal = Math.max(0, Number(instObj.balance) || 0);
-        if (numAmount > instBal) {
+        if (!isDebtorCollection && numAmount > instBal) {
           showToast(`رصيد حساب ${instObj.label || instObj.phoneNumber} (${formatCurrency(instBal)}) لا يكفي لسداد (${formatCurrency(numAmount)})!`, 'error');
           return null;
         }
         setInstantBalanceAccounts(prev => prev.map(a =>
           a.id === instantBalanceAccountId
-            ? { ...a, balance: (Number(a.balance) || 0) - numAmount }
+            ? { ...a, balance: isDebtorCollection ? ((Number(a.balance) || 0) + numAmount) : ((Number(a.balance) || 0) - numAmount) }
             : a
         ));
       }
@@ -5857,11 +5901,12 @@ export function CashProvider({ children }) {
       amount: numAmount,
       rawAmount: rawAmount || numAmount,
       paymentMethod,
+      isDebtorCollection: Boolean(isDebtorCollection),
       instantBalanceAccountId: instantObj?.id || null,
       instantBalanceAccountLabel: instantObj ? (instantObj.label || instantObj.phoneNumber) : null,
       commissionMode,
       commissionAmt,
-      notes: (notes.trim() || 'سداد دفعة من حساب المورد') + commissionNote,
+      notes: (notes.trim() || (isDebtorCollection ? 'تحصيل مستحقات المحل من المورد (مدين)' : 'سداد دفعة من حساب المورد')) + commissionNote,
       date: dateObj.toISOString(),
       dateOnly: getLocalDateString(dateObj),
       time: formatTimeArabic(dateObj)
@@ -5875,7 +5920,12 @@ export function CashProvider({ children }) {
       )
     );
     triggerConfetti();
-    showToast(`تم تسجيل سداد بمبلغ ${formatCurrency(numAmount)} للمورد "${supplier.name}"`, 'success');
+    showToast(
+      isDebtorCollection
+        ? `تم تحصيل مبلغ ${formatCurrency(numAmount)} من المورد "${supplier.name}" بنجاح`
+        : `تم تسجيل سداد بمبلغ ${formatCurrency(numAmount)} للمورد "${supplier.name}"`,
+      'success'
+    );
     return payRecord;
   };
 

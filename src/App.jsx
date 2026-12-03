@@ -16,6 +16,7 @@ import ClientAccountsView from './components/ClientAccountsView';
 import PurchasesView from './components/PurchasesView';
 import CapitalView from './components/CapitalView';
 import SuppliersView from './components/SuppliersView';
+import SupplierAccountsView from './components/SupplierAccountsView';
 import Toast from './components/Toast';
 
 // Modals
@@ -45,7 +46,7 @@ import RecordOpeningCapitalModal from './components/RecordOpeningCapitalModal';
 
 import { UserPlus, Send, Search, Users, AlertCircle, Sparkles, LayoutGrid, Table, FileSpreadsheet } from 'lucide-react';
 
-const VALID_TABS = ['clients', 'accounts', 'suppliers', 'daily', 'inventory', 'purchases', 'capital', 'matrix', 'inbound', 'reports', 'trash'];
+const VALID_TABS = ['clients', 'accounts', 'suppliers', 'supplierAccounts', 'daily', 'inventory', 'purchases', 'capital', 'matrix', 'inbound', 'reports', 'trash'];
 
 function MainApp() {
   const [activeTab, setActiveTabState] = useState(() => {
@@ -291,7 +292,7 @@ function MainApp() {
         <main className="flex-1 w-full max-w-[1550px] mx-auto px-3 sm:px-6 lg:px-8 pt-16 lg:pt-6 pb-24 sm:pb-28 lg:pb-12 relative">
         
         {/* KPI Stat Cards (Only on clients, daily, matrix tabs) */}
-        {activeTab !== 'inventory' && activeTab !== 'inbound' && activeTab !== 'trash' && activeTab !== 'accounts' && activeTab !== 'suppliers' && activeTab !== 'purchases' && activeTab !== 'capital' && (
+        {activeTab !== 'inventory' && activeTab !== 'inbound' && activeTab !== 'trash' && activeTab !== 'accounts' && activeTab !== 'suppliers' && activeTab !== 'supplierAccounts' && activeTab !== 'purchases' && activeTab !== 'capital' && (
           <StatCards onSelectDailyTab={() => setActiveTab('daily')} />
         )}
 
@@ -405,10 +406,17 @@ function MainApp() {
           </div>
         )}
 
-        {/* Tab: Suppliers Accounts (حسابات الموردين وشحن العملاء باسم المورد) */}
+        {/* Tab: Suppliers Directory (دليل الموردين وشحن العملاء باسم المورد) */}
         {activeTab === 'suppliers' && (
           <div className="animate-view-fade">
-            <SuppliersView />
+            <SuppliersView onNavigateToAccounts={() => setActiveTab('supplierAccounts')} />
+          </div>
+        )}
+
+        {/* Tab: Supplier Accounts (حسابات الموردين: دائن / مدين / عادي / أرشيف) */}
+        {activeTab === 'supplierAccounts' && (
+          <div className="animate-view-fade">
+            <SupplierAccountsView onNavigateToSuppliers={() => setActiveTab('suppliers')} />
           </div>
         )}
 
