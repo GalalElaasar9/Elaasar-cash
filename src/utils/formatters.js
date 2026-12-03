@@ -655,7 +655,13 @@ export function getClientSupplierSummary({
         if (t.supplierTransferId && t.supplierTransferId === tr.id) return true;
         if (tr.transactionCode && typeof t.notes === 'string' && t.notes.includes(tr.transactionCode)) return true;
         const tTime = new Date(t.date || 0).getTime();
-        if (expectedAmt > 0 && Math.abs((Number(t.amount) || 0) - expectedAmt) < 0.01 && Math.abs(tTime - trTime) < 10000) {
+        const clientExpected = Number(tr.clientAmount ?? expectedAmt) || 0;
+        if (
+          expectedAmt > 0 &&
+          (Math.abs((Number(t.amount) || 0) - expectedAmt) < 0.01 ||
+            (clientExpected > 0 && Math.abs((Number(t.amount) || 0) - clientExpected) < 0.01)) &&
+          Math.abs(tTime - trTime) < 10000
+        ) {
           return true;
         }
         return false;
@@ -674,5 +680,47 @@ export function getClientSupplierSummary({
   return {
     supplierAttributions: Array.from(supplierTotals.values()),
     unlinkedSupplierTransfers
+  };
+}
+
+/**
+ * Computes client cycle totals while respecting transactions that already carry a preset
+ * per-transfer commission (`hasPresetClientCommission: true`, e.g. from supplier-to-client transfers)
+ * so they are never double-multiplied by the client row's default commission factor.
+ */
+export function calculateClientCycleTotals(txList = [], commissionMode = 'deduct', commissionPercent = '0.995') {
+  const list = Array.isArray(txList) ? txList : [];
+  const presetTx = [];
+  const regularTx = [];
+  for (const t of list) {
+    if (t?.hasPresetClientCommission) {
+      presetTx.push(t);
+    } else {
+      regularTx.push(t);
+    }
+  }
+
+  const regularBase = regularTx.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  const regularCalc = calculateMultiplierCommission(regularBase, commissionMode, commissionPercent);
+
+  const presetRawBase = presetTx.reduce((s, t) => s + (Number(t.rawAmount ?? t.amount) || 0), 0);
+  const presetFinal = presetTx.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+
+  const baseAmount = regularBase + presetRawBase;
+  const finalAmount = Number((regularCalc.finalAmount + presetFinal).toFixed(2));
+  const commissionAmount = Math.abs(Number((baseAmount - finalAmount).toFixed(2)));
+  const hasOnlyPreset = regularTx.length === 0 && presetTx.length > 0;
+  const effectiveMode = hasOnlyPreset
+    ? (finalAmount > baseAmount ? 'add' : finalAmount < baseAmount ? 'deduct' : 'none')
+    : regularCalc.effectiveMode;
+
+  return {
+    baseAmount,
+    finalAmount,
+    commissionAmount,
+    effectiveMode,
+    hasOnlyPreset,
+    hasAnyPreset: presetTx.length > 0,
+    presetTx,
   };
 }

@@ -13,7 +13,7 @@ import {
 } from '../utils/formatters';
 import { INSTANT_PROVIDERS } from '../utils/instantBalance';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
-import { ClientCommissionControl, useClientCommission, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
+import { SupplierClientCommissionPanel, useClientCommission, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
 import {
   ArrowDownToLine,
   X,
@@ -67,6 +67,7 @@ export default function RechargeWalletModal() {
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
   const [supplierCode, setSupplierCode] = useState('');
   const supplierCommission = useClientCommission('none', '0.995');
+  const supplierClientCommission = useClientCommission('none', '0.995');
   const [supplierPayStatus, setSupplierPayStatus] = useState('deferred'); // 'deferred' | 'paid'
   const [supplierPayMethod, setSupplierPayMethod] = useState('cash');
   const [supplierPayWalletId, setSupplierPayWalletId] = useState('');
@@ -102,6 +103,7 @@ export default function RechargeWalletModal() {
     setUnregisteredInstapayFeeRate('5');
     setSupplierCode('');
     supplierCommission.reset('none', '0.995');
+    supplierClientCommission.reset('none', '0.995');
     setSupplierPayStatus('deferred');
     setPaymentType('deferred');
     setPaymentMethod('cash');
@@ -139,6 +141,7 @@ export default function RechargeWalletModal() {
       setSelectedSupplierId(suppliers?.[0]?.id || '');
       setSupplierCode(`SUP-${Math.floor(100000 + Math.random() * 900000)}`);
       supplierCommission.reset('none', '0.995');
+      supplierClientCommission.reset('none', '0.995');
       setSupplierPayStatus('deferred');
       setSupplierPayMethod('cash');
       setSupplierPayWalletId(defShopWallet);
@@ -248,6 +251,7 @@ export default function RechargeWalletModal() {
     ? (suppliers.find(s => s.id === selectedSupplierId) || null)
     : null;
   const supplierCommCalc = calculateMultiplierCommission(numAmount, supplierCommission.mode, supplierCommission.factor);
+  const supplierClientCommCalc = calculateMultiplierCommission(numAmount, supplierClientCommission.mode, supplierClientCommission.factor);
   const supplierImmediateInstant = rechargeSource === 'supplier' && supplierPayStatus === 'paid' && isInstantMethodKey(supplierPayMethod);
   const resolvedSupplierInstantAcc = supplierImmediateInstant
     ? (getMasterAccountsForProvider(instantBalanceAccounts, supplierPayMethod).find(a => a.id === supplierPayInstantId) ||
@@ -331,7 +335,11 @@ export default function RechargeWalletModal() {
         const res = addSupplierTransfer(selectedSupplierObj.id, {
           amount: supplierCommission.mode === 'none' ? numAmount : supplierCommCalc.finalAmount,
           rawAmount: numAmount,
-          clientRechargeAmount: numAmount,
+          clientRechargeAmount: supplierClientCommission.mode === 'none' ? numAmount : supplierClientCommCalc.finalAmount,
+          hasPresetClientCommission: true,
+          clientCommissionMode: supplierClientCommCalc.effectiveMode,
+          clientCommissionFactor: supplierClientCommission.factor,
+          clientCommissionAmt: supplierClientCommCalc.commissionAmount,
           commissionMode: supplierCommCalc.effectiveMode,
           commissionAmt: supplierCommCalc.commissionAmount,
           clientId: modalData?.clientId,
@@ -812,12 +820,10 @@ export default function RechargeWalletModal() {
 
                 {suppliers.length > 0 && (
                   <>
-                    <ClientCommissionControl
+                    <SupplierClientCommissionPanel
                       baseAmount={numAmount}
-                      commission={supplierCommission}
-                      allowNone={true}
-                      compact={false}
-                      summaryLabel="على حساب المورد"
+                      supplierCommission={supplierCommission}
+                      clientCommission={supplierClientCommission}
                     />
 
                     <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-2">

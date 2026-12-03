@@ -49,6 +49,7 @@ export function ClientCommissionControl({
   onChangeFactor,
   allowNone = false,
   compact = true,
+  title = 'العمولة:',
   summaryLabel = 'المسجّل',
   className = '',
 }) {
@@ -75,7 +76,7 @@ export function ClientCommissionControl({
         }`}
       >
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">العمولة:</span>
+          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">{title}</span>
 
           {allowNone ? (
             <div className="inline-flex items-center bg-slate-200/70 dark:bg-slate-900 p-0.5 rounded-lg gap-0.5">
@@ -359,6 +360,105 @@ export function InstapayFeeControl({
           <span className="font-black font-mono">
             = {formatCurrency(totalWithFee)} إجمالي الخصم من إنستاباي
           </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Dual supplier & client commission selector for supplier-to-client transfers,
+ * computing both sides' effective amounts and the shop owner's live net profit.
+ */
+export function SupplierClientCommissionPanel({
+  baseAmount = 0,
+  supplierCommission,
+  clientCommission,
+  supplierMode = 'none',
+  supplierFactor = '0.995',
+  onSelectSupplierMode,
+  onChangeSupplierFactor,
+  clientMode = 'none',
+  clientFactor = '0.995',
+  onSelectClientMode,
+  onChangeClientFactor,
+  className = '',
+}) {
+  const base = Number(baseAmount) || 0;
+  const supMode = supplierCommission ? supplierCommission.mode : supplierMode;
+  const supFactor = supplierCommission ? supplierCommission.factor : supplierFactor;
+  const cliMode = clientCommission ? clientCommission.mode : clientMode;
+  const cliFactor = clientCommission ? clientCommission.factor : clientFactor;
+
+  const supCalc = calculateMultiplierCommission(base, supMode, supFactor);
+  const cliCalc = calculateMultiplierCommission(base, cliMode, cliFactor);
+  const shopProfit = Number((cliCalc.finalAmount - supCalc.finalAmount).toFixed(2));
+
+  return (
+    <div className={`p-3 rounded-2xl bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 space-y-2.5 ${className}`}>
+      <ClientCommissionControl
+        compact={false}
+        allowNone
+        title="نسبة المورد:"
+        baseAmount={base}
+        commission={supplierCommission}
+        mode={supplierMode}
+        factor={supplierFactor}
+        onSelectMode={onSelectSupplierMode}
+        onChangeFactor={onChangeSupplierFactor}
+        summaryLabel="للمورد"
+      />
+
+      <ClientCommissionControl
+        compact={false}
+        allowNone
+        title="نسبة العميل:"
+        baseAmount={base}
+        commission={clientCommission}
+        mode={clientMode}
+        factor={clientFactor}
+        onSelectMode={onSelectClientMode}
+        onChangeFactor={onChangeClientFactor}
+        summaryLabel="على العميل"
+      />
+
+      {base > 0 && (
+        <div className="grid grid-cols-3 gap-2 pt-1">
+          <div className="px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-center">
+            <span className="block text-[10px] font-bold text-slate-500">المستحق للمورد</span>
+            <span className="font-mono text-xs font-black text-blue-700 dark:text-blue-300" dir="ltr">
+              {formatCurrency(supCalc.finalAmount)}
+            </span>
+          </div>
+          <div className="px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-center">
+            <span className="block text-[10px] font-bold text-slate-500">المطلوب على العميل</span>
+            <span className="font-mono text-xs font-black text-slate-900 dark:text-white" dir="ltr">
+              {formatCurrency(cliCalc.finalAmount)}
+            </span>
+          </div>
+          <div
+            className={`px-2.5 py-2 rounded-xl border text-center ${
+              shopProfit > 0
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800'
+                : shopProfit < 0
+                ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800'
+                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'
+            }`}
+          >
+            <span className="block text-[10px] font-bold text-slate-500">ربح المحل</span>
+            <span
+              className={`font-mono text-xs font-black ${
+                shopProfit > 0
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : shopProfit < 0
+                  ? 'text-rose-700 dark:text-rose-300'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+              dir="ltr"
+            >
+              {shopProfit > 0 ? `+${formatCurrency(shopProfit)}` : formatCurrency(shopProfit)}
+            </span>
+          </div>
         </div>
       )}
     </div>

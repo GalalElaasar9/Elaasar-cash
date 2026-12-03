@@ -14,6 +14,7 @@ import {
   buildWhatsAppUrl,
   getPaymentMethodLabel,
   calculateMultiplierCommission,
+  calculateClientCycleTotals,
   extractSupplierAttribution,
   getClientSupplierSummary
 } from '../utils/formatters';
@@ -347,11 +348,33 @@ export default function ClientAccountsView({ onNavigateToClients }) {
         }
       }
 
-      const {
-        finalAmount,
-        commissionAmount,
-        effectiveMode
-      } = calculateMultiplierCommission(baseAmount, commissionMode, commissionPercent);
+      // Active ALL unsettled cycle transactions (ignores timeRange so previous days' unpaid debt NEVER disappears at midnight!)
+      const clientAllActiveRechargesTx = transactions.filter(t =>
+        (walletIds.has(t.walletId) || (!t.isShopWallet && (t.customerId === client.id || t.clientId === client.id))) &&
+        (t.type === 'recharge' || t.type === 'limit_reset') &&
+        isTxInActiveCycle(t)
+      );
+
+      // Active transactions list for statement & active period
+      const clientTxList = clientAllActiveRechargesTx.filter(t => {
+        if (timeRange === 'today') {
+          return (t.dateOnly || t.date || '').startsWith(todayKey);
+        }
+        if (timeRange === 'month') {
+          return (t.dateOnly || t.date || '').slice(0, 7) === currentMonthKey;
+        }
+        return true;
+      });
+
+      const periodCycleTotals = calculateClientCycleTotals(clientTxList, commissionMode, commissionPercent);
+      const overallCycleTotals = calculateClientCycleTotals(clientAllActiveRechargesTx, commissionMode, commissionPercent);
+
+      const effectivePeriodBase = periodCycleTotals.baseAmount;
+      const finalAmount = periodCycleTotals.finalAmount;
+      const commissionAmount = periodCycleTotals.commissionAmount;
+      const effectiveMode = periodCycleTotals.effectiveMode;
+      const hasOnlyPresetCommission = overallCycleTotals.hasOnlyPreset;
+      const presetCommissionTx = overallCycleTotals.presetTx;
 
       // 5. Active Client Payments (only payments occurring after effectiveCutoff and not already settled immediately)
       const clientPayments = transactions.filter(t => 
@@ -380,28 +403,6 @@ export default function ClientAccountsView({ onNavigateToClients }) {
         ? clientMonthPayments
         : clientAllPayments;
 
-      // Active transactions list for statement modal
-      const clientTxList = transactions.filter(t => {
-        const matchesClient = walletIds.has(t.walletId) || (!t.isShopWallet && (t.customerId === client.id || t.clientId === client.id));
-        if (!matchesClient) return false;
-        if (t.type !== 'recharge' && t.type !== 'limit_reset') return false;
-        if (!isTxInActiveCycle(t)) return false;
-        if (timeRange === 'today') {
-          return (t.dateOnly || t.date || '').startsWith(todayKey);
-        }
-        if (timeRange === 'month') {
-          return (t.dateOnly || t.date || '').slice(0, 7) === currentMonthKey;
-        }
-        return true;
-      });
-
-      // Active ALL unsettled cycle transactions (ignores timeRange so previous days' unpaid debt NEVER disappears at midnight!)
-      const clientAllActiveRechargesTx = transactions.filter(t =>
-        (walletIds.has(t.walletId) || (!t.isShopWallet && (t.customerId === client.id || t.clientId === client.id))) &&
-        (t.type === 'recharge' || t.type === 'limit_reset') &&
-        isTxInActiveCycle(t)
-      );
-
       const { supplierAttributions, unlinkedSupplierTransfers } = getClientSupplierSummary({
         client,
         transactions,
@@ -411,11 +412,8 @@ export default function ClientAccountsView({ onNavigateToClients }) {
         dismissedArchiveIds
       });
 
-      // Helper: apply client's commission factor cleanly to any base recharge amount
-      const applyCommission = (rawBase) =>
-        calculateMultiplierCommission(rawBase, commissionMode, commissionPercent).finalAmount;
-
-      const overallFinalAmount = applyCommission(clientAllRecharges);
+      const overallFinalAmount = overallCycleTotals.finalAmount;
+      const overallAllRawBase = overallCycleTotals.baseAmount;
       const overallPostRecharges = clientAllActiveRechargesTx.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
       // 6. Balance & Status Resolution (ALWAYS computed on full cumulative active cycle, NOT truncated to today!)
@@ -425,7 +423,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
       let effectiveClientType = clientType || 'مدين';
       let activeFinalAmount = finalAmount;
       let isExcessDebtOnly = false;
-      let effectiveBaseAmount = baseAmount;
+      let effectiveBaseAmount = effectivePeriodBase;
       let effectiveCommissionAmount = commissionAmount;
       let effectiveFactorStr = commissionPercent;
       let effectiveModeResult = effectiveMode;
@@ -513,9 +511,9 @@ export default function ClientAccountsView({ onNavigateToClients }) {
         effectiveClientType = creditAmount > 0 ? 'دائن' : (remainingDebt > 0 ? 'مدين' : (clientType || 'مدين'));
         activeFinalAmount = timeRange === 'all' ? overallFinalAmount : (finalAmount > 0 ? finalAmount : overallFinalAmount);
         if (timeRange !== 'all' && baseAmount === 0 && clientAllRecharges > 0) {
-          effectiveBaseAmount = clientAllRecharges;
+          effectiveBaseAmount = overallAllRawBase;
           effectivePaidAmount = clientAllPayments;
-          effectiveCommissionAmount = Math.abs(clientAllRecharges - overallFinalAmount);
+          effectiveCommissionAmount = overallCycleTotals.commissionAmount;
         }
       }
 
@@ -527,12 +525,14 @@ export default function ClientAccountsView({ onNavigateToClients }) {
         wallets: walletsBreakdown,
         todayRecharges: clientTodayRecharges,
         monthRecharges: clientMonthRecharges,
-        allRecharges: clientAllRecharges,
+        allRecharges: overallAllRawBase,
         baseAmount: effectiveBaseAmount,
         commissionMode: effectiveModeResult,
         effectiveMode: effectiveModeResult,
         commissionPercent: effectiveFactorStr,
         commissionAmount: effectiveCommissionAmount,
+        hasOnlyPresetCommission,
+        presetCommissionTx,
         finalAmount: activeFinalAmount,
         grossRequired: activeFinalAmount,
         paidAmount: effectivePaidAmount,
@@ -2410,6 +2410,25 @@ ${balanceLine}
                             <span className="px-2.5 py-1 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 shadow-2xs">
                               صافي نقدي (بدون عمولة أو خصم)
                             </span>
+                          </div>
+                        ) : item.hasOnlyPresetCommission ? (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {(item.presetCommissionTx || []).map((ptx, pIdx) => (
+                              <span
+                                key={ptx.id || pIdx}
+                                className={`px-2 py-1 rounded-xl text-[11px] font-black border ${
+                                  ptx.clientCommissionMode === 'add'
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                                    : ptx.clientCommissionMode === 'deduct'
+                                    ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                {ptx.clientCommissionMode === 'none'
+                                  ? 'نسبة محددة: بدون عمولة'
+                                  : `نسبة التحويل: × ${ptx.clientCommissionFactor} (${ptx.clientCommissionMode === 'add' ? '+' : '-'}${formatCurrency(ptx.clientCommissionAmt || Math.abs((Number(ptx.rawAmount) || 0) - (Number(ptx.amount) || 0)))})`}
+                              </span>
+                            ))}
                           </div>
                         ) : (
                           <ClientCommissionControl

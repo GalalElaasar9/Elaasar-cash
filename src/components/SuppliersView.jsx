@@ -49,7 +49,7 @@ import {
   Minus
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
-import { ClientCommissionControl, useClientCommission } from './CommissionControl';
+import { ClientCommissionControl, SupplierClientCommissionPanel, useClientCommission } from './CommissionControl';
 
 export default function SuppliersView() {
   const {
@@ -106,8 +106,8 @@ export default function SuppliersView() {
   const [clientInstapayAccountId, setClientInstapayAccountId] = useState('');
   const [clientInstantAccountId, setClientInstantAccountId] = useState('');
   const [chargeNotes, setChargeNotes] = useState('');
-  const [chargeCommissionMode, setChargeCommissionMode] = useState('none'); // 'none'|'add'|'deduct'
-  const [chargeCommissionFactor, setChargeCommissionFactor] = useState('0.995');
+  const chargeSupplierCommission = useClientCommission('none', '0.995');
+  const chargeClientCommission = useClientCommission('none', '0.995');
   // Immediate supplier payment details when chargePaymentStatus === 'paid'
   const [supplierPayAmount, setSupplierPayAmount] = useState('');
   const [supplierPayMethod, setSupplierPayMethod] = useState('cash');
@@ -390,8 +390,8 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
     setClientInstapayAccountId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
     setClientInstantAccountId('');
     setChargeNotes('');
-    setChargeCommissionMode('none');
-    setChargeCommissionFactor('0.995');
+    chargeSupplierCommission.reset('none', '0.995');
+    chargeClientCommission.reset('none', '0.995');
     setSupplierPayAmount('');
     setSupplierPayMethod('cash');
     setSupplierPayWalletId(shopWallets?.[0]?.id || '');
@@ -527,12 +527,18 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       }
     }
 
-    // Calculate client-style multiplier commission for the charge
+    // Calculate dual supplier & client commissions (for shop profit margin)
     const {
       finalAmount: effectiveChargeAmt,
       commissionAmount: chargeCommAmt,
       effectiveMode: effectiveChargeMode
-    } = calculateMultiplierCommission(numAmt, chargeCommissionMode, chargeCommissionFactor);
+    } = calculateMultiplierCommission(numAmt, chargeSupplierCommission.mode, chargeSupplierCommission.factor);
+
+    const {
+      finalAmount: effectiveClientAmt,
+      commissionAmount: clientChargeCommAmt,
+      effectiveMode: effectiveClientChargeMode
+    } = calculateMultiplierCommission(numAmt, chargeClientCommission.mode, chargeClientCommission.factor);
 
     // Calculate immediate supplier payment details if paymentStatus === 'paid'
     let supplierPayPayload = {};
@@ -576,7 +582,11 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
     const created = addSupplierTransfer(chargeSupplierId, {
       amount: effectiveChargeAmt,
       rawAmount: numAmt,
-      clientRechargeAmount: numAmt,
+      clientRechargeAmount: effectiveClientAmt,
+      hasPresetClientCommission: true,
+      clientCommissionMode: effectiveClientChargeMode,
+      clientCommissionFactor: chargeClientCommission.factor,
+      clientCommissionAmt: clientChargeCommAmt,
       commissionMode: effectiveChargeMode,
       commissionAmt: chargeCommAmt,
       clientId,
@@ -1047,7 +1057,12 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                         {tr.recipientPhone ? formatPhone(tr.recipientPhone) : '—'}
                       </td>
                       <td className="py-3 px-4 font-mono font-black text-slate-900 dark:text-white">
-                        {formatCurrency(tr.amount)}
+                        <div>{formatCurrency(tr.amount)}</div>
+                        {tr.clientAmount != null && Math.abs(tr.clientAmount - tr.amount) >= 0.01 && (
+                          <span className="block text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                            للعميل: {formatCurrency(tr.clientAmount)} (ربح {tr.shopProfit >= 0 ? `+${formatCurrency(tr.shopProfit)}` : formatCurrency(tr.shopProfit)})
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
@@ -1480,31 +1495,11 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
               </div>
             </div>
 
-            {/* Commission Section (matching Clients multiplier style) */}
-            <ClientCommissionControl
-              compact={false}
-              allowNone
+            {/* Dual Supplier & Client Ratios Section */}
+            <SupplierClientCommissionPanel
               baseAmount={Number(chargeAmount) || 0}
-              mode={chargeCommissionMode}
-              factor={chargeCommissionFactor}
-              onSelectMode={(nextMode) => {
-                setChargeCommissionMode(nextMode);
-                if (nextMode !== 'none') {
-                  setChargeCommissionFactor(prev => toggleCommissionFactor(prev, nextMode));
-                }
-              }}
-              onChangeFactor={(val) => {
-                setChargeCommissionFactor(val);
-                const n = Number(val);
-                if (!val || isNaN(n) || n <= 0 || n === 1) {
-                  setChargeCommissionMode('none');
-                } else if (n >= 0.5) {
-                  setChargeCommissionMode(n < 1 ? 'deduct' : 'add');
-                } else if (chargeCommissionMode === 'none') {
-                  setChargeCommissionMode('deduct');
-                }
-              }}
-              summaryLabel="المسجّل للمورد"
+              supplierCommission={chargeSupplierCommission}
+              clientCommission={chargeClientCommission}
             />
 
             {/* Supplier Payment Status */}
@@ -1532,8 +1527,8 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                     if (supplierPayAmount === '' && Number(chargeAmount) > 0) {
                       const eff = calculateMultiplierCommission(
                         Number(chargeAmount) || 0,
-                        chargeCommissionMode,
-                        chargeCommissionFactor
+                        chargeSupplierCommission.mode,
+                        chargeSupplierCommission.factor
                       ).finalAmount;
                       setSupplierPayAmount(String(eff));
                     }
@@ -1552,8 +1547,8 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
               {chargePaymentStatus === 'paid' && (() => {
                 const effChargeAmt = calculateMultiplierCommission(
                   Number(chargeAmount) || 0,
-                  chargeCommissionMode,
-                  chargeCommissionFactor
+                  chargeSupplierCommission.mode,
+                  chargeSupplierCommission.factor
                 ).finalAmount;
                 const rawSupPay = supplierPayAmount !== '' ? (Number(supplierPayAmount) || 0) : effChargeAmt;
                 const supPayFinal = calculateMultiplierCommission(

@@ -17,6 +17,7 @@ import {
   getEgyptianPhoneError,
   getPaymentMethodLabel,
   calculateMultiplierCommission,
+  calculateClientCycleTotals,
   toggleCommissionFactor,
   extractSupplierAttribution,
   getClientSupplierSummary
@@ -683,48 +684,54 @@ export default function ClientCard({ client }) {
   }, [wallets, validWalletPage, WALLETS_PER_PAGE]);
 
   // Calculations for total amounts entered into client lines (recharges)
-  const clientStats = useMemo(() => {
-    let today = 0;
-    let month = 0;
-    const todayKey = getTodayString();
-    const currentMonthKey = getCurrentMonthKey();
-
-    // Only active recharges occurring after effectiveCutoff (including direct-client recharges)
-    const activeRecharges = transactions.filter(t => 
-      (clientWalletIds.has(t.walletId) || (!t.isShopWallet && (t.customerId === client.id || t.clientId === client.id))) && 
+  const clientCycleActiveTx = useMemo(() => {
+    return transactions.filter(t =>
+      (clientWalletIds.has(t.walletId) || (!t.isShopWallet && (t.customerId === client.id || t.clientId === client.id))) &&
       (t.type === 'recharge' || t.type === 'limit_reset') &&
       isTxInActiveCycle(t)
     );
+  }, [transactions, clientWalletIds, client.id, effectiveCutoff]);
 
-    today = activeRecharges
+  const clientStats = useMemo(() => {
+    const todayKey = getTodayString();
+    const currentMonthKey = getCurrentMonthKey();
+
+    const today = clientCycleActiveTx
       .filter(t => (t.dateOnly || t.date || '').startsWith(todayKey))
       .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
-    month = activeRecharges
+    const month = clientCycleActiveTx
       .filter(t => (t.dateOnly || t.date || '').slice(0, 7) === currentMonthKey)
       .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
-    const all = activeRecharges
+    const all = clientCycleActiveTx
       .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
     return { today, month, all };
-  }, [transactions, clientWalletIds, effectiveCutoff]);
+  }, [clientCycleActiveTx]);
 
-  const baseAmount = useMemo(() => {
-    if (timeRange === 'today') return clientStats.today;
-    if (timeRange === 'month') return clientStats.month;
-    return clientStats.all;
-  }, [timeRange, clientStats]);
+  const periodCycleTx = useMemo(() => {
+    if (timeRange === 'today') {
+      const todayKey = getTodayString();
+      return clientCycleActiveTx.filter(t => (t.dateOnly || t.date || '').startsWith(todayKey));
+    }
+    if (timeRange === 'month') {
+      const currentMonthKey = getCurrentMonthKey();
+      return clientCycleActiveTx.filter(t => (t.dateOnly || t.date || '').slice(0, 7) === currentMonthKey);
+    }
+    return clientCycleActiveTx;
+  }, [clientCycleActiveTx, timeRange]);
 
-  // الحساب المالي: المبلغ بعد العمولة = المبلغ قبل العمولة مضروب في المعامل مباشرة (ex: 5000 * 0.995 = 4975)
-  const applyCommission = (rawBase) =>
-    calculateMultiplierCommission(rawBase, commissionMode, commissionPercent).finalAmount;
+  const periodTotals = calculateClientCycleTotals(periodCycleTx, commissionMode, commissionPercent);
+  const overallTotals = calculateClientCycleTotals(clientCycleActiveTx, commissionMode, commissionPercent);
 
-  let { finalAmount, commissionAmount, effectiveMode } = calculateMultiplierCommission(
-    baseAmount,
-    commissionMode,
-    commissionPercent
-  );
+  const baseAmount = periodTotals.baseAmount;
+  let finalAmount = periodTotals.finalAmount;
+  let commissionAmount = periodTotals.commissionAmount;
+  let effectiveMode = periodTotals.effectiveMode;
+  const hasOnlyPresetCommission = overallTotals.hasOnlyPreset;
+  const overallFinalAmount = overallTotals.finalAmount;
+  const overallAllRecharges = overallTotals.baseAmount;
 
   // Active Client Payments (only payments occurring after effectiveCutoff and not already settled immediately)
   const clientPayments = useMemo(() => {
@@ -769,9 +776,7 @@ export default function ClientCard({ client }) {
     finalAmount = 0; // العميل الدائن لا يُطلب منه دين
   }
 
-  // ALWAYS compute real debt/credit across ALL days in active cycle (never truncated to today)
-  const overallAllRecharges = clientStats.all;
-  const overallFinalAmount = applyCommission(overallAllRecharges);
+  const overallPostRecharges = clientCycleActiveTx.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
   let remainingDebt = 0;
   let creditExcess = 0;
@@ -783,7 +788,7 @@ export default function ClientCard({ client }) {
       .filter(t => !t.isCreditorPayout)
       .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
-    const initialDebt = clientExcessDebt + overallAllRecharges;
+    const initialDebt = clientExcessDebt + overallPostRecharges;
     const activeExcessDebt = Math.max(0, initialDebt - postPayments);
     remainingDebt = activeExcessDebt;
     creditExcess = 0;
@@ -795,7 +800,7 @@ export default function ClientCard({ client }) {
       .filter(t => t.isCreditorPayout)
       .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
-    const activeCredit = clientExcessCredit - postPayouts - overallAllRecharges;
+    const activeCredit = clientExcessCredit - postPayouts - overallPostRecharges;
     if (activeCredit > 0) {
       creditExcess = activeCredit;
       remainingDebt = 0;
@@ -1347,7 +1352,7 @@ ${balanceLine}
               </div>
             </div>
 
-            {!hasExcessDebt && !(isSettled || (effectiveClientType === 'عادي' && baseAmount === 0)) && (
+            {!hasExcessDebt && !hasOnlyPresetCommission && !(isSettled || (effectiveClientType === 'عادي' && baseAmount === 0)) && (
               <ClientCommissionControl
                 compact
                 baseAmount={baseAmount}

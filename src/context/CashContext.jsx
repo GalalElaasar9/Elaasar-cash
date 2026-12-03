@@ -20,7 +20,8 @@ import {
   cleanEgyptianPhone,
   isValidEgyptianPhone,
   getEgyptianPhoneError,
-  getPaymentMethodLabel
+  getPaymentMethodLabel,
+  calculateClientCycleTotals
 } from '../utils/formatters';
 import { isValidInstantType, getInstantProvider, getDefaultInstantType } from '../utils/instantBalance';
 import confetti from 'canvas-confetti';
@@ -1568,7 +1569,12 @@ export function CashProvider({ children }) {
     supplierId = null,
     supplierName = null,
     supplierTransferId = null,
-    supplierTransactionCode = null
+    supplierTransactionCode = null,
+    rawAmount = null,
+    hasPresetClientCommission = false,
+    clientCommissionMode = 'none',
+    clientCommissionFactor = '0.995',
+    clientCommissionAmt = 0
   }) => {
     const resolved = walletId
       ? findWalletAndClient(walletId)
@@ -1781,6 +1787,11 @@ export function CashProvider({ children }) {
       type: 'recharge',
       isShopWallet,
       amount: numAmount,
+      rawAmount: rawAmount != null ? Number(rawAmount) : numAmount,
+      hasPresetClientCommission: Boolean(hasPresetClientCommission),
+      clientCommissionMode: hasPresetClientCommission ? clientCommissionMode : 'none',
+      clientCommissionFactor: hasPresetClientCommission ? clientCommissionFactor : null,
+      clientCommissionAmt: hasPresetClientCommission ? (Number(clientCommissionAmt) || 0) : 0,
       limitAfter,
       transactionCode: `RC-${Math.floor(100000 + Math.random() * 900000)}`,
       paymentType: isShopWallet ? 'shop' : effectivePaymentType,
@@ -5096,9 +5107,11 @@ export function CashProvider({ children }) {
         return false;
       };
 
-      const baseAmount = (transactions || [])
-        .filter(t => (walletIds.has(t.walletId) || (!t.isShopWallet && (t.customerId === client.id || t.clientId === client.id))) && (t.type === 'recharge' || t.type === 'limit_reset') && isTxInActiveCycle(t))
-        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const activeClientRecharges = (transactions || []).filter(t =>
+        (walletIds.has(t.walletId) || (!t.isShopWallet && (t.customerId === client.id || t.clientId === client.id))) &&
+        (t.type === 'recharge' || t.type === 'limit_reset') &&
+        isTxInActiveCycle(t)
+      );
 
       let commissionMode = client.commissionMode;
       if (!commissionMode) {
@@ -5119,15 +5132,10 @@ export function CashProvider({ children }) {
         }
       }
 
-      const factorNum = Number(commissionPercent);
-      let finalAmount = baseAmount;
-      if (!isNaN(factorNum) && factorNum > 0 && baseAmount > 0) {
-        if (factorNum >= 0.5) {
-          finalAmount = baseAmount * factorNum;
-        } else {
-          finalAmount = commissionMode === 'deduct' ? baseAmount * (1 - factorNum) : baseAmount * (1 + factorNum);
-        }
-      }
+      const {
+        baseAmount,
+        finalAmount
+      } = calculateClientCycleTotals(activeClientRecharges, commissionMode, commissionPercent);
 
       const clientPayments = (transactions || []).filter(t =>
         (t.clientId === client.id || t.customerId === client.id) &&
@@ -5350,6 +5358,15 @@ export function CashProvider({ children }) {
 
     const shouldRecordOnClient = Boolean(resolvedClient && transferData.alsoRecordOnClient !== false);
 
+    const clientCommMode = transferData.clientCommissionMode || 'none';
+    const clientCommFactor = transferData.clientCommissionFactor || '0.995';
+    const clientCommAmt = Number(transferData.clientCommissionAmt) || 0;
+    const clientEffectiveAmt = transferData.clientRechargeAmount != null
+      ? Number(transferData.clientRechargeAmount)
+      : rawAmt;
+    const hasPresetClientComm = Boolean(transferData.hasPresetClientCommission || transferData.clientCommissionMode !== undefined);
+    const shopProfitAmt = Number((clientEffectiveAmt - numAmount).toFixed(2));
+
     const record = {
       id: `str-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
       supplierId,
@@ -5358,6 +5375,12 @@ export function CashProvider({ children }) {
       rawAmount: rawAmt,
       commissionMode: commMode,
       commissionAmt: commAmt,
+      clientAmount: clientEffectiveAmt,
+      clientCommissionMode: clientCommMode,
+      clientCommissionFactor: clientCommFactor,
+      clientCommissionAmt: clientCommAmt,
+      hasPresetClientCommission: hasPresetClientComm,
+      shopProfit: shopProfitAmt,
       clientId: resolvedClient?.id || transferData.clientId || null,
       clientName: resolvedClient?.name || transferData.recipientName || transferData.clientName || '',
       walletId: resolvedWallet?.id || transferData.walletId || null,
@@ -5452,15 +5475,17 @@ export function CashProvider({ children }) {
       });
     }
 
-    // Record recharge on client's wallet/account with supplier attribution!
+    // Record recharge on client's wallet/account with supplier attribution & preset client ratio!
     if (shouldRecordOnClient) {
-      const clientRechargeAmt = transferData.clientRechargeAmount != null
-        ? Number(transferData.clientRechargeAmount)
-        : rawAmt;
       addRecharge({
         walletId: record.walletId || null,
         clientId: resolvedClient.id,
-        amount: clientRechargeAmt > 0 ? clientRechargeAmt : numAmount,
+        amount: clientEffectiveAmt > 0 ? clientEffectiveAmt : numAmount,
+        rawAmount: rawAmt,
+        hasPresetClientCommission: hasPresetClientComm,
+        clientCommissionMode: clientCommMode,
+        clientCommissionFactor: clientCommFactor,
+        clientCommissionAmt: clientCommAmt,
         paymentType: transferData.clientPaymentType || 'deferred',
         paymentMethod: transferData.clientImmediateMethod || 'cash',
         shopWalletId: transferData.clientShopWalletId || null,
@@ -5521,11 +5546,17 @@ export function CashProvider({ children }) {
       return null;
     }
 
-    const clientAmt = Number(tr.rawAmount ?? tr.amount) || 0;
+    const clientAmt = Number(tr.clientAmount ?? tr.rawAmount ?? tr.amount) || 0;
+    const rawAmt = Number(tr.rawAmount ?? tr.amount) || clientAmt;
     const tx = addRecharge({
       walletId: targetWallet?.id || null,
       clientId: targetClient.id,
       amount: clientAmt,
+      rawAmount: rawAmt,
+      hasPresetClientCommission: Boolean(tr.hasPresetClientCommission || tr.clientCommissionMode !== undefined),
+      clientCommissionMode: tr.clientCommissionMode || 'none',
+      clientCommissionFactor: tr.clientCommissionFactor || '0.995',
+      clientCommissionAmt: Number(tr.clientCommissionAmt) || 0,
       paymentType: 'deferred',
       rechargeSource: 'supplier',
       supplierId: supplier.id,
