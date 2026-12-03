@@ -709,29 +709,29 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
     <section className="space-y-6 animate-view-fade">
       {/* Header Banner */}
       {!embedded ? (
-        <div className="bg-white dark:bg-slate-900 p-4 sm:p-6 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div className="p-3 rounded-2xl bg-gradient-to-br from-blue-600 to-blue-700 text-white shadow-md shadow-blue-600/25 shrink-0">
-              <Truck className="w-6 h-6" />
+        <div className="bg-white dark:bg-slate-900 p-4 sm:p-6 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="p-2.5 sm:p-3 rounded-2xl bg-gradient-to-br from-blue-600 to-blue-700 text-white shadow-md shadow-blue-600/25 shrink-0">
+              <Truck className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
-              <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-xl font-black text-slate-900 dark:text-white leading-tight">
                 دليل الموردين
               </h2>
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-[11px] sm:text-sm text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                 إدارة الموردين، تنفيذ عمليات شحن للعملاء باسم المورد (تُقيد تلقائياً في دليل العملاء وحساباتهم)، وأرشيف العمليات
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 w-full xl:w-auto shrink-0">
             {onNavigateToAccounts && (
               <button
                 type="button"
                 onClick={onNavigateToAccounts}
-                className="btn-interactive flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-600/20"
+                className="btn-interactive col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-600/20 whitespace-nowrap"
               >
-                <FileSpreadsheet className="w-4 h-4" />
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
                 <span>حسابات الموردين</span>
               </button>
             )}
@@ -739,45 +739,45 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
             <button
               type="button"
               onClick={() => openChargeModal()}
-              className="btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white text-xs sm:text-sm font-black shadow-md shadow-blue-600/25"
+              className="btn-interactive flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white text-xs sm:text-sm font-black shadow-md shadow-blue-600/25 whitespace-nowrap"
             >
-              <Send className="w-4 h-4 rotate-180" />
+              <Send className="w-4 h-4 rotate-180 shrink-0" />
               <span>شحن عميل باسم مورد</span>
             </button>
 
             <button
               type="button"
               onClick={openAddSupplierModal}
-              className="btn-interactive flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs sm:text-sm font-black shadow-sm"
+              className="btn-interactive flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs sm:text-sm font-black shadow-sm whitespace-nowrap"
             >
-              <UserPlus className="w-4 h-4" />
+              <UserPlus className="w-4 h-4 shrink-0" />
               <span>إضافة مورد جديد</span>
             </button>
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs">
           <div className="flex items-center gap-2">
-            <Truck className="w-4 h-4 text-blue-600" />
+            <Truck className="w-4 h-4 text-blue-600 shrink-0" />
             <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
               إدارة الموردين وعمليات التحويل ({suppliers.length})
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => openChargeModal()}
-              className="btn-interactive flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-xs"
+              className="btn-interactive flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-xs whitespace-nowrap"
             >
-              <Send className="w-3.5 h-3.5 rotate-180" />
+              <Send className="w-3.5 h-3.5 rotate-180 shrink-0" />
               <span>شحن عميل باسم مورد</span>
             </button>
             <button
               type="button"
               onClick={openAddSupplierModal}
-              className="btn-interactive flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black"
+              className="btn-interactive flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black whitespace-nowrap"
             >
-              <UserPlus className="w-3.5 h-3.5" />
+              <UserPlus className="w-3.5 h-3.5 shrink-0" />
               <span>إضافة مورد جديد</span>
             </button>
           </div>
@@ -785,72 +785,72 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       )}
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-xs font-bold text-slate-500 dark:text-slate-400 block">عدد الموردين المسجلين</span>
-          <span className="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white mt-1 block">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4">
+        <div className="bg-white dark:bg-slate-900 p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
+          <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 block">عدد الموردين المسجلين</span>
+          <span className="text-lg sm:text-2xl font-black font-mono text-slate-900 dark:text-white mt-1 block">
             {summaryStats.suppliersCount}
           </span>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-xs font-bold text-slate-500 dark:text-slate-400 block">عمليات الشحن المتممة</span>
-          <span className="text-xl sm:text-2xl font-black font-mono text-blue-600 dark:text-blue-400 mt-1 block">
+        <div className="bg-white dark:bg-slate-900 p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
+          <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 block">عمليات الشحن المتممة</span>
+          <span className="text-lg sm:text-2xl font-black font-mono text-blue-600 dark:text-blue-400 mt-1 block">
             {summaryStats.totalTransfersCount}
           </span>
-          <span className="text-[11px] font-bold text-slate-400 mt-0.5 block">
+          <span className="text-[10px] sm:text-[11px] font-bold text-slate-400 mt-0.5 block truncate">
             إجمالي: <strong className="font-mono text-slate-700 dark:text-slate-200">{formatCurrency(summaryStats.totalTransferred)}</strong>
           </span>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-xs font-bold text-slate-500 dark:text-slate-400 block">إجمالي المسدد للموردين</span>
-          <span className="text-xl sm:text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1 block">
+        <div className="bg-white dark:bg-slate-900 p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
+          <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 block">إجمالي المسدد للموردين</span>
+          <span className="text-base sm:text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1 block truncate" dir="ltr">
             {formatCurrency(summaryStats.totalPaid)}
           </span>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
-          <span className="text-xs font-bold text-slate-500 dark:text-slate-400 block">صافي الرصيد المتبقي</span>
-          <span className={`text-xl sm:text-2xl font-black font-mono mt-1 block ${
+        <div className="bg-white dark:bg-slate-900 p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
+          <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 block">صافي الرصيد المتبقي</span>
+          <span className={`text-base sm:text-2xl font-black font-mono mt-1 block truncate ${
             summaryStats.netBalance > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
-          }`}>
+          }`} dir="ltr">
             {formatCurrency(summaryStats.netBalance)}
           </span>
         </div>
       </div>
 
       {/* Sub-Tabs & Search */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200/80 dark:border-slate-800">
-        <div className="flex flex-wrap items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 gap-1">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-3 sm:p-3.5 rounded-2xl border border-slate-200/80 dark:border-slate-800">
+        <div className="grid grid-cols-2 sm:inline-flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 gap-1 w-full md:w-auto">
           <button
             type="button"
             onClick={() => setActiveSubTab('suppliers')}
-            className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-black flex items-center gap-1.5 transition-all ${
+            className={`px-2.5 sm:px-4 py-2 rounded-lg text-[11px] sm:text-sm font-black flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
               activeSubTab === 'suppliers'
                 ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Truck className="w-4 h-4" />
+            <Truck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
             <span>قائمة الموردين ({suppliersWithStats.length})</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveSubTab('archive')}
-            className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-black flex items-center gap-1.5 transition-all ${
+            className={`px-2.5 sm:px-4 py-2 rounded-lg text-[11px] sm:text-sm font-black flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
               activeSubTab === 'archive'
                 ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Archive className="w-4 h-4" />
-            <span>أرشيف عمليات الشحن ({summaryStats.totalTransfersCount})</span>
+            <Archive className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span>أرشيف الشحن ({summaryStats.totalTransfersCount})</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
+        <div className="flex items-center gap-2 w-full md:w-auto justify-end min-w-0">
           {activeSubTab === 'suppliers' && (
             <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
               <button
@@ -1056,20 +1056,20 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
             </div>
 
             {/* Supplier Stats Grid */}
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70">
                 <span className="text-[10px] font-bold text-slate-400 block">إجمالي الشحنات ({sup.transfersCount})</span>
-                <span className="text-xs sm:text-sm font-black font-mono text-blue-600 dark:text-blue-400">
+                <span className="text-xs sm:text-sm font-black font-mono text-blue-600 dark:text-blue-400" dir="ltr">
                   {formatCurrency(sup.totalTransferred)}
                 </span>
               </div>
               <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70">
                 <span className="text-[10px] font-bold text-slate-400 block">المسدد للمورد</span>
-                <span className="text-xs sm:text-sm font-black font-mono text-emerald-600 dark:text-emerald-400">
+                <span className="text-xs sm:text-sm font-black font-mono text-emerald-600 dark:text-emerald-400" dir="ltr">
                   {formatCurrency(sup.totalPaid)}
                 </span>
               </div>
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70">
+              <div className="col-span-2 sm:col-span-1 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70 flex sm:block items-center justify-between gap-2">
                 <span className="text-[10px] font-bold text-slate-400 block">
                   {sup.netBalance < 0 ? 'مدين (مستحق لنا)' : sup.netBalance > 0 ? 'دائن (للمورد)' : 'الحساب خالص'}
                 </span>
@@ -1079,7 +1079,7 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                     : sup.netBalance > 0
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : 'text-blue-600 dark:text-blue-400'
-                }`}>
+                }`} dir="ltr">
                   {formatCurrency(Math.abs(sup.netBalance))}
                 </span>
               </div>
@@ -1091,60 +1091,64 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
             </div>
 
             {/* Action Buttons */}
-            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => openChargeModal(sup)}
-                className="btn-interactive flex-1 min-w-[120px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-xs"
-              >
-                <Send className="w-3.5 h-3.5 rotate-180" />
-                <span>شحن لعميل</span>
-              </button>
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="grid grid-cols-2 sm:contents gap-2">
+                <button
+                  type="button"
+                  onClick={() => openChargeModal(sup)}
+                  className="btn-interactive sm:flex-1 sm:min-w-[110px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-xs whitespace-nowrap"
+                >
+                  <Send className="w-3.5 h-3.5 rotate-180 shrink-0" />
+                  <span>شحن لعميل</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => openPaySupplierModal(sup)}
-                className={`btn-interactive flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border text-xs font-black ${
-                  sup.netBalance < 0
-                    ? 'bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                    : 'bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                }`}
-              >
-                <CreditCard className="w-3.5 h-3.5" />
-                <span>{sup.netBalance < 0 ? 'تحصيل' : 'سداد'}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => openPaySupplierModal(sup)}
+                  className={`btn-interactive flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border text-xs font-black whitespace-nowrap ${
+                    sup.netBalance < 0
+                      ? 'bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                      : 'bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                  }`}
+                >
+                  <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                  <span>{sup.netBalance < 0 ? 'تحصيل' : 'سداد'}</span>
+                </button>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setArchiveModalSupplierId(sup.id);
-                  setArchiveModalTab('all');
-                }}
-                className="btn-interactive flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black"
-                title="أرشيف عمليات التحويل المتممة للمورد"
-              >
-                <Archive className="w-3.5 h-3.5" />
-                <span>الأرشيف</span>
-              </button>
+              <div className="flex items-center gap-2 sm:contents">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setArchiveModalSupplierId(sup.id);
+                    setArchiveModalTab('all');
+                  }}
+                  className="btn-interactive flex-1 sm:flex-initial flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black whitespace-nowrap"
+                  title="أرشيف عمليات التحويل المتممة للمورد"
+                >
+                  <Archive className="w-3.5 h-3.5 shrink-0" />
+                  <span>الأرشيف</span>
+                </button>
 
-              {/* WhatsApp Statement Button */}
-              <button
-                type="button"
-                onClick={() => handleOpenWhatsApp(sup)}
-                className="btn-interactive p-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors"
-                title={`فتح شات واتساب وإرسال كشف حساب المورد (${sup.name})`}
-              >
-                <MessageCircle className="w-4 h-4" />
-              </button>
+                {/* WhatsApp Statement Button */}
+                <button
+                  type="button"
+                  onClick={() => handleOpenWhatsApp(sup)}
+                  className="btn-interactive p-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors shrink-0"
+                  title={`فتح شات واتساب وإرسال كشف حساب المورد (${sup.name})`}
+                >
+                  <MessageCircle className="w-4 h-4" />
+                </button>
 
-              <button
-                type="button"
-                onClick={() => handleCopyStatement(sup)}
-                className="btn-interactive p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors"
-                title="نسخ كشف الحساب"
-              >
-                {copiedSupplierId === sup.id ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => handleCopyStatement(sup)}
+                  className="btn-interactive p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors shrink-0"
+                  title="نسخ كشف الحساب"
+                >
+                  {copiedSupplierId === sup.id ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
           </div>
         );
@@ -1344,80 +1348,141 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
               لا توجد عمليات تحويل مسجلة في الأرشيف حتى الآن.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 font-bold border-b border-slate-200 dark:border-slate-800">
-                  <tr>
-                    <th className="py-3 px-4">المورد</th>
-                    <th className="py-3 px-4">العميل المستلم</th>
-                    <th className="py-3 px-4">رقم المحفظة</th>
-                    <th className="py-3 px-4">المبلغ</th>
-                    <th className="py-3 px-4">الحالة للمورد</th>
-                    <th className="py-3 px-4">الكود والوقت</th>
-                    <th className="py-3 px-4">إجراء</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {allSupplierTransfers.map((tr) => (
-                    <tr key={tr.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
-                      <td className="py-3 px-4 font-black text-blue-600 dark:text-blue-400">{tr.supplierName}</td>
-                      <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
+            <div>
+              {/* Mobile Unified Archive Cards (< md) */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                {allSupplierTransfers.map((tr) => (
+                  <div key={tr.id} className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span>{tr.recipientName}</span>
-                          {tr.supplierName && (
-                            <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
-                              محوّل من {tr.supplierName}
-                            </span>
-                          )}
-                        </div>
-                        {tr.notes && <span className="block text-[10px] text-slate-400 font-normal">{tr.notes}</span>}
-                      </td>
-                      <td className="py-3 px-4 font-mono text-slate-600 dark:text-slate-300" dir="ltr">
-                        {tr.recipientPhone ? formatPhone(tr.recipientPhone) : '—'}
-                      </td>
-                      <td className="py-3 px-4 font-mono font-black text-slate-900 dark:text-white">
-                        <div>{formatCurrency(tr.amount)}</div>
-                        {tr.clientAmount != null && Math.abs(tr.clientAmount - tr.amount) >= 0.01 && (
-                          <span className="block text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                            للعميل: {formatCurrency(tr.clientAmount)} (ربح {tr.shopProfit >= 0 ? `+${formatCurrency(tr.shopProfit)}` : formatCurrency(tr.shopProfit)})
+                          <span className="font-black text-sm text-slate-900 dark:text-white truncate">
+                            {tr.recipientName}
                           </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                          <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
+                            من {tr.supplierName}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
+                          {tr.recipientPhone && (
+                            <span className="font-mono" dir="ltr">{formatPhone(tr.recipientPhone)}</span>
+                          )}
+                          <span>•</span>
+                          <span>{tr.dateOnly} • {tr.time}</span>
+                        </div>
+                      </div>
+
+                      <div className="text-left shrink-0">
+                        <span className="font-mono font-black text-sm text-slate-900 dark:text-white block" dir="ltr">
+                          {formatCurrency(tr.amount)}
+                        </span>
+                        <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-black ${
                           tr.paymentStatus === 'paid'
                             ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
                             : 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
                         }`}>
                           {tr.paymentStatus === 'paid' ? 'مدفوع للمورد' : 'آجل للمورد'}
                         </span>
-                        {tr.paymentStatus === 'paid' && tr.supplierPayMethod && (
-                          <span className="block text-[10px] text-slate-500 mt-0.5 font-bold">
-                            {getPaymentMethodLabel(tr.supplierPayMethod)}
-                            {tr.supplierPaidAmount != null && Math.abs(tr.supplierPaidAmount - tr.amount) >= 0.01
-                              ? ` (${formatCurrency(tr.supplierPaidAmount)})`
-                              : ''}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-slate-500">
-                        <span className="font-mono font-bold block">{tr.transactionCode}</span>
-                        <span className="text-[10px]">{tr.dateOnly} • {tr.time}</span>
-                      </td>
-                      <td className="py-3 px-4">
-                        <button
-                          type="button"
-                          onClick={() => deleteSupplierTransfer(tr.supplierId, tr.id)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                          title="حذف السجل"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
+                      </div>
+                    </div>
+
+                    {tr.clientAmount != null && Math.abs(tr.clientAmount - tr.amount) >= 0.01 && (
+                      <div className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50/70 dark:bg-emerald-950/30 px-2.5 py-1.5 rounded-xl">
+                        للعميل: {formatCurrency(tr.clientAmount)} (ربح {tr.shopProfit >= 0 ? `+${formatCurrency(tr.shopProfit)}` : formatCurrency(tr.shopProfit)})
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 pt-0.5">
+                      <span className="font-mono truncate">{tr.transactionCode}</span>
+                      <button
+                        type="button"
+                        onClick={() => deleteSupplierTransfer(tr.supplierId, tr.id)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                        title="حذف السجل"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Archive Table (md+) */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-right text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 font-bold border-b border-slate-200 dark:border-slate-800">
+                    <tr>
+                      <th className="py-3 px-4">المورد</th>
+                      <th className="py-3 px-4">العميل المستلم</th>
+                      <th className="py-3 px-4">رقم المحفظة</th>
+                      <th className="py-3 px-4">المبلغ</th>
+                      <th className="py-3 px-4">الحالة للمورد</th>
+                      <th className="py-3 px-4">الكود والوقت</th>
+                      <th className="py-3 px-4">إجراء</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {allSupplierTransfers.map((tr) => (
+                      <tr key={tr.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                        <td className="py-3 px-4 font-black text-blue-600 dark:text-blue-400">{tr.supplierName}</td>
+                        <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span>{tr.recipientName}</span>
+                            {tr.supplierName && (
+                              <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
+                                محوّل من {tr.supplierName}
+                              </span>
+                            )}
+                          </div>
+                          {tr.notes && <span className="block text-[10px] text-slate-400 font-normal">{tr.notes}</span>}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-600 dark:text-slate-300" dir="ltr">
+                          {tr.recipientPhone ? formatPhone(tr.recipientPhone) : '—'}
+                        </td>
+                        <td className="py-3 px-4 font-mono font-black text-slate-900 dark:text-white">
+                          <div>{formatCurrency(tr.amount)}</div>
+                          {tr.clientAmount != null && Math.abs(tr.clientAmount - tr.amount) >= 0.01 && (
+                            <span className="block text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                              للعميل: {formatCurrency(tr.clientAmount)} (ربح {tr.shopProfit >= 0 ? `+${formatCurrency(tr.shopProfit)}` : formatCurrency(tr.shopProfit)})
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                            tr.paymentStatus === 'paid'
+                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                          }`}>
+                            {tr.paymentStatus === 'paid' ? 'مدفوع للمورد' : 'آجل للمورد'}
+                          </span>
+                          {tr.paymentStatus === 'paid' && tr.supplierPayMethod && (
+                            <span className="block text-[10px] text-slate-500 mt-0.5 font-bold">
+                              {getPaymentMethodLabel(tr.supplierPayMethod)}
+                              {tr.supplierPaidAmount != null && Math.abs(tr.supplierPaidAmount - tr.amount) >= 0.01
+                                ? ` (${formatCurrency(tr.supplierPaidAmount)})`
+                                : ''}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-slate-500">
+                          <span className="font-mono font-bold block">{tr.transactionCode}</span>
+                          <span className="text-[10px]">{tr.dateOnly} • {tr.time}</span>
+                        </td>
+                        <td className="py-3 px-4">
+                          <button
+                            type="button"
+                            onClick={() => deleteSupplierTransfer(tr.supplierId, tr.id)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                            title="حذف السجل"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
@@ -2370,25 +2435,31 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
             </div>
 
             {/* Summary Strip */}
-            <div className="grid grid-cols-3 gap-2.5 p-4 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5 p-3.5 sm:p-4 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800">
               <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
                 <span className="text-[10px] font-bold text-slate-400 block">إجمالي الشحنات</span>
-                <span className="text-sm font-black font-mono text-blue-600 dark:text-blue-400">
+                <span className="text-xs sm:text-sm font-black font-mono text-blue-600 dark:text-blue-400" dir="ltr">
                   {formatCurrency(activeArchiveSupplier.totalTransferred)}
                 </span>
               </div>
               <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
                 <span className="text-[10px] font-bold text-slate-400 block">إجمالي المسدد</span>
-                <span className="text-sm font-black font-mono text-emerald-600 dark:text-emerald-400">
+                <span className="text-xs sm:text-sm font-black font-mono text-emerald-600 dark:text-emerald-400" dir="ltr">
                   {formatCurrency(activeArchiveSupplier.totalPaid)}
                 </span>
               </div>
-              <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
-                <span className="text-[10px] font-bold text-slate-400 block">صافي الرصيد</span>
-                <span className={`text-sm font-black font-mono ${
-                  activeArchiveSupplier.netBalance > 0 ? 'text-rose-600' : 'text-emerald-600'
-                }`}>
-                  {formatCurrency(activeArchiveSupplier.netBalance)}
+              <div className="col-span-2 sm:col-span-1 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex sm:block items-center justify-between">
+                <span className="text-[10px] font-bold text-slate-400 block">
+                  {activeArchiveSupplier.netBalance < 0 ? 'مدين (لنا)' : activeArchiveSupplier.netBalance > 0 ? 'دائن (للمورد)' : 'الحساب خالص'}
+                </span>
+                <span className={`text-xs sm:text-sm font-black font-mono ${
+                  activeArchiveSupplier.netBalance < 0
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : activeArchiveSupplier.netBalance > 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-blue-600 dark:text-blue-400'
+                }`} dir="ltr">
+                  {formatCurrency(Math.abs(activeArchiveSupplier.netBalance))}
                 </span>
               </div>
             </div>

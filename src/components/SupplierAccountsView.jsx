@@ -370,16 +370,16 @@ ${statusLine}
     <div className="space-y-6 animate-view-fade">
       {/* 1. Header Banner (hidden title clutter when embedded inside PurchasesView if preferred, or concise header) */}
       {!embedded && (
-        <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-600 to-blue-700 text-white flex items-center justify-center shrink-0 shadow-md shadow-blue-600/25">
-              <FileSpreadsheet className="w-6 h-6" />
+        <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-blue-600 to-blue-700 text-white flex items-center justify-center shrink-0 shadow-md shadow-blue-600/25">
+              <FileSpreadsheet className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
-              <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white leading-tight">
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-xl font-black text-slate-900 dark:text-white leading-tight">
                 حسابات الموردين (دائن / مدين / عادي)
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
                 متابعة مستحقات الموردين (دائن) والأرصدة المدفوعة بالزيادة لصالح المحل (مدين) وسجل التسويات
               </p>
             </div>
@@ -389,35 +389,35 @@ ${statusLine}
             <button
               type="button"
               onClick={onNavigateToSuppliers}
-              className="btn-interactive inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-colors self-start lg:self-auto"
+              className="btn-interactive inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-colors w-full sm:w-auto shrink-0"
             >
-              <Truck className="w-4 h-4 text-blue-600" />
+              <Truck className="w-4 h-4 text-blue-600 shrink-0" />
               <span>الانتقال إلى دليل الموردين</span>
-              <ExternalLink className="w-3.5 h-3.5" />
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             </button>
           )}
         </div>
       )}
 
       {/* 2. KPI Cards (mirroring ClientAccountsView) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4">
         {/* Card 1: Creditor Suppliers (مستحق للموردين) */}
         <div
           onClick={() => setAccountTypeTab('دائن')}
-          className={`cursor-pointer p-4 rounded-2xl border transition-all ${
+          className={`cursor-pointer p-3.5 sm:p-4 rounded-2xl border transition-all flex flex-col justify-between ${
             accountTypeTab === 'دائن'
               ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-800 shadow-sm'
               : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-emerald-300'
           }`}
         >
-          <div className="flex items-center justify-between text-xs font-bold text-emerald-700 dark:text-emerald-300 mb-1.5">
-            <span>دائنون (مستحق للموردين)</span>
-            <TrendingDown className="w-4 h-4" />
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs font-bold text-emerald-700 dark:text-emerald-300 mb-1.5">
+            <span className="truncate">دائنون (للموردين)</span>
+            <TrendingDown className="w-4 h-4 shrink-0" />
           </div>
-          <div className="text-xl sm:text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400" dir="ltr">
+          <div className="text-base sm:text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400 truncate" dir="ltr">
             {formatCurrency(creditorTotal)}
           </div>
-          <span className="text-[11px] text-slate-500 mt-1 block">
+          <span className="text-[10px] sm:text-[11px] text-slate-500 mt-1 block">
             {creditorSuppliers.length} مورد لهم مستحقات
           </span>
         </div>
@@ -425,20 +425,20 @@ ${statusLine}
         {/* Card 2: Debtor Suppliers (رصيد للمحل عند الموردين) */}
         <div
           onClick={() => setAccountTypeTab('مدين')}
-          className={`cursor-pointer p-4 rounded-2xl border transition-all ${
+          className={`cursor-pointer p-3.5 sm:p-4 rounded-2xl border transition-all flex flex-col justify-between ${
             accountTypeTab === 'مدين'
               ? 'bg-rose-50/90 dark:bg-rose-950/35 border-rose-300 dark:border-rose-800 shadow-sm'
               : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-rose-300'
           }`}
         >
-          <div className="flex items-center justify-between text-xs font-bold text-rose-700 dark:text-rose-300 mb-1.5">
-            <span>مدينون (رصيد لصالح المحل)</span>
-            <TrendingUp className="w-4 h-4" />
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs font-bold text-rose-700 dark:text-rose-300 mb-1.5">
+            <span className="truncate">مدينون (لصالح المحل)</span>
+            <TrendingUp className="w-4 h-4 shrink-0" />
           </div>
-          <div className="text-xl sm:text-2xl font-black font-mono text-rose-600 dark:text-rose-400" dir="ltr">
+          <div className="text-base sm:text-2xl font-black font-mono text-rose-600 dark:text-rose-400 truncate" dir="ltr">
             {formatCurrency(debtorTotal)}
           </div>
-          <span className="text-[11px] text-slate-500 mt-1 block">
+          <span className="text-[10px] sm:text-[11px] text-slate-500 mt-1 block">
             {debtorSuppliers.length} مورد عليهم رصيد لنا
           </span>
         </div>
@@ -446,20 +446,20 @@ ${statusLine}
         {/* Card 3: Settled / Normal */}
         <div
           onClick={() => setAccountTypeTab('عادي')}
-          className={`cursor-pointer p-4 rounded-2xl border transition-all ${
+          className={`cursor-pointer p-3.5 sm:p-4 rounded-2xl border transition-all flex flex-col justify-between ${
             accountTypeTab === 'عادي'
               ? 'bg-blue-50/90 dark:bg-blue-950/35 border-blue-300 dark:border-blue-800 shadow-sm'
               : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-blue-300'
           }`}
         >
-          <div className="flex items-center justify-between text-xs font-bold text-blue-700 dark:text-blue-300 mb-1.5">
-            <span>موردون عاديون (خالص)</span>
-            <CheckCircle2 className="w-4 h-4" />
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs font-bold text-blue-700 dark:text-blue-300 mb-1.5">
+            <span className="truncate">عاديون (خالص)</span>
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
           </div>
-          <div className="text-xl sm:text-2xl font-black font-mono text-blue-600 dark:text-blue-400">
+          <div className="text-base sm:text-2xl font-black font-mono text-blue-600 dark:text-blue-400">
             {normalSuppliers.length} مورد
           </div>
-          <span className="text-[11px] text-slate-500 mt-1 block">
+          <span className="text-[10px] sm:text-[11px] text-slate-500 mt-1 block">
             الحساب مصفّر (0 ج.م)
           </span>
         </div>
@@ -467,28 +467,28 @@ ${statusLine}
         {/* Card 4: Total Operations & Period Paid */}
         <div
           onClick={() => setAccountTypeTab('أرشيف')}
-          className={`cursor-pointer p-4 rounded-2xl border transition-all ${
+          className={`cursor-pointer p-3.5 sm:p-4 rounded-2xl border transition-all flex flex-col justify-between ${
             accountTypeTab === 'أرشيف'
               ? 'bg-slate-100 dark:bg-slate-800 border-slate-400 dark:border-slate-600 shadow-sm'
               : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-400'
           }`}
         >
-          <div className="flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
-            <span>إجمالي الموردين والأرشيف</span>
-            <Archive className="w-4 h-4" />
+          <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+            <span className="truncate">الموردين والأرشيف</span>
+            <Archive className="w-4 h-4 shrink-0" />
           </div>
-          <div className="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white">
+          <div className="text-base sm:text-2xl font-black font-mono text-slate-900 dark:text-white">
             {supplierAccountsData.length} مورد
           </div>
-          <span className="text-[11px] text-slate-500 mt-1 block">
-            {archiveSuppliers.length} مورد لهم سجل حركات
+          <span className="text-[10px] sm:text-[11px] text-slate-500 mt-1 block">
+            {archiveSuppliers.length} مورد لهم حركات
           </span>
         </div>
       </div>
 
       {/* 3. Account Type Switcher + Filters */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 sm:p-4 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center flex-wrap gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 sm:p-4 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl w-full xl:w-auto">
           {[
             { id: 'دائن', label: `دائن (${creditorSuppliers.length})`, activeCls: 'bg-emerald-600 text-white shadow-sm' },
             { id: 'مدين', label: `مدين (${debtorSuppliers.length})`, activeCls: 'bg-rose-600 text-white shadow-sm' },
@@ -499,7 +499,7 @@ ${statusLine}
               key={tab.id}
               type="button"
               onClick={() => setAccountTypeTab(tab.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all ${
+              className={`px-3 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center justify-center whitespace-nowrap ${
                 accountTypeTab === tab.id
                   ? tab.activeCls
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -510,9 +510,9 @@ ${statusLine}
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full xl:w-auto">
           {accountTypeTab !== 'أرشيف' && (
-            <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-[11px] font-bold">
+            <div className="grid grid-cols-3 sm:inline-flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-[11px] font-bold w-full sm:w-auto">
               {[
                 { key: 'all', label: 'الكل' },
                 { key: 'month', label: 'الشهر' },
@@ -522,7 +522,7 @@ ${statusLine}
                   key={p.key}
                   type="button"
                   onClick={() => setTimeRange(p.key)}
-                  className={`px-2.5 py-1 rounded-lg transition-all ${
+                  className={`px-2.5 py-1.5 sm:py-1 rounded-lg transition-all text-center ${
                     timeRange === p.key
                       ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs font-black'
                       : 'text-slate-500 hover:text-slate-800'
@@ -559,7 +559,7 @@ ${statusLine}
       {/* 4. Main Table (Either Archive OR دائن / مدين / عادي) */}
       {accountTypeTab === 'أرشيف' ? (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base flex items-center gap-2">
               <Archive className="w-5 h-5 text-blue-600" />
               <span>أرشيف حركات وتسويات حسابات الموردين</span>
@@ -623,6 +623,10 @@ ${statusLine}
                           {formatCurrency(item.allPaid)}
                         </span>
                       </div>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] font-bold text-blue-600 dark:text-blue-400 pt-0.5">
+                      <span>اضغط لعرض كشف الحساب التفصيلي</span>
+                      <Eye className="w-3.5 h-3.5" />
                     </div>
                   </div>
                 ))}
@@ -719,22 +723,22 @@ ${statusLine}
             ? 'border-rose-200 dark:border-rose-900/60'
             : 'border-blue-200 dark:border-blue-900/60'
         }`}>
-          <div className={`p-4 sm:p-5 border-b flex items-center justify-between ${
+          <div className={`p-3.5 sm:p-5 border-b flex flex-wrap items-center justify-between gap-2 ${
             accountTypeTab === 'دائن'
               ? 'bg-emerald-50/75 dark:bg-emerald-950/25 border-emerald-200 dark:border-emerald-900/50'
               : accountTypeTab === 'مدين'
               ? 'bg-rose-50/75 dark:bg-rose-950/25 border-rose-200 dark:border-rose-900/50'
               : 'bg-blue-50/75 dark:bg-blue-950/25 border-blue-200 dark:border-blue-900/50'
           }`}>
-            <div className="flex items-center gap-2.5">
-              <div className={`w-2.5 h-7 rounded-full ${
+            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+              <div className={`w-2 h-6 sm:w-2.5 sm:h-7 rounded-full shrink-0 ${
                 accountTypeTab === 'دائن'
                   ? 'bg-emerald-600'
                   : accountTypeTab === 'مدين'
                   ? 'bg-rose-600'
                   : 'bg-blue-600'
               }`} />
-              <h3 className={`font-black text-base ${
+              <h3 className={`font-black text-sm sm:text-base ${
                 accountTypeTab === 'دائن'
                   ? 'text-emerald-900 dark:text-emerald-200'
                   : accountTypeTab === 'مدين'
@@ -882,6 +886,10 @@ ${statusLine}
                       >
                         {copiedId === item.supplier.id ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                       </button>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] font-bold text-blue-600 dark:text-blue-400 pt-0.5">
+                      <span>اضغط لعرض كشف الحساب التفصيلي</span>
+                      <Eye className="w-3.5 h-3.5" />
                     </div>
                   </div>
                 ))}
@@ -1092,29 +1100,29 @@ ${statusLine}
           <div className={`fixed top-0 bottom-0 right-0 z-10 h-full max-h-dvh w-full max-w-full sm:max-w-2xl md:max-w-3xl lg:max-w-5xl bg-white dark:bg-slate-900 shadow-2xl border-l border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden rounded-none sm:rounded-l-3xl ${
             closingStatement ? 'animate-right-sheet-out' : 'animate-right-sheet'
           }`}>
-            <div className={`p-4 sm:p-5 border-b flex items-center justify-between ${
+            <div className={`p-3.5 sm:p-5 border-b flex items-start sm:items-center justify-between gap-2.5 ${
               activeStatementAccount.effectiveType === 'دائن'
                 ? 'bg-emerald-50/75 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60'
                 : activeStatementAccount.effectiveType === 'مدين'
                 ? 'bg-rose-50/75 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/60'
                 : 'bg-blue-50/75 dark:bg-blue-950/30 border-blue-200 dark:border-blue-900/60'
             }`}>
-              <div className="flex items-center gap-3">
-                <div className={`w-10 h-10 rounded-2xl flex items-center justify-center font-bold text-white shadow-sm ${
+              <div className="flex items-center gap-3 min-w-0">
+                <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-2xl flex items-center justify-center font-bold text-white shadow-sm shrink-0 ${
                   activeStatementAccount.effectiveType === 'دائن'
                     ? 'bg-emerald-600'
                     : activeStatementAccount.effectiveType === 'مدين'
                     ? 'bg-rose-600'
                     : 'bg-blue-600'
                 }`}>
-                  <FileSpreadsheet className="w-5 h-5" />
+                  <FileSpreadsheet className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <h3 className="text-sm sm:text-lg font-black text-slate-900 dark:text-white truncate">
                       كشف حساب المورد: {activeStatementAccount.supplier.name}
                     </h3>
-                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-black ${
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-black shrink-0 ${
                       activeStatementAccount.effectiveType === 'دائن'
                         ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
                         : activeStatementAccount.effectiveType === 'مدين'
@@ -1124,47 +1132,47 @@ ${statusLine}
                       {activeStatementAccount.effectiveType}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">تسلسل العمليات، التوريدات والتحويلات، وسجل المدفوعات</p>
+                  <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-snug">تسلسل العمليات، التوريدات والتحويلات، وسجل المدفوعات</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedSupplierForStatement(null)}
-                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-4 sm:p-6 space-y-4 flex-1 flex flex-col overflow-y-auto min-h-0">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">
-                <div className="p-3.5 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60">
-                  <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300 block">إجمالي التوريد والتحويل</span>
-                  <strong className="font-mono text-lg font-black text-blue-700 dark:text-blue-300" dir="ltr">
+            <div className="p-3.5 sm:p-6 space-y-4 flex-1 flex flex-col overflow-y-auto min-h-0">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3 shrink-0">
+                <div className="p-3 sm:p-3.5 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60">
+                  <span className="text-[10px] sm:text-[11px] font-bold text-blue-700 dark:text-blue-300 block">إجمالي التوريد والتحويل</span>
+                  <strong className="font-mono text-sm sm:text-lg font-black text-blue-700 dark:text-blue-300" dir="ltr">
                     {formatCurrency(activeStatementAccount.allOwed)}
                   </strong>
                 </div>
-                <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60">
-                  <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 block">إجمالي المسدد</span>
-                  <strong className="font-mono text-lg font-black text-emerald-700 dark:text-emerald-300" dir="ltr">
+                <div className="p-3 sm:p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60">
+                  <span className="text-[10px] sm:text-[11px] font-bold text-emerald-700 dark:text-emerald-300 block">إجمالي المسدد</span>
+                  <strong className="font-mono text-sm sm:text-lg font-black text-emerald-700 dark:text-emerald-300" dir="ltr">
                     {formatCurrency(activeStatementAccount.allPaid)}
                   </strong>
                 </div>
-                <div className={`p-3.5 rounded-2xl border ${
+                <div className={`col-span-2 sm:col-span-1 p-3 sm:p-3.5 rounded-2xl border flex sm:block items-center justify-between ${
                   activeStatementAccount.effectiveType === 'دائن'
                     ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-300 text-emerald-800 dark:text-emerald-200'
                     : activeStatementAccount.effectiveType === 'مدين'
                     ? 'bg-rose-50/80 dark:bg-rose-950/40 border-rose-300 text-rose-800 dark:text-rose-200'
                     : 'bg-blue-50/80 dark:bg-blue-950/40 border-blue-300 text-blue-800 dark:text-blue-200'
                 }`}>
-                  <span className="text-[11px] font-bold block">
+                  <span className="text-[10px] sm:text-[11px] font-bold block">
                     {activeStatementAccount.effectiveType === 'دائن'
                       ? 'المتبقي المستحق للمورد'
                       : activeStatementAccount.effectiveType === 'مدين'
                       ? 'رصيد لنا عند المورد'
                       : 'الحالة'}
                   </span>
-                  <strong className="font-mono text-lg font-black" dir="ltr">
+                  <strong className="font-mono text-base sm:text-lg font-black" dir="ltr">
                     {activeStatementAccount.effectiveType === 'دائن'
                       ? formatCurrency(activeStatementAccount.remainingCreditor)
                       : activeStatementAccount.effectiveType === 'مدين'
@@ -1174,7 +1182,7 @@ ${statusLine}
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl text-xs font-bold shrink-0">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl text-xs font-bold shrink-0">
                 {[
                   { id: 'steps', label: `تسلسل العمليات (${activeStatementAccount.chronologicalSteps.length})` },
                   { id: 'operations', label: `التوريدات والتحويلات (${activeStatementAccount.operations.length})` },

@@ -1138,7 +1138,18 @@ ${balanceLine}
     <div className="card-hover bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm relative transition-all duration-300">
 
       {/* Client Header */}
-      <div className="p-3.5 sm:p-5 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 rounded-t-2xl space-y-3.5 sm:space-y-4">
+      <div
+        onClick={(e) => {
+          if (e.target.closest('button, input, select, textarea, a, [data-no-collapse]')) return;
+          setIsExpanded(prev => !prev);
+        }}
+        className={`p-3.5 sm:p-5 bg-white dark:bg-slate-900 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 space-y-3.5 sm:space-y-4 cursor-pointer transition-colors ${
+          isExpanded
+            ? 'border-b border-slate-200/80 dark:border-slate-800 rounded-t-2xl'
+            : 'rounded-2xl'
+        }`}
+        title={isExpanded ? 'اضغط في أي مكان بالرأس لطي أرقام العميل' : 'اضغط في أي مكان بالرأس لعرض أرقام العميل'}
+      >
 
         {/* Row 1: Clean Identity & Action Controls */}
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 sm:gap-3.5">
@@ -1386,7 +1397,11 @@ ${balanceLine}
                 </button>
 
                 <button
-                  onClick={() => setIsExpanded(!isExpanded)}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsExpanded(prev => !prev);
+                  }}
                   className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                   title={isExpanded ? 'طي الأرقام' : 'عرض الأرقام'}
                 >
