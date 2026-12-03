@@ -2004,7 +2004,7 @@ ${balanceLine}
             ) : (
               <div>
                 {/* Mobile Archive Cards (< md) */}
-                <div className="md:hidden divide-y-[3px] divide-blue-300/85 dark:divide-blue-800/75">
+                <div className="md:hidden">
                   {paginatedGroupedArchives.map((group, index) => {
                     const latest = group.latestRecord;
                     const isNormal = latest.resultingType === 'عادي';
@@ -2014,7 +2014,7 @@ ${balanceLine}
                       <div
                         key={group.clientId || group.clientName || index}
                         onClick={() => setSelectedArchiveClient(group)}
-                        className="p-4 space-y-2.5 cursor-pointer hover:bg-blue-50/40 dark:hover:bg-blue-950/15 transition-colors"
+                        className="p-4 space-y-2.5 cursor-pointer hover:bg-blue-50/40 dark:hover:bg-blue-950/15 transition-colors border-b-[3px] last:border-b-0 border-b-blue-400/80 dark:border-b-blue-700/75"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
@@ -2286,13 +2286,7 @@ ${balanceLine}
         ) : (
           <div>
             {/* Mobile Accounts Cards (< md) */}
-            <div className={`md:hidden divide-y-[3px] ${
-              accountTypeTab === 'مدين'
-                ? 'divide-rose-300/90 dark:divide-rose-800/75'
-                : accountTypeTab === 'دائن'
-                ? 'divide-emerald-300/90 dark:divide-emerald-800/75'
-                : 'divide-blue-300/90 dark:divide-blue-800/75'
-            }`}>
+            <div className="md:hidden">
               {paginatedAccounts.map((item) => {
                 const { client, wallets, baseAmount, commissionMode, commissionPercent } = item;
                 const effectiveType = item.effectiveClientType || item.clientType;
@@ -2300,12 +2294,12 @@ ${balanceLine}
                 return (
                   <div
                     key={client.id}
-                    className={`p-4 space-y-3 border-r-4 ${
+                    className={`p-4 space-y-3 border-b-[3px] last:border-b-0 ${
                       accountTypeTab === 'مدين'
-                        ? 'border-r-rose-500'
+                        ? 'border-b-rose-400/85 dark:border-b-rose-600/75'
                         : accountTypeTab === 'دائن'
-                        ? 'border-r-emerald-500'
-                        : 'border-r-blue-400'
+                        ? 'border-b-emerald-400/85 dark:border-b-emerald-600/75'
+                        : 'border-b-blue-400/85 dark:border-b-blue-600/75'
                     }`}
                   >
                     {/* Header: Client Identity & Net Balance */}

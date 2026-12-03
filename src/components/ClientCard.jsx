@@ -1135,7 +1135,7 @@ ${balanceLine}
   );
 
   return (
-    <div className="card-hover bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm relative transition-all duration-300">
+    <div className="card-hover bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 max-lg:border-0 max-lg:border-b-[3px] max-lg:border-b-rose-400/85 dark:max-lg:border-b-rose-500/70 shadow-sm relative transition-all duration-300">
 
       {/* Client Header */}
       <div
