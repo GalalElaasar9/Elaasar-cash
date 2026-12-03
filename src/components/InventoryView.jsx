@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useCash } from '../context/CashContext';
 import { getPersistedNavValue, setPersistedNavValue } from '../utils/storage';
 import { 
@@ -114,8 +115,22 @@ export default function InventoryView() {
   const [shopSearch, setShopSearch] = useState('');
   const [shopFilterStatus, setShopFilterStatus] = useState('all'); // 'all' | 'safe' | 'near' | 'exhausted'
   const [shopCurrentPage, setShopCurrentPage] = useState(1);
+  const [shopViewMode, setShopViewMode] = useState(() =>
+    getPersistedNavValue('elaasar_shop_wallets_view', 'cards', ['cards', 'table'])
+  );
+  const [instapayViewMode, setInstapayViewMode] = useState(() =>
+    getPersistedNavValue('elaasar_instapay_view', 'cards', ['cards', 'table'])
+  );
   const [copiedPhone, setCopiedPhone] = useState(null);
   const [activeHistoryWalletId, setActiveHistoryWalletId] = useState(null);
+
+  useEffect(() => {
+    setPersistedNavValue('elaasar_shop_wallets_view', shopViewMode);
+  }, [shopViewMode]);
+
+  useEffect(() => {
+    setPersistedNavValue('elaasar_instapay_view', instapayViewMode);
+  }, [instapayViewMode]);
 
   // Close history popover when clicking outside or pressing Escape
   useEffect(() => {
@@ -257,6 +272,27 @@ export default function InventoryView() {
     if (confirmed) {
       deleteShopWallet(wallet.id);
     }
+  };
+
+  const handleDeleteInstapay = async (acc) => {
+    const confirmed = await askConfirm({
+      title: 'حذف حساب إنستاباي',
+      message: `هل أنت متأكد من حذف حساب إنستاباي "${acc.accountName}"؟`,
+      details: 'سيتم إزالة الحساب وتحديث إجمالي رصيد إنستاباي في الخزينة.',
+      type: 'danger',
+      confirmText: 'نعم، احذف الحساب',
+      cancelText: 'إلغاء'
+    });
+    if (confirmed) {
+      deleteInstapayAccount(acc.id);
+    }
+  };
+
+  const handleCopyInstapay = (id, handleOrPhone) => {
+    navigator.clipboard.writeText(handleOrPhone);
+    setCopiedInstapayHandle(id);
+    setTimeout(() => setCopiedInstapayHandle(null), 2000);
+    showToast('تم نسخ عنوان إنستاباي بنجاح!');
   };
 
   const handleToggleMenu = (productId, e) => {
@@ -1474,15 +1510,18 @@ export default function InventoryView() {
             </div>
           </div>
 
-          {/* 2. Top KPI Summary Cards */}
-          <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-4">
+          {/* 2. Top KPI Summary Cards (1 per row on mobile) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-4">
             {/* Total Lines */}
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
-                <Smartphone className="w-5 h-5 text-red-600" />
+            <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between sm:justify-start gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
+                  <Smartphone className="w-4 h-4 sm:w-5 sm:h-5 text-red-600" />
+                </div>
+                <span className="text-xs sm:text-[11px] font-bold text-slate-500 dark:text-slate-400 sm:hidden">إجمالي خطوط المحل</span>
               </div>
-              <div className="min-w-0">
-                <span className="text-[11px] font-bold text-slate-400 block leading-tight">إجمالي خطوط المحل</span>
+              <div className="min-w-0 text-left sm:text-right">
+                <span className="hidden sm:block text-[11px] font-bold text-slate-400 leading-tight">إجمالي خطوط المحل</span>
                 <span className="text-base sm:text-lg font-black text-slate-900 dark:text-white font-mono">
                   {shopWallets.length} <span className="text-xs font-normal text-slate-400">خط</span>
                 </span>
@@ -1490,52 +1529,64 @@ export default function InventoryView() {
             </div>
 
             {/* Total Liquid Cash in Lines */}
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 border border-rose-100 dark:border-rose-900/40">
-                <Coins className="w-5 h-5 text-rose-600" />
+            <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between sm:justify-start gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 border border-rose-100 dark:border-rose-900/40">
+                  <Coins className="w-4 h-4 sm:w-5 sm:h-5 text-rose-600" />
+                </div>
+                <span className="text-xs sm:text-[11px] font-bold text-slate-500 dark:text-slate-400 sm:hidden">رصيد السيولة بالخطوط</span>
               </div>
-              <div className="min-w-0">
-                <span className="text-[11px] font-bold text-slate-400 block leading-tight">رصيد السيولة بالخطوط</span>
-                <span className="text-base sm:text-lg font-black text-rose-600 dark:text-rose-400 font-mono truncate block">
+              <div className="min-w-0 text-left sm:text-right">
+                <span className="hidden sm:block text-[11px] font-bold text-slate-400 leading-tight">رصيد السيولة بالخطوط</span>
+                <span className="text-base sm:text-lg font-black text-rose-600 dark:text-rose-400 font-mono block">
                   {formatCurrency(totalShopBalance)}
                 </span>
               </div>
             </div>
 
             {/* Total Limit */}
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
-                <Layers className="w-5 h-5 text-blue-600" />
+            <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between sm:justify-start gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
+                  <Layers className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600" />
+                </div>
+                <span className="text-xs sm:text-[11px] font-bold text-slate-500 dark:text-slate-400 sm:hidden">إجمالي الليميت الشهري</span>
               </div>
-              <div className="min-w-0">
-                <span className="text-[11px] font-bold text-slate-400 block leading-tight">إجمالي الليميت الشهري</span>
-                <span className="text-base sm:text-lg font-black text-slate-900 dark:text-white font-mono truncate block">
+              <div className="min-w-0 text-left sm:text-right">
+                <span className="hidden sm:block text-[11px] font-bold text-slate-400 leading-tight">إجمالي الليميت الشهري</span>
+                <span className="text-base sm:text-lg font-black text-slate-900 dark:text-white font-mono block">
                   {formatCurrency(totalShopLimit)}
                 </span>
               </div>
             </div>
 
             {/* Total Remaining */}
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-100 dark:border-emerald-900/40">
-                <TrendingUp className="w-5 h-5" />
+            <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between sm:justify-start gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-100 dark:border-emerald-900/40">
+                  <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+                <span className="text-xs sm:text-[11px] font-bold text-slate-500 dark:text-slate-400 sm:hidden">المتبقي من الليميت</span>
               </div>
-              <div className="min-w-0">
-                <span className="text-[11px] font-bold text-slate-400 block leading-tight">المتبقي من الليميت</span>
-                <span className="text-base sm:text-lg font-black text-emerald-600 dark:text-emerald-400 font-mono truncate block">
+              <div className="min-w-0 text-left sm:text-right">
+                <span className="hidden sm:block text-[11px] font-bold text-slate-400 leading-tight">المتبقي من الليميت</span>
+                <span className="text-base sm:text-lg font-black text-emerald-600 dark:text-emerald-400 font-mono block">
                   {formatCurrency(totalShopRemaining)}
                 </span>
               </div>
             </div>
 
             {/* Today's Transfers */}
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-3 col-span-2 lg:col-span-1">
-              <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 border border-rose-100 dark:border-rose-900/40">
-                <Send className="w-5 h-5 rotate-180" />
+            <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between sm:justify-start gap-3 sm:col-span-2 lg:col-span-1">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 border border-rose-100 dark:border-rose-900/40">
+                  <Send className="w-4 h-4 sm:w-5 sm:h-5 rotate-180" />
+                </div>
+                <span className="text-xs sm:text-[11px] font-bold text-slate-500 dark:text-slate-400 sm:hidden">تحويلات اليوم</span>
               </div>
-              <div className="min-w-0">
-                <span className="text-[11px] font-bold text-slate-400 block leading-tight">تحويلات اليوم</span>
-                <span className="text-base sm:text-lg font-black text-rose-600 dark:text-rose-400 font-mono truncate block">
+              <div className="min-w-0 text-left sm:text-right">
+                <span className="hidden sm:block text-[11px] font-bold text-slate-400 leading-tight">تحويلات اليوم</span>
+                <span className="text-base sm:text-lg font-black text-rose-600 dark:text-rose-400 font-mono block">
                   {formatCurrency(totalShopTodayTransfers)}
                 </span>
               </div>
@@ -1552,8 +1603,8 @@ export default function InventoryView() {
             </div>
           )}
 
-          {/* 3. Search and Status Filter */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+          {/* 3. Search, Status Filter & View Mode Toggle */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 sm:p-4 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 sm:gap-3">
             {/* Search Input */}
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
@@ -1574,55 +1625,85 @@ export default function InventoryView() {
               )}
             </div>
 
-            {/* Filter Tabs without color names */}
-            <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
-              <button
-                onClick={() => setShopFilterStatus('all')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  shopFilterStatus === 'all'
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                الكل ({allShopWalletsWithStats.length})
-              </button>
+            <div className="flex items-center justify-between gap-2 shrink-0">
+              {/* Filter Tabs side by side in single row */}
+              <div className="flex flex-1 lg:flex-initial items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 overflow-x-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] flex-nowrap">
+                <button
+                  onClick={() => setShopFilterStatus('all')}
+                  className={`px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
+                    shopFilterStatus === 'all'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  الكل ({allShopWalletsWithStats.length})
+                </button>
 
-              <button
-                onClick={() => setShopFilterStatus('safe')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  shopFilterStatus === 'safe'
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
-                }`}
-              >
-                متاح ({shopSafeCount})
-              </button>
+                <button
+                  onClick={() => setShopFilterStatus('safe')}
+                  className={`px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
+                    shopFilterStatus === 'safe'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                  }`}
+                >
+                  متاح ({shopSafeCount})
+                </button>
 
-              <button
-                onClick={() => setShopFilterStatus('near')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  shopFilterStatus === 'near'
-                    ? 'bg-amber-500 text-white shadow-sm'
-                    : 'text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40'
-                }`}
-              >
-                اقترب من الحد ({shopNearCount})
-              </button>
+                <button
+                  onClick={() => setShopFilterStatus('near')}
+                  className={`px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
+                    shopFilterStatus === 'near'
+                      ? 'bg-amber-500 text-white shadow-sm'
+                      : 'text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                  }`}
+                >
+                  اقترب ({shopNearCount})
+                </button>
 
-              <button
-                onClick={() => setShopFilterStatus('exhausted')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  shopFilterStatus === 'exhausted'
-                    ? 'bg-rose-600 text-white shadow-sm'
-                    : 'text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
-                }`}
-              >
-                منتهي ({shopExhaustedCount})
-              </button>
+                <button
+                  onClick={() => setShopFilterStatus('exhausted')}
+                  className={`px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
+                    shopFilterStatus === 'exhausted'
+                      ? 'bg-rose-600 text-white shadow-sm'
+                      : 'text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+                  }`}
+                >
+                  منتهي ({shopExhaustedCount})
+                </button>
+              </div>
+
+              {/* Cards / Table View Toggle */}
+              <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShopViewMode('cards')}
+                  className={`p-1.5 rounded-lg transition-all ${
+                    shopViewMode === 'cards'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+                  }`}
+                  title="عرض كروت"
+                >
+                  <LayoutGrid className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShopViewMode('table')}
+                  className={`p-1.5 rounded-lg transition-all ${
+                    shopViewMode === 'table'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+                  }`}
+                  title="عرض جدول"
+                >
+                  <TableIcon className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* 4. Cards Grid */}
+          {/* 4. Cards or Table Display */}
           {paginatedShopWallets.length === 0 ? (
             <div className="text-center py-12 px-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
               <Smartphone className="w-10 h-10 mx-auto text-slate-400 mb-2" />
@@ -1638,6 +1719,212 @@ export default function InventoryView() {
               >
                 <span>إعادة ضبط الفلاتر</span>
               </button>
+            </div>
+          ) : shopViewMode === 'table' ? (
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
+              <div className="md:hidden px-4 py-2 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 font-semibold">
+                اسحب الجدول أفقياً لعرض كافة الأعمدة
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[820px] text-right border-collapse text-xs sm:text-sm">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 text-[11px] font-black border-b border-slate-200 dark:border-slate-800">
+                      <th className="py-3 px-4 whitespace-nowrap">الخط / الشبكة</th>
+                      <th className="py-3 px-4 whitespace-nowrap">رقم الهاتف</th>
+                      <th className="py-3 px-4 whitespace-nowrap">رصيد السيولة</th>
+                      <th className="py-3 px-4 whitespace-nowrap">تحويلات اليوم (60 ألف)</th>
+                      <th className="py-3 px-4 whitespace-nowrap">الليميت الشهري</th>
+                      <th className="py-3 px-4 whitespace-nowrap text-center">إجراءات</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {paginatedShopWallets.map((wallet) => {
+                      const stats = wallet.stats;
+                      const isNear = stats.isNearLimit;
+                      const isExhausted = stats.isExhausted;
+                      const isHistoryOpen = activeHistoryWalletId === wallet.id;
+                      const carrier = getEgyptianCarrier(wallet.phoneNumber);
+
+                      return (
+                        <tr key={wallet.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                          <td className="py-3 px-4">
+                            <div className="font-bold text-slate-900 dark:text-white">{wallet.label || 'خط المحل'}</div>
+                            <div className="flex flex-wrap items-center gap-1 mt-1">
+                              {carrier && (
+                                <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/40">
+                                  {carrier.name}
+                                </span>
+                              )}
+                              {stats.isLocked && (
+                                <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300">
+                                  مقفول
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono font-black text-slate-900 dark:text-white" dir="ltr">
+                                {formatPhone(wallet.phoneNumber)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => handleCopyPhone(wallet.phoneNumber, e)}
+                                className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded"
+                                title="نسخ الرقم"
+                              >
+                                {copiedPhone === wallet.phoneNumber ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </div>
+                            <div className="text-[10px] text-slate-400 mt-0.5">يتجدد {stats.nextResetDateShort}</div>
+                          </td>
+
+                          <td className="py-3 px-4 whitespace-nowrap font-mono font-black">
+                            <span className={stats.isBalanceEmpty ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}>
+                              {formatCurrency(wallet.balance !== undefined ? wallet.balance : 0)}
+                            </span>
+                          </td>
+
+                          <td className="py-3 px-4 whitespace-nowrap text-xs">
+                            <div className={`font-mono font-bold ${stats.isDailyTransferExhausted ? 'text-rose-600' : 'text-slate-800 dark:text-slate-200'}`}>
+                              {formatCurrency(stats.todayTransfersOut)}
+                            </div>
+                            <div className={`text-[10px] font-mono ${stats.isDailyTransferExhausted ? 'text-rose-600 font-bold' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                              {stats.isDailyTransferExhausted ? 'اكتمل اليوم' : `متبقي: ${formatCurrency(stats.availableToTransfer)}`}
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-4 min-w-[170px] text-xs">
+                            <div className="flex items-center justify-between gap-2 text-[11px] font-mono mb-1">
+                              <span className="text-slate-700 dark:text-slate-200 font-bold">{formatCurrency(stats.totalTransfersOut)}</span>
+                              <span className="text-slate-400">متبقي: {formatCurrency(stats.remainingLimit)}</span>
+                            </div>
+                            <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${isExhausted ? 'bg-rose-500' : isNear ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                                style={{ width: `${Math.min(100, stats.percentUsed)}%` }}
+                              />
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <div className="flex items-center justify-center gap-1.5">
+                              {!stats.isLocked && !stats.isDailyTransferExhausted && !stats.isBalanceEmpty ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleShopQuickTransfer(wallet)}
+                                  className="btn-interactive px-2.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs flex items-center gap-1"
+                                  title="تحويل وخصم"
+                                >
+                                  <Send className="w-3 h-3 rotate-180" />
+                                  <span>تحويل</span>
+                                </button>
+                              ) : (
+                                <span className="px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-500">
+                                  {stats.isLocked ? 'مقفول' : stats.isDailyTransferExhausted ? 'حد اليوم' : 'بدون رصيد'}
+                                </span>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => handleShopEdit(wallet)}
+                                className="btn-interactive p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300"
+                                title="تعديل بيانات الخط والسيولة"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setActiveHistoryWalletId(isHistoryOpen ? null : wallet.id);
+                                }}
+                                className={`btn-interactive px-2 py-1.5 rounded-xl text-[11px] font-mono font-bold flex items-center gap-1 border ${
+                                  isHistoryOpen
+                                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900'
+                                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                                }`}
+                                title="عرض العمليات الخاصة بهذا الخط"
+                              >
+                                <History className="w-3.5 h-3.5" />
+                                <span>({wallet.txList.length})</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleShopDelete(wallet)}
+                                className="btn-interactive p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400"
+                                title="حذف هذا الخط"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Portal Popover for Table Mode Wallet History */}
+              {activeHistoryWalletId && typeof document !== 'undefined' && (() => {
+                const targetWallet = paginatedShopWallets.find(w => w.id === activeHistoryWalletId);
+                if (!targetWallet) return null;
+                return createPortal(
+                  <div className="shop-history-popover-container fixed inset-0 z-[9999] flex items-end sm:items-center justify-center p-3 sm:p-4 bg-slate-950/50 backdrop-blur-xs" dir="rtl" onClick={() => setActiveHistoryWalletId(null)}>
+                    <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md max-h-[80vh] bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 p-4 flex flex-col overflow-hidden">
+                      <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-100 dark:border-slate-800 shrink-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="p-1.5 rounded-lg bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 shrink-0">
+                            <History className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <h4 className="text-xs font-black text-slate-900 dark:text-white truncate">سجل عمليات خط المحل</h4>
+                            <div className="text-[10px] text-slate-400 truncate flex items-center gap-1 mt-0.5">
+                              <span>{targetWallet.label}</span>
+                              <span>•</span>
+                              <span dir="ltr" className="font-mono font-bold text-slate-600 dark:text-slate-300">{formatPhone(targetWallet.phoneNumber)}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <button type="button" onClick={() => setActiveHistoryWalletId(null)} className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800">
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <div className="overflow-y-auto flex-1 space-y-2 pr-1">
+                        {targetWallet.txList.length === 0 ? (
+                          <p className="text-center py-6 text-xs text-slate-400">لا توجد عمليات مسجلة لهذا الخط حتى الآن.</p>
+                        ) : (
+                          targetWallet.txList.map((tx) => (
+                            <div key={tx.id} className={`flex items-center justify-between p-2.5 rounded-xl border ${tx.type === 'recharge' ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60' : 'bg-slate-50/90 dark:bg-slate-800/60 border-slate-200/70 dark:border-slate-700/60'}`}>
+                              <div>
+                                <div className={`font-black text-xs font-mono ${tx.type === 'recharge' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                                  {tx.type === 'recharge' ? '+' : '-'} {formatCurrency(tx.amount)}
+                                </div>
+                                <div className="text-[10px] text-slate-400 mt-0.5">
+                                  {tx.type === 'recharge' ? 'شحن وإيداع رصيد' : <>إلى: <span className="font-mono" dir="ltr">{formatPhone(tx.recipientPhone) || 'غير محدد'}</span></>}
+                                </div>
+                              </div>
+                              <div className="text-left font-mono text-[10px] text-slate-400">
+                                <div>{tx.transactionCode || 'VF'}</div>
+                                <div>{tx.dateOnly || ''}</div>
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </div>,
+                  document.body
+                );
+              })()}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -2106,9 +2393,9 @@ export default function InventoryView() {
 
           </div>
 
-          {/* 3. Search Bar */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200/90 dark:border-slate-800 shadow-sm">
-            <div className="relative">
+          {/* 3. Search Bar & View Mode Toggle */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200/90 dark:border-slate-800 shadow-sm flex items-center gap-2.5">
+            <div className="relative flex-1">
               <Search className="w-4 h-4 absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               <input
                 type="text"
@@ -2127,9 +2414,36 @@ export default function InventoryView() {
                 </button>
               )}
             </div>
+
+            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
+              <button
+                type="button"
+                onClick={() => setInstapayViewMode('cards')}
+                className={`p-1.5 rounded-lg transition-all ${
+                  instapayViewMode === 'cards'
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+                }`}
+                title="عرض كروت"
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setInstapayViewMode('table')}
+                className={`p-1.5 rounded-lg transition-all ${
+                  instapayViewMode === 'table'
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+                }`}
+                title="عرض جدول"
+              >
+                <TableIcon className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
-          {/* 4. Accounts Cards Grid */}
+          {/* 4. Accounts Cards or Table Display */}
           {filteredInstapayAccounts.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl p-10 border border-slate-200 dark:border-slate-800 text-center space-y-3">
               <div className="w-14 h-14 mx-auto rounded-2xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center">
@@ -2154,6 +2468,100 @@ export default function InventoryView() {
                   <span>إضافة حسابك الأول الآن</span>
                 </button>
               )}
+            </div>
+          ) : instapayViewMode === 'table' ? (
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
+              <div className="md:hidden px-4 py-2 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 font-semibold">
+                اسحب الجدول أفقياً لعرض كافة الأعمدة
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[720px] text-right border-collapse text-xs sm:text-sm">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 text-[11px] font-black border-b border-slate-200 dark:border-slate-800">
+                      <th className="py-3 px-4 whitespace-nowrap">الحساب</th>
+                      <th className="py-3 px-4 whitespace-nowrap">البنك</th>
+                      <th className="py-3 px-4 whitespace-nowrap">المعرف / الهاتف (IPA)</th>
+                      <th className="py-3 px-4 whitespace-nowrap">الرصيد المتاح</th>
+                      <th className="py-3 px-4 whitespace-nowrap">ملاحظات</th>
+                      <th className="py-3 px-4 whitespace-nowrap text-center">إجراءات</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredInstapayAccounts.map((acc) => {
+                      const isDefault = Boolean(acc.isDefault);
+                      const handleOrPhone = acc.handle || acc.phone || '';
+                      return (
+                        <tr key={acc.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-2">
+                              <span className="font-black text-slate-900 dark:text-white">{acc.accountName}</span>
+                              {isDefault && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-600 text-white">افتراضي</span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-slate-600 dark:text-slate-300 font-medium">{acc.bankName || 'بنك مصري'}</td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            {handleOrPhone ? (
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono font-bold text-slate-800 dark:text-slate-200" dir="ltr">{handleOrPhone}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyInstapay(acc.id, handleOrPhone)}
+                                  className="p-1 text-slate-400 hover:text-blue-600"
+                                  title="نسخ المعرف"
+                                >
+                                  {copiedInstapayHandle === acc.id ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                                </button>
+                              </div>
+                            ) : '—'}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap font-mono font-black text-blue-700 dark:text-blue-300">
+                            {formatCurrency(acc.balance || 0)}
+                          </td>
+                          <td className="py-3 px-4 text-xs text-slate-500 max-w-[180px] truncate">
+                            {acc.notes || '—'}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <div className="flex items-center justify-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setModalData({ channel: 'instapay', instapayAccountId: acc.id });
+                                  setActiveModal('transfer');
+                                }}
+                                className="btn-interactive px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1"
+                              >
+                                <Send className="w-3 h-3 rotate-180" />
+                                <span>تحويل</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setModalData({ account: acc });
+                                  setActiveModal('editInstapayAccount');
+                                }}
+                                className="btn-interactive p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300"
+                                title="تعديل بيانات الحساب"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteInstapay(acc)}
+                                className="btn-interactive p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400"
+                                title="حذف الحساب"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -2212,12 +2620,7 @@ export default function InventoryView() {
                         </div>
                         <button
                           type="button"
-                          onClick={() => {
-                            navigator.clipboard.writeText(handleOrPhone);
-                            setCopiedInstapayHandle(acc.id);
-                            setTimeout(() => setCopiedInstapayHandle(null), 2000);
-                            showToast('تم نسخ عنوان إنستاباي بنجاح!');
-                          }}
+                          onClick={() => handleCopyInstapay(acc.id, handleOrPhone)}
                           className="p-1 text-slate-400 hover:text-blue-600 transition-colors"
                           title="نسخ المعرف"
                         >
@@ -2265,19 +2668,7 @@ export default function InventoryView() {
 
                       <button
                         type="button"
-                        onClick={async () => {
-                          const confirmed = await askConfirm({
-                            title: 'حذف حساب إنستاباي',
-                            message: `هل أنت متأكد من حذف حساب إنستاباي "${acc.accountName}"؟`,
-                            details: 'سيتم إزالة الحساب وتحديث إجمالي رصيد إنستاباي في الخزينة.',
-                            type: 'danger',
-                            confirmText: 'نعم، احذف الحساب',
-                            cancelText: 'إلغاء'
-                          });
-                          if (confirmed) {
-                            deleteInstapayAccount(acc.id);
-                          }
-                        }}
+                        onClick={() => handleDeleteInstapay(acc)}
                         className="btn-interactive p-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400 text-xs font-bold transition-colors"
                         title="حذف الحساب"
                       >

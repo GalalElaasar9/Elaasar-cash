@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { useCash } from '../context/CashContext';
+import { getPersistedNavValue, setPersistedNavValue } from '../utils/storage';
 import { formatCurrency, formatPhone } from '../utils/formatters';
 import {
   INSTANT_PROVIDER_ORDER,
@@ -19,7 +20,9 @@ import {
   Trash2,
   Coins,
   Smartphone,
-  Layers
+  Layers,
+  LayoutGrid,
+  Table as TableIcon
 } from 'lucide-react';
 
 export default function InstantBalanceInventorySection() {
@@ -36,6 +39,13 @@ export default function InstantBalanceInventorySection() {
   const [typeFilter, setTypeFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedId, setCopiedId] = useState(null);
+  const [viewMode, setViewMode] = useState(() =>
+    getPersistedNavValue('elaasar_instant_view', 'cards', ['cards', 'table'])
+  );
+
+  useEffect(() => {
+    setPersistedNavValue('elaasar_instant_view', viewMode);
+  }, [viewMode]);
 
   const typeOptions = useMemo(() => {
     if (providerFilter === 'all') {
@@ -89,6 +99,18 @@ export default function InstantBalanceInventorySection() {
     showToast('تم نسخ الرقم بنجاح');
   };
 
+  const handleDeleteAccount = async (acc) => {
+    const confirmed = await askConfirm({
+      title: 'حذف رقم الرصيد الفوري',
+      message: `هل أنت متأكد من حذف رقم ${INSTANT_PROVIDERS[acc.provider]?.label || ''} (${acc.phoneNumber})؟`,
+      details: 'سيتم خصم رصيده من إجمالي السيولة إن وجد.',
+      type: 'danger',
+      confirmText: 'نعم، احذف الرقم',
+      cancelText: 'إلغاء'
+    });
+    if (confirmed) deleteInstantBalanceAccount(acc.id);
+  };
+
   return (
     <div className="space-y-6">
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3.5 sm:gap-4">
@@ -116,33 +138,38 @@ export default function InstantBalanceInventorySection() {
         </button>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-          <span className="text-[11px] font-bold text-slate-400 block">إجمالي الرصيد</span>
-          <span className="text-lg font-black text-emerald-700 dark:text-emerald-400 font-mono">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+        <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between sm:block">
+          <span className="text-xs sm:text-[11px] font-bold text-slate-400 block">إجمالي الرصيد</span>
+          <span className="text-base sm:text-lg font-black text-emerald-700 dark:text-emerald-400 font-mono">
             {formatCurrency(totalBalance)}
           </span>
         </div>
         {INSTANT_PROVIDER_ORDER.map((id) => (
-          <div key={id} className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-            <span className="text-[11px] font-bold text-slate-400 block">{INSTANT_PROVIDERS[id].label}</span>
-            <span className="text-lg font-black text-slate-900 dark:text-white font-mono">
-              {formatCurrency(providerTotals[id].balance)}
-            </span>
-            <span className="text-[11px] text-slate-400">{providerTotals[id].count} أرقام</span>
+          <div key={id} className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between sm:block">
+            <div>
+              <span className="text-xs sm:text-[11px] font-bold text-slate-400 block">{INSTANT_PROVIDERS[id].label}</span>
+              <span className="text-[11px] text-slate-400 sm:hidden">{providerTotals[id].count} أرقام</span>
+            </div>
+            <div className="text-left sm:text-right">
+              <span className="text-base sm:text-lg font-black text-slate-900 dark:text-white font-mono block">
+                {formatCurrency(providerTotals[id].balance)}
+              </span>
+              <span className="hidden sm:inline text-[11px] text-slate-400">{providerTotals[id].count} أرقام</span>
+            </div>
           </div>
         ))}
       </div>
 
-      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
-        <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1.5 rounded-xl border border-slate-200 dark:border-slate-700">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 sm:p-4 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+        <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 overflow-x-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] flex-nowrap">
           <button
             type="button"
             onClick={() => {
               setProviderFilter('all');
               setTypeFilter('all');
             }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+            className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
               providerFilter === 'all'
                 ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400'
@@ -158,7 +185,7 @@ export default function InstantBalanceInventorySection() {
                 setProviderFilter(id);
                 setTypeFilter('all');
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
                 providerFilter === id
                   ? 'bg-emerald-600 text-white shadow-sm'
                   : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-slate-700/60'
@@ -169,7 +196,7 @@ export default function InstantBalanceInventorySection() {
           ))}
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+        <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
             <input
@@ -190,32 +217,62 @@ export default function InstantBalanceInventorySection() {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setTypeFilter('all')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${
-                typeFilter === 'all'
-                  ? 'bg-slate-800 text-white border-slate-800'
-                  : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-              }`}
-            >
-              كل الأنواع
-            </button>
-            {typeOptions.map((typeId) => (
+          <div className="flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 overflow-x-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] flex-nowrap">
               <button
-                key={typeId}
                 type="button"
-                onClick={() => setTypeFilter(typeId)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${
-                  typeFilter === typeId
-                    ? 'bg-blue-600 text-white border-blue-600'
+                onClick={() => setTypeFilter('all')}
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border whitespace-nowrap shrink-0 ${
+                  typeFilter === 'all'
+                    ? 'bg-slate-800 text-white border-slate-800'
                     : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                 }`}
               >
-                {getInstantTypeLabel(typeId)}
+                كل الأنواع
               </button>
-            ))}
+              {typeOptions.map((typeId) => (
+                <button
+                  key={typeId}
+                  type="button"
+                  onClick={() => setTypeFilter(typeId)}
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold border whitespace-nowrap shrink-0 ${
+                    typeFilter === typeId
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  {getInstantTypeLabel(typeId)}
+                </button>
+              ))}
+            </div>
+
+            {/* View Mode Toggle: Cards vs Table */}
+            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                className={`p-1.5 rounded-lg transition-all ${
+                  viewMode === 'cards'
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+                }`}
+                title="عرض كروت"
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`p-1.5 rounded-lg transition-all ${
+                  viewMode === 'table'
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+                }`}
+                title="عرض جدول"
+              >
+                <TableIcon className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -236,6 +293,96 @@ export default function InstantBalanceInventorySection() {
             <Plus className="w-4 h-4" />
             <span>إضافة أول رقم</span>
           </button>
+        </div>
+      ) : viewMode === 'table' ? (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
+          <div className="md:hidden px-4 py-2 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 font-semibold">
+            اسحب الجدول أفقياً لعرض كافة الأعمدة
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[700px] text-right border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr className="bg-slate-50 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 text-[11px] font-black border-b border-slate-200 dark:border-slate-800">
+                  <th className="py-3 px-4 whitespace-nowrap">الاسم / التعريف</th>
+                  <th className="py-3 px-4 whitespace-nowrap">الشركة</th>
+                  <th className="py-3 px-4 whitespace-nowrap">النوع</th>
+                  <th className="py-3 px-4 whitespace-nowrap">الرقم</th>
+                  <th className="py-3 px-4 whitespace-nowrap">الرصيد المتاح</th>
+                  <th className="py-3 px-4 whitespace-nowrap text-center">إجراءات</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredAccounts.map((acc) => (
+                  <tr key={acc.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                    <td className="py-3 px-4">
+                      <div className="font-black text-slate-900 dark:text-white">
+                        {acc.label?.trim() || formatInstantAccountLabel(acc)}
+                      </div>
+                      {acc.notes && (
+                        <div className="text-[11px] text-slate-400 truncate max-w-[180px]">{acc.notes}</div>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                        {INSTANT_PROVIDERS[acc.provider]?.label || acc.provider}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300">
+                        {getInstantTypeLabel(acc.numberType)}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono font-bold text-slate-800 dark:text-slate-200" dir="ltr">
+                          {formatPhone(acc.phoneNumber) || acc.phoneNumber}
+                        </span>
+                        <button type="button" onClick={() => copyPhone(acc)} className="p-1 text-slate-400 hover:text-emerald-600" title="نسخ الرقم">
+                          {copiedId === acc.id ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap font-mono font-black text-emerald-700 dark:text-emerald-300">
+                      {formatCurrency(acc.balance || 0)}
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <div className="flex items-center justify-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModalData({ account: acc, defaultTab: 'recharge' });
+                            setActiveModal('editInstantBalance');
+                          }}
+                          className="btn-interactive px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs"
+                        >
+                          شحن رصيد
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModalData({ account: acc });
+                            setActiveModal('editInstantBalance');
+                          }}
+                          className="btn-interactive p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                          title="تعديل بيانات الرقم"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAccount(acc)}
+                          className="btn-interactive p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400"
+                          title="حذف الرقم"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -327,17 +474,7 @@ export default function InstantBalanceInventorySection() {
                 {/* Delete button */}
                 <button
                   type="button"
-                  onClick={async () => {
-                    const confirmed = await askConfirm({
-                      title: 'حذف رقم الرصيد الفوري',
-                      message: `هل أنت متأكد من حذف رقم ${INSTANT_PROVIDERS[acc.provider]?.label || ''} (${acc.phoneNumber})؟`,
-                      details: 'سيتم خصم رصيده من إجمالي السيولة إن وجد.',
-                      type: 'danger',
-                      confirmText: 'نعم، احذف الرقم',
-                      cancelText: 'إلغاء'
-                    });
-                    if (confirmed) deleteInstantBalanceAccount(acc.id);
-                  }}
+                  onClick={() => handleDeleteAccount(acc)}
                   className="btn-interactive p-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400"
                   title="حذف الرقم"
                 >
