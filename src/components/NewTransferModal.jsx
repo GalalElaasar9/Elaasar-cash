@@ -10,8 +10,10 @@ import {
   cleanEgyptianPhone,
   isValidEgyptianPhone,
   getEgyptianPhoneError,
-  getEgyptianCarrier
+  getEgyptianCarrier,
+  calculateMultiplierCommission
 } from '../utils/formatters';
+import { ClientCommissionControl, useClientCommission } from './CommissionControl';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { 
   Send, 
@@ -78,6 +80,7 @@ export default function NewTransferModal() {
   const [immediateInstantAccountId, setImmediateInstantAccountId] = useState('');
   const [transactionCode, setTransactionCode] = useState('');
   const [fee, setFee] = useState('');
+  const shopCommission = useClientCommission('none', '0.995');
   const [notes, setNotes] = useState('');
   const [customDate, setCustomDate] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -115,6 +118,7 @@ export default function NewTransferModal() {
       setImmediateShopWalletId(shopWallets?.[0]?.id || '');
       setImmediateInstapayId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
       setImmediateInstantAccountId('');
+      shopCommission.reset('none', '0.995');
 
       const isShop = Boolean(modalData?.isShopWallet || modalData?.clientId === 'shop');
       if (isShop) {
@@ -186,6 +190,7 @@ export default function NewTransferModal() {
     setImmediatePaymentMethod('cash');
     setNotes('');
     setFee('');
+    shopCommission.reset('none', '0.995');
   };
 
   const handleClose = () => {
@@ -283,12 +288,18 @@ export default function NewTransferModal() {
 
   // Real-time limit & actual liquidity math
   const numAmount = Number(amount) || 0;
+  const hasShopCommission = Boolean(transferChannel === 'wallet' && isShopMode && shopCommission.mode !== 'none');
+  const shopCommCalc = hasShopCommission
+    ? calculateMultiplierCommission(numAmount, shopCommission.mode, shopCommission.factor)
+    : { finalAmount: numAmount, commissionAmount: 0, effectiveMode: 'none' };
+  const effectiveShopTotal = hasShopCommission ? shopCommCalc.finalAmount : numAmount;
   const isImmediateVodafone = recordClientRecharge && paymentType === 'immediate' && immediatePaymentMethod === 'vodafone_cash';
+  const immediateBaseForVodafone = (transferChannel === 'wallet' && isShopMode) ? effectiveShopTotal : numAmount;
   const effectiveImmediateVodafonePaid = isImmediateVodafone
-    ? Number((numAmount * 0.99).toFixed(2))
-    : numAmount;
+    ? Number((immediateBaseForVodafone * 0.99).toFixed(2))
+    : immediateBaseForVodafone;
   const immediateVodafoneDiff = isImmediateVodafone
-    ? Math.max(0, Number((numAmount - effectiveImmediateVodafonePaid).toFixed(2)))
+    ? Math.max(0, Number((immediateBaseForVodafone - effectiveImmediateVodafonePaid).toFixed(2)))
     : 0;
   const walletLiquidity = isShopMode ? Math.max(0, Number(currentWallet?.balance) || 0) : null;
   const liquidityAfter = isShopMode ? (walletLiquidity - numAmount) : 0;
@@ -506,6 +517,12 @@ export default function NewTransferModal() {
     setIsSubmitting(true);
     try {
       const isTransferToClient = recipientMode === 'client' && selectedRecipientClient && selectedRecipientWallet;
+      const computedFee = Number(fee) > 0
+        ? Number(fee)
+        : (hasShopCommission && shopCommCalc.effectiveMode === 'add' ? shopCommCalc.commissionAmount : 0);
+      const commissionNotePart = hasShopCommission && shopCommCalc.commissionAmount > 0
+        ? ` (${shopCommCalc.effectiveMode === 'add' ? 'إضافة عمولة' : 'خصم عمولة'} ${formatCurrency(shopCommCalc.commissionAmount)} = ${formatCurrency(effectiveShopTotal)})`
+        : '';
 
       const tx = addTransaction({
         walletId: selectedWalletId,
@@ -515,8 +532,12 @@ export default function NewTransferModal() {
         recipientClientName: isTransferToClient ? selectedRecipientClient.name : null,
         recipientWalletId: isTransferToClient ? selectedRecipientWallet.id : null,
         transactionCode,
-        fee: Number(fee) || 0,
-        notes: notes || (isTransferToClient ? `تحويل للعميل: ${selectedRecipientClient.name} (${selectedRecipientWallet.label || 'محفظة'})` : ''),
+        fee: computedFee,
+        commissionMode: hasShopCommission ? shopCommCalc.effectiveMode : 'none',
+        commissionFactor: hasShopCommission ? shopCommission.factor : null,
+        commissionAmount: hasShopCommission ? shopCommCalc.commissionAmount : 0,
+        amountAfterCommission: hasShopCommission ? effectiveShopTotal : numAmount,
+        notes: (notes ? `${notes}${commissionNotePart}` : (isTransferToClient ? `تحويل للعميل: ${selectedRecipientClient.name} (${selectedRecipientWallet.label || 'محفظة'})${commissionNotePart}` : commissionNotePart.trim())),
         date: customDate ? new Date(customDate).toISOString() : new Date().toISOString()
       });
 
@@ -524,11 +545,16 @@ export default function NewTransferModal() {
       if (isShopMode && isTransferToClient && recordClientRecharge) {
         addRecharge({
           walletId: selectedRecipientWallet.id,
-          amount: numAmount,
+          amount: effectiveShopTotal,
+          rawAmount: numAmount,
+          hasPresetClientCommission: hasShopCommission,
+          clientCommissionMode: hasShopCommission ? shopCommCalc.effectiveMode : 'none',
+          clientCommissionFactor: hasShopCommission ? shopCommission.factor : null,
+          clientCommissionAmt: hasShopCommission ? shopCommCalc.commissionAmount : 0,
           paymentType, // 'immediate' or 'deferred'
           paymentMethod: paymentType === 'immediate' ? immediatePaymentMethod : 'cash',
-          rawPaidAmount: numAmount,
-          paidAmount: isImmediateVodafone ? effectiveImmediateVodafonePaid : numAmount,
+          rawPaidAmount: effectiveShopTotal,
+          paidAmount: isImmediateVodafone ? effectiveImmediateVodafonePaid : effectiveShopTotal,
           shopWalletId: immediatePaymentMethod === 'vodafone_cash' ? immediateShopWalletId : null,
           instapayAccountId: immediatePaymentMethod === 'instapay' ? immediateInstapayId : null,
           instantBalanceAccountId: isImmediateInstant ? (resolvedImmediateInstantAcc?.id || null) : null,
@@ -1298,14 +1324,14 @@ export default function NewTransferModal() {
 
                           {immediatePaymentMethod === 'vodafone_cash' && (
                             <div className="space-y-2">
-                              {numAmount > 0 && (
+                              {immediateBaseForVodafone > 0 && (
                                 <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs">
                                   <div className="flex items-center gap-1.5 text-rose-800 dark:text-rose-200">
                                     <Smartphone className="w-4 h-4 text-rose-600 shrink-0" />
-                                    <span className="font-bold">حساب فودافون كاش (المبلغ المدخل × 0.99):</span>
+                                    <span className="font-bold">حساب فودافون كاش (المبلغ × 0.99):</span>
                                   </div>
                                   <div className="font-mono font-bold text-rose-900 dark:text-rose-100 flex items-center gap-1.5" dir="ltr">
-                                    <span>{formatCurrency(numAmount)} × 0.99</span>
+                                    <span>{formatCurrency(immediateBaseForVodafone)} × 0.99</span>
                                     <span>=</span>
                                     <span className="text-sm font-black text-rose-700 dark:text-rose-300 bg-white dark:bg-slate-800 px-2 py-0.5 rounded-lg border border-rose-200 dark:border-rose-800">
                                       {formatCurrency(effectiveImmediateVodafonePaid)}
@@ -1539,6 +1565,18 @@ export default function NewTransferModal() {
 
           </div>
         </div>
+
+        {/* Shop Line Transfer Commission Component (إضافة أو خصم عمولة) */}
+        {transferChannel === 'wallet' && isShopMode && (
+          <ClientCommissionControl
+            compact={false}
+            allowNone
+            title="عمولة التحويل:"
+            baseAmount={numAmount}
+            commission={shopCommission}
+            summaryLabel="بعد العمولة"
+          />
+        )}
 
         {/* Step 3: Transaction Ref Code and Date */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

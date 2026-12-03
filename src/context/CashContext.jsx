@@ -1409,6 +1409,10 @@ export function CashProvider({ children }) {
     recipientWalletId = null,
     transactionCode,
     fee = 0,
+    commissionMode = 'none',
+    commissionFactor = null,
+    commissionAmount = 0,
+    amountAfterCommission = null,
     notes = '',
     date = null,
     type = 'transfer_out',
@@ -1490,6 +1494,14 @@ export function CashProvider({ children }) {
       recipientWalletId: recipientWalletId || null,
       transactionCode: (transactionCode || `VF-${Math.floor(100000 + Math.random() * 900000)}`).trim(),
       fee: Number(fee) || 0,
+      ...(commissionMode && commissionMode !== 'none'
+        ? {
+            commissionMode,
+            commissionFactor,
+            commissionAmount: Number(commissionAmount) || 0,
+            amountAfterCommission: amountAfterCommission != null ? Number(amountAfterCommission) : numAmount
+          }
+        : {}),
       notes: notes.trim(),
       date: dateObj.toISOString(),
       dateOnly
