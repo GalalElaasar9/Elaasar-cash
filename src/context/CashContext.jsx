@@ -19,7 +19,8 @@ import {
   formatTimeArabic,
   cleanEgyptianPhone,
   isValidEgyptianPhone,
-  getEgyptianPhoneError 
+  getEgyptianPhoneError,
+  getPaymentMethodLabel
 } from '../utils/formatters';
 import { isValidInstantType, getInstantProvider, getDefaultInstantType } from '../utils/instantBalance';
 import confetti from 'canvas-confetti';
@@ -4891,6 +4892,83 @@ export function CashProvider({ children }) {
       ? ` — ${commMode === 'add' ? 'إضافة' : 'خصم'} عمولة ${formatCurrency(commAmt)}`
       : '';
 
+    const paymentStatus = transferData.paymentStatus || 'deferred';
+    const isPaidToSupplier = paymentStatus === 'paid';
+    const supPayAmt = isPaidToSupplier
+      ? (transferData.supplierPaidAmount != null ? Number(transferData.supplierPaidAmount) : numAmount)
+      : 0;
+    const supPayRawAmt = isPaidToSupplier
+      ? (transferData.supplierPayRawAmount != null ? Number(transferData.supplierPayRawAmount) : supPayAmt)
+      : 0;
+    const supMethod = transferData.supplierPayMethod || 'cash';
+    const supPayCommMode = transferData.supplierPayCommissionMode || 'none';
+    const supPayCommAmt = Number(transferData.supplierPayCommissionAmt) || 0;
+    const supChannelMap = {
+      cash: 'drawerCash',
+      vodafone_cash: 'vodafoneCash',
+      wallet: 'vodafoneCash',
+      instapay: 'instapay',
+      bank: 'bankAccounts',
+      fawry: 'instantBalance',
+      obay: 'instantBalance',
+      masary: 'instantBalance'
+    };
+    const supTargetChannel = isPaidToSupplier ? (supChannelMap[supMethod] || 'drawerCash') : null;
+    const supWalletObj = isPaidToSupplier && transferData.supplierPayWalletId
+      ? shopWallets.find(w => w.id === transferData.supplierPayWalletId)
+      : null;
+    const supInstapayObj = isPaidToSupplier && transferData.supplierPayInstapayAccountId
+      ? instapayAccounts.find(a => a.id === transferData.supplierPayInstapayAccountId)
+      : null;
+    const supInstantObj = isPaidToSupplier && transferData.supplierPayInstantBalanceAccountId
+      ? instantBalanceAccounts.find(a => a.id === transferData.supplierPayInstantBalanceAccountId)
+      : null;
+
+    if (isPaidToSupplier) {
+      if (supPayAmt <= 0) {
+        showToast('يرجى إدخال مبلغ سداد صحيح للمورد أكبر من 0', 'error');
+        return null;
+      }
+      if (supTargetChannel === 'vodafoneCash' && supWalletObj) {
+        const wBal = Math.max(0, Number(supWalletObj.balance) || 0);
+        const wStats = calculateWalletStats({ ...supWalletObj, isShopWallet: true }, transactions);
+        if (supPayAmt > wBal) {
+          showToast(`رصيد السيولة في خط (${supWalletObj.label}) هو (${formatCurrency(wBal)}) ولا يكفي لسداد (${formatCurrency(supPayAmt)})!`, 'error');
+          return null;
+        }
+        if (supPayAmt > wStats.remainingDailyTransfer) {
+          showToast(`المبلغ يتجاوز الحد اليومي المتاح لخط (${supWalletObj.label})!`, 'error');
+          return null;
+        }
+        if (supPayAmt > wStats.remainingLimit) {
+          showToast(`المبلغ يتجاوز الليميت الشهري المتاح لخط (${supWalletObj.label})!`, 'error');
+          return null;
+        }
+      }
+      if (supTargetChannel === 'instapay' && supInstapayObj) {
+        const ipaBal = Math.max(0, Number(supInstapayObj.balance) || 0);
+        if (supPayAmt > ipaBal) {
+          showToast(`رصيد حساب إنستاباي (${supInstapayObj.accountName}) هو (${formatCurrency(ipaBal)}) ولا يكفي لسداد (${formatCurrency(supPayAmt)})!`, 'error');
+          return null;
+        }
+      }
+      if (supTargetChannel === 'instantBalance' && supInstantObj) {
+        const instBal = Math.max(0, Number(supInstantObj.balance) || 0);
+        if (supPayAmt > instBal) {
+          showToast(`رصيد حساب ${supInstantObj.label || supInstantObj.phoneNumber} (${formatCurrency(instBal)}) لا يكفي لسداد (${formatCurrency(supPayAmt)})!`, 'error');
+          return null;
+        }
+      }
+    }
+
+    const supPayAccountLabel = supInstantObj
+      ? (supInstantObj.label || supInstantObj.phoneNumber)
+      : supInstapayObj
+      ? supInstapayObj.accountName
+      : supWalletObj
+      ? `${supWalletObj.label} (${supWalletObj.phoneNumber})`
+      : null;
+
     const record = {
       id: `str-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
       supplierId,
@@ -4905,7 +4983,16 @@ export function CashProvider({ children }) {
       recipientPhone: cleanEgyptianPhone(transferData.recipientPhone || '') || (transferData.recipientPhone || ''),
       recipientName: transferData.recipientName || transferData.clientName || 'عميل',
       transactionCode: (transferData.transactionCode || `SUP-${Math.floor(100000 + Math.random() * 900000)}`).trim(),
-      paymentStatus: transferData.paymentStatus || 'deferred', // 'deferred' (آجل للمورد) | 'paid' (مدفوع للمورد)
+      paymentStatus,
+      supplierPaidAmount: isPaidToSupplier ? supPayAmt : 0,
+      supplierPayRawAmount: isPaidToSupplier ? supPayRawAmt : 0,
+      supplierPayMethod: isPaidToSupplier ? supMethod : null,
+      supplierPayWalletId: supWalletObj?.id || null,
+      supplierPayInstapayAccountId: supInstapayObj?.id || null,
+      supplierPayInstantBalanceAccountId: supInstantObj?.id || null,
+      supplierPayAccountLabel: isPaidToSupplier ? supPayAccountLabel : null,
+      supplierPayCommissionMode: isPaidToSupplier ? supPayCommMode : 'none',
+      supplierPayCommissionAmt: isPaidToSupplier ? supPayCommAmt : 0,
       alsoRecordedOnClient: Boolean(transferData.alsoRecordOnClient && transferData.walletId),
       clientPaymentType: transferData.clientPaymentType || 'deferred',
       notes: ((transferData.notes || '').trim() + commNote).trim(),
@@ -4922,6 +5009,67 @@ export function CashProvider({ children }) {
           : s
       )
     );
+
+    if (isPaidToSupplier && supPayAmt > 0) {
+      if (supTargetChannel === 'vodafoneCash' && supWalletObj) {
+        setShopWallets(prev => prev.map(w =>
+          w.id === supWalletObj.id
+            ? { ...w, balance: Math.max(0, (Number(w.balance) || 0) - supPayAmt) }
+            : w
+        ));
+        addTransaction({
+          walletId: supWalletObj.id,
+          amount: supPayAmt,
+          recipientPhone: supplier.phone || '',
+          type: 'purchase_payment',
+          allowEmptyRecipient: true,
+          skipBalanceSync: true,
+          notes: `سداد فوري للمورد: ${supplier.name} (شحن ${record.recipientName})`,
+          date: dateObj.toISOString()
+        });
+      }
+      if (supTargetChannel === 'instapay' && supInstapayObj) {
+        setInstapayAccounts(prev => prev.map(acc =>
+          acc.id === supInstapayObj.id
+            ? { ...acc, balance: Math.max(0, (Number(acc.balance) || 0) - supPayAmt) }
+            : acc
+        ));
+      }
+      if (supTargetChannel === 'instantBalance' && supInstantObj) {
+        setInstantBalanceAccounts(prev => prev.map(acc =>
+          acc.id === supInstantObj.id
+            ? { ...acc, balance: Math.max(0, (Number(acc.balance) || 0) - supPayAmt) }
+            : acc
+        ));
+      }
+
+      setTreasury(prev => {
+        const sourceDetail = supPayAccountLabel ? `${getPaymentMethodLabel(supMethod)} (${supPayAccountLabel})` : getPaymentMethodLabel(supMethod);
+        const newHistoryRecord = {
+          id: `mov-${Date.now()}-suppay`,
+          date: dateObj.toISOString(),
+          type: 'supplier_payment',
+          channel: supTargetChannel,
+          amount: supPayAmt,
+          isIncrease: false,
+          notes: `سداد فوري للمورد: ${supplier.name} عبر ${sourceDetail}`
+        };
+        if (supTargetChannel === 'instantBalance') {
+          return {
+            ...prev,
+            lastUpdated: new Date().toISOString(),
+            history: [newHistoryRecord, ...(prev.history || [])]
+          };
+        }
+        const curBal = Number(prev[supTargetChannel]) || 0;
+        return {
+          ...prev,
+          [supTargetChannel]: Math.max(0, curBal - supPayAmt),
+          lastUpdated: new Date().toISOString(),
+          history: [newHistoryRecord, ...(prev.history || [])]
+        };
+      });
+    }
 
     // Optional: also record this recharge directly on the client's wallet/account with supplier attribution!
     if (transferData.alsoRecordOnClient && transferData.walletId) {

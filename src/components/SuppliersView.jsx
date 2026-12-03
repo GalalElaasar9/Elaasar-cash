@@ -13,6 +13,7 @@ import {
   getEgyptianCarrier,
   buildWhatsAppUrl,
   getPaymentMethodLabel,
+  calculateWalletStats,
   calculateMultiplierCommission,
   toggleCommissionFactor
 } from '../utils/formatters';
@@ -53,6 +54,8 @@ export default function SuppliersView() {
   const {
     suppliers = [],
     clients = [],
+    treasury = {},
+    transactions = [],
     shopWallets = [],
     instapayAccounts = [],
     instantBalanceAccounts = [],
@@ -103,6 +106,14 @@ export default function SuppliersView() {
   const [chargeNotes, setChargeNotes] = useState('');
   const [chargeCommissionMode, setChargeCommissionMode] = useState('none'); // 'none'|'add'|'deduct'
   const [chargeCommissionFactor, setChargeCommissionFactor] = useState('0.995');
+  // Immediate supplier payment details when chargePaymentStatus === 'paid'
+  const [supplierPayAmount, setSupplierPayAmount] = useState('');
+  const [supplierPayMethod, setSupplierPayMethod] = useState('cash');
+  const [supplierPayWalletId, setSupplierPayWalletId] = useState('');
+  const [supplierPayInstapayAccountId, setSupplierPayInstapayAccountId] = useState('');
+  const [supplierPayInstantAccountId, setSupplierPayInstantAccountId] = useState('');
+  const [supplierPayCommissionMode, setSupplierPayCommissionMode] = useState('none'); // 'none'|'add'|'deduct'
+  const [supplierPayCommissionFactor, setSupplierPayCommissionFactor] = useState('0.995');
   const chargeDialogRef = useRef(null);
 
   // Pay Supplier Modal
@@ -161,7 +172,7 @@ export default function SuppliersView() {
       const totalTransferred = transfers.reduce((s, t) => s + (Number(t.amount) || 0), 0);
       const immediatePaidTransfers = transfers
         .filter(t => t.paymentStatus === 'paid')
-        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+        .reduce((s, t) => s + (t.supplierPaidAmount != null ? Number(t.supplierPaidAmount) : (Number(t.amount) || 0)), 0);
       const explicitPayments = payments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
       const totalPaid = immediatePaidTransfers + explicitPayments;
       const netBalance = totalTransferred - totalPaid; // > 0 means owed to supplier
@@ -391,6 +402,13 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
     setChargeNotes('');
     setChargeCommissionMode('none');
     setChargeCommissionFactor('0.995');
+    setSupplierPayAmount('');
+    setSupplierPayMethod('cash');
+    setSupplierPayWalletId(shopWallets?.[0]?.id || '');
+    setSupplierPayInstapayAccountId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
+    setSupplierPayInstantAccountId('');
+    setSupplierPayCommissionMode('none');
+    setSupplierPayCommissionFactor('0.995');
     setShowChargeModal(true);
   };
 
@@ -465,14 +483,53 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       }
     }
 
-    // Calculate client-style multiplier commission
+    // Calculate client-style multiplier commission for the charge
     const {
       finalAmount: effectiveChargeAmt,
       commissionAmount: chargeCommAmt,
       effectiveMode: effectiveChargeMode
     } = calculateMultiplierCommission(numAmt, chargeCommissionMode, chargeCommissionFactor);
 
-    addSupplierTransfer(chargeSupplierId, {
+    // Calculate immediate supplier payment details if paymentStatus === 'paid'
+    let supplierPayPayload = {};
+    if (chargePaymentStatus === 'paid') {
+      const rawSupPay = supplierPayAmount !== '' ? (Number(supplierPayAmount) || 0) : effectiveChargeAmt;
+      if (rawSupPay <= 0) {
+        showToast('يرجى إدخال مبلغ التحويل للمورد أكبر من 0', 'error');
+        return;
+      }
+      if (supplierPayMethod === 'vodafone_cash' && shopWallets.length > 0 && !supplierPayWalletId) {
+        showToast('يرجى اختيار خط فودافون كاش المحوّل منه للمورد', 'error');
+        return;
+      }
+      if (supplierPayMethod === 'instapay' && instapayAccounts.length > 0 && !supplierPayInstapayAccountId) {
+        showToast('يرجى اختيار حساب إنستاباي المحوّل منه للمورد', 'error');
+        return;
+      }
+      if (isInstantMethodKey(supplierPayMethod) && !supplierPayInstantAccountId) {
+        showToast('يرجى اختيار الرقم الماستر للتحويل للمورد', 'error');
+        return;
+      }
+
+      const supPayCalc = calculateMultiplierCommission(
+        rawSupPay,
+        supplierPayCommissionMode,
+        supplierPayCommissionFactor
+      );
+
+      supplierPayPayload = {
+        supplierPaidAmount: supPayCalc.finalAmount,
+        supplierPayRawAmount: rawSupPay,
+        supplierPayMethod,
+        supplierPayWalletId: supplierPayMethod === 'vodafone_cash' ? supplierPayWalletId : null,
+        supplierPayInstapayAccountId: supplierPayMethod === 'instapay' ? supplierPayInstapayAccountId : null,
+        supplierPayInstantBalanceAccountId: isInstantMethodKey(supplierPayMethod) ? supplierPayInstantAccountId : null,
+        supplierPayCommissionMode: supPayCalc.effectiveMode,
+        supplierPayCommissionAmt: supPayCalc.commissionAmount,
+      };
+    }
+
+    const created = addSupplierTransfer(chargeSupplierId, {
       amount: effectiveChargeAmt,
       rawAmount: numAmt,
       commissionMode: effectiveChargeMode,
@@ -490,10 +547,13 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
       clientShopWalletId: clientImmediateMethod === 'vodafone_cash' ? clientShopWalletId : null,
       clientInstapayAccountId: clientImmediateMethod === 'instapay' ? clientInstapayAccountId : null,
       clientInstantBalanceAccountId: isInstantMethodKey(clientImmediateMethod) ? clientInstantAccountId : null,
-      notes: chargeNotes.trim()
+      notes: chargeNotes.trim(),
+      ...supplierPayPayload
     });
 
-    setShowChargeModal(false);
+    if (created) {
+      setShowChargeModal(false);
+    }
   };
 
   // Open Pay Supplier Modal
@@ -921,6 +981,14 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                         }`}>
                           {tr.paymentStatus === 'paid' ? 'مدفوع للمورد' : 'آجل للمورد'}
                         </span>
+                        {tr.paymentStatus === 'paid' && tr.supplierPayMethod && (
+                          <span className="block text-[10px] text-slate-500 mt-0.5 font-bold">
+                            {getPaymentMethodLabel(tr.supplierPayMethod)}
+                            {tr.supplierPaidAmount != null && Math.abs(tr.supplierPaidAmount - tr.amount) >= 0.01
+                              ? ` (${formatCurrency(tr.supplierPaidAmount)})`
+                              : ''}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-slate-500">
                         <span className="font-mono font-bold block">{tr.transactionCode}</span>
@@ -1357,8 +1425,8 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
             />
 
             {/* Supplier Payment Status */}
-            <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+            <div className="space-y-3">
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
                 حالة الحساب مع المورد
               </label>
               <div className="grid grid-cols-2 gap-2">
@@ -1376,7 +1444,17 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                 </button>
                 <button
                   type="button"
-                  onClick={() => setChargePaymentStatus('paid')}
+                  onClick={() => {
+                    setChargePaymentStatus('paid');
+                    if (supplierPayAmount === '' && Number(chargeAmount) > 0) {
+                      const eff = calculateMultiplierCommission(
+                        Number(chargeAmount) || 0,
+                        chargeCommissionMode,
+                        chargeCommissionFactor
+                      ).finalAmount;
+                      setSupplierPayAmount(String(eff));
+                    }
+                  }}
                   className={`py-2 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 ${
                     chargePaymentStatus === 'paid'
                       ? 'bg-emerald-600 text-white border-emerald-600'
@@ -1387,6 +1465,220 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                   <span>مدفوع للمورد في وقته</span>
                 </button>
               </div>
+
+              {chargePaymentStatus === 'paid' && (() => {
+                const effChargeAmt = calculateMultiplierCommission(
+                  Number(chargeAmount) || 0,
+                  chargeCommissionMode,
+                  chargeCommissionFactor
+                ).finalAmount;
+                const rawSupPay = supplierPayAmount !== '' ? (Number(supplierPayAmount) || 0) : effChargeAmt;
+                const supPayFinal = calculateMultiplierCommission(
+                  rawSupPay,
+                  supplierPayCommissionMode,
+                  supplierPayCommissionFactor
+                ).finalAmount;
+                const selectedSupWallet = supplierPayMethod === 'vodafone_cash'
+                  ? shopWallets.find(w => w.id === supplierPayWalletId)
+                  : null;
+                const supWalletStats = selectedSupWallet
+                  ? calculateWalletStats({ ...selectedSupWallet, isShopWallet: true }, transactions)
+                  : null;
+                const supProviderLabel = supplierPayMethod === 'fawry'
+                  ? 'فوري'
+                  : supplierPayMethod === 'obay'
+                  ? 'أوباي'
+                  : supplierPayMethod === 'masary'
+                  ? 'مصاري'
+                  : '';
+
+                return (
+                  <div className="p-3.5 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/50 space-y-3 animate-fadeIn">
+                    {/* 1. Custom Amount Transferred to Supplier */}
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                          المبلغ المحوّل للمورد (ج.م)
+                        </label>
+                        {effChargeAmt > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setSupplierPayAmount(String(effChargeAmt))}
+                            className="text-[11px] font-black text-emerald-700 dark:text-emerald-300 hover:underline"
+                          >
+                            نفس مبلغ الشحن ({formatCurrency(effChargeAmt)})
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="any"
+                        value={supplierPayAmount}
+                        onChange={(e) => setSupplierPayAmount(e.target.value)}
+                        placeholder={effChargeAmt > 0 ? `افتراضي: ${effChargeAmt}` : 'أدخل المبلغ المحوّل للمورد...'}
+                        className="w-full px-3 py-2 text-sm font-black font-mono bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 rounded-xl text-slate-900 dark:text-white"
+                      />
+                    </div>
+
+                    {/* 2. Optional Commission on Supplier Transfer */}
+                    <ClientCommissionControl
+                      compact={false}
+                      allowNone
+                      baseAmount={rawSupPay}
+                      mode={supplierPayCommissionMode}
+                      factor={supplierPayCommissionFactor}
+                      onSelectMode={(nextMode) => {
+                        setSupplierPayCommissionMode(nextMode);
+                        if (nextMode !== 'none') {
+                          setSupplierPayCommissionFactor(prev => toggleCommissionFactor(prev, nextMode));
+                        }
+                      }}
+                      onChangeFactor={(val) => {
+                        setSupplierPayCommissionFactor(val);
+                        const n = Number(val);
+                        if (!val || isNaN(n) || n <= 0 || n === 1) {
+                          setSupplierPayCommissionMode('none');
+                        } else if (n >= 0.5) {
+                          setSupplierPayCommissionMode(n < 1 ? 'deduct' : 'add');
+                        } else if (supplierPayCommissionMode === 'none') {
+                          setSupplierPayCommissionMode('deduct');
+                        }
+                      }}
+                      summaryLabel="المخصوم للمورد"
+                    />
+
+                    {/* 3. All 7 Payment Methods */}
+                    <div className="space-y-2">
+                      <span className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                        اختر طريقة الدفع للمورد (7 وسائل):
+                      </span>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                        {[
+                          {
+                            key: 'cash',
+                            label: 'كاش الدرج',
+                            bal: treasury?.drawerCash || 0,
+                            activeCls: 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          },
+                          {
+                            key: 'vodafone_cash',
+                            label: 'فودافون كاش',
+                            bal: treasury?.vodafoneCash || 0,
+                            activeCls: 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                          },
+                          {
+                            key: 'instapay',
+                            label: 'إنستاباي',
+                            bal: treasury?.instapay || 0,
+                            activeCls: 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                          },
+                          {
+                            key: 'bank',
+                            label: 'تحويل بنكي',
+                            bal: treasury?.bankAccounts || 0,
+                            activeCls: 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                          }
+                        ].map(({ key, label, bal, activeCls }) => {
+                          const isAct = supplierPayMethod === key;
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => setSupplierPayMethod(key)}
+                              className={`p-2 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${
+                                isAct
+                                  ? activeCls
+                                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                              }`}
+                            >
+                              <span className="text-[11px] font-bold">{label}</span>
+                              <span className={`text-[10px] font-mono font-bold ${isAct ? 'text-white/90' : 'text-slate-400'}`}>
+                                {formatCurrency(bal)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <InstantMasterPicker
+                        paymentMethod={supplierPayMethod}
+                        onSelectMethod={(key, defaultId) => {
+                          setSupplierPayMethod(key);
+                          if (defaultId) setSupplierPayInstantAccountId(defaultId);
+                        }}
+                        selectedAccountId={supplierPayInstantAccountId}
+                        onSelectAccountId={setSupplierPayInstantAccountId}
+                        accounts={instantBalanceAccounts}
+                        selectLabel={`رقم ${supProviderLabel} الماستر المحوّل منه:`}
+                      />
+                    </div>
+
+                    {/* 4A. Shop Vodafone Cash Line Selector */}
+                    {supplierPayMethod === 'vodafone_cash' && (
+                      <div className="p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 space-y-1.5">
+                        <label className="block text-[11px] font-bold text-rose-900 dark:text-rose-200">
+                          اختر خط فودافون كاش المحوّل منه ({shopWallets.length} خط):
+                        </label>
+                        {shopWallets.length === 0 ? (
+                          <p className="text-[11px] font-bold text-rose-600">لا توجد خطوط محل مضافة بعد.</p>
+                        ) : (
+                          <>
+                            <select
+                              value={supplierPayWalletId}
+                              onChange={(e) => setSupplierPayWalletId(e.target.value)}
+                              className="w-full px-2.5 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 rounded-xl text-slate-900 dark:text-white"
+                            >
+                              {shopWallets.map(w => {
+                                const wStats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
+                                return (
+                                  <option key={w.id} value={w.id}>
+                                    {w.label} ({formatPhone(w.phoneNumber)}) — رصيد: {formatCurrency(w.balance || 0)} | متاح اليوم: {formatCurrency(wStats.remainingDailyTransfer)}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                            {selectedSupWallet && supPayFinal > (Number(selectedSupWallet.balance) || 0) && (
+                              <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                                رصيد الخط ({formatCurrency(selectedSupWallet.balance || 0)}) أقل من المبلغ المطلوب ({formatCurrency(supPayFinal)}).
+                              </p>
+                            )}
+                            {supWalletStats && supPayFinal > supWalletStats.remainingDailyTransfer && (
+                              <p className="text-[11px] font-bold text-amber-700 dark:text-amber-400">
+                                تنبيه: المبلغ يتجاوز الحد اليومي المتاح للخط ({formatCurrency(supWalletStats.remainingDailyTransfer)}).
+                              </p>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 4B. InstaPay Account Selector */}
+                    {supplierPayMethod === 'instapay' && (
+                      <div className="p-2.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/50 space-y-1.5">
+                        <label className="block text-[11px] font-bold text-blue-900 dark:text-blue-200">
+                          اختر حساب إنستاباي المحوّل منه ({instapayAccounts.length} حساب):
+                        </label>
+                        {instapayAccounts.length === 0 ? (
+                          <p className="text-[11px] font-bold text-amber-700">سيتم الخصم من إجمالي إنستاباي ({formatCurrency(treasury?.instapay || 0)}).</p>
+                        ) : (
+                          <select
+                            value={supplierPayInstapayAccountId}
+                            onChange={(e) => setSupplierPayInstapayAccountId(e.target.value)}
+                            className="w-full px-2.5 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl text-slate-900 dark:text-white"
+                          >
+                            {instapayAccounts.map(a => (
+                              <option key={a.id} value={a.id}>
+                                {a.accountName} ({a.handle || a.ipaAddress || a.phoneNumber || 'IPA'}) — رصيد: {formatCurrency(a.balance || 0)}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             <div>
