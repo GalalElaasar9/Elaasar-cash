@@ -46,11 +46,76 @@ import {
 
 const CashContext = createContext();
 
+function stampNewListRecords(prevArr, nextArr, actorMeta) {
+  if (!Array.isArray(nextArr)) return nextArr;
+  const prevIds = new Set((Array.isArray(prevArr) ? prevArr : []).map(item => item?.id).filter(Boolean));
+  return nextArr.map(item => {
+    if (!item || typeof item !== 'object') return item;
+    const isNew = !item.id || !prevIds.has(item.id);
+    if (!isNew) return item;
+    if (!item.performedBy) {
+      return {
+        ...item,
+        performedBy: actorMeta.performedBy,
+        performedById: item.performedById || actorMeta.performedById,
+        actorRole: item.actorRole || actorMeta.actorRole
+      };
+    }
+    if (!item.actorRole || !item.performedById) {
+      return {
+        ...item,
+        performedById: item.performedById || actorMeta.performedById,
+        actorRole: item.actorRole || actorMeta.actorRole
+      };
+    }
+    return item;
+  });
+}
+
+function stampNewTreasuryRecords(prevTreasury, nextTreasury, actorMeta) {
+  if (!nextTreasury || typeof nextTreasury !== 'object') return nextTreasury;
+  const prevHist = Array.isArray(prevTreasury?.history) ? prevTreasury.history : [];
+  const nextHist = Array.isArray(nextTreasury.history) ? nextTreasury.history : [];
+  if (nextHist.length === 0) return nextTreasury;
+  const stampedHist = stampNewListRecords(prevHist, nextHist, actorMeta);
+  if (stampedHist === nextHist) return nextTreasury;
+  return { ...nextTreasury, history: stampedHist };
+}
+
+function stampNewSupplierSubRecords(prevSuppliers, nextSuppliers, actorMeta) {
+  if (!Array.isArray(nextSuppliers)) return nextSuppliers;
+  const prevMap = new Map((Array.isArray(prevSuppliers) ? prevSuppliers : []).map(s => [s?.id, s]));
+  return nextSuppliers.map(sup => {
+    if (!sup || typeof sup !== 'object') return sup;
+    const prevSup = prevMap.get(sup.id);
+    const stampedTransfers = Array.isArray(sup.transfers)
+      ? stampNewListRecords(prevSup?.transfers, sup.transfers, actorMeta)
+      : sup.transfers;
+    const stampedPayments = Array.isArray(sup.payments)
+      ? stampNewListRecords(prevSup?.payments, sup.payments, actorMeta)
+      : sup.payments;
+    const baseSup = !prevSup && !sup.performedBy
+      ? { ...sup, performedBy: actorMeta.performedBy, performedById: actorMeta.performedById, actorRole: actorMeta.actorRole }
+      : sup;
+    return {
+      ...baseSup,
+      ...(Array.isArray(stampedTransfers) ? { transfers: stampedTransfers } : {}),
+      ...(Array.isArray(stampedPayments) ? { payments: stampedPayments } : {})
+    };
+  });
+}
+
 export function CashProvider({ children }) {
   const { currentUser, shopId, setSyncStatus } = useAuth();
 
+  const actorMetaRef = useRef({
+    performedBy: 'صاحب المحل',
+    performedById: 'owner',
+    actorRole: 'owner'
+  });
+
   const [clients, setClients] = useState(() => storage.getClients());
-  const [transactions, setTransactions] = useState(() => storage.getTransactions());
+  const [transactions, setTransactionsRaw] = useState(() => storage.getTransactions());
   const [inventory, setInventory] = useState(() => storage.getInventory());
   const [shopWallets, setShopWallets] = useState(() => {
     const loaded = storage.getShopWallets();
@@ -60,13 +125,45 @@ export function CashProvider({ children }) {
       balance: w.balance !== undefined ? Number(w.balance) || 0 : (idx === 0 ? 30000 : idx === 1 ? 20000 : idx === 2 ? 15000 : 5000)
     }));
   });
-  const [purchases, setPurchases] = useState(() => storage.getPurchases());
-  const [treasury, setTreasury] = useState(() => storage.getTreasury());
+  const [purchases, setPurchasesRaw] = useState(() => storage.getPurchases());
+  const [treasury, setTreasuryRaw] = useState(() => storage.getTreasury());
   const [instapayAccounts, setInstapayAccounts] = useState(() => storage.getInstapayAccounts());
   const [instantBalanceAccounts, setInstantBalanceAccounts] = useState(() => storage.getInstantBalanceAccounts());
-  const [dailyAudits, setDailyAudits] = useState(() => storage.getDailyAudits());
+  const [dailyAudits, setDailyAuditsRaw] = useState(() => storage.getDailyAudits());
   const [dailyOpeningBalances, setDailyOpeningBalances] = useState(() => storage.getDailyOpeningBalances());
-  const [suppliers, setSuppliers] = useState(() => storage.getSuppliers());
+  const [suppliers, setSuppliersRaw] = useState(() => storage.getSuppliers());
+
+  // Actor-aware setters: automatically stamp newly created live operations with active cashier or owner
+  const setTransactions = (updater) => {
+    setTransactionsRaw(prev => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      return stampNewListRecords(prev, next, actorMetaRef.current);
+    });
+  };
+  const setPurchases = (updater) => {
+    setPurchasesRaw(prev => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      return stampNewListRecords(prev, next, actorMetaRef.current);
+    });
+  };
+  const setTreasury = (updater) => {
+    setTreasuryRaw(prev => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      return stampNewTreasuryRecords(prev, next, actorMetaRef.current);
+    });
+  };
+  const setDailyAudits = (updater) => {
+    setDailyAuditsRaw(prev => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      return stampNewListRecords(prev, next, actorMetaRef.current);
+    });
+  };
+  const setSuppliers = (updater) => {
+    setSuppliersRaw(prev => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      return stampNewSupplierSubRecords(prev, next, actorMetaRef.current);
+    });
+  };
   const [theme, setTheme] = useState(() => storage.getTheme());
   const [securityConfig, setSecurityConfig] = useState(() =>
     sanitizeSecurityConfig(storage.getSecurityConfig() || DEFAULT_SECURITY_CONFIG)
@@ -86,20 +183,20 @@ export function CashProvider({ children }) {
     if (!currentUser?.uid) return;
     // Storage scope is already set by AuthContext before this fires
     setClients(storage.getClients());
-    setTransactions(storage.getTransactions());
+    setTransactionsRaw(storage.getTransactions());
     setInventory(storage.getInventory());
     setShopWallets((storage.getShopWallets() || []).map((w, idx) => ({
       ...w,
       isShopWallet: true,
       balance: w.balance !== undefined ? Number(w.balance) || 0 : (idx === 0 ? 30000 : idx === 1 ? 20000 : idx === 2 ? 15000 : 5000)
     })));
-    setPurchases(storage.getPurchases());
-    setTreasury(storage.getTreasury());
+    setPurchasesRaw(storage.getPurchases());
+    setTreasuryRaw(storage.getTreasury());
     setInstapayAccounts(storage.getInstapayAccounts());
     setInstantBalanceAccounts(storage.getInstantBalanceAccounts());
-    setDailyAudits(storage.getDailyAudits());
+    setDailyAuditsRaw(storage.getDailyAudits());
     setDailyOpeningBalances(storage.getDailyOpeningBalances());
-    setSuppliers(storage.getSuppliers());
+    setSuppliersRaw(storage.getSuppliers());
     setSecurityConfig(sanitizeSecurityConfig(storage.getSecurityConfig() || DEFAULT_SECURITY_CONFIG));
     setSecuritySession(storage.getSecuritySession());
   }, [currentUser?.uid]);
@@ -136,7 +233,7 @@ export function CashProvider({ children }) {
           setClients(payload.clients);
         }
         if (Array.isArray(payload.transactions) && payload.transactions.length > 0) {
-          setTransactions(payload.transactions);
+          setTransactionsRaw(payload.transactions);
         }
         if (Array.isArray(payload.inventory) && payload.inventory.length > 0) {
           setInventory(payload.inventory);
@@ -145,7 +242,7 @@ export function CashProvider({ children }) {
 
       if (type === 'DATABASE_UPDATED' && payload) {
         if (payload.clients) setClients(payload.clients);
-        if (payload.transactions) setTransactions(payload.transactions);
+        if (payload.transactions) setTransactionsRaw(payload.transactions);
         if (payload.inventory) setInventory(payload.inventory);
       }
 
@@ -166,14 +263,14 @@ export function CashProvider({ children }) {
       }
 
       if (type === 'TRANSACTION_ADDED' && payload) {
-        setTransactions(prev => {
+        setTransactionsRaw(prev => {
           if (prev.some(t => t.id === payload.id)) return prev;
           return [payload, ...prev];
         });
       }
 
       if (type === 'TRANSACTION_DELETED' && payload) {
-        setTransactions(prev => prev.filter(t => t.id !== payload.id));
+        setTransactionsRaw(prev => prev.filter(t => t.id !== payload.id));
       }
 
       if (type === 'PRODUCT_UPDATED' && payload) {
@@ -238,7 +335,7 @@ export function CashProvider({ children }) {
 
         const sliceBindings = [
           ['clients', Array.isArray(storeMap.clients), storeMap.clients, setClients],
-          ['transactions', Array.isArray(storeMap.transactions), storeMap.transactions, setTransactions],
+          ['transactions', Array.isArray(storeMap.transactions), storeMap.transactions, setTransactionsRaw],
           ['inventory', Array.isArray(storeMap.inventory), storeMap.inventory, setInventory],
           [
             'shopWallets',
@@ -247,13 +344,13 @@ export function CashProvider({ children }) {
             setShopWallets,
             (list) => list.map(w => ({ ...w, isShopWallet: true }))
           ],
-          ['purchases', Array.isArray(storeMap.purchases), storeMap.purchases, setPurchases],
-          ['treasury', Boolean(storeMap.treasury && typeof storeMap.treasury === 'object'), storeMap.treasury, setTreasury],
+          ['purchases', Array.isArray(storeMap.purchases), storeMap.purchases, setPurchasesRaw],
+          ['treasury', Boolean(storeMap.treasury && typeof storeMap.treasury === 'object'), storeMap.treasury, setTreasuryRaw],
           ['instapayAccounts', Array.isArray(storeMap.instapayAccounts), storeMap.instapayAccounts, setInstapayAccounts],
           ['instantBalanceAccounts', Array.isArray(storeMap.instantBalanceAccounts), storeMap.instantBalanceAccounts, setInstantBalanceAccounts],
-          ['dailyAudits', Array.isArray(storeMap.dailyAudits), storeMap.dailyAudits, setDailyAudits],
+          ['dailyAudits', Array.isArray(storeMap.dailyAudits), storeMap.dailyAudits, setDailyAuditsRaw],
           ['dailyOpeningBalances', Array.isArray(storeMap.dailyOpeningBalances), storeMap.dailyOpeningBalances, setDailyOpeningBalances],
-          ['clientArchives', Array.isArray(storeMap.clientArchives), storeMap.clientArchives, setClientArchives],
+          ['clientArchives', Array.isArray(storeMap.clientArchives), storeMap.clientArchives, setClientArchivesRaw],
           [
             'dismissedArchiveIds',
             Array.isArray(storeMap.dismissedArchiveIds),
@@ -261,7 +358,7 @@ export function CashProvider({ children }) {
             (arr) => setDismissedArchiveIds(new Set(arr))
           ],
           ['trash', Boolean(storeMap.trash && typeof storeMap.trash === 'object'), storeMap.trash, setTrash],
-          ['suppliers', Array.isArray(storeMap.suppliers), storeMap.suppliers, setSuppliers],
+          ['suppliers', Array.isArray(storeMap.suppliers), storeMap.suppliers, setSuppliersRaw],
           [
             'securitySettings',
             Boolean(storeMap.securitySettings && typeof storeMap.securitySettings === 'object'),
@@ -336,6 +433,12 @@ export function CashProvider({ children }) {
   const activeActorName = isCashierMode
     ? (securitySession?.activeCashierName || 'موظف المحل')
     : (currentUser?.displayName || 'صاحب المحل');
+
+  actorMetaRef.current = {
+    performedBy: activeActorName,
+    performedById: isCashierMode ? (securitySession?.activeCashierId || 'cashier-default') : (currentUser?.uid || 'owner'),
+    actorRole: isCashierMode ? 'cashier' : 'owner'
+  };
 
   const hasPermission = (ruleId) => canPerformRule(ruleId, isCashierMode, securityConfig);
   const hasTabAccess = (tabId) => canAccessTab(tabId, isCashierMode, securityConfig);
@@ -482,7 +585,13 @@ export function CashProvider({ children }) {
   const [trash, setTrash] = useState(() => storage.getTrash());
 
   // Client Accounts Archive State (أرشيف حسابات العملاء والتسويات المقفلة)
-  const [clientArchives, setClientArchives] = useState(() => storage.getClientArchives());
+  const [clientArchives, setClientArchivesRaw] = useState(() => storage.getClientArchives());
+  const setClientArchives = (updater) => {
+    setClientArchivesRaw(prev => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      return stampNewListRecords(prev, next, actorMetaRef.current);
+    });
+  };
 
   // Dismissed Archive IDs (سجلات الأرشيف التي تم حذفها دون حذف المعاملة الأصلية من المبيعات أو الخط)
   const [dismissedArchiveIds, setDismissedArchiveIds] = useState(() => new Set(storage.getDismissedArchiveIds()));
@@ -4877,7 +4986,10 @@ export function CashProvider({ children }) {
       date: auditDate.toISOString(),
       dateOnly,
       time: timeStr,
-      auditorName: auditorName.trim() || 'صاحب المحل',
+      auditorName: auditorName.trim() || activeActorName,
+      performedBy: auditorName.trim() || activeActorName,
+      performedById: actorMetaRef.current.performedById,
+      actorRole: actorMetaRef.current.actorRole,
       notes: notes.trim(),
       status, // 'matched' | 'surplus' | 'deficit'
       systemBalances,
@@ -5115,15 +5227,15 @@ export function CashProvider({ children }) {
     if (!requirePermission('allowBackupAndCloud')) return false;
     const demo = storage.resetToDemo();
     setClients(demo.clients);
-    setTransactions(demo.transactions);
+    setTransactionsRaw(demo.transactions);
     setInventory(demo.inventory);
     setShopWallets(demo.shopWallets || INITIAL_SHOP_WALLETS);
     setInstapayAccounts(demo.instapayAccounts || INITIAL_INSTAPAY_ACCOUNTS);
     setInstantBalanceAccounts(demo.instantBalanceAccounts || []);
-    setClientArchives(demo.clientArchives || []);
-    setPurchases(demo.purchases || INITIAL_DEMO_PURCHASES);
-    setTreasury(demo.treasury || INITIAL_DEMO_TREASURY);
-    setDailyAudits(demo.dailyAudits || INITIAL_DEMO_DAILY_AUDITS);
+    setClientArchivesRaw(demo.clientArchives || []);
+    setPurchasesRaw(demo.purchases || INITIAL_DEMO_PURCHASES);
+    setTreasuryRaw(demo.treasury || INITIAL_DEMO_TREASURY);
+    setDailyAuditsRaw(demo.dailyAudits || INITIAL_DEMO_DAILY_AUDITS);
     setDailyOpeningBalances(demo.dailyOpeningBalances || INITIAL_DEMO_DAILY_OPENING_BALANCES);
     showToast('تم استعادة البيانات التجريبية الافتراضية بنجاح');
   };
@@ -5133,18 +5245,18 @@ export function CashProvider({ children }) {
     if (!requirePermission('allowBackupAndCloud')) return false;
     const empty = storage.clearAll();
     setClients(empty.clients);
-    setTransactions(empty.transactions);
+    setTransactionsRaw(empty.transactions);
     setInventory(empty.inventory);
     setTrash(empty.trash);
     setShopWallets([]);
     setInstapayAccounts([]);
     setInstantBalanceAccounts([]);
-    setClientArchives([]);
-    setPurchases([]);
-    setTreasury(empty.treasury || { drawerCash: 0, vodafoneCash: 0, instapay: 0, bankAccounts: 0, history: [] });
-    setDailyAudits([]);
+    setClientArchivesRaw([]);
+    setPurchasesRaw([]);
+    setTreasuryRaw(empty.treasury || { drawerCash: 0, vodafoneCash: 0, instapay: 0, bankAccounts: 0, history: [] });
+    setDailyAuditsRaw([]);
     setDailyOpeningBalances([]);
-    setSuppliers([]);
+    setSuppliersRaw([]);
     showToast('تم مسح جميع البيانات بنجاح', 'info');
   };
 
@@ -5163,7 +5275,7 @@ export function CashProvider({ children }) {
       return false;
     }
     setClients(backupData.clients);
-    setTransactions(backupData.transactions);
+    setTransactionsRaw(backupData.transactions);
     if (Array.isArray(backupData.inventory)) {
       setInventory(backupData.inventory);
     }
@@ -5177,13 +5289,13 @@ export function CashProvider({ children }) {
       setInstantBalanceAccounts(backupData.instantBalanceAccounts);
     }
     if (Array.isArray(backupData.purchases)) {
-      setPurchases(backupData.purchases);
+      setPurchasesRaw(backupData.purchases);
     }
     if (backupData.treasury && typeof backupData.treasury === 'object') {
-      setTreasury(backupData.treasury);
+      setTreasuryRaw(backupData.treasury);
     }
     if (Array.isArray(backupData.dailyAudits)) {
-      setDailyAudits(backupData.dailyAudits);
+      setDailyAuditsRaw(backupData.dailyAudits);
     }
     if (Array.isArray(backupData.dailyOpeningBalances)) {
       setDailyOpeningBalances(backupData.dailyOpeningBalances);
@@ -5192,10 +5304,10 @@ export function CashProvider({ children }) {
       setTrash(backupData.trash);
     }
     if (Array.isArray(backupData.clientArchives)) {
-      setClientArchives(backupData.clientArchives);
+      setClientArchivesRaw(backupData.clientArchives);
     }
     if (Array.isArray(backupData.suppliers)) {
-      setSuppliers(backupData.suppliers);
+      setSuppliersRaw(backupData.suppliers);
     }
     showToast('تم استيراد البيانات بنجاح');
     return true;

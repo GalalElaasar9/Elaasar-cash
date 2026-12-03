@@ -53,7 +53,10 @@ import {
   CreditCard,
   Layers,
   ArrowUpRight,
-  ArrowDownLeft
+  ArrowDownLeft,
+  UserCheck,
+  ShieldCheck,
+  Filter
 } from 'lucide-react';
 
 const STORAGE_KEY_ITEMS = 'elaasar_cash_inbound_items_v2';
@@ -81,7 +84,9 @@ export default function DailyLogView({ onNavigateToInbound }) {
     getOpeningBalanceForDate,
     getClosingAuditForDate,
     hasPermission,
-    hasTabAccess
+    hasTabAccess,
+    isCashierMode,
+    securityConfig
   } = useCash();
 
   const canViewProfits = hasPermission ? hasPermission('viewProfits') : true;
@@ -93,6 +98,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
   const canViewPurchasesTab = hasTabAccess ? hasTabAccess('purchases') : true;
 
   const [searchDaily, setSearchDaily] = useState('');
+  const [actorFilter, setActorFilter] = useState('all'); // 'all' | 'cashiers' | 'owner' | exact performer name
   const [copiedId, setCopiedId] = useState(null);
   const [isOverviewOpen, setIsOverviewOpen] = useState(true);
   const [activeDailyStream, setActiveDailyStream] = useState(() =>
@@ -369,7 +375,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
         dateStr: h.date,
         stream: 'treasury',
         title: h.description || h.notes || `حركة خزينة: ${h.type}`,
-        party: h.performedBy || 'الخزينة',
+        party: h.performedBy || 'غير مسجل',
         amount: Number(h.amount) || 0,
         isInflow: typeof h.isIncrease === 'boolean' ? h.isIncrease : (h.type === 'deposit'),
         fee: 0,
@@ -381,18 +387,104 @@ export default function DailyLogView({ onNavigateToInbound }) {
     return list.sort((a, b) => b.timestamp - a.timestamp);
   }, [dayTransactions, daySupplierTransfers, daySupplierPayments, dayPurchases, dayTreasuryMovements]);
 
-  // Filtered timeline by search
-  const filteredTimelineItems = useMemo(() => {
-    if (!searchDaily.trim()) return unifiedTimelineItems;
-    const q = searchDaily.toLowerCase().trim();
-    return unifiedTimelineItems.filter(item => 
-      item.title?.toLowerCase().includes(q) ||
-      item.party?.toLowerCase().includes(q) ||
-      item.phone?.includes(q) ||
-      item.code?.toLowerCase().includes(q) ||
-      item.notes?.toLowerCase().includes(q)
+  // Helper: Resolve performer metadata & render subtle actor badge
+  const configuredCashierNames = useMemo(() => {
+    return new Set((securityConfig?.cashiers || []).map(c => String(c.name || '').trim()).filter(Boolean));
+  }, [securityConfig?.cashiers]);
+
+  const getActorInfo = (raw) => {
+    const name = String(raw?.performedBy || raw?.auditorName || raw?.recordedBy || '').trim();
+    if (!name) {
+      return { name: 'غير مسجل', isCashier: false, isKnown: false };
+    }
+    const isCashier =
+      raw?.actorRole === 'cashier' ||
+      configuredCashierNames.has(name) ||
+      name.includes('موظف');
+    return { name, isCashier, isKnown: true };
+  };
+
+  const renderActorBadge = (raw, compact = false) => {
+    const info = getActorInfo(raw);
+    if (!info.isKnown) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+          <span>{compact ? 'غير مسجل' : 'القائم بالحركة: غير مسجل'}</span>
+        </span>
+      );
+    }
+    return (
+      <span
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${
+          info.isCashier
+            ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/70'
+            : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60'
+        }`}
+        title={info.isCashier ? `نفذها الموظف: ${info.name}` : `نفذها المدير/المسؤول: ${info.name}`}
+      >
+        {info.isCashier ? <UserCheck className="w-3 h-3 shrink-0" /> : <ShieldCheck className="w-3 h-3 shrink-0" />}
+        <span>{compact ? info.name : `${info.isCashier ? 'الموظف' : 'المسؤول'}: ${info.name}`}</span>
+      </span>
     );
-  }, [unifiedTimelineItems, searchDaily]);
+  };
+
+  const matchesActorFilter = (raw) => {
+    if (actorFilter === 'all' || isCashierMode) return true;
+    const info = getActorInfo(raw);
+    if (actorFilter === 'cashiers') return info.isKnown && info.isCashier;
+    if (actorFilter === 'owner') return info.isKnown && !info.isCashier;
+    if (actorFilter === 'unknown') return !info.isKnown;
+    return info.name === actorFilter;
+  };
+
+  // Distinct employee/actor names for filter dropdown/pills
+  const availableActorsForDay = useMemo(() => {
+    const names = new Set(configuredCashierNames);
+    unifiedTimelineItems.forEach(it => {
+      const info = getActorInfo(it.raw);
+      if (info.isKnown) names.add(info.name);
+    });
+    return Array.from(names);
+  }, [configuredCashierNames, unifiedTimelineItems]);
+
+  // Filtered timeline by search + actorFilter
+  const filteredTimelineItems = useMemo(() => {
+    const q = searchDaily.toLowerCase().trim();
+    return unifiedTimelineItems.filter(item => {
+      if (!matchesActorFilter(item.raw)) return false;
+      if (!q) return true;
+      const actorName = getActorInfo(item.raw).name.toLowerCase();
+      return (
+        item.title?.toLowerCase().includes(q) ||
+        item.party?.toLowerCase().includes(q) ||
+        item.phone?.includes(q) ||
+        item.code?.toLowerCase().includes(q) ||
+        item.notes?.toLowerCase().includes(q) ||
+        actorName.includes(q)
+      );
+    });
+  }, [unifiedTimelineItems, searchDaily, actorFilter, isCashierMode, configuredCashierNames]);
+
+  const filteredTransferTxs = useMemo(() => dayTransferTxs.filter(matchesActorFilter), [dayTransferTxs, actorFilter, isCashierMode, configuredCashierNames]);
+  const filteredPaymentTxs = useMemo(() => dayPaymentTxs.filter(matchesActorFilter), [dayPaymentTxs, actorFilter, isCashierMode, configuredCashierNames]);
+  const filteredPurchases = useMemo(() => dayPurchases.filter(matchesActorFilter), [dayPurchases, actorFilter, isCashierMode, configuredCashierNames]);
+  const filteredSalesTxs = useMemo(() => daySalesTxs.filter(matchesActorFilter), [daySalesTxs, actorFilter, isCashierMode, configuredCashierNames]);
+  const filteredTreasuryMovements = useMemo(() => dayTreasuryMovements.filter(matchesActorFilter), [dayTreasuryMovements, actorFilter, isCashierMode, configuredCashierNames]);
+
+  const actorFilteredStats = useMemo(() => {
+    if (actorFilter === 'all' || isCashierMode) return null;
+    let inflow = 0;
+    let outflow = 0;
+    filteredTimelineItems.forEach(it => {
+      if (it.isInflow) inflow += Number(it.amount) || 0;
+      else outflow += Number(it.amount) || 0;
+    });
+    return {
+      count: filteredTimelineItems.length,
+      inflow,
+      outflow
+    };
+  }, [actorFilter, isCashierMode, filteredTimelineItems]);
 
   // Pagination for timeline & transfers
   const ITEMS_PER_PAGE = 10;
@@ -400,7 +492,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchDaily, selectedDate, activeDailyStream]);
+  }, [searchDaily, actorFilter, selectedDate, activeDailyStream]);
 
   const totalPages = Math.ceil(filteredTimelineItems.length / ITEMS_PER_PAGE) || 1;
   const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
@@ -1165,23 +1257,89 @@ export default function DailyLogView({ onNavigateToInbound }) {
         </button>
       </div>
 
-      {/* Search within Day */}
-      <div className="relative">
-        <Search className="w-4 h-4 absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-        <input
-          type="text"
-          placeholder="بحث شامل في أحداث هذا اليوم (بالعميل، المورد، رقم التليفون، الصنف، كود العملية، الملاحظات)..."
-          value={searchDaily}
-          onChange={(e) => setSearchDaily(e.target.value)}
-          className="w-full pl-4 pr-10 py-2.5 text-xs sm:text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl text-slate-800 dark:text-white placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-red-500/40 shadow-xs"
-        />
-        {searchDaily && (
-          <button
-            onClick={() => setSearchDaily('')}
-            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600"
-          >
-            مسح
-          </button>
+      {/* Search & Employee Activity Filter Bar */}
+      <div className="space-y-2.5">
+        <div className="flex flex-col md:flex-row gap-2.5">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              placeholder="بحث شامل في أحداث هذا اليوم (بالعميل، المورد، رقم التليفون، الصنف، كود العملية، أو اسم الموظف)..."
+              value={searchDaily}
+              onChange={(e) => setSearchDaily(e.target.value)}
+              className="w-full pl-12 pr-10 py-2.5 text-xs sm:text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl text-slate-800 dark:text-white placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-red-500/40 shadow-xs"
+            />
+            {searchDaily && (
+              <button
+                onClick={() => setSearchDaily('')}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600"
+              >
+                مسح
+              </button>
+            )}
+          </div>
+
+          {!isCashierMode && (
+            <div className="flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-3 py-2 shadow-xs shrink-0">
+              <UserCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span className="text-xs font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                القائم بالحركة:
+              </span>
+              <select
+                value={actorFilter}
+                onChange={(e) => setActorFilter(e.target.value)}
+                className="bg-transparent text-xs sm:text-sm font-black text-slate-900 dark:text-white outline-none cursor-pointer"
+              >
+                <option value="all" className="dark:bg-slate-900">كل الحركات (المدير والموظفين)</option>
+                <option value="cashiers" className="dark:bg-slate-900">عمليات الموظفين فقط 👤</option>
+                <option value="owner" className="dark:bg-slate-900">عمليات المدير فقط 👑</option>
+                {availableActorsForDay.map((actorName) => (
+                  <option key={actorName} value={actorName} className="dark:bg-slate-900">
+                    {actorName}
+                  </option>
+                ))}
+                <option value="unknown" className="dark:bg-slate-900">حركات قديمة (غير مسجل)</option>
+              </select>
+            </div>
+          )}
+        </div>
+
+        {/* Live Employee / Actor Filtered Summary Strip */}
+        {actorFilteredStats && (
+          <div className="p-3 sm:p-3.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 font-bold text-indigo-900 dark:text-indigo-200">
+              <UserCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <span>
+                عرض حركات:{' '}
+                {actorFilter === 'cashiers'
+                  ? 'كل الموظفين'
+                  : actorFilter === 'owner'
+                  ? 'المدير فقط'
+                  : actorFilter === 'unknown'
+                  ? 'السجلات القديمة غير المنسوبة'
+                  : actorFilter}
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-indigo-600 text-white font-mono text-[11px]">
+                {actorFilteredStats.count} حركة
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 font-mono font-bold">
+              <span className="text-emerald-700 dark:text-emerald-300">
+                داخل: +{formatCurrency(actorFilteredStats.inflow)}
+              </span>
+              <span className="text-rose-700 dark:text-rose-300">
+                خارج: -{formatCurrency(actorFilteredStats.outflow)}
+              </span>
+              <button
+                type="button"
+                onClick={() => setActorFilter('all')}
+                className="text-indigo-700 dark:text-indigo-300 hover:underline font-sans text-[11px]"
+              >
+                إلغاء الفلتر
+              </button>
+            </div>
+          </div>
         )}
       </div>
 
@@ -1258,6 +1416,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
                         }`}>
                           {item.isInflow ? 'داخل للمحل (+)' : 'خارج من المحل (-)'}
                         </span>
+                        {renderActorBadge(item.raw)}
                       </div>
 
                       <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-2">
@@ -1337,15 +1496,15 @@ export default function DailyLogView({ onNavigateToInbound }) {
             <div className="flex items-center gap-2">
               <Send className="w-5 h-5 text-red-600 rotate-180 shrink-0" />
               <h3 className="font-black text-slate-900 dark:text-white text-sm sm:text-base">
-                سجل تحويلات الكاش التفصيلي ({dayTransferTxs.length})
+                سجل تحويلات الكاش التفصيلي ({filteredTransferTxs.length})
               </h3>
             </div>
             <span className="text-xs font-bold text-rose-600 font-mono">
-              إجمالي التحويل: {formatCurrency(dayTotalTransfers)}
+              إجمالي التحويل: {formatCurrency(filteredTransferTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0))}
             </span>
           </div>
 
-          {dayTransferTxs.length === 0 ? (
+          {filteredTransferTxs.length === 0 ? (
             <div className="py-16 text-center px-4">
               <Send className="w-12 h-12 mx-auto text-slate-300 dark:text-slate-600 mb-3 rotate-180" />
               <h4 className="text-base font-bold text-slate-700 dark:text-slate-300">
@@ -1356,11 +1515,14 @@ export default function DailyLogView({ onNavigateToInbound }) {
             <div>
               {/* Mobile Transfer Cards (< md) */}
               <div className="md:hidden">
-                {dayTransferTxs.map(tx => (
+                {filteredTransferTxs.map(tx => (
                   <div key={tx.id} className="p-4 space-y-2 border-b-[3px] last:border-b-0 border-b-rose-300/80 dark:border-b-rose-800/70">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="font-black text-sm text-slate-900 dark:text-white block truncate">{tx.customerName}</span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-black text-sm text-slate-900 dark:text-white truncate">{tx.customerName}</span>
+                          {renderActorBadge(tx, true)}
+                        </div>
                         <span className="text-[11px] font-mono text-slate-400 block" dir="ltr">
                           {formatPhone(tx.walletPhone)} {tx.recipientPhone ? `→ ${formatPhone(tx.recipientPhone)}` : ''}
                         </span>
@@ -1399,12 +1561,13 @@ export default function DailyLogView({ onNavigateToInbound }) {
                     <th className="py-3 px-4">المحول إليه</th>
                     <th className="py-3 px-4">الليميت المتبقي</th>
                     <th className="py-3 px-4">كود العملية</th>
+                    <th className="py-3 px-4">القائم بالحركة</th>
                     {canViewProfits && <th className="py-3 px-4">العمولة</th>}
                     <th className="py-3 px-4 text-center">إجراءات</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {dayTransferTxs.map(tx => (
+                  {filteredTransferTxs.map(tx => (
                     <tr key={tx.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                       <td className="py-3 px-4 font-bold text-xs">{formatTimeArabic(tx.date)}</td>
                       <td className="py-3 px-4">
@@ -1422,6 +1585,9 @@ export default function DailyLogView({ onNavigateToInbound }) {
                       </td>
                       <td className="py-3 px-4 font-mono text-xs text-slate-400">
                         {tx.transactionCode || '—'}
+                      </td>
+                      <td className="py-3 px-4">
+                        {renderActorBadge(tx, true)}
                       </td>
                       {canViewProfits && (
                         <td className="py-3 px-4 font-mono text-xs text-emerald-600 font-bold">
@@ -1465,7 +1631,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
             <div className="flex items-center gap-2">
               <ShoppingBag className="w-5 h-5 text-amber-500 shrink-0" />
               <h3 className="font-black text-slate-900 dark:text-white text-sm sm:text-base">
-                فواتير المشتريات ومصروفات المحل ({dayPurchases.length})
+                فواتير المشتريات ومصروفات المحل ({filteredPurchases.length})
               </h3>
             </div>
             <button
@@ -1476,7 +1642,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
             </button>
           </div>
 
-          {dayPurchases.length === 0 ? (
+          {filteredPurchases.length === 0 ? (
             <div className="py-16 text-center px-4">
               <ShoppingBag className="w-12 h-12 mx-auto text-slate-300 dark:text-slate-600 mb-3" />
               <h4 className="text-base font-bold text-slate-700 dark:text-slate-300">
@@ -1487,11 +1653,14 @@ export default function DailyLogView({ onNavigateToInbound }) {
             <div>
               {/* Mobile Purchase Cards (< md) */}
               <div className="md:hidden">
-                {dayPurchases.map(p => (
+                {filteredPurchases.map(p => (
                   <div key={p.id} className="p-4 space-y-2 border-b-[3px] last:border-b-0 border-b-amber-300/80 dark:border-b-amber-800/70">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="font-black text-sm text-slate-900 dark:text-white block truncate">{p.supplierName}</span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-black text-sm text-slate-900 dark:text-white truncate">{p.supplierName}</span>
+                          {renderActorBadge(p, true)}
+                        </div>
                         <span className="text-[11px] text-slate-400">
                           {p.invoiceNumber || 'بدون رقم'} • {p.categoryLabel || p.category}
                         </span>
@@ -1524,11 +1693,12 @@ export default function DailyLogView({ onNavigateToInbound }) {
                     <th className="py-3 px-4">المدفوع نقداً</th>
                     <th className="py-3 px-4">المتبقي (آجل)</th>
                     <th className="py-3 px-4">طريقة الدفع</th>
+                    <th className="py-3 px-4">القائم بالحركة</th>
                     <th className="py-3 px-4 text-center">إجراءات</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {dayPurchases.map(p => (
+                  {filteredPurchases.map(p => (
                     <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                       <td className="py-3 px-4 font-mono font-bold text-xs">{p.invoiceNumber || '—'}</td>
                       <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">{p.supplierName}</td>
@@ -1548,6 +1718,9 @@ export default function DailyLogView({ onNavigateToInbound }) {
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-500">
                         {p.paymentMethodLabel || p.paymentMethod || 'كاش الدرج'}
+                      </td>
+                      <td className="py-3 px-4">
+                        {renderActorBadge(p, true)}
                       </td>
                       <td className="py-3 px-4 text-center">
                         {canDelete && (
@@ -1577,15 +1750,15 @@ export default function DailyLogView({ onNavigateToInbound }) {
             <div className="flex items-center gap-2">
               <Coins className="w-5 h-5 text-emerald-500 shrink-0" />
               <h3 className="font-black text-slate-900 dark:text-white text-sm sm:text-base">
-                سدادات وتحصيلات العملاء في هذا اليوم ({dayPaymentTxs.length})
+                سدادات وتحصيلات العملاء في هذا اليوم ({filteredPaymentTxs.length})
               </h3>
             </div>
             <span className="text-xs font-bold text-emerald-600 font-mono">
-              إجمالي التحصيل: +{formatCurrency(dayTotalCollections)}
+              إجمالي التحصيل: +{formatCurrency(filteredPaymentTxs.filter(t => !t.isCreditorPayout && !t.payToClientId).reduce((s, t) => s + (Number(t.amount) || 0), 0))}
             </span>
           </div>
 
-          {dayPaymentTxs.length === 0 ? (
+          {filteredPaymentTxs.length === 0 ? (
             <div className="py-16 text-center px-4">
               <Coins className="w-12 h-12 mx-auto text-slate-300 dark:text-slate-600 mb-3" />
               <h4 className="text-base font-bold text-slate-700 dark:text-slate-300">
@@ -1596,11 +1769,14 @@ export default function DailyLogView({ onNavigateToInbound }) {
             <div>
               {/* Mobile Collection Cards (< md) */}
               <div className="md:hidden">
-                {dayPaymentTxs.map(t => (
+                {filteredPaymentTxs.map(t => (
                   <div key={t.id} className="p-4 space-y-2 border-b-[3px] last:border-b-0 border-b-emerald-300/80 dark:border-b-emerald-800/70">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="font-black text-sm text-slate-900 dark:text-white block truncate">{t.customerName}</span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-black text-sm text-slate-900 dark:text-white truncate">{t.customerName}</span>
+                          {renderActorBadge(t, true)}
+                        </div>
                         <span className="text-[11px] text-slate-400 block">
                           {t.isCreditorPayout ? 'صرف لمستحق دائن' : t.payToClientId ? `تسديد لـ ${t.payToClientName}` : 'سداد دين عميل'} • {formatTimeArabic(t.date)}
                         </span>
@@ -1631,11 +1807,12 @@ export default function DailyLogView({ onNavigateToInbound }) {
                     <th className="py-3 px-4">المبلغ</th>
                     <th className="py-3 px-4">طريقة التحصيل / المحفظة</th>
                     <th className="py-3 px-4">الملاحظات</th>
+                    <th className="py-3 px-4">القائم بالحركة</th>
                     <th className="py-3 px-4 text-center">إجراءات</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {dayPaymentTxs.map(t => (
+                  {filteredPaymentTxs.map(t => (
                     <tr key={t.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                       <td className="py-3 px-4 font-bold text-xs">{formatTimeArabic(t.date)}</td>
                       <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">{t.customerName}</td>
@@ -1657,6 +1834,9 @@ export default function DailyLogView({ onNavigateToInbound }) {
                         {t.paymentSourceLabel || t.walletPhone || 'كاش بالدرج'}
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-400">{t.notes || '—'}</td>
+                      <td className="py-3 px-4">
+                        {renderActorBadge(t, true)}
+                      </td>
                       <td className="py-3 px-4 text-center">
                         {canDelete && (
                           <button
@@ -1685,15 +1865,15 @@ export default function DailyLogView({ onNavigateToInbound }) {
             <div className="flex items-center gap-2">
               <Smartphone className="w-5 h-5 text-blue-600 shrink-0" />
               <h3 className="font-black text-slate-900 dark:text-white text-sm sm:text-base">
-                مبيعات الهواتف والإكسسوارات في هذا اليوم ({daySalesTxs.length})
+                مبيعات الهواتف والإكسسوارات في هذا اليوم ({filteredSalesTxs.length})
               </h3>
             </div>
             <span className="text-xs font-bold text-blue-600 font-mono">
-              إجمالي المبيعات: {formatCurrency(dayTotalSalesAmount)}
+              إجمالي المبيعات: {formatCurrency(filteredSalesTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0))}
             </span>
           </div>
 
-          {daySalesTxs.length === 0 ? (
+          {filteredSalesTxs.length === 0 ? (
             <div className="py-16 text-center px-4">
               <Smartphone className="w-12 h-12 mx-auto text-slate-300 dark:text-slate-600 mb-3" />
               <h4 className="text-base font-bold text-slate-700 dark:text-slate-300">
@@ -1704,11 +1884,14 @@ export default function DailyLogView({ onNavigateToInbound }) {
             <div>
               {/* Mobile Sales Cards (< md) */}
               <div className="md:hidden">
-                {daySalesTxs.map(t => (
+                {filteredSalesTxs.map(t => (
                   <div key={t.id} className="p-4 space-y-2 border-b-[3px] last:border-b-0 border-b-blue-300/80 dark:border-b-blue-800/70">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="font-black text-sm text-slate-900 dark:text-white block truncate">{t.productName}</span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-black text-sm text-slate-900 dark:text-white truncate">{t.productName}</span>
+                          {renderActorBadge(t, true)}
+                        </div>
                         <span className="text-[11px] text-slate-400">
                           {t.variantColor || 'قياسي'} • الكمية: {t.quantity || 1} • {formatTimeArabic(t.date)}
                         </span>
@@ -1739,11 +1922,12 @@ export default function DailyLogView({ onNavigateToInbound }) {
                     <th className="py-3 px-4">الكمية</th>
                     <th className="py-3 px-4">سعر البيع الإجمالي</th>
                     <th className="py-3 px-4">المشتري / العميل</th>
+                    <th className="py-3 px-4">القائم بالحركة</th>
                     <th className="py-3 px-4 text-center">إجراءات</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {daySalesTxs.map(t => (
+                  {filteredSalesTxs.map(t => (
                     <tr key={t.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                       <td className="py-3 px-4 font-bold text-xs">{formatTimeArabic(t.date)}</td>
                       <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">{t.productName}</td>
@@ -1754,6 +1938,9 @@ export default function DailyLogView({ onNavigateToInbound }) {
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300">
                         {t.customerName || 'عميل نقدي'}
+                      </td>
+                      <td className="py-3 px-4">
+                        {renderActorBadge(t, true)}
                       </td>
                       <td className="py-3 px-4 text-center">
                         {canDelete && (
@@ -2048,7 +2235,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
             <div className="flex items-center gap-2">
               <Building2 className="w-5 h-5 text-emerald-600 shrink-0" />
               <h3 className="font-black text-slate-900 dark:text-white text-sm sm:text-base">
-                حركات الخزينة والسيولة ورأس المال في هذا اليوم ({dayTreasuryMovements.length})
+                حركات الخزينة والسيولة ورأس المال في هذا اليوم ({filteredTreasuryMovements.length})
               </h3>
             </div>
             {canManageTreasury && (
@@ -2061,7 +2248,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
             )}
           </div>
 
-          {dayTreasuryMovements.length === 0 ? (
+          {filteredTreasuryMovements.length === 0 ? (
             <div className="py-16 text-center px-4">
               <Building2 className="w-12 h-12 mx-auto text-slate-300 dark:text-slate-600 mb-3" />
               <h4 className="text-base font-bold text-slate-700 dark:text-slate-300">
@@ -2070,14 +2257,15 @@ export default function DailyLogView({ onNavigateToInbound }) {
             </div>
           ) : (
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {dayTreasuryMovements.map(h => (
+              {filteredTreasuryMovements.map(h => (
                 <div key={h.id} className="p-4 sm:p-5 flex items-center justify-between gap-3">
                   <div>
                     <div className="font-bold text-slate-900 dark:text-white text-sm">
-                      {h.description || `حركة: ${h.type}`}
+                      {h.description || h.notes || `حركة: ${h.type}`}
                     </div>
-                    <div className="text-xs text-slate-400 mt-0.5">
-                      {h.date ? formatTimeArabic(h.date) : '—'} • القائم بالحركة: {h.performedBy || 'المسؤول'}
+                    <div className="text-xs text-slate-400 mt-1 flex flex-wrap items-center gap-2">
+                      <span>{h.date ? formatTimeArabic(h.date) : '—'}</span>
+                      {renderActorBadge(h)}
                     </div>
                   </div>
 
