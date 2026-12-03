@@ -7,6 +7,7 @@ import {
   onSnapshot,
   writeBatch
 } from 'firebase/firestore';
+import { sanitizeForFirestore } from '../utils/firestoreSanitizer';
 
 /**
  * Sync User Profile Metadata under users/{uid}
@@ -28,7 +29,7 @@ export async function syncUserProfile(user) {
     if (user.email && user.email.includes('@')) {
       payload.email = user.email;
     }
-    await setDoc(docRef, payload, { merge: true });
+    await setDoc(docRef, sanitizeForFirestore(payload), { merge: true });
   } catch (err) {
     // Non-fatal if Firestore API is still being enabled by project owner
     console.warn('User profile sync skipped:', err?.code || err?.message);
@@ -70,9 +71,10 @@ export async function saveUserStoreDoc(uid, docId, payload) {
   if (!db || !uid || !docId) return;
   const nowIso = new Date().toISOString();
   const docRef = doc(db, 'users', uid, 'store', String(docId));
-  const body = Array.isArray(payload)
-    ? { uid, items: payload, updatedAt: nowIso }
-    : { uid, data: payload, updatedAt: nowIso };
+  const sanitizedPayload = sanitizeForFirestore(payload);
+  const body = Array.isArray(sanitizedPayload)
+    ? { uid, items: sanitizedPayload, updatedAt: nowIso }
+    : { uid, data: sanitizedPayload, updatedAt: nowIso };
   await setDoc(docRef, body, { merge: false });
 }
 
@@ -87,9 +89,10 @@ export async function uploadAllUserStoreData(uid, storeBundle) {
   Object.entries(storeBundle || {}).forEach(([docId, payload]) => {
     if (payload === undefined) return;
     const docRef = doc(db, 'users', uid, 'store', String(docId));
-    const body = Array.isArray(payload)
-      ? { uid, items: payload, updatedAt: nowIso }
-      : { uid, data: payload, updatedAt: nowIso };
+    const sanitizedPayload = sanitizeForFirestore(payload);
+    const body = Array.isArray(sanitizedPayload)
+      ? { uid, items: sanitizedPayload, updatedAt: nowIso }
+      : { uid, data: sanitizedPayload, updatedAt: nowIso };
     batch.set(docRef, body);
   });
 
@@ -137,7 +140,7 @@ export function subscribeToInventory(shopId, onUpdate, onError) {
 export async function syncClientToCloud(shopId, client) {
   if (!db || !shopId || !client?.id) return;
   const docRef = doc(db, 'shops', shopId, 'clients', String(client.id));
-  await setDoc(docRef, { ...client, updatedAt: new Date().toISOString() }, { merge: true });
+  await setDoc(docRef, sanitizeForFirestore({ ...client, updatedAt: new Date().toISOString() }), { merge: true });
 }
 
 export async function deleteClientFromCloud(shopId, clientId) {
@@ -149,7 +152,7 @@ export async function deleteClientFromCloud(shopId, clientId) {
 export async function syncTransactionToCloud(shopId, tx) {
   if (!db || !shopId || !tx?.id) return;
   const docRef = doc(db, 'shops', shopId, 'transactions', String(tx.id));
-  await setDoc(docRef, { ...tx, updatedAt: new Date().toISOString() }, { merge: true });
+  await setDoc(docRef, sanitizeForFirestore({ ...tx, updatedAt: new Date().toISOString() }), { merge: true });
 }
 
 export async function deleteTransactionFromCloud(shopId, txId) {
@@ -161,7 +164,7 @@ export async function deleteTransactionFromCloud(shopId, txId) {
 export async function syncProductToCloud(shopId, product) {
   if (!db || !shopId || !product?.id) return;
   const docRef = doc(db, 'shops', shopId, 'inventory', String(product.id));
-  await setDoc(docRef, { ...product, updatedAt: new Date().toISOString() }, { merge: true });
+  await setDoc(docRef, sanitizeForFirestore({ ...product, updatedAt: new Date().toISOString() }), { merge: true });
 }
 
 export async function deleteProductFromCloud(shopId, productId) {

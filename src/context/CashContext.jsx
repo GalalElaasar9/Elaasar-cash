@@ -25,6 +25,7 @@ import {
 } from '../utils/formatters';
 import { isValidInstantType, getInstantProvider, getDefaultInstantType } from '../utils/instantBalance';
 import { computeTotalSupplierDebt } from '../utils/supplierAccounting';
+import { shouldApplyRemoteSlice } from '../utils/firestoreSanitizer';
 import {
   DEFAULT_SECURITY_CONFIG,
   sanitizeSecurityConfig,
@@ -216,75 +217,64 @@ export function CashProvider({ children }) {
     const unsub = subscribeToUserStore(
       uid,
       (storeMap) => {
-        const recordCloudSlice = (key, val) => {
+        const applyCloudSlice = (key, rawVal, setter, normalize) => {
+          const finalVal = normalize ? normalize(rawVal) : rawVal;
+          let serialized = '';
           try {
-            lastSyncedJsonRef.current[key] = JSON.stringify(val);
+            serialized = JSON.stringify(finalVal);
           } catch {
-            // ignore serialization failure
+            return;
           }
+          if (!shouldApplyRemoteSlice({
+            isHydrated: cloudHydratedRef.current,
+            cloudSerialized: serialized,
+            lastSyncedSerialized: lastSyncedJsonRef.current[key]
+          })) {
+            return;
+          }
+          lastSyncedJsonRef.current[key] = serialized;
+          setter(finalVal);
         };
 
-        if (Array.isArray(storeMap.clients)) {
-          recordCloudSlice('clients', storeMap.clients);
-          setClients(storeMap.clients);
-        }
-        if (Array.isArray(storeMap.transactions)) {
-          recordCloudSlice('transactions', storeMap.transactions);
-          setTransactions(storeMap.transactions);
-        }
-        if (Array.isArray(storeMap.inventory)) {
-          recordCloudSlice('inventory', storeMap.inventory);
-          setInventory(storeMap.inventory);
-        }
-        if (Array.isArray(storeMap.shopWallets)) {
-          const normalizedWallets = storeMap.shopWallets.map(w => ({ ...w, isShopWallet: true }));
-          recordCloudSlice('shopWallets', normalizedWallets);
-          setShopWallets(normalizedWallets);
-        }
-        if (Array.isArray(storeMap.purchases)) {
-          recordCloudSlice('purchases', storeMap.purchases);
-          setPurchases(storeMap.purchases);
-        }
-        if (storeMap.treasury && typeof storeMap.treasury === 'object') {
-          recordCloudSlice('treasury', storeMap.treasury);
-          setTreasury(storeMap.treasury);
-        }
-        if (Array.isArray(storeMap.instapayAccounts)) {
-          recordCloudSlice('instapayAccounts', storeMap.instapayAccounts);
-          setInstapayAccounts(storeMap.instapayAccounts);
-        }
-        if (Array.isArray(storeMap.instantBalanceAccounts)) {
-          recordCloudSlice('instantBalanceAccounts', storeMap.instantBalanceAccounts);
-          setInstantBalanceAccounts(storeMap.instantBalanceAccounts);
-        }
-        if (Array.isArray(storeMap.dailyAudits)) {
-          recordCloudSlice('dailyAudits', storeMap.dailyAudits);
-          setDailyAudits(storeMap.dailyAudits);
-        }
-        if (Array.isArray(storeMap.dailyOpeningBalances)) {
-          recordCloudSlice('dailyOpeningBalances', storeMap.dailyOpeningBalances);
-          setDailyOpeningBalances(storeMap.dailyOpeningBalances);
-        }
-        if (Array.isArray(storeMap.clientArchives)) {
-          recordCloudSlice('clientArchives', storeMap.clientArchives);
-          setClientArchives(storeMap.clientArchives);
-        }
-        if (Array.isArray(storeMap.dismissedArchiveIds)) {
-          recordCloudSlice('dismissedArchiveIds', storeMap.dismissedArchiveIds);
-          setDismissedArchiveIds(new Set(storeMap.dismissedArchiveIds));
-        }
-        if (storeMap.trash && typeof storeMap.trash === 'object') {
-          recordCloudSlice('trash', storeMap.trash);
-          setTrash(storeMap.trash);
-        }
-        if (Array.isArray(storeMap.suppliers)) {
-          recordCloudSlice('suppliers', storeMap.suppliers);
-          setSuppliers(storeMap.suppliers);
-        }
-        if (storeMap.securitySettings && typeof storeMap.securitySettings === 'object') {
-          const sanitizedSec = sanitizeSecurityConfig(storeMap.securitySettings);
-          recordCloudSlice('securitySettings', sanitizedSec);
-          setSecurityConfig(sanitizedSec);
+        const sliceBindings = [
+          ['clients', Array.isArray(storeMap.clients), storeMap.clients, setClients],
+          ['transactions', Array.isArray(storeMap.transactions), storeMap.transactions, setTransactions],
+          ['inventory', Array.isArray(storeMap.inventory), storeMap.inventory, setInventory],
+          [
+            'shopWallets',
+            Array.isArray(storeMap.shopWallets),
+            storeMap.shopWallets,
+            setShopWallets,
+            (list) => list.map(w => ({ ...w, isShopWallet: true }))
+          ],
+          ['purchases', Array.isArray(storeMap.purchases), storeMap.purchases, setPurchases],
+          ['treasury', Boolean(storeMap.treasury && typeof storeMap.treasury === 'object'), storeMap.treasury, setTreasury],
+          ['instapayAccounts', Array.isArray(storeMap.instapayAccounts), storeMap.instapayAccounts, setInstapayAccounts],
+          ['instantBalanceAccounts', Array.isArray(storeMap.instantBalanceAccounts), storeMap.instantBalanceAccounts, setInstantBalanceAccounts],
+          ['dailyAudits', Array.isArray(storeMap.dailyAudits), storeMap.dailyAudits, setDailyAudits],
+          ['dailyOpeningBalances', Array.isArray(storeMap.dailyOpeningBalances), storeMap.dailyOpeningBalances, setDailyOpeningBalances],
+          ['clientArchives', Array.isArray(storeMap.clientArchives), storeMap.clientArchives, setClientArchives],
+          [
+            'dismissedArchiveIds',
+            Array.isArray(storeMap.dismissedArchiveIds),
+            storeMap.dismissedArchiveIds,
+            (arr) => setDismissedArchiveIds(new Set(arr))
+          ],
+          ['trash', Boolean(storeMap.trash && typeof storeMap.trash === 'object'), storeMap.trash, setTrash],
+          ['suppliers', Array.isArray(storeMap.suppliers), storeMap.suppliers, setSuppliers],
+          [
+            'securitySettings',
+            Boolean(storeMap.securitySettings && typeof storeMap.securitySettings === 'object'),
+            storeMap.securitySettings,
+            setSecurityConfig,
+            sanitizeSecurityConfig
+          ]
+        ];
+
+        for (const [key, isValid, rawVal, setter, normalize] of sliceBindings) {
+          if (isValid) {
+            applyCloudSlice(key, rawVal, setter, normalize);
+          }
         }
 
         cloudHydratedRef.current = true;
@@ -704,13 +694,19 @@ export function CashProvider({ children }) {
 
       try {
         setSyncStatus('syncing');
-        await Promise.all(
+        const results = await Promise.allSettled(
           changedEntries.map(async ([key, val, serialized]) => {
             await saveUserStoreDoc(uid, key, val);
             lastSyncedJsonRef.current[key] = serialized;
           })
         );
-        setSyncStatus('live');
+        const firstFailure = results.find(r => r.status === 'rejected');
+        if (firstFailure) {
+          console.warn('Auto Firestore slice sync failed:', firstFailure.reason?.code || firstFailure.reason?.message);
+          setSyncStatus('offline');
+        } else {
+          setSyncStatus('live');
+        }
       } catch (err) {
         console.warn('Auto Firestore slice sync failed:', err?.code || err?.message);
         setSyncStatus('offline');
@@ -1754,10 +1750,10 @@ export function CashProvider({ children }) {
     const newTx = {
       id: `tx-${Date.now()}`,
       walletId,
-      walletPhone: wallet.phoneNumber,
-      walletLabel: wallet.label,
-      customerId: client?.id,
-      customerName: client?.name,
+      walletPhone: wallet.phoneNumber || '',
+      walletLabel: wallet.label || '',
+      customerId: client?.id || null,
+      customerName: client?.name || null,
       type,
       isShopWallet,
       amount: numAmount,
@@ -2106,11 +2102,11 @@ export function CashProvider({ children }) {
     const newTx = {
       id: `tx-rc-${Date.now()}`,
       walletId,
-      walletPhone: wallet.phoneNumber,
-      walletLabel: wallet.label,
-      customerId: client?.id,
+      walletPhone: wallet.phoneNumber || '',
+      walletLabel: wallet.label || '',
+      customerId: client?.id || null,
       clientId: client?.id || null,
-      customerName: client?.name,
+      customerName: client?.name || null,
       type: 'recharge',
       isShopWallet,
       amount: numAmount,
@@ -2123,7 +2119,7 @@ export function CashProvider({ children }) {
       transactionCode: `RC-${Math.floor(100000 + Math.random() * 900000)}`,
       paymentType: isShopWallet ? 'shop' : effectivePaymentType,
       paidImmediately: isImmediateClientPayment,
-      paymentMethod: isImmediateClientPayment ? paymentMethod : undefined,
+      paymentMethod: isImmediateClientPayment ? (paymentMethod || 'cash') : null,
       rechargeSource: isShopWallet ? 'shop' : (supplierName || rechargeSource === 'supplier' ? 'supplier' : rechargeSource),
       supplierId: !isShopWallet && supplierId ? supplierId : null,
       supplierName: !isShopWallet && supplierName ? supplierName : null,
@@ -2184,8 +2180,8 @@ export function CashProvider({ children }) {
           shopOutgoingTx = {
             id: `tx-${Date.now()}-shopsrc`,
             walletId: srcShopWalletObj.id,
-            walletPhone: srcShopWalletObj.phoneNumber,
-            walletLabel: srcShopWalletObj.label,
+            walletPhone: srcShopWalletObj.phoneNumber || '',
+            walletLabel: srcShopWalletObj.label || '',
             customerId: 'shop',
             customerName: 'أرقام وخطوط المحل',
             type: 'transfer_out',
