@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useCash } from '../context/CashContext';
-import { useDialogPresence, useOverlayPresence } from '../design-system';
+import { useDialogPresence, useOverlayPresence, Popover } from '../design-system';
 import {
   formatCurrency,
   formatNumber,
@@ -47,7 +47,12 @@ import {
   DollarSign,
   Landmark,
   Wallet,
-  Minus
+  Minus,
+  History,
+  ChevronDown,
+  LayoutGrid,
+  Table as TableIcon,
+  Eye
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ClientCommissionControl, SupplierClientCommissionPanel, useClientCommission } from './CommissionControl';
@@ -76,6 +81,21 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
   } = useCash();
 
   const [activeSubTab, setActiveSubTab] = useState('suppliers'); // 'suppliers' | 'archive'
+  const [viewMode, setViewMode] = useState(() => {
+    try {
+      return localStorage.getItem('elaasar_suppliers_view_mode') || 'cards';
+    } catch {
+      return 'cards';
+    }
+  });
+  const handleToggleViewMode = (mode) => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem('elaasar_suppliers_view_mode', mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [searchQuery, setSearchQuery] = useState('');
   const [archiveSupplierFilter, setArchiveSupplierFilter] = useState('all');
   const [archiveSearchQuery, setArchiveSearchQuery] = useState('');
@@ -830,29 +850,306 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
           </button>
         </div>
 
-        <div className="relative flex-1 sm:max-w-xs">
-          <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={activeSubTab === 'suppliers' ? searchQuery : archiveSearchQuery}
-            onChange={(e) =>
-              activeSubTab === 'suppliers'
-                ? setSearchQuery(e.target.value)
-                : setArchiveSearchQuery(e.target.value)
-            }
-            placeholder={
-              activeSubTab === 'suppliers'
-                ? 'بحث باسم المورد أو رقم الهاتف...'
-                : 'بحث في الأرشيف بالعميل، المورد، الكود...'
-            }
-            className="w-full pr-9 pl-3 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-          />
+        <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
+          {activeSubTab === 'suppliers' && (
+            <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleToggleViewMode('cards')}
+                className={`p-1.5 rounded-lg transition-all ${
+                  viewMode === 'cards'
+                    ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs'
+                    : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                }`}
+                title="عرض الموردين: كروت"
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleViewMode('table')}
+                className={`p-1.5 rounded-lg transition-all ${
+                  viewMode === 'table'
+                    ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs'
+                    : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                }`}
+                title="عرض الموردين: جدول تفصيلي"
+              >
+                <TableIcon className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          <div className="relative flex-1 sm:w-64 sm:max-w-xs">
+            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={activeSubTab === 'suppliers' ? searchQuery : archiveSearchQuery}
+              onChange={(e) =>
+                activeSubTab === 'suppliers'
+                  ? setSearchQuery(e.target.value)
+                  : setArchiveSearchQuery(e.target.value)
+              }
+              placeholder={
+                activeSubTab === 'suppliers'
+                  ? 'بحث باسم المورد أو رقم الهاتف...'
+                  : 'بحث في الأرشيف بالعميل، المورد، الكود...'
+              }
+              className="w-full pr-9 pl-3 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+            />
+          </div>
         </div>
       </div>
 
       {/* TAB 1: Suppliers List */}
-      {activeSubTab === 'suppliers' && (
-        filteredSuppliers.length === 0 ? (
+      {activeSubTab === 'suppliers' && (() => {
+        const renderLatestOpsPopover = (sup) => {
+          const opsCount = (sup.transfers || []).length;
+          if (opsCount === 0) {
+            return (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/70 text-slate-400 text-[11px] font-bold">
+                <History className="w-3.5 h-3.5" />
+                <span>لا توجد عمليات</span>
+              </span>
+            );
+          }
+
+          return (
+            <Popover
+              variant="card"
+              size="lg"
+              placement="bottom-start"
+              trigger={({ triggerProps }) => (
+                <button
+                  type="button"
+                  {...triggerProps}
+                  className="btn-interactive inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-black"
+                >
+                  <History className="w-3.5 h-3.5 shrink-0" />
+                  <span>آخر العمليات ({Math.min(5, opsCount)})</span>
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              )}
+            >
+              {({ close }) => (
+                <div className="space-y-3" dir="rtl">
+                  <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <History className="w-4 h-4 text-blue-600 shrink-0" />
+                      <span className="text-xs font-black text-slate-900 dark:text-white truncate">
+                        آخر عمليات: {sup.name}
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 shrink-0">
+                      {opsCount} عملية
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+                    {(sup.transfers || []).slice(0, 5).map((tr) => (
+                      <div
+                        key={tr.id}
+                        className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 text-xs flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-black text-slate-900 dark:text-white truncate">
+                            {tr.recipientName || tr.clientName || 'عملية شحن'}
+                          </div>
+                          <div className="text-[10px] text-slate-500 flex flex-wrap items-center gap-1.5 mt-0.5">
+                            {tr.recipientPhone && (
+                              <span className="font-mono" dir="ltr">{formatPhone(tr.recipientPhone)}</span>
+                            )}
+                            <span>•</span>
+                            <span>{formatTimeArabic(tr.date || tr.createdAt)}</span>
+                          </div>
+                        </div>
+                        <div className="text-left shrink-0">
+                          <span className="font-mono font-black text-blue-700 dark:text-blue-300 block" dir="ltr">
+                            {formatCurrency(tr.amount)}
+                          </span>
+                          <span className={`inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-black ${
+                            tr.paymentStatus === 'paid'
+                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : tr.paymentStatus === 'partial'
+                              ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                              : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                          }`}>
+                            {tr.paymentStatus === 'paid' ? 'مسدد' : tr.paymentStatus === 'partial' ? 'جزئي' : 'آجل'}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      setArchiveModalSupplierId(sup.id);
+                      setArchiveModalTab('all');
+                    }}
+                    className="w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700 text-white text-xs font-black flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>عرض الأرشيف الكامل للمورد</span>
+                  </button>
+                </div>
+              )}
+            </Popover>
+          );
+        };
+
+        const renderSupplierCard = (sup) => (
+          <div
+            key={sup.id}
+            className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm hover:shadow-md transition-all p-4 sm:p-5 flex flex-col justify-between gap-4"
+          >
+            {/* Top Info */}
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-500 to-blue-600 text-white font-black text-lg flex items-center justify-center shrink-0 shadow-sm">
+                  {sup.name?.charAt(0) || 'م'}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-black text-slate-900 dark:text-white truncate">
+                    {sup.name}
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    {sup.phone && (
+                      <span className="inline-flex items-center gap-1 font-mono font-bold" dir="ltr">
+                        <Phone className="w-3 h-3 text-blue-500" />
+                        {formatPhone(sup.phone)}
+                      </span>
+                    )}
+                    {sup.whatsappPhone && sup.whatsappPhone !== sup.phone && (
+                      <span className="inline-flex items-center gap-1 font-mono font-bold text-emerald-600 dark:text-emerald-400" dir="ltr">
+                        <MessageCircle className="w-3 h-3" />
+                        {formatPhone(sup.whatsappPhone)}
+                      </span>
+                    )}
+                  </div>
+                  {sup.notes && (
+                    <p className="text-[11px] text-slate-400 mt-1 line-clamp-1">{sup.notes}</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Quick Edit / Delete */}
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => openEditSupplierModal(sup)}
+                  className="p-2 rounded-xl text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition-colors"
+                  title="تعديل بيانات المورد"
+                >
+                  <Edit2 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteSupplierClick(sup)}
+                  className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
+                  title="حذف المورد"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Supplier Stats Grid */}
+            <div className="grid grid-cols-3 gap-2">
+              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70">
+                <span className="text-[10px] font-bold text-slate-400 block">إجمالي الشحنات ({sup.transfersCount})</span>
+                <span className="text-xs sm:text-sm font-black font-mono text-blue-600 dark:text-blue-400">
+                  {formatCurrency(sup.totalTransferred)}
+                </span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70">
+                <span className="text-[10px] font-bold text-slate-400 block">المسدد للمورد</span>
+                <span className="text-xs sm:text-sm font-black font-mono text-emerald-600 dark:text-emerald-400">
+                  {formatCurrency(sup.totalPaid)}
+                </span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70">
+                <span className="text-[10px] font-bold text-slate-400 block">
+                  {sup.netBalance < 0 ? 'مدين (مستحق لنا)' : sup.netBalance > 0 ? 'دائن (للمورد)' : 'الحساب خالص'}
+                </span>
+                <span className={`text-xs sm:text-sm font-black font-mono ${
+                  sup.netBalance < 0
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : sup.netBalance > 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-blue-600 dark:text-blue-400'
+                }`}>
+                  {formatCurrency(Math.abs(sup.netBalance))}
+                </span>
+              </div>
+            </div>
+
+            {/* Latest Operations Popover Trigger Row */}
+            <div className="flex items-center justify-between gap-2">
+              {renderLatestOpsPopover(sup)}
+            </div>
+
+            {/* Action Buttons */}
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => openChargeModal(sup)}
+                className="btn-interactive flex-1 min-w-[120px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-xs"
+              >
+                <Send className="w-3.5 h-3.5 rotate-180" />
+                <span>شحن لعميل</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openPaySupplierModal(sup)}
+                className={`btn-interactive flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border text-xs font-black ${
+                  sup.netBalance < 0
+                    ? 'bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                    : 'bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                }`}
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                <span>{sup.netBalance < 0 ? 'تحصيل' : 'سداد'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setArchiveModalSupplierId(sup.id);
+                  setArchiveModalTab('all');
+                }}
+                className="btn-interactive flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black"
+                title="أرشيف عمليات التحويل المتممة للمورد"
+              >
+                <Archive className="w-3.5 h-3.5" />
+                <span>الأرشيف</span>
+              </button>
+
+              {/* WhatsApp Statement Button */}
+              <button
+                type="button"
+                onClick={() => handleOpenWhatsApp(sup)}
+                className="btn-interactive p-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors"
+                title={`فتح شات واتساب وإرسال كشف حساب المورد (${sup.name})`}
+              >
+                <MessageCircle className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleCopyStatement(sup)}
+                className="btn-interactive p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors"
+                title="نسخ كشف الحساب"
+              >
+                {copiedSupplierId === sup.id ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+        );
+
+        return filteredSuppliers.length === 0 ? (
           <div className="bg-white dark:bg-slate-900 p-12 rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-4">
             <div className="w-16 h-16 mx-auto rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center">
               <Truck className="w-8 h-8" />
@@ -876,158 +1173,150 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
               </button>
             )}
           </div>
-        ) : (
+        ) : viewMode === 'cards' ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredSuppliers.map((sup) => (
-              <div
-                key={sup.id}
-                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm hover:shadow-md transition-all p-4 sm:p-5 flex flex-col justify-between gap-4"
-              >
-                {/* Top Info */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3 min-w-0">
-                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-500 to-blue-600 text-white font-black text-lg flex items-center justify-center shrink-0 shadow-sm">
-                      {sup.name?.charAt(0) || 'م'}
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="text-base font-black text-slate-900 dark:text-white truncate">
-                        {sup.name}
-                      </h3>
-                      <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-slate-500 dark:text-slate-400">
-                        {sup.phone && (
-                          <span className="inline-flex items-center gap-1 font-mono font-bold" dir="ltr">
-                            <Phone className="w-3 h-3 text-blue-500" />
-                            {formatPhone(sup.phone)}
-                          </span>
-                        )}
-                        {sup.whatsappPhone && sup.whatsappPhone !== sup.phone && (
-                          <span className="inline-flex items-center gap-1 font-mono font-bold text-emerald-600 dark:text-emerald-400" dir="ltr">
-                            <MessageCircle className="w-3 h-3" />
-                            {formatPhone(sup.whatsappPhone)}
-                          </span>
-                        )}
-                      </div>
-                      {sup.notes && (
-                        <p className="text-[11px] text-slate-400 mt-1 line-clamp-1">{sup.notes}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Quick Edit / Delete */}
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEditSupplierModal(sup)}
-                      className="p-2 rounded-xl text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition-colors"
-                      title="تعديل بيانات المورد"
-                    >
-                      <Edit2 className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteSupplierClick(sup)}
-                      className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
-                      title="حذف المورد"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Supplier Stats Grid */}
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70">
-                    <span className="text-[10px] font-bold text-slate-400 block">إجمالي الشحنات ({sup.transfersCount})</span>
-                    <span className="text-xs sm:text-sm font-black font-mono text-blue-600 dark:text-blue-400">
-                      {formatCurrency(sup.totalTransferred)}
-                    </span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70">
-                    <span className="text-[10px] font-bold text-slate-400 block">المسدد للمورد</span>
-                    <span className="text-xs sm:text-sm font-black font-mono text-emerald-600 dark:text-emerald-400">
-                      {formatCurrency(sup.totalPaid)}
-                    </span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70">
-                    <span className="text-[10px] font-bold text-slate-400 block">الصافي المتبقي</span>
-                    <span className={`text-xs sm:text-sm font-black font-mono ${
-                      sup.netBalance > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
-                    }`}>
-                      {formatCurrency(sup.netBalance)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Latest Transfer Preview */}
-                {sup.latestTransfer && (
-                  <div className="px-3 py-2 rounded-xl bg-blue-50/60 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-900/50 text-[11px] flex items-center justify-between gap-2">
-                    <span className="text-slate-600 dark:text-slate-300 truncate">
-                      آخر عملية: <strong className="text-slate-900 dark:text-white">{sup.latestTransfer.recipientName}</strong>
-                      {sup.latestTransfer.recipientPhone && <span className="font-mono text-slate-500"> ({sup.latestTransfer.recipientPhone})</span>}
-                    </span>
-                    <span className="font-mono font-black text-blue-700 dark:text-blue-300 shrink-0">
-                      {formatCurrency(sup.latestTransfer.amount)}
-                    </span>
-                  </div>
-                )}
-
-                {/* Action Buttons */}
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => openChargeModal(sup)}
-                    className="btn-interactive flex-1 min-w-[130px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-xs"
-                  >
-                    <Send className="w-3.5 h-3.5 rotate-180" />
-                    <span>شحن لعميل</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => openPaySupplierModal(sup)}
-                    className="btn-interactive flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-xs font-black"
-                  >
-                    <CreditCard className="w-3.5 h-3.5" />
-                    <span>سداد</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setArchiveModalSupplierId(sup.id);
-                      setArchiveModalTab('all');
-                    }}
-                    className="btn-interactive flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black"
-                    title="أرشيف عمليات التحويل المتممة للمورد"
-                  >
-                    <Archive className="w-3.5 h-3.5" />
-                    <span>الأرشيف</span>
-                  </button>
-
-                  {/* WhatsApp Statement Button (matching ClientAccountsView) */}
-                  <button
-                    type="button"
-                    onClick={() => handleOpenWhatsApp(sup)}
-                    className="btn-interactive p-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors"
-                    title={`فتح شات واتساب وإرسال كشف حساب المورد (${sup.name})`}
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleCopyStatement(sup)}
-                    className="btn-interactive p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors"
-                    title="نسخ كشف الحساب"
-                  >
-                    {copiedSupplierId === sup.id ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-            ))}
+            {filteredSuppliers.map(renderSupplierCard)}
           </div>
-        )
-      )}
+        ) : (
+          <div>
+            {/* Mobile Cards Fallback (< md) */}
+            <div className="md:hidden grid grid-cols-1 gap-4">
+              {filteredSuppliers.map(renderSupplierCard)}
+            </div>
+
+            {/* Detailed Table View (md+) */}
+            <div className="hidden md:block bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-right border-collapse text-sm">
+                  <thead>
+                    <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-xs font-black border-b border-slate-200 dark:border-slate-800">
+                      <th className="py-4 px-4 w-12 text-center">#</th>
+                      <th className="py-4 px-4 min-w-[190px]">المورد والهاتف</th>
+                      <th className="py-4 px-4 text-center min-w-[90px]">العمليات</th>
+                      <th className="py-4 px-4 text-blue-700 dark:text-blue-300 min-w-[140px]">إجمالي التوريد/الشحن</th>
+                      <th className="py-4 px-4 text-emerald-700 dark:text-emerald-300 min-w-[130px]">المسدد للمورد</th>
+                      <th className="py-4 px-4 min-w-[160px]">الحالة وصافي الرصيد</th>
+                      <th className="py-4 px-4 min-w-[155px]">آخر العمليات</th>
+                      <th className="py-4 px-4 text-center min-w-[230px]">إجراءات</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredSuppliers.map((sup, idx) => (
+                      <tr key={sup.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                        <td className="py-4 px-4 text-center font-mono text-xs text-slate-400">{idx + 1}</td>
+                        <td className="py-4 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-blue-600 text-white font-black text-sm flex items-center justify-center shrink-0">
+                              {sup.name?.charAt(0) || 'م'}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-black text-slate-900 dark:text-white text-sm truncate">
+                                {sup.name}
+                              </div>
+                              {(sup.phone || sup.whatsappPhone) && (
+                                <span className="text-[11px] font-mono text-slate-400 block" dir="ltr">
+                                  {formatPhone(sup.phone || sup.whatsappPhone)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-4 px-4 text-center font-mono text-xs font-bold text-slate-600 dark:text-slate-300">
+                          {sup.transfersCount} عملية
+                        </td>
+                        <td className="py-4 px-4 font-mono text-base font-black text-blue-700 dark:text-blue-300" dir="ltr">
+                          {formatCurrency(sup.totalTransferred)}
+                        </td>
+                        <td className="py-4 px-4 font-mono text-base font-black text-emerald-600 dark:text-emerald-400" dir="ltr">
+                          {formatCurrency(sup.totalPaid)}
+                        </td>
+                        <td className="py-4 px-4">
+                          {sup.netBalance < 0 ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 font-mono text-xs font-black" dir="ltr">
+                              مدين ({formatCurrency(Math.abs(sup.netBalance))})
+                            </span>
+                          ) : sup.netBalance > 0 ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 font-mono text-xs font-black" dir="ltr">
+                              دائن ({formatCurrency(sup.netBalance)})
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 text-xs font-black">
+                              خالص (0 ج.م)
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-4 px-4">
+                          {renderLatestOpsPopover(sup)}
+                        </td>
+                        <td className="py-4 px-4">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openChargeModal(sup)}
+                              className="btn-interactive px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black flex items-center gap-1"
+                              title="شحن لعميل باسم المورد"
+                            >
+                              <Send className="w-3.5 h-3.5 rotate-180" />
+                              <span>شحن</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openPaySupplierModal(sup)}
+                              className={`btn-interactive px-2.5 py-1.5 rounded-xl text-white text-xs font-black ${
+                                sup.netBalance < 0
+                                  ? 'bg-rose-600 hover:bg-rose-700'
+                                  : 'bg-emerald-600 hover:bg-emerald-700'
+                              }`}
+                              title={sup.netBalance < 0 ? 'تحصيل من المورد' : 'سداد للمورد'}
+                            >
+                              {sup.netBalance < 0 ? 'تحصيل' : 'سداد'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setArchiveModalSupplierId(sup.id);
+                                setArchiveModalTab('all');
+                              }}
+                              className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-600 dark:text-slate-300"
+                              title="الأرشيف"
+                            >
+                              <Archive className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenWhatsApp(sup)}
+                              className="p-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white"
+                              title="واتساب"
+                            >
+                              <MessageCircle className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditSupplierModal(sup)}
+                              className="p-2 rounded-xl text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40"
+                              title="تعديل"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSupplierClick(sup)}
+                              className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                              title="حذف"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* TAB 2: Unified Archive of Supplier Transfers */}
       {activeSubTab === 'archive' && (
