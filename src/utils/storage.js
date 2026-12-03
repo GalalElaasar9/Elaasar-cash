@@ -19,6 +19,8 @@ const STORAGE_KEYS = {
   DAILY_AUDITS: 'elaasar_cash_daily_audits_v1',
   DAILY_OPENING_BALANCES: 'elaasar_cash_daily_opening_balances_v1',
   SUPPLIERS: 'elaasar_cash_suppliers_v1',
+  SECURITY_CONFIG: 'elaasar_cash_security_config_v1',
+  SECURITY_SESSION: 'elaasar_cash_security_session_v1',
 };
 
 // Generates today's date string and some earlier timestamps
@@ -1976,6 +1978,52 @@ export const storage = {
       localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.DAILY_OPENING_BALANCES), JSON.stringify(balances || []));
     } catch (e) {
       console.error('Error saving daily opening balances:', e);
+    }
+  },
+
+  getSecurityConfig() {
+    try {
+      const data = localStorage.getItem(getScopedStorageKey(STORAGE_KEYS.SECURITY_CONFIG));
+      if (!data) return null;
+      const parsed = JSON.parse(data);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  },
+
+  saveSecurityConfig(config) {
+    if (!activeUserId) return;
+    try {
+      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.SECURITY_CONFIG), JSON.stringify(config || {}));
+    } catch (e) {
+      console.error('Error saving security config:', e);
+    }
+  },
+
+  getSecuritySession() {
+    try {
+      const data = localStorage.getItem(getScopedStorageKey(STORAGE_KEYS.SECURITY_SESSION));
+      if (!data) return { isCashierMode: false, activeCashierId: 'cashier-default', activeCashierName: 'كاشير المحل' };
+      const parsed = JSON.parse(data);
+      return parsed && typeof parsed === 'object'
+        ? {
+            isCashierMode: Boolean(parsed.isCashierMode),
+            activeCashierId: String(parsed.activeCashierId || 'cashier-default'),
+            activeCashierName: String(parsed.activeCashierName || 'كاشير المحل')
+          }
+        : { isCashierMode: false, activeCashierId: 'cashier-default', activeCashierName: 'كاشير المحل' };
+    } catch {
+      return { isCashierMode: false, activeCashierId: 'cashier-default', activeCashierName: 'كاشير المحل' };
+    }
+  },
+
+  saveSecuritySession(session) {
+    if (!activeUserId) return;
+    try {
+      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.SECURITY_SESSION), JSON.stringify(session || {}));
+    } catch (e) {
+      console.error('Error saving security session:', e);
     }
   },
 

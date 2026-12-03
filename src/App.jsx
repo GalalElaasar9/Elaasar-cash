@@ -17,7 +17,10 @@ import PurchasesView from './components/PurchasesView';
 import CapitalView from './components/CapitalView';
 import SuppliersView from './components/SuppliersView';
 import SupplierAccountsView from './components/SupplierAccountsView';
+import PermissionsView from './components/PermissionsView';
+import OwnerPinModal from './components/OwnerPinModal';
 import Toast from './components/Toast';
+import { getFirstAllowedTab } from './utils/securityPermissions';
 
 // Modals
 import NewTransferModal from './components/NewTransferModal';
@@ -46,7 +49,7 @@ import RecordOpeningCapitalModal from './components/RecordOpeningCapitalModal';
 
 import { UserPlus, Send, Search, Users, AlertCircle, Sparkles, LayoutGrid, Table, FileSpreadsheet } from 'lucide-react';
 
-const VALID_TABS = ['clients', 'accounts', 'suppliers', 'supplierAccounts', 'daily', 'inventory', 'purchases', 'capital', 'matrix', 'inbound', 'reports', 'trash'];
+const VALID_TABS = ['clients', 'accounts', 'suppliers', 'supplierAccounts', 'daily', 'inventory', 'purchases', 'capital', 'matrix', 'inbound', 'reports', 'trash', 'permissions'];
 
 function MainApp() {
   const [activeTab, setActiveTabState] = useState(() => {
@@ -206,8 +209,25 @@ function MainApp() {
     });
   };
 
-  const { clients, setActiveModal } = useCash();
+  const {
+    clients,
+    setActiveModal,
+    isCashierMode,
+    securityConfig,
+    hasTabAccess,
+    hasPermission
+  } = useCash();
   const { currentUser, loading: authLoading } = useAuth();
+
+  // Redirect automatically away from any restricted tab when in Cashier Mode (prevents URL hash bypass)
+  React.useEffect(() => {
+    if (!hasTabAccess(activeTab)) {
+      const fallback = getFirstAllowedTab(isCashierMode, securityConfig);
+      if (fallback && fallback !== activeTab) {
+        setActiveTab(fallback);
+      }
+    }
+  }, [activeTab, isCashierMode, securityConfig, hasTabAccess, setActiveTab]);
 
   // Global display mode for client wallets/numbers: 'grid' | 'table'
   const [globalWalletsView, setGlobalWalletsView] = useState(() => {
@@ -296,8 +316,8 @@ function MainApp() {
         } mx-auto px-3 sm:px-6 lg:px-8 pt-16 lg:pt-6 pb-24 sm:pb-28 lg:pb-12 relative`}>
         
         {/* KPI Stat Cards (Only on clients, daily, matrix tabs) */}
-        {activeTab !== 'inventory' && activeTab !== 'inbound' && activeTab !== 'trash' && activeTab !== 'accounts' && activeTab !== 'suppliers' && activeTab !== 'supplierAccounts' && activeTab !== 'purchases' && activeTab !== 'capital' && (
-          <StatCards onSelectDailyTab={() => setActiveTab('daily')} />
+        {activeTab !== 'inventory' && activeTab !== 'inbound' && activeTab !== 'trash' && activeTab !== 'accounts' && activeTab !== 'suppliers' && activeTab !== 'supplierAccounts' && activeTab !== 'purchases' && activeTab !== 'capital' && activeTab !== 'permissions' && (
+          <StatCards onSelectDailyTab={() => hasTabAccess('daily') && setActiveTab('daily')} />
         )}
 
         {/* Tab 1: Clients & Wallets */}
@@ -350,31 +370,37 @@ function MainApp() {
                     </button>
                   </div>
 
-                  <button
-                    onClick={() => setActiveTab('accounts')}
-                    className="btn-interactive flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-600/20 ring-1 ring-emerald-500/30 transition-all whitespace-nowrap"
-                    title="فتح دفتر حسابات العملاء الدائن والمدين والآجل"
-                  >
-                    <FileSpreadsheet className="w-4 h-4 text-emerald-100 shrink-0" />
-                    <span>حسابات العملاء (دائن / مدين)</span>
-                  </button>
+                  {hasTabAccess('accounts') && (
+                    <button
+                      onClick={() => setActiveTab('accounts')}
+                      className="btn-interactive flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white text-xs sm:text-sm font-black shadow-md shadow-emerald-600/20 ring-1 ring-emerald-500/30 transition-all whitespace-nowrap"
+                      title="فتح دفتر حسابات العملاء الدائن والمدين والآجل"
+                    >
+                      <FileSpreadsheet className="w-4 h-4 text-emerald-100 shrink-0" />
+                      <span>حسابات العملاء (دائن / مدين)</span>
+                    </button>
+                  )}
                 </div>
 
-                <button
-                  onClick={() => setActiveModal('addClient')}
-                  className="btn-interactive flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-red-600 dark:hover:bg-red-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-all whitespace-nowrap"
-                >
-                  <UserPlus className="w-4 h-4 shrink-0" />
-                  <span>إضافة عميل جديد</span>
-                </button>
+                {hasPermission('allowAddClient') && (
+                  <button
+                    onClick={() => setActiveModal('addClient')}
+                    className="btn-interactive flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-red-600 dark:hover:bg-red-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-all whitespace-nowrap"
+                  >
+                    <UserPlus className="w-4 h-4 shrink-0" />
+                    <span>إضافة عميل جديد</span>
+                  </button>
+                )}
 
-                <button
-                  onClick={() => setActiveModal('transfer')}
-                  className="btn-interactive flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-red-600/25 ring-1 ring-red-500/30 whitespace-nowrap"
-                >
-                  <Send className="w-4 h-4 rotate-180 shrink-0" />
-                  <span>تحويل سريع</span>
-                </button>
+                {hasPermission('allowNewTransfer') && (
+                  <button
+                    onClick={() => setActiveModal('transfer')}
+                    className="btn-interactive flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white text-xs sm:text-sm font-bold shadow-md shadow-red-600/25 ring-1 ring-red-500/30 whitespace-nowrap"
+                  >
+                    <Send className="w-4 h-4 rotate-180 shrink-0" />
+                    <span>تحويل سريع</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -390,13 +416,15 @@ function MainApp() {
                     ? `لم يتم العثور على عملاء أو أرقام تطابق "${searchQuery}". جرب البحث برقم آخر.`
                     : 'ابدأ الآن بإضافة أول عميل مع أرقام محافظ فودافون كاش والليميت الخاص به.'}
                 </p>
-                <button
-                  onClick={() => setActiveModal('addClient')}
-                  className="btn-interactive inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-md"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  <span>إضافة عميل جديد</span>
-                </button>
+                {hasPermission('allowAddClient') && (
+                  <button
+                    onClick={() => setActiveModal('addClient')}
+                    className="btn-interactive inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-md"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>إضافة عميل جديد</span>
+                  </button>
+                )}
               </div>
             ) : (
               <div className="space-y-4 sm:space-y-5">
@@ -480,9 +508,16 @@ function MainApp() {
         )}
 
         {/* Tab 7: Trash & Recycle Bin (سلة المحذوفات واسترجاع البيانات) */}
-        {activeTab === 'trash' && (
+        {activeTab === 'trash' && hasTabAccess('trash') && (
           <div className="animate-view-fade">
             <TrashView />
+          </div>
+        )}
+
+        {/* Tab 8: Manager Security & Permissions Control (التحكم والصلاحيات) */}
+        {activeTab === 'permissions' && (
+          <div className="animate-view-fade">
+            <PermissionsView />
           </div>
         )}
 
@@ -513,6 +548,7 @@ function MainApp() {
       <DailyAuditModal />
       <DailyAuditDetailsModal />
       <RecordOpeningCapitalModal />
+      <OwnerPinModal />
 
       {/* Toast Notification */}
       <Toast />

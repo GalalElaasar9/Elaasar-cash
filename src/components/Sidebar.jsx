@@ -26,7 +26,10 @@ import {
   ShoppingBag,
   Coins,
   LogOut,
-  Truck
+  Truck,
+  ShieldCheck,
+  Lock,
+  Unlock
 } from 'lucide-react';
 
 export default function Sidebar({
@@ -46,7 +49,13 @@ export default function Sidebar({
     lowStockProductsCount,
     totalTrashCount,
     purchases,
-    suppliers
+    suppliers,
+    isCashierMode,
+    activeActorName,
+    hasTabAccess,
+    hasPermission,
+    lockToCashierMode,
+    openPinUnlockModal
   } = useCash();
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
@@ -102,7 +111,17 @@ export default function Sidebar({
       badge: totalTrashCount > 0 ? totalTrashCount : null,
       isRose: true 
     },
-  ];
+    ...(!isCashierMode
+      ? [
+          {
+            id: 'permissions',
+            label: 'التحكم والصلاحيات',
+            shortLabel: 'الصلاحيات',
+            icon: ShieldCheck
+          }
+        ]
+      : [])
+  ].filter((item) => item.id === 'permissions' || hasTabAccess(item.id));
 
   const handleSelectTab = (tabId) => {
     setActiveTab(tabId);
@@ -161,28 +180,30 @@ export default function Sidebar({
           )}
 
           {/* Quick Actions (تحويل كاش سريع) */}
-          <div className="p-3">
-            {isCollapsed ? (
-              <button
-                type="button"
-                onClick={() => setActiveModal('transfer')}
-                className="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white flex items-center justify-center shadow-md shadow-red-600/30 transition-transform active:scale-95"
-                title="تحويل كاش سريع من خطوط المحل"
-              >
-                <Send className="w-5 h-5 rotate-180" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setActiveModal('transfer')}
-                className="w-full btn-interactive flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white text-xs sm:text-sm font-black shadow-md shadow-red-600/25 ring-1 ring-red-500/30 transition-all"
-                title="تسجيل تحويل فوري من خطوط المحل"
-              >
-                <Send className="w-4 h-4 rotate-180" />
-                <span>تحويل كاش سريع</span>
-              </button>
-            )}
-          </div>
+          {hasPermission('allowNewTransfer') && (
+            <div className="p-3">
+              {isCollapsed ? (
+                <button
+                  type="button"
+                  onClick={() => setActiveModal('transfer')}
+                  className="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white flex items-center justify-center shadow-md shadow-red-600/30 transition-transform active:scale-95"
+                  title="تحويل كاش سريع من خطوط المحل"
+                >
+                  <Send className="w-5 h-5 rotate-180" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setActiveModal('transfer')}
+                  className="w-full btn-interactive flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white text-xs sm:text-sm font-black shadow-md shadow-red-600/25 ring-1 ring-red-500/30 transition-all"
+                  title="تسجيل تحويل فوري من خطوط المحل"
+                >
+                  <Send className="w-4 h-4 rotate-180" />
+                  <span>تحويل كاش سريع</span>
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Quick Search in Sidebar (when expanded) */}
           {!isCollapsed && (
@@ -261,15 +282,52 @@ export default function Sidebar({
 
         </div>
 
-        {/* Bottom Footer: User Sync & System Utilities */}
+        {/* Bottom Footer: Mode Lock, User Sync & System Utilities */}
         <div className="p-3 border-t border-slate-200/80 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/40 space-y-2">
           
+          {/* Owner / Cashier Mode Toggle Button */}
+          {isCashierMode ? (
+            <button
+              type="button"
+              onClick={() => openPinUnlockModal('أدخل الرمز السري للمدير لفتح جميع الصلاحيات')}
+              className={`w-full flex items-center ${isCollapsed ? 'justify-center p-2.5' : 'justify-between px-3 py-2'} rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors`}
+              title="وضع الكاشير مفعّل — اضغط لإدخال رمز المدير"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+                {!isCollapsed && (
+                  <div className="text-right min-w-0">
+                    <span className="text-[11px] font-black block truncate">وضع الكاشير: {activeActorName}</span>
+                    <span className="text-[10px] text-amber-600 dark:text-amber-400 block">اضغط لفتح وضع المدير</span>
+                  </div>
+                )}
+              </div>
+              {!isCollapsed && <Unlock className="w-3.5 h-3.5 shrink-0" />}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => lockToCashierMode()}
+              className={`w-full flex items-center ${isCollapsed ? 'justify-center p-2.5' : 'justify-between px-3 py-2'} rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white transition-colors`}
+              title="قفل النظام والتحويل لوضع الكاشير"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                {!isCollapsed && (
+                  <span className="text-xs font-black truncate">تفعيل وضع الكاشير 🔒</span>
+                )}
+              </div>
+            </button>
+          )}
+
           {/* User Profile Card (when expanded and logged in) */}
           {!isCollapsed && currentUser && (
             <div 
-              onClick={() => setActiveModal('cloudSync')}
-              className="p-2 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between cursor-pointer hover:border-emerald-400 transition-colors group"
-              title="إدارة المزامنة السحابية والحساب"
+              onClick={() => hasPermission('allowBackupAndCloud') && setActiveModal('cloudSync')}
+              className={`p-2 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between transition-colors group ${
+                hasPermission('allowBackupAndCloud') ? 'cursor-pointer hover:border-emerald-400' : ''
+              }`}
+              title={hasPermission('allowBackupAndCloud') ? 'إدارة المزامنة السحابية والحساب' : 'حساب المتجر النشط'}
             >
               <div className="flex items-center gap-2 min-w-0">
                 {currentUser.photoURL ? (
@@ -323,29 +381,33 @@ export default function Sidebar({
             </button>
 
             {/* Cloud Sync Button */}
-            <button
-              type="button"
-              onClick={() => setActiveModal('cloudSync')}
-              className={`p-2 rounded-lg transition-all flex-1 flex items-center justify-center relative ${
-                currentUser
-                  ? 'text-emerald-600 hover:bg-white dark:hover:bg-slate-700'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-blue-600 hover:bg-white dark:hover:bg-slate-700'
-              }`}
-              title="المزامنة السحابية الفورية"
-            >
-              <Cloud className="w-4 h-4" />
-              {currentUser && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 absolute top-1.5 right-1.5 animate-pulse" />}
-            </button>
+            {hasPermission('allowBackupAndCloud') && (
+              <button
+                type="button"
+                onClick={() => setActiveModal('cloudSync')}
+                className={`p-2 rounded-lg transition-all flex-1 flex items-center justify-center relative ${
+                  currentUser
+                    ? 'text-emerald-600 hover:bg-white dark:hover:bg-slate-700'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-blue-600 hover:bg-white dark:hover:bg-slate-700'
+                }`}
+                title="المزامنة السحابية الفورية"
+              >
+                <Cloud className="w-4 h-4" />
+                {currentUser && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 absolute top-1.5 right-1.5 animate-pulse" />}
+              </button>
+            )}
 
             {/* Backup Button */}
-            <button
-              type="button"
-              onClick={() => setActiveModal('backup')}
-              className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-slate-700 transition-all flex-1 flex items-center justify-center"
-              title="النسخ الاحتياطي واسترجاع البيانات"
-            >
-              <Database className="w-4 h-4" />
-            </button>
+            {hasPermission('allowBackupAndCloud') && (
+              <button
+                type="button"
+                onClick={() => setActiveModal('backup')}
+                className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-slate-700 transition-all flex-1 flex items-center justify-center"
+                title="النسخ الاحتياطي واسترجاع البيانات"
+              >
+                <Database className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
         </div>
@@ -375,6 +437,28 @@ export default function Sidebar({
 
         {/* Mobile Header Actions */}
         <div className="flex items-center gap-1.5">
+          {/* Owner / Cashier Quick Toggle on Mobile Top Bar */}
+          {isCashierMode ? (
+            <button
+              type="button"
+              onClick={() => openPinUnlockModal('أدخل رمز المدير لإلغاء وضع الكاشير')}
+              className="px-2 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[10px] font-black flex items-center gap-1"
+              title="وضع الكاشير — اضغط لفتح المدير"
+            >
+              <Lock className="w-3 h-3" />
+              <span>كاشير</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => lockToCashierMode()}
+              className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              title="تفعيل وضع الكاشير"
+            >
+              <Lock className="w-4 h-4" />
+            </button>
+          )}
+
           {/* Quick Search Toggle */}
           <button
             type="button"
@@ -390,18 +474,20 @@ export default function Sidebar({
           </button>
 
           {/* Cloud Sync */}
-          <button
-            type="button"
-            onClick={() => setActiveModal('cloudSync')}
-            className={`p-2 rounded-xl transition-colors ${
-              currentUser
-                ? 'text-emerald-600'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-            title="المزامنة"
-          >
-            <Cloud className="w-4 h-4" />
-          </button>
+          {hasPermission('allowBackupAndCloud') && (
+            <button
+              type="button"
+              onClick={() => setActiveModal('cloudSync')}
+              className={`p-2 rounded-xl transition-colors ${
+                currentUser
+                  ? 'text-emerald-600'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title="المزامنة"
+            >
+              <Cloud className="w-4 h-4" />
+            </button>
+          )}
 
           {/* Theme Toggle */}
           <button
@@ -486,19 +572,21 @@ export default function Sidebar({
               </div>
 
               {/* Quick Actions Button */}
-              <div className="p-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileDrawerOpen(false);
-                    setActiveModal('transfer');
-                  }}
-                  className="w-full btn-interactive flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 text-white text-xs font-black shadow-md shadow-red-600/25"
-                >
-                  <Send className="w-4 h-4 rotate-180" />
-                  <span>تحويل كاش سريع</span>
-                </button>
-              </div>
+              {hasPermission('allowNewTransfer') && (
+                <div className="p-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDrawerOpen(false);
+                      setActiveModal('transfer');
+                    }}
+                    className="w-full btn-interactive flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 text-white text-xs font-black shadow-md shadow-red-600/25"
+                  >
+                    <Send className="w-4 h-4 rotate-180" />
+                    <span>تحويل كاش سريع</span>
+                  </button>
+                </div>
+              )}
 
               {/* Drawer Nav Items */}
               <div className="flex-1 overflow-y-auto px-3 py-1 space-y-1">
@@ -543,6 +631,32 @@ export default function Sidebar({
 
             {/* Drawer Footer */}
             <div className="p-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 space-y-2">
+              {isCashierMode ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    openPinUnlockModal('أدخل رمز المدير لفتح الصلاحيات الكاملة');
+                  }}
+                  className="w-full flex items-center justify-between py-2.5 px-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs font-black"
+                >
+                  <span>وضع الكاشير ({activeActorName})</span>
+                  <span className="flex items-center gap-1">فتح المدير <Unlock className="w-3.5 h-3.5" /></span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    lockToCashierMode();
+                  }}
+                  className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-slate-900 dark:bg-slate-800 text-white text-xs font-black"
+                >
+                  <Lock className="w-3.5 h-3.5 text-amber-400" />
+                  <span>تفعيل وضع الكاشير 🔒</span>
+                </button>
+              )}
+
               {currentUser && (
                 <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
@@ -576,17 +690,19 @@ export default function Sidebar({
                 </div>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileDrawerOpen(false);
-                  setActiveModal('backup');
-                }}
-                className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold hover:bg-slate-200"
-              >
-                <Database className="w-4 h-4" />
-                <span>النسخ الاحتياطي وإدارة البيانات</span>
-              </button>
+              {hasPermission('allowBackupAndCloud') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    setActiveModal('backup');
+                  }}
+                  className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold hover:bg-slate-200"
+                >
+                  <Database className="w-4 h-4" />
+                  <span>النسخ الاحتياطي وإدارة البيانات</span>
+                </button>
+              )}
             </div>
 
           </div>
@@ -597,10 +713,16 @@ export default function Sidebar({
           4. Mobile Bottom Quick Bar (< lg screens)
       ========================================================================= */}
       <nav className="fixed bottom-0 inset-x-0 z-40 lg:hidden w-full max-w-full overflow-hidden bg-white/95 dark:bg-slate-900/95 backdrop-blur-lg border-t border-slate-200/80 dark:border-slate-800/80 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] dark:shadow-[0_-4px_16px_rgba(0,0,0,0.3)] pb-[env(safe-area-inset-bottom)]">
-        <div className="grid grid-cols-6 h-16 w-full max-w-full px-1">
-          {navItems
-            .filter(item => ['clients', 'accounts', 'daily', 'inventory', 'capital'].includes(item.id))
-            .map((item) => {
+        {(() => {
+          const quickNavItems = navItems.filter((item) =>
+            ['clients', 'accounts', 'daily', 'inventory', 'capital'].includes(item.id)
+          );
+          return (
+            <div
+              className="grid h-16 w-full max-w-full px-1"
+              style={{ gridTemplateColumns: `repeat(${quickNavItems.length + 1}, minmax(0, 1fr))` }}
+            >
+              {quickNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             const displayLabel = item.shortLabel || item.label;
@@ -637,9 +759,9 @@ export default function Sidebar({
             );
           })}
 
-          {/* More Menu Button for secondary sections (suppliers, purchases, matrix, inbound, reports, trash) */}
+          {/* More Menu Button for secondary sections (suppliers, purchases, matrix, inbound, reports, trash, permissions) */}
           {(() => {
-            const isMoreActive = ['suppliers', 'purchases', 'matrix', 'inbound', 'reports', 'trash'].includes(activeTab);
+            const isMoreActive = ['suppliers', 'purchases', 'matrix', 'inbound', 'reports', 'trash', 'permissions'].includes(activeTab);
             return (
               <button
                 type="button"
@@ -652,7 +774,7 @@ export default function Sidebar({
               >
                 <div className="relative shrink-0">
                   <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
-                  {(purchases?.length > 0 || totalTrashCount > 0) && (
+                  {(purchases?.length > 0 || totalTrashCount > 0) && hasTabAccess('trash') && (
                     <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-red-600" />
                   )}
                 </div>
@@ -665,7 +787,9 @@ export default function Sidebar({
               </button>
             );
           })()}
-        </div>
+            </div>
+          );
+        })()}
       </nav>
     </>
   );

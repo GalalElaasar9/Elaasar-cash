@@ -20,7 +20,9 @@ import {
 } from 'lucide-react';
 
 export default function ProductDetailsModal() {
-  const { activeModal, setActiveModal, modalData, setModalData } = useCash();
+  const { activeModal, setActiveModal, modalData, setModalData, hasPermission } = useCash();
+  const canViewCosts = hasPermission ? hasPermission('viewCostPrices') : true;
+  const canViewProfits = hasPermission ? hasPermission('viewProfits') : true;
   const dialogRef = useRef(null);
 
   const product = modalData?.product;
@@ -217,33 +219,39 @@ export default function ProductDetailsModal() {
 
             {/* Price Box */}
             <div className="grid grid-cols-2 gap-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
-              <div>
-                <span className="text-[11px] text-slate-400 block font-semibold">سعر التكلفة (الشراء):</span>
-                <span className="text-base font-black text-slate-800 dark:text-slate-200 font-mono">
-                  {formatCurrency(product.costPrice)}
-                </span>
-              </div>
+              {canViewCosts && (
+                <div>
+                  <span className="text-[11px] text-slate-400 block font-semibold">سعر التكلفة (الشراء):</span>
+                  <span className="text-base font-black text-slate-800 dark:text-slate-200 font-mono">
+                    {formatCurrency(product.costPrice)}
+                  </span>
+                </div>
+              )}
 
-              <div>
+              <div className={canViewCosts ? '' : 'col-span-2'}>
                 <span className="text-[11px] text-slate-400 block font-semibold">سعر البيع للجمهور:</span>
                 <span className="text-lg font-black text-emerald-600 dark:text-emerald-400 font-mono">
                   {formatCurrency(product.salePrice)}
                 </span>
               </div>
 
-              <div className="col-span-2 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-xs">
-                <span className="text-slate-500">الربح التقديري لكل قطعة:</span>
-                <strong className="text-emerald-600 dark:text-emerald-400 font-mono font-bold">
-                  +{formatCurrency(unitProfit)}
-                </strong>
-              </div>
+              {canViewProfits && canViewCosts && (
+                <div className="col-span-2 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between text-xs">
+                  <span className="text-slate-500">الربح التقديري لكل قطعة:</span>
+                  <strong className="text-emerald-600 dark:text-emerald-400 font-mono font-bold">
+                    +{formatCurrency(unitProfit)}
+                  </strong>
+                </div>
+              )}
 
-              <div className="col-span-2 flex items-center justify-between text-xs text-slate-500">
-                <span>إجمالي رأس مال الصنف بالمحل:</span>
-                <strong className="font-mono font-bold text-slate-700 dark:text-slate-300">
-                  {formatCurrency(product.costPrice * product.totalQuantity)}
-                </strong>
-              </div>
+              {canViewCosts && (
+                <div className="col-span-2 flex items-center justify-between text-xs text-slate-500">
+                  <span>إجمالي رأس مال الصنف بالمحل:</span>
+                  <strong className="font-mono font-bold text-slate-700 dark:text-slate-300">
+                    {formatCurrency(product.costPrice * product.totalQuantity)}
+                  </strong>
+                </div>
+              )}
             </div>
 
             {product.notes && (

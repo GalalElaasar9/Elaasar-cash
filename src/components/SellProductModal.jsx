@@ -31,8 +31,11 @@ export default function SellProductModal() {
     instantBalanceAccounts = [],
     transactions = [],
     askConfirm,
-    showToast
+    showToast,
+    hasPermission
   } = useCash();
+  const canViewCosts = hasPermission ? hasPermission('viewCostPrices') : true;
+  const canViewProfits = hasPermission ? hasPermission('viewProfits') : true;
   const dialogRef = useRef(null);
 
   const product = modalData?.product;
@@ -310,14 +313,20 @@ export default function SellProductModal() {
           <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border-2 border-rose-400 dark:border-rose-700 text-rose-800 dark:text-rose-200 space-y-1 animate-pulse">
             <div className="flex items-center gap-2 text-xs font-black">
               <TrendingDown className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
-              <span>⚠️ تحذير: سعر البيع أقل من سعر الشراء ({formatCurrency(unitCost)}) — هذه العملية ستحقق خسارة!</span>
+              <span>
+                {canViewCosts
+                  ? `⚠️ تحذير: سعر البيع أقل من سعر الشراء (${formatCurrency(unitCost)}) — هذه العملية ستحقق خسارة!`
+                  : '⚠️ تحذير: سعر البيع أقل من الحد المعتمد — يرجى مراجعة المدير!'}
+              </span>
             </div>
-            <div className="text-[11px] font-bold flex flex-wrap items-center justify-between gap-2 pt-0.5">
-              <span>خسارة القطعة: <strong className="font-mono text-rose-700 dark:text-rose-300">-{formatCurrency(Math.abs(unitMargin))}</strong></span>
-              <span>إجمالي الخسارة المتوقعة: <strong className="font-mono text-rose-700 dark:text-rose-300">-{formatCurrency(Math.abs(totalMargin))}</strong></span>
-            </div>
+            {canViewCosts && canViewProfits && (
+              <div className="text-[11px] font-bold flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <span>خسارة القطعة: <strong className="font-mono text-rose-700 dark:text-rose-300">-{formatCurrency(Math.abs(unitMargin))}</strong></span>
+                <span>إجمالي الخسارة المتوقعة: <strong className="font-mono text-rose-700 dark:text-rose-300">-{formatCurrency(Math.abs(totalMargin))}</strong></span>
+              </div>
+            )}
           </div>
-        ) : unitCost > 0 && unitMargin > 0 ? (
+        ) : canViewCosts && canViewProfits && unitCost > 0 && unitMargin > 0 ? (
           <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-900/50 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
             <span className="flex items-center gap-1.5">
               <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />

@@ -72,8 +72,11 @@ export default function ClientAccountsView({ onNavigateToClients }) {
     clearClientArchive,
     archiveClientCycle,
     suppliers = [],
-    recordExistingSupplierTransferOnClient
+    recordExistingSupplierTransferOnClient,
+    hasPermission
   } = useCash();
+
+  const canDelete = hasPermission ? hasPermission('allowDelete') : true;
 
   // Selected time range for activity display: 'all' (default: shows all open balances from yesterday & today) | 'month' | 'today'
   const [timeRange, setTimeRange] = useState('all');
@@ -2064,14 +2067,16 @@ ${balanceLine}
                             <Eye className="w-3.5 h-3.5" />
                             <span>عرض السجل</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteGroupArchives(group)}
-                            className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200 dark:border-slate-700 transition-colors"
-                            title="حذف كافة سجلات هذا العميل"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteGroupArchives(group)}
+                              className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200 dark:border-slate-700 transition-colors"
+                              title="حذف كافة سجلات هذا العميل"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -2211,14 +2216,16 @@ ${balanceLine}
                                 <span>عرض السجل</span>
                               </button>
 
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteGroupArchives(group)}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                                title="حذف كافة سجلات هذا العميل من الأرشيف"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteGroupArchives(group)}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                  title="حذف كافة سجلات هذا العميل من الأرشيف"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
                             </div>
                           </td>
 
@@ -3381,14 +3388,16 @@ ${balanceLine}
                                 {p.notes || (p.isCreditorPayout ? 'صرف وسداد مستحقات للعميل الدائن' : 'سداد دفعة من الحساب')}
                               </td>
                               <td className="py-2.5 px-3 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeletePayment(p)}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                                  title="حذف حركة السداد"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                {canDelete && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeletePayment(p)}
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                    title="حذف حركة السداد"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </td>
                             </tr>
                           );
@@ -3803,14 +3812,16 @@ ${balanceLine}
                           </td>
 
                           <td className="py-2.5 px-3 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteArchive(arch)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                              title="حذف هذه العملية من الأرشيف"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteArchive(arch)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                title="حذف هذه العملية من الأرشيف"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </td>
                         </tr>
                       );
@@ -3868,14 +3879,16 @@ ${balanceLine}
                                 {rec.notes || 'شحن رصيد للخط'}
                               </td>
                               <td className="py-2.5 px-3 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteArchive(rec)}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                                  title="حذف حركة الشحن"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                {canDelete && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteArchive(rec)}
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                    title="حذف حركة الشحن"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </td>
                             </tr>
                           );
@@ -3947,14 +3960,16 @@ ${balanceLine}
                                 {p.notes || 'سداد دفعة من الحساب'}
                               </td>
                               <td className="py-2.5 px-3 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteArchive(p)}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                                  title="حذف حركة السداد"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                {canDelete && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteArchive(p)}
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                    title="حذف حركة السداد"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </td>
                             </tr>
                           );

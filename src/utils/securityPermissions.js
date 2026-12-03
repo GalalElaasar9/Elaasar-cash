@@ -1,0 +1,458 @@
+/**
+ * Security, Cashier Mode, and Granular Manager Permissions System
+ * All permissions and PIN verification helpers are pure and storage/Firestore-safe.
+ */
+
+export const TAB_PERMISSION_DEFINITIONS = [
+  {
+    id: 'clients',
+    label: 'دليل العملاء',
+    description: 'عرض العملاء ومحافظهم وإجراء التحويلات',
+    defaultCashier: true,
+    sensitive: false
+  },
+  {
+    id: 'accounts',
+    label: 'حسابات العملاء',
+    description: 'كشوف حسابات العملاء الدائن والمدين والسدادات',
+    defaultCashier: true,
+    sensitive: false
+  },
+  {
+    id: 'daily',
+    label: 'دفتر اليومية الشامل',
+    description: 'متابعة عمليات اليوم والجرد اليومي',
+    defaultCashier: true,
+    sensitive: false
+  },
+  {
+    id: 'inventory',
+    label: 'مخزون الأجهزة',
+    description: 'عرض المنتجات والخطوط وإتمام البيع',
+    defaultCashier: true,
+    sensitive: false
+  },
+  {
+    id: 'matrix',
+    label: 'مراقبة الليمت',
+    description: 'متابعة حدود الخطوط الشهرية واليومية',
+    defaultCashier: true,
+    sensitive: false
+  },
+  {
+    id: 'inbound',
+    label: 'الوارد والعمولة (له)',
+    description: 'حاسبة الوارد والعمولات والورديات',
+    defaultCashier: true,
+    sensitive: false
+  },
+  {
+    id: 'suppliers',
+    label: 'دليل الموردين',
+    description: 'عرض الموردين وتفاصيل الشحن باسم المورد',
+    defaultCashier: false,
+    sensitive: true
+  },
+  {
+    id: 'supplierAccounts',
+    label: 'حسابات الموردين',
+    description: 'كشوف حسابات الموردين والمديونيات والأرشيف',
+    defaultCashier: false,
+    sensitive: true
+  },
+  {
+    id: 'purchases',
+    label: 'سجل المشتريات',
+    description: 'فواتير الشراء والمصروفات وتكلفة السيولة',
+    defaultCashier: false,
+    sensitive: true
+  },
+  {
+    id: 'capital',
+    label: 'رأس المال والسيولة',
+    description: 'الخزنة، صافي رأس المال، وحركات الإيداع والسحب',
+    defaultCashier: false,
+    sensitive: true
+  },
+  {
+    id: 'reports',
+    label: 'التقارير المالية',
+    description: 'تقارير الأرباح والرسوم البيانية التفصيلية',
+    defaultCashier: false,
+    sensitive: true
+  },
+  {
+    id: 'trash',
+    label: 'سلة المحذوفات',
+    description: 'استرجاع أو إزالة السجلات نهائياً',
+    defaultCashier: false,
+    sensitive: true
+  }
+];
+
+export const DATA_VISIBILITY_DEFINITIONS = [
+  {
+    id: 'viewProfits',
+    label: 'عرض صافي الأرباح والعمولات',
+    description: 'إظهار أرباح المبيعات والتحويلات وتبويب الأرباح اليومية',
+    defaultCashier: false
+  },
+  {
+    id: 'viewCostPrices',
+    label: 'عرض أسعار التكلفة والجملة',
+    description: 'إظهار سعر شراء الأجهزة والرصيد وهامش الربح في المخزون والتحويل',
+    defaultCashier: false
+  },
+  {
+    id: 'viewCapitalTotals',
+    label: 'عرض إجماليات رأس المال والخزنة',
+    description: 'إظهار إجمالي السيولة والديون وصافي قيمة المحل',
+    defaultCashier: false
+  },
+  {
+    id: 'viewPastDays',
+    label: 'تصفح سجلات الأيام السابقة',
+    description: 'السماح بتغيير التاريخ في اليومية وفتح أرشيف الأيام السابقة',
+    defaultCashier: false
+  }
+];
+
+export const ACTION_PERMISSION_DEFINITIONS = [
+  // Operational permissions (default ON for cashier)
+  {
+    id: 'allowNewTransfer',
+    group: 'operational',
+    label: 'إجراء تحويل كاش جديد',
+    description: 'تنفيذ تحويلات فودافون كاش وإنستاباي من خطوط المحل',
+    defaultCashier: true
+  },
+  {
+    id: 'allowProductSale',
+    group: 'operational',
+    label: 'بيع أجهزة وإكسسوارات',
+    description: 'إتمام عمليات البيع من المخزون وإصدار الإيصال',
+    defaultCashier: true
+  },
+  {
+    id: 'allowClientPayment',
+    group: 'operational',
+    label: 'تحصيل وسداد العملاء',
+    description: 'استلام مبالغ سداد من العملاء وتقييدها في حساباتهم',
+    defaultCashier: true
+  },
+  {
+    id: 'allowAddClient',
+    group: 'operational',
+    label: 'إضافة عميل أو رقم محفظة جديد',
+    description: 'تسجيل عملاء جدد وإضافة أرقام محافظ لهم',
+    defaultCashier: true
+  },
+  {
+    id: 'allowInbound',
+    group: 'operational',
+    label: 'تسجيل الوارد والعمولة',
+    description: 'إضافة عمليات الوارد والعمولة في الوردية الحالية',
+    defaultCashier: true
+  },
+  {
+    id: 'allowDailyAudit',
+    group: 'operational',
+    label: 'جرد وإقفال اليومية',
+    description: 'تسجيل افتتاح اليومية أو جرد وإقفال الشفت',
+    defaultCashier: true
+  },
+  // Sensitive / administrative permissions (default OFF for cashier)
+  {
+    id: 'allowDelete',
+    group: 'sensitive',
+    label: 'الحذف وإفراغ المحذوفات',
+    description: 'حذف تحويلات، عملاء، محافظ، منتجات، أو مسح من سلة المحذوفات',
+    defaultCashier: false
+  },
+  {
+    id: 'allowEdit',
+    group: 'sensitive',
+    label: 'تعديل السجلات والأسعار والحدود',
+    description: 'تعديل بيانات العملاء، ليميت الخطوط، أسعار المنتجات، أو المعاملات السابقة',
+    defaultCashier: false
+  },
+  {
+    id: 'allowPurchasesAndSuppliers',
+    group: 'sensitive',
+    label: 'المشتريات والمصروفات والموردين',
+    description: 'تسجيل فواتير شراء، مصروفات محل، شحن موردين، أو سداد موردين',
+    defaultCashier: false
+  },
+  {
+    id: 'allowManageWalletsAndTreasury',
+    group: 'sensitive',
+    label: 'إدارة خطوط المحل والخزنة',
+    description: 'إضافة/تعديل خطوط المحل، إنستاباي، فوري، أو تعديل أرصدة الخزنة ورأس المال',
+    defaultCashier: false
+  },
+  {
+    id: 'allowBackupAndCloud',
+    group: 'sensitive',
+    label: 'النسخ الاحتياطي وإدارة البيانات',
+    description: 'تصدير/استيراد النسخة الاحتياطية، مسح البيانات، أو المزامنة اليدوية',
+    defaultCashier: false
+  }
+];
+
+export const PERMISSION_PRESETS = {
+  strict: {
+    id: 'strict',
+    label: 'قفل مشدّد (افتراضي)',
+    description: 'يسمح بعمل الكاشير اليومي ويقفل الأرباح والتكلفة ورأس المال والتقارير والمشتريات والحذف والتعديل والنسخ الاحتياطي.',
+    tabs: {
+      clients: true,
+      accounts: true,
+      daily: true,
+      inventory: true,
+      matrix: true,
+      inbound: true,
+      suppliers: false,
+      supplierAccounts: false,
+      purchases: false,
+      capital: false,
+      reports: false,
+      trash: false
+    },
+    rules: {
+      viewProfits: false,
+      viewCostPrices: false,
+      viewCapitalTotals: false,
+      viewPastDays: false,
+      allowNewTransfer: true,
+      allowProductSale: true,
+      allowClientPayment: true,
+      allowAddClient: true,
+      allowInbound: true,
+      allowDailyAudit: true,
+      allowDelete: false,
+      allowEdit: false,
+      allowPurchasesAndSuppliers: false,
+      allowManageWalletsAndTreasury: false,
+      allowBackupAndCloud: false
+    }
+  },
+  standard: {
+    id: 'standard',
+    label: 'كاشير متقدم (بصلاحيات إضافية)',
+    description: 'يفتح الموردين وتصفح الأيام السابقة والتعديل البسيط مع إبقاء الأرباح والتكلفة ورأس المال والحذف والنسخ الاحتياطي مقفولين.',
+    tabs: {
+      clients: true,
+      accounts: true,
+      daily: true,
+      inventory: true,
+      matrix: true,
+      inbound: true,
+      suppliers: true,
+      supplierAccounts: false,
+      purchases: false,
+      capital: false,
+      reports: false,
+      trash: false
+    },
+    rules: {
+      viewProfits: false,
+      viewCostPrices: false,
+      viewCapitalTotals: false,
+      viewPastDays: true,
+      allowNewTransfer: true,
+      allowProductSale: true,
+      allowClientPayment: true,
+      allowAddClient: true,
+      allowInbound: true,
+      allowDailyAudit: true,
+      allowDelete: false,
+      allowEdit: true,
+      allowPurchasesAndSuppliers: false,
+      allowManageWalletsAndTreasury: false,
+      allowBackupAndCloud: false
+    }
+  },
+  supervisor: {
+    id: 'supervisor',
+    label: 'مشرف شفت (بدون حذف نهائي أو رأس مال)',
+    description: 'يفتح معظم شاشات التشغيل والمشتريات مع إخفاء رأس المال والأرباح ومنع الحذف والنسخ الاحتياطي.',
+    tabs: {
+      clients: true,
+      accounts: true,
+      daily: true,
+      inventory: true,
+      matrix: true,
+      inbound: true,
+      suppliers: true,
+      supplierAccounts: true,
+      purchases: true,
+      capital: false,
+      reports: false,
+      trash: false
+    },
+    rules: {
+      viewProfits: false,
+      viewCostPrices: true,
+      viewCapitalTotals: false,
+      viewPastDays: true,
+      allowNewTransfer: true,
+      allowProductSale: true,
+      allowClientPayment: true,
+      allowAddClient: true,
+      allowInbound: true,
+      allowDailyAudit: true,
+      allowDelete: false,
+      allowEdit: true,
+      allowPurchasesAndSuppliers: true,
+      allowManageWalletsAndTreasury: false,
+      allowBackupAndCloud: false
+    }
+  }
+};
+
+export const DEFAULT_SECURITY_CONFIG = {
+  ownerPinHash: '',
+  autoLockMinutes: 0, // 0 = disabled, or 5, 10, 15, 30
+  cashierTabs: { ...PERMISSION_PRESETS.strict.tabs },
+  cashierRules: { ...PERMISSION_PRESETS.strict.rules },
+  cashiers: [
+    { id: 'cashier-default', name: 'كاشير المحل', pinHash: '' }
+  ]
+};
+
+/**
+ * Pure-JS SHA-256 implementation so PIN hashing works reliably in every environment
+ * (HTTPS, localhost, LAN HTTP 192.168.x.x where crypto.subtle is unavailable, and Vitest).
+ */
+export function sha256Hex(input) {
+  const str = unescape(encodeURIComponent(String(input ?? '')));
+  const K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ];
+  const H = [
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
+  ];
+
+  const words = [];
+  for (let i = 0; i < str.length; i += 1) {
+    words[i >> 2] |= (str.charCodeAt(i) & 0xff) << (24 - (i % 4) * 8);
+  }
+  const bitLen = str.length * 8;
+  words[bitLen >> 5] |= 0x80 << (24 - (bitLen % 32));
+  words[(((bitLen + 64) >> 9) << 4) + 15] = bitLen;
+
+  const W = new Array(64);
+  for (let i = 0; i < words.length; i += 16) {
+    let a = H[0], b = H[1], c = H[2], d = H[3];
+    let e = H[4], f = H[5], g = H[6], h = H[7];
+
+    for (let t = 0; t < 64; t += 1) {
+      if (t < 16) {
+        W[t] = words[i + t] | 0;
+      } else {
+        const s0 = ((W[t - 15] >>> 7) | (W[t - 15] << 25)) ^ ((W[t - 15] >>> 18) | (W[t - 15] << 14)) ^ (W[t - 15] >>> 3);
+        const s1 = ((W[t - 2] >>> 17) | (W[t - 2] << 15)) ^ ((W[t - 2] >>> 19) | (W[t - 2] << 13)) ^ (W[t - 2] >>> 10);
+        W[t] = (W[t - 16] + s0 + W[t - 7] + s1) | 0;
+      }
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ ((~e) & g);
+      const temp1 = (h + S1 + ch + K[t] + W[t]) | 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) | 0;
+
+      h = g; g = f; f = e; e = (d + temp1) | 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) | 0;
+    }
+
+    H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
+    H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+  }
+
+  return H.map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('');
+}
+
+export function hashPin(pin) {
+  const clean = String(pin ?? '').trim();
+  if (!clean) return '';
+  return sha256Hex(`elaasar-cash-pin-v1:${clean}`);
+}
+
+export function verifyPinHash(pin, expectedHash) {
+  if (!expectedHash) return false;
+  return hashPin(pin) === expectedHash;
+}
+
+export function sanitizeSecurityConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+
+  const cashierTabs = {};
+  TAB_PERMISSION_DEFINITIONS.forEach((t) => {
+    cashierTabs[t.id] = src.cashierTabs?.[t.id] !== undefined
+      ? Boolean(src.cashierTabs[t.id])
+      : Boolean(t.defaultCashier);
+  });
+
+  const cashierRules = {};
+  [...DATA_VISIBILITY_DEFINITIONS, ...ACTION_PERMISSION_DEFINITIONS].forEach((r) => {
+    cashierRules[r.id] = src.cashierRules?.[r.id] !== undefined
+      ? Boolean(src.cashierRules[r.id])
+      : Boolean(r.defaultCashier);
+  });
+
+  const cashiers = Array.isArray(src.cashiers) && src.cashiers.length > 0
+    ? src.cashiers
+        .filter((c) => c && typeof c === 'object' && String(c.name || '').trim())
+        .map((c, idx) => ({
+          id: String(c.id || `cashier-${idx + 1}`),
+          name: String(c.name).trim().slice(0, 60),
+          pinHash: typeof c.pinHash === 'string' ? c.pinHash : ''
+        }))
+    : [...DEFAULT_SECURITY_CONFIG.cashiers];
+
+  const allowedAutoLock = [0, 5, 10, 15, 30];
+  const parsedAutoLock = Number(src.autoLockMinutes) || 0;
+
+  return {
+    ownerPinHash: typeof src.ownerPinHash === 'string' ? src.ownerPinHash : '',
+    autoLockMinutes: allowedAutoLock.includes(parsedAutoLock) ? parsedAutoLock : 0,
+    cashierTabs,
+    cashierRules,
+    cashiers: cashiers.length > 0 ? cashiers : [...DEFAULT_SECURITY_CONFIG.cashiers]
+  };
+}
+
+export function canAccessTab(tabId, isCashierMode, securityConfig) {
+  if (!isCashierMode) return true;
+  if (tabId === 'permissions') return false;
+  const cfg = sanitizeSecurityConfig(securityConfig);
+  return Boolean(cfg.cashierTabs[tabId]);
+}
+
+export function canPerformRule(ruleId, isCashierMode, securityConfig) {
+  if (!isCashierMode) return true;
+  const cfg = sanitizeSecurityConfig(securityConfig);
+  return Boolean(cfg.cashierRules[ruleId]);
+}
+
+export function getFirstAllowedTab(isCashierMode, securityConfig) {
+  if (!isCashierMode) return 'clients';
+  const cfg = sanitizeSecurityConfig(securityConfig);
+  const first = TAB_PERMISSION_DEFINITIONS.find((t) => cfg.cashierTabs[t.id]);
+  return first ? first.id : 'clients';
+}
+
+export function getRuleLabel(ruleId) {
+  const found = [...DATA_VISIBILITY_DEFINITIONS, ...ACTION_PERMISSION_DEFINITIONS].find(
+    (item) => item.id === ruleId
+  );
+  return found?.label || 'هذه العملية';
+}

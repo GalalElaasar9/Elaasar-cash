@@ -50,8 +50,14 @@ export default function RechargeWalletModal() {
     instantBalanceAccounts = [],
     treasury = {},
     showToast,
-    askConfirm
+    askConfirm,
+    hasPermission
   } = useCash();
+
+  const canViewCostAndProfit = hasPermission
+    ? (hasPermission('viewCostPrices') && hasPermission('viewProfits'))
+    : true;
+  const canUseSupplierRecharge = hasPermission ? hasPermission('allowPurchasesAndSuppliers') : true;
   const dialogRef = useRef(null);
 
   const [amount, setAmount] = useState('');
@@ -691,18 +697,20 @@ export default function RechargeWalletModal() {
                 <span>من أرصدة المحل</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setRechargeSource('supplier')}
-                className={`p-2.5 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
-                  rechargeSource === 'supplier'
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <Truck className="w-4 h-4 shrink-0" />
-                <span>من أحد الموردين</span>
-              </button>
+              {canUseSupplierRecharge && (
+                <button
+                  type="button"
+                  onClick={() => setRechargeSource('supplier')}
+                  className={`p-2.5 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                    rechargeSource === 'supplier'
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <Truck className="w-4 h-4 shrink-0" />
+                  <span>من أحد الموردين</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -758,7 +766,7 @@ export default function RechargeWalletModal() {
                     <div className="p-3 rounded-2xl bg-rose-50/70 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-900/50 space-y-1.5">
                       <label className="text-xs font-bold text-rose-800 dark:text-rose-300 flex items-center justify-between gap-2">
                         <span>اختر خط المحل المحوّل منه ({shopWallets.length} خط):</span>
-                        {srcShopCostInfo.hasCostBasis && (
+                        {canViewCostAndProfit && srcShopCostInfo.hasCostBasis && (
                           <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300" dir="ltr">
                             تكلفة: ×{Number(srcShopCostInfo.costRate.toFixed(4))}
                           </span>
@@ -795,23 +803,31 @@ export default function RechargeWalletModal() {
                         <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border-2 border-rose-400 dark:border-rose-700 text-rose-800 dark:text-rose-200 text-xs font-bold space-y-1">
                           <div className="flex items-center justify-between font-black">
                             <span>⚠️ تحذير خسارة في البيع!</span>
-                            <span className="font-mono" dir="ltr">{formatCurrency(srcShopSaleEval.profit)}</span>
+                            {canViewCostAndProfit && (
+                              <span className="font-mono" dir="ltr">{formatCurrency(srcShopSaleEval.profit)}</span>
+                            )}
                           </div>
-                          <p className="text-[11px]">
-                            تكلفة الرصيد عليك <strong>{formatCurrency(srcShopSaleEval.costBasis)}</strong> (×{Number(srcShopCostInfo.costRate.toFixed(4))}) وسعر البيع <strong>{formatCurrency(srcShopSaleEval.saleAmount)}</strong>!
-                          </p>
+                          {canViewCostAndProfit ? (
+                            <p className="text-[11px]">
+                              تكلفة الرصيد عليك <strong>{formatCurrency(srcShopSaleEval.costBasis)}</strong> (×{Number(srcShopCostInfo.costRate.toFixed(4))}) وسعر البيع <strong>{formatCurrency(srcShopSaleEval.saleAmount)}</strong>!
+                            </p>
+                          ) : (
+                            <p className="text-[11px]">
+                              سعر البيع أقل من التكلفة المعتمدة — يرجى مراجعة المدير!
+                            </p>
+                          )}
                         </div>
-                      ) : srcShopSaleEval.isBreakEven ? (
+                      ) : canViewCostAndProfit && srcShopSaleEval.isBreakEven ? (
                         <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[11px] font-bold flex items-center justify-between gap-2">
                           <span>⚠️ تعادل بدون ربح (نفس نسبة الشراء ×{Number(srcShopCostInfo.costRate.toFixed(4))})</span>
                           <span className="font-mono font-black">0 ج.م</span>
                         </div>
-                      ) : (
+                      ) : canViewCostAndProfit ? (
                         <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-[11px] font-bold flex items-center justify-between gap-2">
                           <span>التكلفة: <strong className="font-mono">{formatCurrency(srcShopSaleEval.costBasis)}</strong></span>
                           <span className="font-mono font-black" dir="ltr">ربح البيع: +{formatCurrency(srcShopSaleEval.profit)}</span>
                         </div>
-                      )
+                      ) : null
                     )}
                   </div>
                 )}

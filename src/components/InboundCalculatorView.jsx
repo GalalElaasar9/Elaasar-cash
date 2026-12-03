@@ -53,7 +53,10 @@ function getLocalDateKey(date = new Date()) {
 }
 
 export default function InboundCalculatorView() {
-  const { showToast, askConfirm } = useCash();
+  const { showToast, askConfirm, hasPermission, requirePermission } = useCash();
+  const canInbound = hasPermission ? hasPermission('allowInbound') : true;
+  const canDelete = hasPermission ? hasPermission('allowDelete') : true;
+  const canViewPastDays = hasPermission ? hasPermission('viewPastDays') : true;
 
   // 1. Shift Session State (Active day vs Closed)
   const [shiftSession, setShiftSession] = useState(() => {
@@ -402,6 +405,7 @@ export default function InboundCalculatorView() {
   // Add single item
   const handleAddItem = (e) => {
     e.preventDefault();
+    if (requirePermission && !requirePermission('allowInbound')) return;
     const num = Number(inputAmount);
     if (isNaN(num) || num <= 0) {
       showToast('يرجى إدخال مبلغ صحيح أكبر من صفر', 'error');
@@ -425,6 +429,7 @@ export default function InboundCalculatorView() {
 
   // Delete single item
   const handleDeleteItem = async (id, amt) => {
+    if (requirePermission && !requirePermission('allowDelete')) return;
     const ok = await askConfirm({
       title: 'حذف سطر من الوارد',
       message: `هل أنت متأكد من حذف المبلغ (${formatCurrency(amt)}) من الكشف؟`,
@@ -440,6 +445,7 @@ export default function InboundCalculatorView() {
 
   // Clear all items manually
   const handleClearAll = async () => {
+    if (requirePermission && !requirePermission('allowDelete')) return;
     const ok = await askConfirm({
       title: 'تفريغ كشف الوارد بالكامل',
       message: 'هل أنت متأكد من مسح جميع المبالغ الواردة من الكشف للبدء من جديد؟ (لن تُحفظ في الأرشيف إذا قمت بالتفريغ اليدوي)',
@@ -739,7 +745,7 @@ export default function InboundCalculatorView() {
           <div className="flex flex-wrap items-center gap-2 pt-2.5 xl:pt-0 border-t xl:border-t-0 border-slate-200 dark:border-slate-800 shrink-0">
             
             {/* Start Day Button */}
-            {!shiftSession?.isActive ? (
+            {canInbound && (!shiftSession?.isActive ? (
               <button
                 onClick={handleStartDay}
                 className="btn-interactive w-full sm:w-auto flex items-center justify-center gap-1.5 px-4 py-2 sm:py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-600 hover:from-emerald-700 hover:to-emerald-700 text-white font-black text-[11px] sm:text-xs shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400/30"
@@ -761,30 +767,34 @@ export default function InboundCalculatorView() {
                 </button>
 
                 {/* Restart Day Button (Reset session without closing) */}
-                <button
-                  onClick={handleStartDay}
-                  className="btn-interactive p-2 sm:p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0"
-                  title="إعادة بدء اليوم وتصفير الكشف"
-                >
-                  <RefreshCw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                </button>
+                {canDelete && (
+                  <button
+                    onClick={handleStartDay}
+                    className="btn-interactive p-2 sm:p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0"
+                    title="إعادة بدء اليوم وتصفير الكشف"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  </button>
+                )}
               </div>
-            )}
+            ))}
 
             {/* Archive / History Button */}
-            <button
-              onClick={() => setIsArchiveModalOpen(true)}
-              className="btn-interactive w-full sm:w-auto flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[11px] sm:text-xs font-bold"
-              title="عرض أرشيف الأيام المقفلة وتفاصيل التوريدات والعمولات السابقة"
-            >
-              <History className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-              <span>أرشيف الأيام السابقة</span>
-              {archivedDays.length > 0 && (
-                <span className="px-1.5 py-0.2 text-[10px] font-black rounded-full bg-blue-600 text-white">
-                  {archivedDays.length}
-                </span>
-              )}
-            </button>
+            {canViewPastDays && (
+              <button
+                onClick={() => setIsArchiveModalOpen(true)}
+                className="btn-interactive w-full sm:w-auto flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[11px] sm:text-xs font-bold"
+                title="عرض أرشيف الأيام المقفلة وتفاصيل التوريدات والعمولات السابقة"
+              >
+                <History className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                <span>أرشيف الأيام السابقة</span>
+                {archivedDays.length > 0 && (
+                  <span className="px-1.5 py-0.2 text-[10px] font-black rounded-full bg-blue-600 text-white">
+                    {archivedDays.length}
+                  </span>
+                )}
+              </button>
+            )}
 
           </div>
 
@@ -826,13 +836,15 @@ export default function InboundCalculatorView() {
             <span>تصدير إكسل</span>
           </button>
 
-          <button
-            onClick={handleClearAll}
-            className="btn-interactive p-1.5 sm:p-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60"
-            title="تفريغ الكشف يدوياً دون حفظ في الأرشيف"
-          >
-            <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-          </button>
+          {canDelete && (
+            <button
+              onClick={handleClearAll}
+              className="btn-interactive p-1.5 sm:p-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60"
+              title="تفريغ الكشف يدوياً دون حفظ في الأرشيف"
+            >
+              <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -968,44 +980,46 @@ export default function InboundCalculatorView() {
       </div>
 
       {/* 4. Fast Input Bar for New Inbound Amounts */}
-      <form onSubmit={handleAddItem} className="bg-white dark:bg-slate-900 p-3.5 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row items-stretch md:items-center gap-2.5 sm:gap-3">
-        {/* Amount Input */}
-        <div className="relative flex-1 w-full">
-          <input
-            type="number"
-            step="any"
-            required
-            placeholder="أدخل المبلغ الوارد (مثال: 79183)..."
-            value={inputAmount}
-            onChange={(e) => setInputAmount(e.target.value)}
-            className="w-full pl-12 pr-4 py-2.5 text-base font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
-          />
-          <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
-            ج.م
-          </span>
-        </div>
+      {canInbound && (
+        <form onSubmit={handleAddItem} className="bg-white dark:bg-slate-900 p-3.5 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row items-stretch md:items-center gap-2.5 sm:gap-3">
+          {/* Amount Input */}
+          <div className="relative flex-1 w-full">
+            <input
+              type="number"
+              step="any"
+              required
+              placeholder="أدخل المبلغ الوارد (مثال: 79183)..."
+              value={inputAmount}
+              onChange={(e) => setInputAmount(e.target.value)}
+              className="w-full pl-12 pr-4 py-2.5 text-base font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+            />
+            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
+              ج.م
+            </span>
+          </div>
 
-        {/* Label / Description */}
-        <div className="w-full md:w-64">
-          <input
-            type="text"
-            placeholder="البيان / جهة الإيداع (اختياري)..."
-            value={inputLabel}
-            onChange={(e) => setInputLabel(e.target.value)}
-            className="w-full px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
-          />
-        </div>
+          {/* Label / Description */}
+          <div className="w-full md:w-64">
+            <input
+              type="text"
+              placeholder="البيان / جهة الإيداع (اختياري)..."
+              value={inputLabel}
+              onChange={(e) => setInputLabel(e.target.value)}
+              className="w-full px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+            />
+          </div>
 
-        {/* Submit button */}
-        <button
-          type="submit"
-          disabled={!inputAmount}
-          className="btn-interactive w-full md:w-auto flex items-center justify-center gap-1.5 px-5 py-2 sm:py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-600 hover:from-blue-700 hover:to-blue-700 text-white font-bold text-[11px] sm:text-xs shadow-md shadow-blue-500/20 disabled:opacity-50 shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>إضافة للكشف</span>
-        </button>
-      </form>
+          {/* Submit button */}
+          <button
+            type="submit"
+            disabled={!inputAmount}
+            className="btn-interactive w-full md:w-auto flex items-center justify-center gap-1.5 px-5 py-2 sm:py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-600 hover:from-blue-700 hover:to-blue-700 text-white font-bold text-[11px] sm:text-xs shadow-md shadow-blue-500/20 disabled:opacity-50 shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>إضافة للكشف</span>
+          </button>
+        </form>
+      )}
 
       {/* 5. The Ledger Table (له / المجموع / بعد العموله) */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
@@ -1082,13 +1096,15 @@ export default function InboundCalculatorView() {
                       {formatDateArabic(item.date)} • {formatTimeArabic(item.date)}
                     </div>
                   </div>
-                  <button
-                    onClick={() => handleDeleteItem(item.id, item.amount)}
-                    className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 shrink-0 transition-colors"
-                    title="حذف هذا البند"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {canDelete && (
+                    <button
+                      onClick={() => handleDeleteItem(item.id, item.amount)}
+                      className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 shrink-0 transition-colors"
+                      title="حذف هذا البند"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               ))}
 
@@ -1133,7 +1149,7 @@ export default function InboundCalculatorView() {
                   </th>
                   <th className="py-3.5 px-4">البيان / ملاحظة الإيداع</th>
                   <th className="py-3.5 px-4 w-44">التوقيت والتاريخ</th>
-                  <th className="py-3.5 px-4 w-20 text-center">حذف</th>
+                  {canDelete && <th className="py-3.5 px-4 w-20 text-center">حذف</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -1164,15 +1180,17 @@ export default function InboundCalculatorView() {
                     </td>
 
                     {/* Delete Action */}
-                    <td className="py-3 px-4 text-center">
-                      <button
-                        onClick={() => handleDeleteItem(item.id, item.amount)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                        title="حذف هذا البند"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </td>
+                    {canDelete && (
+                      <td className="py-3 px-4 text-center">
+                        <button
+                          onClick={() => handleDeleteItem(item.id, item.amount)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                          title="حذف هذا البند"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -1473,13 +1491,15 @@ export default function InboundCalculatorView() {
                         <span>تصدير إكسل</span>
                       </button>
 
-                      <button
-                        onClick={() => handleDeleteArchivedDay(selectedArchiveDay.id, selectedArchiveDay.businessDateLabel)}
-                        className="btn-interactive p-1.5 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100"
-                        title="حذف هذا اليوم من الأرشيف"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {canDelete && (
+                        <button
+                          onClick={() => handleDeleteArchivedDay(selectedArchiveDay.id, selectedArchiveDay.businessDateLabel)}
+                          className="btn-interactive p-1.5 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100"
+                          title="حذف هذا اليوم من الأرشيف"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
 

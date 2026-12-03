@@ -57,8 +57,13 @@ export default function NewTransferModal() {
     addRecharge,
     transferFromInstapay,
     showToast,
-    askConfirm 
+    askConfirm,
+    hasPermission
   } = useCash();
+
+  const canViewCostAndProfit = hasPermission
+    ? (hasPermission('viewCostPrices') && hasPermission('viewProfits'))
+    : true;
 
   const dialogRef = useRef(null);
 
@@ -1603,7 +1608,7 @@ export default function NewTransferModal() {
         {/* Shop Line Transfer Commission & Cost-Based Profit/Loss Alert */}
         {transferChannel === 'wallet' && isShopMode && (
           <div className="space-y-2">
-            {shopCostInfo.hasCostBasis && (
+            {canViewCostAndProfit && shopCostInfo.hasCostBasis && (
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-[11px] font-bold text-amber-900 dark:text-amber-200">
                 <span>متوسط تكلفة شراء الرصيد على هذا الخط:</span>
                 <span className="font-mono font-black" dir="ltr">×{Number(shopCostInfo.costRate.toFixed(4))}</span>
@@ -1627,13 +1632,21 @@ export default function NewTransferModal() {
                       <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
                       <span>⚠️ تنبيه خسارة مؤكدة في هذه البيعة!</span>
                     </span>
-                    <span className="font-mono" dir="ltr">{formatCurrency(shopSaleEval.profit)}</span>
+                    {canViewCostAndProfit && (
+                      <span className="font-mono" dir="ltr">{formatCurrency(shopSaleEval.profit)}</span>
+                    )}
                   </div>
-                  <p className="text-[11px] leading-relaxed">
-                    تكلفة الرصيد عليك هي <strong>{formatCurrency(shopSaleEval.costBasis)}</strong> (معدل شراء ×{Number(shopCostInfo.costRate.toFixed(4))})، وسعر البيع الحالي هو <strong>{formatCurrency(shopSaleEval.saleAmount)}</strong> — ستخسر <strong>{formatCurrency(Math.abs(shopSaleEval.profit))}</strong>!
-                  </p>
+                  {canViewCostAndProfit ? (
+                    <p className="text-[11px] leading-relaxed">
+                      تكلفة الرصيد عليك هي <strong>{formatCurrency(shopSaleEval.costBasis)}</strong> (معدل شراء ×{Number(shopCostInfo.costRate.toFixed(4))})، وسعر البيع الحالي هو <strong>{formatCurrency(shopSaleEval.saleAmount)}</strong> — ستخسر <strong>{formatCurrency(Math.abs(shopSaleEval.profit))}</strong>!
+                    </p>
+                  ) : (
+                    <p className="text-[11px] leading-relaxed">
+                      سعر البيع الحالي أقل من تكلفة الشراء المحددة للخط — يرجى مراجعة المدير أو تعديل العمولة!
+                    </p>
+                  )}
                 </div>
-              ) : shopSaleEval.isBreakEven ? (
+              ) : canViewCostAndProfit && shopSaleEval.isBreakEven ? (
                 <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[11px] font-bold flex flex-wrap items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
@@ -1641,7 +1654,7 @@ export default function NewTransferModal() {
                   </span>
                   <span className="font-mono font-black">الربح: 0 ج.م</span>
                 </div>
-              ) : (
+              ) : canViewCostAndProfit ? (
                 <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-[11px] font-bold flex flex-wrap items-center justify-between gap-2">
                   <span>
                     تكلفة الشراء عليك: <strong className="font-mono">{formatCurrency(shopSaleEval.costBasis)}</strong> (×{Number(shopCostInfo.costRate.toFixed(4))})
@@ -1650,7 +1663,7 @@ export default function NewTransferModal() {
                     ربح البيع: +{formatCurrency(shopSaleEval.profit)}
                   </span>
                 </div>
-              )
+              ) : null
             )}
           </div>
         )}

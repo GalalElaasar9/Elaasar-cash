@@ -25,6 +25,15 @@ import {
 } from '../utils/formatters';
 import { isValidInstantType, getInstantProvider, getDefaultInstantType } from '../utils/instantBalance';
 import { computeTotalSupplierDebt } from '../utils/supplierAccounting';
+import {
+  DEFAULT_SECURITY_CONFIG,
+  sanitizeSecurityConfig,
+  hashPin,
+  verifyPinHash,
+  canAccessTab,
+  canPerformRule,
+  getRuleLabel
+} from '../utils/securityPermissions';
 import confetti from 'canvas-confetti';
 import { useAuth } from './AuthContext';
 import { realtime } from '../services/realtimeService';
@@ -58,6 +67,16 @@ export function CashProvider({ children }) {
   const [dailyOpeningBalances, setDailyOpeningBalances] = useState(() => storage.getDailyOpeningBalances());
   const [suppliers, setSuppliers] = useState(() => storage.getSuppliers());
   const [theme, setTheme] = useState(() => storage.getTheme());
+  const [securityConfig, setSecurityConfig] = useState(() =>
+    sanitizeSecurityConfig(storage.getSecurityConfig() || DEFAULT_SECURITY_CONFIG)
+  );
+  const [securitySession, setSecuritySession] = useState(() => storage.getSecuritySession());
+  const [pinModalState, setPinModalState] = useState({
+    isOpen: false,
+    mode: 'unlock', // 'unlock' | 'setup_and_lock'
+    pendingCashier: null,
+    reason: ''
+  });
 
   // ✅ Per-user data isolation: reload all state from scoped storage when user switches
   // This fires AFTER AuthContext sets the active scope, so storage.getX() returns the
@@ -80,6 +99,8 @@ export function CashProvider({ children }) {
     setDailyAudits(storage.getDailyAudits());
     setDailyOpeningBalances(storage.getDailyOpeningBalances());
     setSuppliers(storage.getSuppliers());
+    setSecurityConfig(sanitizeSecurityConfig(storage.getSecurityConfig() || DEFAULT_SECURITY_CONFIG));
+    setSecuritySession(storage.getSecuritySession());
   }, [currentUser?.uid]);
   const [selectedDate, setSelectedDate] = useState(getTodayString());
   const [toast, setToast] = useState(null);
@@ -260,6 +281,11 @@ export function CashProvider({ children }) {
           recordCloudSlice('suppliers', storeMap.suppliers);
           setSuppliers(storeMap.suppliers);
         }
+        if (storeMap.securitySettings && typeof storeMap.securitySettings === 'object') {
+          const sanitizedSec = sanitizeSecurityConfig(storeMap.securitySettings);
+          recordCloudSlice('securitySettings', sanitizedSec);
+          setSecurityConfig(sanitizedSec);
+        }
 
         cloudHydratedRef.current = true;
         setCloudHydrated(true);
@@ -277,6 +303,7 @@ export function CashProvider({ children }) {
   }, [currentUser?.uid]);
 
   const uploadToCloud = async () => {
+    if (!requirePermission('allowBackupAndCloud', 'رفع البيانات للسحابة')) return;
     if (!currentUser?.uid) throw new Error('لم يتم تسجيل الدخول');
     await uploadAllUserStoreData(currentUser.uid, {
       clients,
@@ -293,6 +320,7 @@ export function CashProvider({ children }) {
       dismissedArchiveIds: Array.from(dismissedArchiveIds || []),
       trash,
       suppliers,
+      securitySettings: securityConfig,
       inboundLedger: storage.getLedger()
     });
   };
@@ -310,8 +338,155 @@ export function CashProvider({ children }) {
   });
 
   // Active modals state
-  const [activeModal, setActiveModal] = useState(null); // 'transfer', 'addClient', 'addWallet', 'editLimit', 'receipt', 'backup', 'addProduct', 'sellProduct', 'restockProduct'
+  const [activeModal, setActiveModalState] = useState(null); // 'transfer', 'addClient', 'addWallet', 'editLimit', 'receipt', 'backup', 'addProduct', 'sellProduct', 'restockProduct'
   const [modalData, setModalData] = useState(null);
+
+  const isCashierMode = Boolean(securitySession?.isCashierMode && securityConfig?.ownerPinHash);
+  const isOwnerMode = !isCashierMode;
+  const activeActorName = isCashierMode
+    ? (securitySession?.activeCashierName || 'كاشير المحل')
+    : (currentUser?.displayName || 'صاحب المحل');
+
+  const hasPermission = (ruleId) => canPerformRule(ruleId, isCashierMode, securityConfig);
+  const hasTabAccess = (tabId) => canAccessTab(tabId, isCashierMode, securityConfig);
+
+  const requirePermission = (ruleId, customLabel = null) => {
+    if (hasPermission(ruleId)) return true;
+    const label = customLabel || getRuleLabel(ruleId);
+    showToast(`🔒 غير مسموح في وضع الكاشير: ${label}`, 'warning');
+    return false;
+  };
+
+  const MODAL_PERMISSION_MAP = {
+    transfer: 'allowNewTransfer',
+    rechargeWallet: 'allowNewTransfer',
+    addClient: 'allowAddClient',
+    addWallet: 'allowAddClient',
+    editLimit: 'allowEdit',
+    sellProduct: 'allowProductSale',
+    restockProduct: 'allowPurchasesAndSuppliers',
+    addPurchase: 'allowPurchasesAndSuppliers',
+    addCashLiquidity: 'allowPurchasesAndSuppliers',
+    supplierPayment: 'allowPurchasesAndSuppliers',
+    adjustCapital: 'allowManageWalletsAndTreasury',
+    addInstapayAccount: 'allowManageWalletsAndTreasury',
+    editInstapayAccount: 'allowManageWalletsAndTreasury',
+    addInstantBalance: 'allowManageWalletsAndTreasury',
+    editInstantBalance: 'allowManageWalletsAndTreasury',
+    backup: 'allowBackupAndCloud',
+    cloudSync: 'allowBackupAndCloud',
+    clientPayment: 'allowClientPayment',
+    dailyAudit: 'allowDailyAudit',
+    recordOpeningCapital: 'allowDailyAudit'
+  };
+
+  const setActiveModal = (nextModal) => {
+    if (!nextModal) {
+      setActiveModalState(null);
+      return;
+    }
+    const requiredRule = MODAL_PERMISSION_MAP[nextModal];
+    if (requiredRule && !requirePermission(requiredRule)) {
+      return;
+    }
+    if (nextModal === 'addProduct') {
+      const isEditExisting = Boolean(modalData?.id && !modalData?.initialShopWallet);
+      if (isEditExisting && !requirePermission('allowEdit', 'تعديل بيانات الصنف')) return;
+      if (!isEditExisting && !requirePermission('allowPurchasesAndSuppliers', 'إضافة صنف جديد للمخزون')) return;
+    }
+    setActiveModalState(nextModal);
+  };
+
+  const updateSecurityConfig = (updater) => {
+    if (isCashierMode) {
+      showToast('🔒 تعديل الصلاحيات متاح للمدير فقط بعد فتح القفل بالرمز السري', 'warning');
+      return false;
+    }
+    setSecurityConfig(prev => {
+      const rawNext = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
+      return sanitizeSecurityConfig(rawNext);
+    });
+    return true;
+  };
+
+  const openPinUnlockModal = (reason = '') => {
+    setPinModalState({
+      isOpen: true,
+      mode: 'unlock',
+      pendingCashier: null,
+      reason: reason || ''
+    });
+  };
+
+  const lockToCashierMode = (cashierObj = null) => {
+    const chosenCashier = cashierObj || securityConfig.cashiers?.[0] || { id: 'cashier-default', name: 'كاشير المحل' };
+    if (!securityConfig.ownerPinHash) {
+      setPinModalState({
+        isOpen: true,
+        mode: 'setup_and_lock',
+        pendingCashier: chosenCashier,
+        reason: 'قم بإنشاء رمز أمان للمدير (PIN) أولاً لتأمين الرجوع من وضع الكاشير'
+      });
+      return false;
+    }
+    setSecuritySession({
+      isCashierMode: true,
+      activeCashierId: chosenCashier.id || 'cashier-default',
+      activeCashierName: chosenCashier.name || 'كاشير المحل'
+    });
+    setActiveModalState(null);
+    showToast(`🔒 تم تفعيل وضع الكاشير (${chosenCashier.name || 'كاشير المحل'})`, 'info');
+    return true;
+  };
+
+  const setupOwnerPinAndLock = (newPin, cashierObj = null) => {
+    const cleanPin = String(newPin || '').trim();
+    if (cleanPin.length < 4) {
+      return { ok: false, error: 'يجب أن يتكون الرمز السري من 4 أرقام على الأقل' };
+    }
+    const pinHash = hashPin(cleanPin);
+    const chosen = cashierObj || pinModalState.pendingCashier || securityConfig.cashiers?.[0] || { id: 'cashier-default', name: 'كاشير المحل' };
+    setSecurityConfig(prev => sanitizeSecurityConfig({ ...prev, ownerPinHash: pinHash }));
+    setSecuritySession({
+      isCashierMode: true,
+      activeCashierId: chosen.id || 'cashier-default',
+      activeCashierName: chosen.name || 'كاشير المحل'
+    });
+    setPinModalState({ isOpen: false, mode: 'unlock', pendingCashier: null, reason: '' });
+    setActiveModalState(null);
+    showToast(`🔒 تم حفظ رمز المدير وتفعيل وضع الكاشير (${chosen.name || 'كاشير المحل'})`, 'success');
+    return { ok: true };
+  };
+
+  const unlockOwnerMode = (enteredPin) => {
+    const cleanPin = String(enteredPin || '').trim();
+    if (!securityConfig.ownerPinHash) {
+      setSecuritySession(prev => ({ ...prev, isCashierMode: false }));
+      setPinModalState({ isOpen: false, mode: 'unlock', pendingCashier: null, reason: '' });
+      return { ok: true };
+    }
+    if (!verifyPinHash(cleanPin, securityConfig.ownerPinHash)) {
+      return { ok: false, error: 'الرمز السري غير صحيح، حاول مرة أخرى' };
+    }
+    setSecuritySession(prev => ({ ...prev, isCashierMode: false }));
+    setPinModalState({ isOpen: false, mode: 'unlock', pendingCashier: null, reason: '' });
+    showToast('🔓 تم فتح وضع المدير بكامل الصلاحيات', 'success');
+    return { ok: true };
+  };
+
+  const switchCashierProfile = (cashierObj, enteredCashierPin = '') => {
+    if (!cashierObj) return { ok: false, error: 'اختر اسم الكاشير' };
+    if (cashierObj.pinHash && !verifyPinHash(enteredCashierPin, cashierObj.pinHash)) {
+      return { ok: false, error: 'الرمز السري الخاص بالكاشير غير صحيح' };
+    }
+    setSecuritySession({
+      isCashierMode: true,
+      activeCashierId: cashierObj.id,
+      activeCashierName: cashierObj.name
+    });
+    showToast(`تم تسجيل شفت الكاشير: ${cashierObj.name}`, 'info');
+    return { ok: true };
+  };
 
   // Trash & Recycle Bin State
   const [trash, setTrash] = useState(() => storage.getTrash());
@@ -413,6 +588,63 @@ export function CashProvider({ children }) {
     storage.saveSuppliers(suppliers);
   }, [suppliers]);
 
+  // Sync security config & session to localStorage
+  useEffect(() => {
+    storage.saveSecurityConfig(securityConfig);
+  }, [securityConfig]);
+
+  useEffect(() => {
+    storage.saveSecuritySession(securitySession);
+  }, [securitySession]);
+
+  // Clamp selectedDate to today if Cashier lacks viewPastDays permission
+  useEffect(() => {
+    if (!hasPermission('viewPastDays')) {
+      const today = getTodayString();
+      if (selectedDate !== today) {
+        setSelectedDate(today);
+      }
+    }
+  }, [isCashierMode, securityConfig, selectedDate]);
+
+  // Idle Auto-Lock back into Cashier Mode when configured by Owner
+  useEffect(() => {
+    if (!currentUser?.uid) return;
+    if (isCashierMode) return;
+    if (!securityConfig?.ownerPinHash) return;
+    const mins = Number(securityConfig?.autoLockMinutes) || 0;
+    if (mins <= 0) return;
+
+    const timeoutMs = mins * 60 * 1000;
+    let timer = null;
+    let lastReset = 0;
+
+    const resetTimer = () => {
+      const now = Date.now();
+      if (now - lastReset < 1000 && timer) return;
+      lastReset = now;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        const chosenCashier = securityConfig.cashiers?.[0] || { id: 'cashier-default', name: 'كاشير المحل' };
+        setSecuritySession({
+          isCashierMode: true,
+          activeCashierId: chosenCashier.id || 'cashier-default',
+          activeCashierName: chosenCashier.name || 'كاشير المحل'
+        });
+        setActiveModalState(null);
+        showToast('🔒 تم التحويل التلقائي لوضع الكاشير بعد فترة عدم نشاط', 'info');
+      }, timeoutMs);
+    };
+
+    resetTimer();
+    const events = ['mousemove', 'keydown', 'touchstart', 'click'];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    return () => {
+      if (timer) clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [currentUser?.uid, isCashierMode, securityConfig?.ownerPinHash, securityConfig?.autoLockMinutes, securityConfig?.cashiers]);
+
   // ✅ Automatic per-user Cloud Firestore sync (debounced) across all 13 slices
   // Ensures any change on laptop/PC immediately syncs to the signed-in email's phone & vice versa!
   useEffect(() => {
@@ -434,12 +666,16 @@ export function CashProvider({ children }) {
         clientArchives,
         dismissedArchiveIds: Array.from(dismissedArchiveIds || []),
         trash,
-        suppliers
+        suppliers,
+        securitySettings: securityConfig
       };
 
       const isNonEmpty = (key, val) => {
         if (lastSyncedJsonRef.current[key] !== undefined) return true; // already in cloud -> sync updates even if emptied
         if (Array.isArray(val)) return val.length > 0;
+        if (key === 'securitySettings') {
+          return Boolean(val?.ownerPinHash) || (val?.cashiers?.length || 0) > 1 || Number(val?.autoLockMinutes) > 0;
+        }
         if (key === 'trash') return (val.clients?.length || val.wallets?.length || val.products?.length) > 0;
         if (key === 'treasury') {
           return (Number(val.drawerCash) || 0) !== 0 ||
@@ -497,7 +733,8 @@ export function CashProvider({ children }) {
     clientArchives,
     dismissedArchiveIds,
     trash,
-    suppliers
+    suppliers,
+    securityConfig
   ]);
 
   // Sync theme
@@ -616,6 +853,7 @@ export function CashProvider({ children }) {
 
   // Client Management
   const addClient = ({ name, notes = '', clientType = 'عادي', whatsappPhone = '', initialPhoneNumber, initialWalletLabel = 'المحفظة الأساسية', initialLimit = 200000, wallets = [] }) => {
+    if (!requirePermission('allowAddClient')) return null;
     const finalType = clientType || 'عادي';
     const cleanWhatsapp = whatsappPhone ? cleanEgyptianPhone(whatsappPhone) : '';
     const newClient = {
@@ -662,7 +900,8 @@ export function CashProvider({ children }) {
     return newClient;
   };
 
-  const updateClient = (clientId, updatedFields) => {
+  const updateClient = (clientId, updatedFields, options = {}) => {
+    if (!options?.internal && !requirePermission('allowEdit')) return false;
     setClients(prev => {
       const next = prev.map(c => (c.id === clientId ? { ...c, ...updatedFields } : c));
       const updated = next.find(c => c.id === clientId);
@@ -673,6 +912,7 @@ export function CashProvider({ children }) {
   };
 
   const deleteClient = (clientId) => {
+    if (!requirePermission('allowDelete')) return false;
     const client = clients.find(c => c.id === clientId);
     if (!client) return;
 
@@ -693,6 +933,7 @@ export function CashProvider({ children }) {
 
   // Wallet Management
   const addWallet = (clientId, { phoneNumber, label = 'محفظة جديدة', totalLimit = 200000 }) => {
+    if (!requirePermission('allowAddClient')) return null;
     const cleanPhone = cleanEgyptianPhone(phoneNumber);
     if (!isValidEgyptianPhone(cleanPhone)) {
       showToast(getEgyptianPhoneError(cleanPhone) || 'رقم المحفظة غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً', 'error');
@@ -743,6 +984,7 @@ export function CashProvider({ children }) {
   };
 
   const updateWallet = (clientId, walletId, updatedFields) => {
+    if (!requirePermission('allowEdit')) return false;
     const fieldsToUpdate = { ...updatedFields };
     if (fieldsToUpdate.phoneNumber) {
       const cleanPhone = cleanEgyptianPhone(fieldsToUpdate.phoneNumber);
@@ -788,6 +1030,7 @@ export function CashProvider({ children }) {
   };
 
   const deleteWallet = (clientId, walletId) => {
+    if (!requirePermission('allowDelete')) return false;
     const client = clients.find(c => c.id === clientId);
     const wallet = client?.wallets?.find(w => w.id === walletId);
     if (!wallet) return;
@@ -825,6 +1068,7 @@ export function CashProvider({ children }) {
   // SHOP WALLETS MANAGEMENT (أرقام وخطوط المحل الشخصية)
   // ==========================================
   const addShopWallet = ({ phoneNumber, label = 'خط المحل', totalLimit = 200000, initialBalance = 0 }) => {
+    if (!requirePermission('allowManageWalletsAndTreasury')) return null;
     const cleanPhone = cleanEgyptianPhone(phoneNumber);
     if (!isValidEgyptianPhone(cleanPhone)) {
       showToast(getEgyptianPhoneError(cleanPhone) || 'رقم الخط غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً', 'error');
@@ -882,6 +1126,7 @@ export function CashProvider({ children }) {
   };
 
   const updateShopWallet = (walletId, updatedFields) => {
+    if (!requirePermission('allowManageWalletsAndTreasury')) return false;
     const existingWallet = shopWallets.find(w => w.id === walletId);
     const fieldsToUpdate = { ...updatedFields };
     if (fieldsToUpdate.phoneNumber) {
@@ -954,6 +1199,7 @@ export function CashProvider({ children }) {
   };
 
   const deleteShopWallet = (walletId) => {
+    if (!requirePermission('allowDelete')) return false;
     const wallet = shopWallets.find(w => w.id === walletId);
     if (!wallet) return;
 
@@ -1005,6 +1251,7 @@ export function CashProvider({ children }) {
     notes = '',
     isDefault = false
   }) => {
+    if (!requirePermission('allowManageWalletsAndTreasury')) return null;
     const cleanHandle = (handle || '').trim();
     if (!cleanHandle) {
       showToast('يرجى إدخال عنوان الدفع أو رقم الهاتف الخاص بحساب إنستاباي', 'error');
@@ -1057,6 +1304,7 @@ export function CashProvider({ children }) {
   };
 
   const updateInstapayAccount = (id, updatedFields) => {
+    if (!requirePermission('allowManageWalletsAndTreasury')) return false;
     const existingAcc = instapayAccounts.find(a => a.id === id);
     const fieldsToUpdate = { ...updatedFields };
 
@@ -1102,6 +1350,7 @@ export function CashProvider({ children }) {
   };
 
   const deleteInstapayAccount = (id) => {
+    if (!requirePermission('allowDelete')) return false;
     const acc = instapayAccounts.find(a => a.id === id);
     if (!acc) return;
 
@@ -1140,6 +1389,7 @@ export function CashProvider({ children }) {
     notes = '',
     initialBalance = 0
   }) => {
+    if (!requirePermission('allowManageWalletsAndTreasury')) return null;
     const providerMeta = getInstantProvider(provider);
     if (!providerMeta) {
       showToast('يرجى اختيار الخدمة: فوري أو مصاري أو أوباي', 'error');
@@ -1177,6 +1427,7 @@ export function CashProvider({ children }) {
   };
 
   const updateInstantBalanceAccount = (id, updatedFields) => {
+    if (!requirePermission('allowManageWalletsAndTreasury')) return false;
     const existing = instantBalanceAccounts.find((a) => a.id === id);
     if (!existing) return;
 
@@ -1219,6 +1470,7 @@ export function CashProvider({ children }) {
   };
 
   const deleteInstantBalanceAccount = (id) => {
+    if (!requirePermission('allowDelete')) return false;
     const acc = instantBalanceAccounts.find((a) => a.id === id);
     if (!acc) return;
     setInstantBalanceAccounts((prev) => prev.filter((a) => a.id !== id));
@@ -1246,6 +1498,7 @@ export function CashProvider({ children }) {
     notes = '',
     date = null
   }) => {
+    if (!requirePermission('allowNewTransfer')) return null;
     const acc = instapayAccounts.find(a => a.id === instapayAccountId);
     if (!acc) {
       showToast('حساب إنستاباي غير موجود أو تم حذفه', 'error');
@@ -1315,6 +1568,7 @@ export function CashProvider({ children }) {
       transactionCode: code,
       fee: 0,
       notes: notes.trim() || `تحويل إنستاباي من ${acc.accountName} إلى ${recipientClientName ? `العميل: ${recipientClientName}` : recipient}`,
+      performedBy: activeActorName,
       date: dateObj.toISOString(),
       dateOnly,
       time: timeStr
@@ -1390,7 +1644,7 @@ export function CashProvider({ children }) {
             clientType: 'مدين',
             excessDebt: (Number(client.excessDebt) || 0) + numAmount,
             excessDebtDate: dateObj.toISOString()
-          });
+          }, { internal: true });
           showToast(`تم خصم ${formatCurrency(numAmount)} من إنستاباي وزيادة مديونية العميل "${client.name}" آجل!`, 'success');
         }
       }
@@ -1424,8 +1678,10 @@ export function CashProvider({ children }) {
     date = null,
     type = 'transfer_out',
     allowEmptyRecipient = false,
-    skipBalanceSync = false
+    skipBalanceSync = false,
+    skipPermissionCheck = false
   }) => {
+    if (!skipPermissionCheck && type === 'transfer_out' && !requirePermission('allowNewTransfer')) return null;
     const { client, wallet, isShopWallet } = findWalletAndClient(walletId);
     if (!wallet) {
       showToast('المحفظة غير موجودة', 'error');
@@ -1529,6 +1785,7 @@ export function CashProvider({ children }) {
           }
         : {}),
       notes: notes.trim(),
+      performedBy: activeActorName,
       date: dateObj.toISOString(),
       dateOnly
     };
@@ -2135,7 +2392,7 @@ export function CashProvider({ children }) {
       const nextClientType = (!isFullySettledOnSpot && diffRemaining > 0) ? 'مدين' : currentClientType;
 
       if (!isFullySettledOnSpot && diffRemaining > 0 && currentClientType === 'عادي') {
-        updateClient(client.id, { clientType: 'مدين' });
+        updateClient(client.id, { clientType: 'مدين' }, { internal: true });
         storage.setScopedMeta(`elaasar_client_type_${client.id}`, 'مدين');
       }
 
@@ -2249,7 +2506,7 @@ export function CashProvider({ children }) {
             excessCreditDate: currentExcessCreditDate,
             excessDebt: null,
             excessDebtDate: null
-          });
+          }, { internal: true });
 
           try {
             localStorage.setItem(`elaasar_client_type_${client.id}`, 'دائن');
@@ -2297,7 +2554,7 @@ export function CashProvider({ children }) {
             excessDebt: null,
             excessDebtDate: null,
             settledAt: dateObj.toISOString()
-          });
+          }, { internal: true });
 
           try {
             localStorage.setItem(`elaasar_client_type_${client.id}`, 'عادي');
@@ -2347,7 +2604,7 @@ export function CashProvider({ children }) {
             excessCredit: null,
             excessCreditDate: null,
             settledAt: dateObj.toISOString()
-          });
+          }, { internal: true });
 
           try {
             localStorage.setItem(`elaasar_client_type_${client.id}`, 'مدين');
@@ -2393,7 +2650,7 @@ export function CashProvider({ children }) {
           clientType: 'مدين',
           excessCredit: null,
           excessCreditDate: null
-        });
+        }, { internal: true });
 
         try {
           localStorage.setItem(`elaasar_client_type_${client.id}`, 'مدين');
@@ -2517,6 +2774,7 @@ export function CashProvider({ children }) {
     date = null,
     time = null
   }) => {
+    if (!requirePermission('allowClientPayment')) return null;
     const client = clients.find(c => c.id === clientId);
     if (!client) {
       showToast('العميل غير موجود', 'error');
@@ -2860,6 +3118,7 @@ export function CashProvider({ children }) {
       walletPhone: walletPhone || '',
       walletLabel: walletLabel || '',
       notes: notes.trim(),
+      performedBy: activeActorName,
       date: dateObj.toISOString(),
       dateOnly,
       time: timeStr
@@ -2887,6 +3146,7 @@ export function CashProvider({ children }) {
   };
 
   const deleteClientArchive = (archiveId, transactionId = null) => {
+    if (!requirePermission('allowDelete')) return false;
     setClientArchives(prev => prev.filter(a => a.id !== archiveId));
     setDismissedArchiveIds(prev => {
       const next = new Set(prev);
@@ -2903,6 +3163,7 @@ export function CashProvider({ children }) {
 
   // مسح كامل سجلات أرشيف العميل مع الحفاظ التام على المبيعات والشحنات على الخطوط
   const clearClientArchive = (clientId, clientName, records = []) => {
+    if (!requirePermission('allowDelete')) return false;
     setClientArchives(prev => prev.filter(a => {
       if (clientId && a.clientId === clientId) return false;
       if (clientName && a.clientName === clientName) return false;
@@ -2947,6 +3208,7 @@ export function CashProvider({ children }) {
 
   // Delete transaction (reverts the deduction from limit & synced treasury/accounts)
   const deleteTransaction = (txId) => {
+    if (!requirePermission('allowDelete')) return false;
     const tx = transactions.find(t => t.id === txId);
     if (!tx) return;
 
@@ -3156,6 +3418,7 @@ export function CashProvider({ children }) {
 
   // Update transaction details
   const updateTransaction = (txId, updatedFields) => {
+    if (!requirePermission('allowEdit')) return false;
     setTransactions(prev =>
       prev.map(t => (t.id === txId ? { ...t, ...updatedFields } : t))
     );
@@ -3167,6 +3430,7 @@ export function CashProvider({ children }) {
   // ==========================================
   
   const addProduct = (productData) => {
+    if (!requirePermission('allowPurchasesAndSuppliers', 'إضافة صنف للمخزون')) return null;
     const variants = Array.isArray(productData.variants) ? productData.variants : [];
     const totalQty = variants.reduce((sum, v) => sum + (Number(v.quantity) || 0), 0);
 
@@ -3195,6 +3459,7 @@ export function CashProvider({ children }) {
   };
 
   const updateProduct = (productId, updatedFields) => {
+    if (!requirePermission('allowEdit')) return false;
     setInventory(prev => {
       const next = prev.map(p => {
         if (p.id !== productId) return p;
@@ -3217,6 +3482,7 @@ export function CashProvider({ children }) {
   };
 
   const deleteProduct = (productId) => {
+    if (!requirePermission('allowDelete')) return false;
     const prod = inventory.find(p => p.id === productId);
     if (!prod) return;
 
@@ -3239,6 +3505,7 @@ export function CashProvider({ children }) {
    * Sell / deduct product variant from stock and add revenue to liquid capital / treasury
    */
   const sellProductVariant = (productId, colorName, quantitySold = 1, notes = '', customSalePrice = null, paymentOptions = {}) => {
+    if (!requirePermission('allowProductSale')) return false;
     const {
       paymentMethod = 'cash',
       shopWalletId = null,
@@ -3442,6 +3709,7 @@ export function CashProvider({ children }) {
       notes: notes.trim()
         ? `بيع (${qtyToDeduct}) ${prod.name} [لون: ${colorName}] - العميل/ملاحظات: ${notes.trim()}`
         : `بيع (${qtyToDeduct}) ${prod.name} [لون: ${colorName}]`,
+      performedBy: activeActorName,
       date: dateObj.toISOString(),
       dateOnly,
       time: timeStr
@@ -3475,6 +3743,7 @@ export function CashProvider({ children }) {
    * Restock / add quantity to product variant
    */
   const restockProductVariant = (productId, colorName, quantityAdded) => {
+    if (!requirePermission('allowPurchasesAndSuppliers', 'تزويد المخزون')) return false;
     const qty = Math.max(1, Number(quantityAdded) || 1);
     
     setInventory(prev => {
@@ -3511,6 +3780,7 @@ export function CashProvider({ children }) {
   };
 
   const handleResetInventoryDemo = () => {
+    if (!requirePermission('allowBackupAndCloud', 'استعادة بيانات المخزون الافتراضية')) return false;
     setInventory(INITIAL_DEMO_INVENTORY);
     showToast('تمت استعادة نماذج الهواتف والإكسسوارات الافتراضية بنجاح');
   };
@@ -3520,6 +3790,7 @@ export function CashProvider({ children }) {
   // ==========================================
 
   const addPurchase = (purchaseData) => {
+    if (!requirePermission('allowPurchasesAndSuppliers')) return null;
     const isGoods = purchaseData.type === 'inventory_goods';
     const isLiquidity = purchaseData.type === 'cash_liquidity';
     const totalAmount = Number(purchaseData.totalAmount) || 0;
@@ -3926,6 +4197,7 @@ export function CashProvider({ children }) {
   };
 
   const updatePurchase = (purchaseId, updatedFields) => {
+    if (!requirePermission('allowEdit')) return false;
     setPurchases(prev => prev.map(p => {
       if (p.id !== purchaseId) return p;
       const totalAmount = updatedFields.totalAmount !== undefined ? Number(updatedFields.totalAmount) : p.totalAmount;
@@ -3945,6 +4217,7 @@ export function CashProvider({ children }) {
   };
 
   const deletePurchase = (purchaseId) => {
+    if (!requirePermission('allowDelete')) return false;
     const purchase = purchases.find(p => p.id === purchaseId);
     if (!purchase) return;
 
@@ -4074,6 +4347,7 @@ export function CashProvider({ children }) {
     instantBalanceAccountId = null,
     notes = ''
   }) => {
+    if (!requirePermission('allowPurchasesAndSuppliers')) return false;
     const payAmt = Number(amount) || 0;
     if (payAmt <= 0) {
       showToast('يرجى إدخال مبلغ سداد صحيح أكبر من صفر', 'error');
@@ -4251,6 +4525,7 @@ export function CashProvider({ children }) {
   // ==========================================
 
   const updateTreasuryBalance = (channel, newBalance, reason = '', subAccountId = null) => {
+    if (!requirePermission('allowManageWalletsAndTreasury')) return false;
     const num = Math.max(0, Number(newBalance) || 0);
 
     // If a specific Vodafone Cash line or InstaPay account is being adjusted
@@ -4303,6 +4578,7 @@ export function CashProvider({ children }) {
   };
 
   const transferBetweenTreasury = (fromChannel, toChannel, amount, notes = '', options = {}) => {
+    if (!requirePermission('allowManageWalletsAndTreasury')) return false;
     const { fromSubAccountId = null, toSubAccountId = null } = options || {};
     const num = Number(amount) || 0;
     if (num <= 0) {
@@ -4426,6 +4702,7 @@ export function CashProvider({ children }) {
   };
 
   const depositToTreasury = (channel, amount, notes = '', subAccountId = null) => {
+    if (!requirePermission('allowManageWalletsAndTreasury')) return false;
     const num = Number(amount) || 0;
     if (num <= 0) return false;
 
@@ -4495,6 +4772,7 @@ export function CashProvider({ children }) {
   };
 
   const withdrawFromTreasury = (channel, amount, notes = '', subAccountId = null) => {
+    if (!requirePermission('allowManageWalletsAndTreasury')) return false;
     const num = Number(amount) || 0;
     if (num <= 0) return false;
 
@@ -4567,6 +4845,7 @@ export function CashProvider({ children }) {
 
   // Reconcile treasury total with sum of linked sub-accounts (خطوط فودافون كاش / حسابات إنستاباي)
   const syncTreasuryWithSubAccounts = (channel) => {
+    if (!requirePermission('allowManageWalletsAndTreasury')) return false;
     if (channel === 'vodafoneCash') {
       const sum = shopWallets.reduce((acc, w) => acc + (Number(w.balance) || 0), 0);
       return updateTreasuryBalance('vodafoneCash', sum, 'مزامنة إجمالي فودافون كاش مع أرصدة الخطوط الفعلية');
@@ -4592,6 +4871,7 @@ export function CashProvider({ children }) {
     daySummary,
     status = 'matched'
   }) => {
+    if (!requirePermission('allowDailyAudit')) return null;
     const auditDate = date ? new Date(date) : new Date();
     const dateOnly = getLocalDateString(auditDate);
     const timeStr = formatTimeArabic(auditDate);
@@ -4692,6 +4972,7 @@ export function CashProvider({ children }) {
   };
 
   const deleteDailyAudit = (auditId) => {
+    if (!requirePermission('allowDelete')) return false;
     setDailyAudits(prev => prev.filter(a => a.id !== auditId));
     showToast('تم حذف سجل الجرد بنجاح', 'info');
   };
@@ -4711,6 +4992,7 @@ export function CashProvider({ children }) {
     notes = '',
     applyToLive = true
   }) => {
+    if (!requirePermission('allowDailyAudit')) return null;
     const targetDate = date ? new Date(date) : new Date();
     const dateOnly = getLocalDateString(targetDate);
     const nowIso = new Date().toISOString();
@@ -4791,6 +5073,7 @@ export function CashProvider({ children }) {
   };
 
   const deleteDailyOpeningBalance = (openingId) => {
+    if (!requirePermission('allowDelete')) return false;
     setDailyOpeningBalances(prev => prev.filter(o => o.id !== openingId));
     showToast('تم حذف رصيد بداية اليومية بنجاح', 'info');
   };
@@ -4833,6 +5116,7 @@ export function CashProvider({ children }) {
 
   // Reset demo data
   const handleResetDemo = () => {
+    if (!requirePermission('allowBackupAndCloud')) return false;
     const demo = storage.resetToDemo();
     setClients(demo.clients);
     setTransactions(demo.transactions);
@@ -4850,6 +5134,7 @@ export function CashProvider({ children }) {
 
   // Clear all data
   const handleClearAll = () => {
+    if (!requirePermission('allowBackupAndCloud')) return false;
     const empty = storage.clearAll();
     setClients(empty.clients);
     setTransactions(empty.transactions);
@@ -4869,12 +5154,14 @@ export function CashProvider({ children }) {
 
   // Export data
   const handleExport = () => {
+    if (!requirePermission('allowBackupAndCloud')) return false;
     storage.exportFullBackup(clients, transactions, inventory, trash, shopWallets, clientArchives, purchases, treasury, instapayAccounts, dailyAudits, dailyOpeningBalances, suppliers, instantBalanceAccounts);
     showToast('تم تصدير النسخة الاحتياطية بنجاح');
   };
 
   // Import data
   const handleImport = (backupData) => {
+    if (!requirePermission('allowBackupAndCloud')) return false;
     if (!backupData || !Array.isArray(backupData.clients) || !Array.isArray(backupData.transactions)) {
       showToast('ملف النسخة الاحتياطية غير صالح', 'error');
       return false;
@@ -5033,6 +5320,7 @@ export function CashProvider({ children }) {
   };
 
   const permanentlyDeleteWallet = (walletId) => {
+    if (!requirePermission('allowDelete')) return false;
     setTrash(prev => ({
       ...prev,
       wallets: (prev.wallets || []).filter(w => w.id !== walletId)
@@ -5041,6 +5329,7 @@ export function CashProvider({ children }) {
   };
 
   const permanentlyDeleteClient = (clientId) => {
+    if (!requirePermission('allowDelete')) return false;
     setTrash(prev => ({
       ...prev,
       clients: (prev.clients || []).filter(c => c.id !== clientId)
@@ -5049,6 +5338,7 @@ export function CashProvider({ children }) {
   };
 
   const permanentlyDeleteProduct = (productId) => {
+    if (!requirePermission('allowDelete')) return false;
     setTrash(prev => ({
       ...prev,
       products: (prev.products || []).filter(p => p.id !== productId)
@@ -5057,6 +5347,7 @@ export function CashProvider({ children }) {
   };
 
   const emptyTrash = (type = 'all') => {
+    if (!requirePermission('allowDelete')) return false;
     if (type === 'wallets') {
       setTrash(prev => ({ ...prev, wallets: [], clients: [] }));
     } else if (type === 'products') {
@@ -5313,6 +5604,7 @@ export function CashProvider({ children }) {
 
   // ===================== SUPPLIERS CRUD =====================
   const addSupplier = (supplierData) => {
+    if (!requirePermission('allowPurchasesAndSuppliers')) return null;
     const cleanPhone = supplierData.phone ? cleanEgyptianPhone(supplierData.phone) : '';
     const cleanWhatsapp = supplierData.whatsappPhone
       ? cleanEgyptianPhone(supplierData.whatsappPhone)
@@ -5334,6 +5626,7 @@ export function CashProvider({ children }) {
   };
 
   const updateSupplier = (supplierId, updatedFields) => {
+    if (!requirePermission('allowEdit')) return false;
     setSuppliers(prev =>
       prev.map(s => (s.id === supplierId ? { ...s, ...updatedFields } : s))
     );
@@ -5341,6 +5634,7 @@ export function CashProvider({ children }) {
   };
 
   const deleteSupplier = (supplierId) => {
+    if (!requirePermission('allowDelete')) return false;
     setSuppliers(prev => prev.filter(s => s.id !== supplierId));
     showToast('تم حذف المورد بنجاح', 'info');
   };
@@ -5395,6 +5689,7 @@ export function CashProvider({ children }) {
   };
 
   const addSupplierTransfer = (supplierId, transferData) => {
+    if (!requirePermission('allowPurchasesAndSuppliers')) return null;
     const supplier = suppliers.find(s => s.id === supplierId);
     if (!supplier) {
       showToast('المورد غير موجود', 'error');
@@ -5677,6 +5972,7 @@ export function CashProvider({ children }) {
   };
 
   const deleteSupplierTransfer = (supplierId, transferId) => {
+    if (!requirePermission('allowDelete')) return false;
     const supplier = suppliers.find(s => s.id === supplierId);
     const tr = supplier?.transfers?.find(t => t.id === transferId);
     if (!tr) return;
@@ -6060,6 +6356,7 @@ export function CashProvider({ children }) {
     notes = '',
     date = null
   }) => {
+    if (!requirePermission('allowPurchasesAndSuppliers')) return null;
     const supplier = suppliers.find(s => s.id === supplierId);
     if (!supplier) return null;
     const numAmount = Number(amount) || 0;
@@ -6275,6 +6572,7 @@ export function CashProvider({ children }) {
   };
 
   const deleteSupplierPayment = (supplierId, paymentId) => {
+    if (!requirePermission('allowDelete')) return false;
     const supplier = suppliers.find(s => s.id === supplierId);
     const pay = supplier?.payments?.find(p => p.id === paymentId);
     if (!pay) return;
@@ -6529,7 +6827,25 @@ export function CashProvider({ children }) {
         deleteSupplierTransfer,
         recordExistingSupplierTransferOnClient,
         addSupplierPayment,
-        deleteSupplierPayment
+        deleteSupplierPayment,
+
+        // Security, Cashier Mode & Permissions
+        securityConfig,
+        securitySession,
+        isCashierMode,
+        isOwnerMode,
+        activeActorName,
+        pinModalState,
+        setPinModalState,
+        hasPermission,
+        hasTabAccess,
+        requirePermission,
+        updateSecurityConfig,
+        openPinUnlockModal,
+        lockToCashierMode,
+        setupOwnerPinAndLock,
+        unlockOwnerMode,
+        switchCashierProfile
       }}
     >
       {children}

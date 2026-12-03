@@ -22,7 +22,9 @@ import {
 } from 'lucide-react';
 
 export default function LimitMatrixView() {
-  const { clients, shopWallets, transactions, setActiveModal, setModalData } = useCash();
+  const { clients, shopWallets, transactions, setActiveModal, setModalData, hasPermission } = useCash();
+  const canNewTransfer = hasPermission ? hasPermission('allowNewTransfer') : true;
+  const canEdit = hasPermission ? hasPermission('allowEdit') : true;
   const [filterStatus, setFilterStatus] = useState('all'); // all, near, exhausted, safe
   const [query, setQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -341,7 +343,7 @@ export default function LimitMatrixView() {
                       <AlertCircle className="w-3.5 h-3.5 text-rose-500" />
                       <span>لا توجد سيولة</span>
                     </button>
-                  ) : (
+                  ) : canNewTransfer ? (
                     <button
                       onClick={() => handleQuickTransfer(item)}
                       className="btn-interactive flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-sm"
@@ -349,9 +351,9 @@ export default function LimitMatrixView() {
                       <Send className="w-3.5 h-3.5 rotate-180" />
                       <span>تحويل وخصم</span>
                     </button>
-                  )}
+                  ) : null}
 
-                  {!item.isShopWallet && (
+                  {!item.isShopWallet && canNewTransfer && (
                     <button
                       onClick={() => handleRechargeWallet(item)}
                       className="btn-interactive px-2.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-xs font-bold border border-emerald-200 dark:border-emerald-800/60"
@@ -361,13 +363,15 @@ export default function LimitMatrixView() {
                     </button>
                   )}
 
-                  <button
-                    onClick={() => handleEditLimit(item)}
-                    className="btn-interactive p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 text-xs font-semibold"
-                    title="تعديل الليميت"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                  </button>
+                  {canEdit && (
+                    <button
+                      onClick={() => handleEditLimit(item)}
+                      className="btn-interactive p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 text-xs font-semibold"
+                      title="تعديل الليميت"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
 
               </div>

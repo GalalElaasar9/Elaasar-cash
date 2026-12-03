@@ -74,8 +74,19 @@ export default function InventoryView() {
     totalInventoryCost,
     totalInventorySaleValue,
     totalPhonesCount,
-    totalAccessoriesCount
+    totalAccessoriesCount,
+    hasPermission
   } = useCash();
+
+  const canViewCosts = hasPermission ? hasPermission('viewCostPrices') : true;
+  const canViewProfits = hasPermission ? hasPermission('viewProfits') : true;
+  const canDelete = hasPermission ? hasPermission('allowDelete') : true;
+  const canEdit = hasPermission ? hasPermission('allowEdit') : true;
+  const canProductSale = hasPermission ? hasPermission('allowProductSale') : true;
+  const canPurchases = hasPermission ? hasPermission('allowPurchasesAndSuppliers') : true;
+  const canManageWallets = hasPermission ? hasPermission('allowManageWalletsAndTreasury') : true;
+  const canBackup = hasPermission ? hasPermission('allowBackupAndCloud') : true;
+  const canNewTransfer = hasPermission ? hasPermission('allowNewTransfer') : true;
 
   const [inventorySection, setInventorySection] = useState(() =>
     getPersistedNavValue('elaasar_inventory_section', 'devices', ['devices', 'shop_wallets', 'shop_instapay', 'instant_balance'])
@@ -550,16 +561,18 @@ export default function InventoryView() {
         {/* Action Buttons: Unified height & full-width balance on mobile */}
         <div className="flex items-center gap-2 w-full md:w-auto">
           
-          <button
-            onClick={() => {
-              setModalData(null);
-              setActiveModal('addProduct');
-            }}
-            className="btn-interactive flex-1 md:flex-initial h-10 px-4 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-red-600/25 flex items-center justify-center gap-2 whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>إضافة هاتف أو منتج</span>
-          </button>
+          {canPurchases && (
+            <button
+              onClick={() => {
+                setModalData(null);
+                setActiveModal('addProduct');
+              }}
+              className="btn-interactive flex-1 md:flex-initial h-10 px-4 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-red-600/25 flex items-center justify-center gap-2 whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>إضافة هاتف أو منتج</span>
+            </button>
+          )}
 
           <button
             onClick={handleExportCSV}
@@ -570,23 +583,25 @@ export default function InventoryView() {
             <span className="hidden sm:inline">تصدير إكسل</span>
           </button>
 
-          <button
-            onClick={async () => {
-              const ok = await askConfirm({
-                title: 'استعادة نماذج المخزون',
-                message: 'هل ترغب في إعادة تحميل نماذج الهواتف والإكسسوارات الافتراضية؟',
-                details: 'سيتم استرجاع النماذج مع الألوان والكميات المحددة.',
-                type: 'warning',
-                confirmText: 'نعم، استعادة',
-                cancelText: 'إلغاء'
-              });
-              if (ok) handleResetInventoryDemo();
-            }}
-            className="btn-interactive shrink-0 h-10 w-10 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex items-center justify-center shadow-xs"
-            title="استعادة النماذج الافتراضية"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
+          {canBackup && (
+            <button
+              onClick={async () => {
+                const ok = await askConfirm({
+                  title: 'استعادة نماذج المخزون',
+                  message: 'هل ترغب في إعادة تحميل نماذج الهواتف والإكسسوارات الافتراضية؟',
+                  details: 'سيتم استرجاع النماذج مع الألوان والكميات المحددة.',
+                  type: 'warning',
+                  confirmText: 'نعم، استعادة',
+                  cancelText: 'إلغاء'
+                });
+                if (ok) handleResetInventoryDemo();
+              }}
+              className="btn-interactive shrink-0 h-10 w-10 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex items-center justify-center shadow-xs"
+              title="استعادة النماذج الافتراضية"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          )}
 
         </div>
       </div>
@@ -642,22 +657,24 @@ export default function InventoryView() {
         </div>
 
         {/* Inventory Cost Value (رأس مال البضاعة) */}
-        <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-              رأس مال البضاعة (التكلفة)
-            </span>
-            <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
-              <DollarSign className="w-4 h-4" />
+        {canViewCosts && (
+          <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                رأس مال البضاعة (التكلفة)
+              </span>
+              <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
+                <DollarSign className="w-4 h-4" />
+              </div>
             </div>
+            <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white font-mono">
+              {formatCurrency(totalInventoryCost)}
+            </div>
+            <span className="mt-2 text-[11px] text-slate-500 dark:text-slate-400 block">
+              قيمة المخزون الحالي بسعر الجملة
+            </span>
           </div>
-          <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white font-mono">
-            {formatCurrency(totalInventoryCost)}
-          </div>
-          <span className="mt-2 text-[11px] text-slate-500 dark:text-slate-400 block">
-            قيمة المخزون الحالي بسعر الجملة
-          </span>
-        </div>
+        )}
 
         {/* Expected Sale Revenue & Profit */}
         <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
@@ -672,12 +689,14 @@ export default function InventoryView() {
           <div className="text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono">
             {formatCurrency(totalInventorySaleValue)}
           </div>
-          <div className="mt-2 text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
-            <span>مجمل الربح المتوقع:</span>
-            <span className="font-bold text-emerald-600 dark:text-emerald-400 font-mono">
-              +{formatCurrency(Math.max(0, totalInventorySaleValue - totalInventoryCost))}
-            </span>
-          </div>
+          {canViewProfits && canViewCosts && (
+            <div className="mt-2 text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
+              <span>مجمل الربح المتوقع:</span>
+              <span className="font-bold text-emerald-600 dark:text-emerald-400 font-mono">
+                +{formatCurrency(Math.max(0, totalInventorySaleValue - totalInventoryCost))}
+              </span>
+            </div>
+          )}
         </div>
 
       </div>
@@ -815,16 +834,18 @@ export default function InventoryView() {
               ? `لم يتم العثور على أصناف أو ألوان تطابق "${searchQuery}".`
               : 'ابدأ الآن بإضافة أول هاتف أو إكسسوار مع رفع الصور وتحديد الألوان والكميات.'}
           </p>
-          <button
-            onClick={() => {
-              setModalData(null);
-              setActiveModal('addProduct');
-            }}
-            className="btn-interactive inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-md"
-          >
-            <Plus className="w-4 h-4" />
-            <span>إضافة صنف جديد</span>
-          </button>
+          {canPurchases && (
+            <button
+              onClick={() => {
+                setModalData(null);
+                setActiveModal('addProduct');
+              }}
+              className="btn-interactive inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-md"
+            >
+              <Plus className="w-4 h-4" />
+              <span>إضافة صنف جديد</span>
+            </button>
+          )}
         </div>
       ) : viewMode === 'table' ? (
         
@@ -843,8 +864,8 @@ export default function InventoryView() {
                   <th className="py-3 px-4 min-w-[240px] sm:min-w-[280px]">الموديل والماركة</th>
                   <th className="py-3 px-3 min-w-[190px]">الألوان والكميات المتاحة</th>
                   <th className="py-3 px-3 whitespace-nowrap">الرصيد والحالة</th>
-                  <th className="py-3 px-3 whitespace-nowrap">سعر التكلفة</th>
-                  <th className="py-3 px-3 whitespace-nowrap">سعر البيع (الربح)</th>
+                  {canViewCosts && <th className="py-3 px-3 whitespace-nowrap">سعر التكلفة</th>}
+                  <th className="py-3 px-3 whitespace-nowrap">{canViewProfits ? 'سعر البيع (الربح)' : 'سعر البيع'}</th>
                   <th className="py-3 px-3 text-center w-28">الإجراءات</th>
                 </tr>
               </thead>
@@ -993,18 +1014,22 @@ export default function InventoryView() {
                       </td>
 
                       {/* Cost Price */}
-                      <td className="py-3 px-3 whitespace-nowrap font-mono text-xs font-bold text-slate-700 dark:text-slate-300">
-                        {formatCurrency(product.costPrice)}
-                      </td>
+                      {canViewCosts && (
+                        <td className="py-3 px-3 whitespace-nowrap font-mono text-xs font-bold text-slate-700 dark:text-slate-300">
+                          {formatCurrency(product.costPrice)}
+                        </td>
+                      )}
 
                       {/* Sale Price & Profit */}
                       <td className="py-3 px-3 whitespace-nowrap">
                         <div className="font-mono font-black text-emerald-600 dark:text-emerald-400 text-xs sm:text-sm">
                           {formatCurrency(product.salePrice)}
                         </div>
-                        <div className="text-[10px] text-slate-400 font-mono">
-                          ربح: +{formatCurrency(unitProfit)}
-                        </div>
+                        {canViewProfits && canViewCosts && (
+                          <div className="text-[10px] text-slate-400 font-mono">
+                            ربح: +{formatCurrency(unitProfit)}
+                          </div>
+                        )}
                       </td>
 
                       {/* Actions Column (3-Dots Popover + Quick Sell) */}
@@ -1012,19 +1037,21 @@ export default function InventoryView() {
                         <div className="flex items-center justify-center gap-1.5">
                           
                           {/* 1. Quick Sell Button */}
-                          <button
-                            onClick={() => handleOpenSell(product)}
-                            disabled={isOut}
-                            className={`btn-interactive flex items-center gap-1 px-2.5 py-1.5 rounded-xl font-bold text-xs shadow-xs transition-all ${
-                              isOut
-                                ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed shadow-none'
-                                : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/20'
-                            }`}
-                            title="تسجيل بيع فوري"
-                          >
-                            <ShoppingBag className="w-3.5 h-3.5" />
-                            <span>بيع</span>
-                          </button>
+                          {canProductSale && (
+                            <button
+                              onClick={() => handleOpenSell(product)}
+                              disabled={isOut}
+                              className={`btn-interactive flex items-center gap-1 px-2.5 py-1.5 rounded-xl font-bold text-xs shadow-xs transition-all ${
+                                isOut
+                                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed shadow-none'
+                                  : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/20'
+                              }`}
+                              title="تسجيل بيع فوري"
+                            >
+                              <ShoppingBag className="w-3.5 h-3.5" />
+                              <span>بيع</span>
+                            </button>
+                          )}
 
                           {/* 2. 3-Dots Action Popover Menu */}
                           <div className="relative inline-block text-right">
@@ -1270,26 +1297,30 @@ export default function InventoryView() {
                         {formatCurrency(product.salePrice)}
                       </strong>
                     </div>
-                    <div className="text-left">
-                      <span className="text-[10px] text-slate-400 block">الربح التقديري:</span>
-                      <strong className="text-slate-700 dark:text-slate-300 font-mono">
-                        +{formatCurrency(unitProfit)}
-                      </strong>
-                    </div>
+                    {canViewProfits && canViewCosts && (
+                      <div className="text-left">
+                        <span className="text-[10px] text-slate-400 block">الربح التقديري:</span>
+                        <strong className="text-slate-700 dark:text-slate-300 font-mono">
+                          +{formatCurrency(unitProfit)}
+                        </strong>
+                      </div>
+                    )}
                   </div>
 
                 </div>
 
                 {/* Actions: Quick Sell + 3-Dots Action Popover */}
                 <div className="flex items-center gap-2 pt-3 border-t border-slate-200/80 dark:border-slate-800">
-                  <button
-                    onClick={() => handleOpenSell(product)}
-                    disabled={isOut}
-                    className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs disabled:opacity-50 shadow-xs"
-                  >
-                    <ShoppingBag className="w-3.5 h-3.5" />
-                    <span>تسجيل بيع</span>
-                  </button>
+                  {canProductSale && (
+                    <button
+                      onClick={() => handleOpenSell(product)}
+                      disabled={isOut}
+                      className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs disabled:opacity-50 shadow-xs"
+                    >
+                      <ShoppingBag className="w-3.5 h-3.5" />
+                      <span>تسجيل بيع</span>
+                    </button>
+                  )}
 
                   {/* 3-Dots Action Popover Menu */}
                   <div className="relative inline-block text-right">
@@ -1326,49 +1357,55 @@ export default function InventoryView() {
                         </button>
 
                         {/* 2. Restock Quantity */}
-                        <button
-                          onClick={() => {
-                            setOpenMenuProductId(null);
-                            handleOpenRestock(product);
-                          }}
-                          className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-950/50 hover:text-blue-600 dark:hover:text-blue-400 font-bold transition-colors"
-                        >
-                          <div className="p-1 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
-                            <PackagePlus className="w-3.5 h-3.5" />
-                          </div>
-                          <span>توريد / إضافة كميات</span>
-                        </button>
+                        {canPurchases && (
+                          <button
+                            onClick={() => {
+                              setOpenMenuProductId(null);
+                              handleOpenRestock(product);
+                            }}
+                            className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-950/50 hover:text-blue-600 dark:hover:text-blue-400 font-bold transition-colors"
+                          >
+                            <div className="p-1 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
+                              <PackagePlus className="w-3.5 h-3.5" />
+                            </div>
+                            <span>توريد / إضافة كميات</span>
+                          </button>
+                        )}
 
                         {/* 3. Edit Product */}
-                        <button
-                          onClick={() => {
-                            setOpenMenuProductId(null);
-                            handleOpenEdit(product);
-                          }}
-                          className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white font-bold transition-colors"
-                        >
-                          <div className="p-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </div>
-                          <span>تعديل الصنف والأسعار</span>
-                        </button>
+                        {canEdit && (
+                          <button
+                            onClick={() => {
+                              setOpenMenuProductId(null);
+                              handleOpenEdit(product);
+                            }}
+                            className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white font-bold transition-colors"
+                          >
+                            <div className="p-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </div>
+                            <span>تعديل الصنف والأسعار</span>
+                          </button>
+                        )}
 
-                        {/* Divider */}
-                        <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
-
-                        {/* 4. Delete Product */}
-                        <button
-                          onClick={() => {
-                            setOpenMenuProductId(null);
-                            handleDelete(product);
-                          }}
-                          className="w-full flex items-center gap-2.5 px-3.5 py-2 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 font-bold transition-colors"
-                        >
-                          <div className="p-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400">
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </div>
-                          <span>حذف من المخزون</span>
-                        </button>
+                        {/* Divider & 4. Delete Product */}
+                        {canDelete && (
+                          <>
+                            <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                            <button
+                              onClick={() => {
+                                setOpenMenuProductId(null);
+                                handleDelete(product);
+                              }}
+                              className="w-full flex items-center gap-2.5 px-3.5 py-2 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 font-bold transition-colors"
+                            >
+                              <div className="p-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400">
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </div>
+                              <span>حذف من المخزون</span>
+                            </button>
+                          </>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1482,32 +1519,36 @@ export default function InventoryView() {
             </div>
 
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
-              <button
-                onClick={() => {
-                  setModalData({
-                    clientId: 'shop',
-                    clientName: 'أرقام وخطوط المحل',
-                    isShopWallet: true
-                  });
-                  setActiveModal('transfer');
-                }}
-                className="btn-interactive flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 text-xs sm:text-sm font-bold rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white shadow-sm shadow-red-600/25 whitespace-nowrap"
-                title="تسجيل تحويل كاش من أحد خطوط المحل"
-              >
-                <Send className="w-4 h-4 rotate-180 shrink-0" />
-                <span>تحويل كاش</span>
-              </button>
+              {canNewTransfer && (
+                <button
+                  onClick={() => {
+                    setModalData({
+                      clientId: 'shop',
+                      clientName: 'أرقام وخطوط المحل',
+                      isShopWallet: true
+                    });
+                    setActiveModal('transfer');
+                  }}
+                  className="btn-interactive flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 text-xs sm:text-sm font-bold rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white shadow-sm shadow-red-600/25 whitespace-nowrap"
+                  title="تسجيل تحويل كاش من أحد خطوط المحل"
+                >
+                  <Send className="w-4 h-4 rotate-180 shrink-0" />
+                  <span>تحويل كاش</span>
+                </button>
+              )}
 
-              <button
-                onClick={() => {
-                  setModalData({ isShopWallet: true });
-                  setActiveModal('addWallet');
-                }}
-                className="btn-interactive flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 text-xs sm:text-sm font-bold rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 whitespace-nowrap"
-              >
-                <Plus className="w-4 h-4 shrink-0" />
-                <span>إضافة رقم للمحل</span>
-              </button>
+              {canManageWallets && (
+                <button
+                  onClick={() => {
+                    setModalData({ isShopWallet: true });
+                    setActiveModal('addWallet');
+                  }}
+                  className="btn-interactive flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 text-xs sm:text-sm font-bold rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span>إضافة رقم للمحل</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1757,7 +1798,7 @@ export default function InventoryView() {
                                   {carrier.name}
                                 </span>
                               )}
-                              {costInfo.hasCostBasis && (
+                              {canViewCosts && costInfo.hasCostBasis && (
                                 <span className="px-2 py-0.5 text-[10px] font-mono font-black rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-200 dark:border-amber-900/50" dir="ltr">
                                   تكلفة ×{Number(costInfo.costRate.toFixed(4))}
                                 </span>
@@ -1837,14 +1878,16 @@ export default function InventoryView() {
                                 </span>
                               )}
 
-                              <button
-                                type="button"
-                                onClick={() => handleShopEdit(wallet)}
-                                className="btn-interactive p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300"
-                                title="تعديل بيانات الخط والسيولة"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                              </button>
+                              {canManageWallets && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleShopEdit(wallet)}
+                                  className="btn-interactive p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300"
+                                  title="تعديل بيانات الخط والسيولة"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
 
                               <button
                                 type="button"
@@ -1863,14 +1906,16 @@ export default function InventoryView() {
                                 <span>({wallet.txList.length})</span>
                               </button>
 
-                              <button
-                                type="button"
-                                onClick={() => handleShopDelete(wallet)}
-                                className="btn-interactive p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400"
-                                title="حذف هذا الخط"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleShopDelete(wallet)}
+                                  className="btn-interactive p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400"
+                                  title="حذف هذا الخط"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1959,7 +2004,7 @@ export default function InventoryView() {
                             {carrier.name}
                           </span>
                         )}
-                        {costInfo.hasCostBasis && (
+                        {canViewCosts && costInfo.hasCostBasis && (
                           <span className="px-2 py-0.5 text-[10px] font-mono font-black rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-200 dark:border-amber-900/50 shrink-0" dir="ltr">
                             تكلفة ×{Number(costInfo.costRate.toFixed(4))}
                           </span>
@@ -2106,13 +2151,15 @@ export default function InventoryView() {
                       )}
 
                       {/* Edit phone / liquidity / limit (icon only, no text) */}
-                      <button
-                        onClick={() => handleShopEdit(wallet)}
-                        className="btn-interactive shrink-0 h-9 sm:h-10 w-9 sm:w-10 flex items-center justify-center rounded-xl bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 shadow-xs"
-                        title="تعديل بيانات الخط والسيولة"
-                      >
-                        <Edit2 className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
-                      </button>
+                      {canManageWallets && (
+                        <button
+                          onClick={() => handleShopEdit(wallet)}
+                          className="btn-interactive shrink-0 h-9 sm:h-10 w-9 sm:w-10 flex items-center justify-center rounded-xl bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 shadow-xs"
+                          title="تعديل بيانات الخط والسيولة"
+                        >
+                          <Edit2 className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+                        </button>
+                      )}
 
                       {/* History Toggle */}
                       <button
@@ -2132,13 +2179,15 @@ export default function InventoryView() {
                       </button>
 
                       {/* Delete Line */}
-                      <button
-                        onClick={() => handleShopDelete(wallet)}
-                        className="btn-interactive shrink-0 h-9 sm:h-10 w-9 sm:w-10 flex items-center justify-center rounded-xl bg-white dark:bg-slate-800 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 border border-slate-200 dark:border-slate-700 hover:border-rose-200 dark:hover:border-rose-900/50 hover:bg-rose-50 dark:hover:bg-rose-950/40 shadow-xs transition-colors"
-                        title="حذف هذا الخط"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {canDelete && (
+                        <button
+                          onClick={() => handleShopDelete(wallet)}
+                          className="btn-interactive shrink-0 h-9 sm:h-10 w-9 sm:w-10 flex items-center justify-center rounded-xl bg-white dark:bg-slate-800 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 border border-slate-200 dark:border-slate-700 hover:border-rose-200 dark:hover:border-rose-900/50 hover:bg-rose-50 dark:hover:bg-rose-950/40 shadow-xs transition-colors"
+                          title="حذف هذا الخط"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
 
                     {/* Floating History Popover */}
@@ -2337,18 +2386,20 @@ export default function InventoryView() {
                 <span>تحويل سريع</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setModalData(null);
-                  setActiveModal('addInstapayAccount');
-                }}
-                className="btn-interactive flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-3 sm:px-4 rounded-xl bg-gradient-to-r from-blue-600 via-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-700 text-white text-xs sm:text-sm font-black shadow-md shadow-blue-600/25 ring-1 ring-blue-500/30 transition-all whitespace-nowrap"
-                title="إضافة حساب إنستاباي جديد للمحل"
-              >
-                <Plus className="w-4 h-4 shrink-0" />
-                <span>إضافة حساب إنستاباي</span>
-              </button>
+              {canManageWallets && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalData(null);
+                    setActiveModal('addInstapayAccount');
+                  }}
+                  className="btn-interactive flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-3 sm:px-4 rounded-xl bg-gradient-to-r from-blue-600 via-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-700 text-white text-xs sm:text-sm font-black shadow-md shadow-blue-600/25 ring-1 ring-blue-500/30 transition-all whitespace-nowrap"
+                  title="إضافة حساب إنستاباي جديد للمحل"
+                >
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span>إضافة حساب إنستاباي</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -2548,25 +2599,29 @@ export default function InventoryView() {
                                 <Send className="w-3 h-3 rotate-180" />
                                 <span>تحويل</span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setModalData({ account: acc });
-                                  setActiveModal('editInstapayAccount');
-                                }}
-                                className="btn-interactive p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300"
-                                title="تعديل بيانات الحساب"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteInstapay(acc)}
-                                className="btn-interactive p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400"
-                                title="حذف الحساب"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              {canManageWallets && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setModalData({ account: acc });
+                                    setActiveModal('editInstapayAccount');
+                                  }}
+                                  className="btn-interactive p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300"
+                                  title="تعديل بيانات الحساب"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteInstapay(acc)}
+                                  className="btn-interactive p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400"
+                                  title="حذف الحساب"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -2667,26 +2722,30 @@ export default function InventoryView() {
                         <span>تحويل منه</span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setModalData({ account: acc });
-                          setActiveModal('editInstapayAccount');
-                        }}
-                        className="btn-interactive p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold transition-colors"
-                        title="تعديل بيانات الحساب"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
+                      {canManageWallets && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModalData({ account: acc });
+                            setActiveModal('editInstapayAccount');
+                          }}
+                          className="btn-interactive p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold transition-colors"
+                          title="تعديل بيانات الحساب"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
 
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteInstapay(acc)}
-                        className="btn-interactive p-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400 text-xs font-bold transition-colors"
-                        title="حذف الحساب"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteInstapay(acc)}
+                          className="btn-interactive p-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400 text-xs font-bold transition-colors"
+                          title="حذف الحساب"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
 
                   </div>

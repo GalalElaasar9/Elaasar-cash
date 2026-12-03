@@ -32,8 +32,12 @@ export default function InstantBalanceInventorySection() {
     setActiveModal,
     setModalData,
     showToast,
-    askConfirm
+    askConfirm,
+    hasPermission
   } = useCash();
+
+  const canManageWallets = hasPermission ? hasPermission('allowManageWalletsAndTreasury') : true;
+  const canDelete = hasPermission ? hasPermission('allowDelete') : true;
 
   const [providerFilter, setProviderFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
@@ -128,14 +132,16 @@ export default function InstantBalanceInventorySection() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => openAdd(providerFilter !== 'all' ? providerFilter : undefined)}
-          className="btn-interactive flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-600 hover:from-emerald-700 hover:to-emerald-700 text-white shadow-sm shadow-emerald-600/25 shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>إضافة رقم / رصيد</span>
-        </button>
+        {canManageWallets && (
+          <button
+            type="button"
+            onClick={() => openAdd(providerFilter !== 'all' ? providerFilter : undefined)}
+            className="btn-interactive flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-600 hover:from-emerald-700 hover:to-emerald-700 text-white shadow-sm shadow-emerald-600/25 shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>إضافة رقم / رصيد</span>
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
@@ -285,14 +291,16 @@ export default function InstantBalanceInventorySection() {
               ? 'لا توجد أرقام رصيد فوري مسجلة بعد.'
               : 'لا توجد أرقام تطابق البحث أو الفلتر المحدد.'}
           </p>
-          <button
-            type="button"
-            onClick={() => openAdd(providerFilter !== 'all' ? providerFilter : undefined)}
-            className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white"
-          >
-            <Plus className="w-4 h-4" />
-            <span>إضافة أول رقم</span>
-          </button>
+          {canManageWallets && (
+            <button
+              type="button"
+              onClick={() => openAdd(providerFilter !== 'all' ? providerFilter : undefined)}
+              className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white"
+            >
+              <Plus className="w-4 h-4" />
+              <span>إضافة أول رقم</span>
+            </button>
+          )}
         </div>
       ) : viewMode === 'table' ? (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
@@ -347,35 +355,41 @@ export default function InstantBalanceInventorySection() {
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       <div className="flex items-center justify-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setModalData({ account: acc, defaultTab: 'recharge' });
-                            setActiveModal('editInstantBalance');
-                          }}
-                          className="btn-interactive px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs"
-                        >
-                          شحن رصيد
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setModalData({ account: acc });
-                            setActiveModal('editInstantBalance');
-                          }}
-                          className="btn-interactive p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
-                          title="تعديل بيانات الرقم"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteAccount(acc)}
-                          className="btn-interactive p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400"
-                          title="حذف الرقم"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {canManageWallets && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setModalData({ account: acc, defaultTab: 'recharge' });
+                                setActiveModal('editInstantBalance');
+                              }}
+                              className="btn-interactive px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs"
+                            >
+                              شحن رصيد
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setModalData({ account: acc });
+                                setActiveModal('editInstantBalance');
+                              }}
+                              className="btn-interactive p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                              title="تعديل بيانات الرقم"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAccount(acc)}
+                            className="btn-interactive p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400"
+                            title="حذف الرقم"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -444,43 +458,51 @@ export default function InstantBalanceInventorySection() {
                 </p>
               )}
 
-              <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                {/* Recharge button — takes most space */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setModalData({ account: acc, defaultTab: 'recharge' });
-                    setActiveModal('editInstantBalance');
-                  }}
-                  className="btn-interactive flex-1 py-1.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5"
-                  title="شحن رصيد لهذا الرقم"
-                >
-                  <span>شحن رصيد</span>
-                </button>
+              {(canManageWallets || canDelete) && (
+                <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  {canManageWallets && (
+                    <>
+                      {/* Recharge button — takes most space */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModalData({ account: acc, defaultTab: 'recharge' });
+                          setActiveModal('editInstantBalance');
+                        }}
+                        className="btn-interactive flex-1 py-1.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5"
+                        title="شحن رصيد لهذا الرقم"
+                      >
+                        <span>شحن رصيد</span>
+                      </button>
 
-                {/* Edit button — icon only, separate */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setModalData({ account: acc });
-                    setActiveModal('editInstantBalance');
-                  }}
-                  className="btn-interactive p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
-                  title="تعديل بيانات الرقم"
-                >
-                  <Edit2 className="w-3.5 h-3.5" />
-                </button>
+                      {/* Edit button — icon only, separate */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModalData({ account: acc });
+                          setActiveModal('editInstantBalance');
+                        }}
+                        className="btn-interactive p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                        title="تعديل بيانات الرقم"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
 
-                {/* Delete button */}
-                <button
-                  type="button"
-                  onClick={() => handleDeleteAccount(acc)}
-                  className="btn-interactive p-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400"
-                  title="حذف الرقم"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
+                  {/* Delete button */}
+                  {canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteAccount(acc)}
+                      className="btn-interactive p-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400"
+                      title="حذف الرقم"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           ))}
         </div>

@@ -72,8 +72,15 @@ export default function ClientCard({ client }) {
     deleteClientArchive,
     archiveClientCycle,
     suppliers = [],
-    recordExistingSupplierTransferOnClient
+    recordExistingSupplierTransferOnClient,
+    hasPermission
   } = useCash();
+
+  const canDelete = hasPermission ? hasPermission('allowDelete') : true;
+  const canEdit = hasPermission ? hasPermission('allowEdit') : true;
+  const canAddClient = hasPermission ? hasPermission('allowAddClient') : true;
+  const canClientPayment = hasPermission ? hasPermission('allowClientPayment') : true;
+  const canNewTransfer = hasPermission ? hasPermission('allowNewTransfer') : true;
 
   const [isExpanded, setIsExpanded] = useState(true);
   const [copiedPhone, setCopiedPhone] = useState(null);
@@ -1260,19 +1267,21 @@ ${balanceLine}
                     >
                       {client.whatsappPhone}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setWhatsappInput(client.whatsappPhone || '');
-                        setIsEditingWhatsapp(true);
-                      }}
-                      className="text-slate-400 hover:text-emerald-600 p-0.5"
-                      title="تعديل رقم الواتساب"
-                    >
-                      <Edit2 className="w-3 h-3" />
-                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWhatsappInput(client.whatsappPhone || '');
+                          setIsEditingWhatsapp(true);
+                        }}
+                        className="text-slate-400 hover:text-emerald-600 p-0.5"
+                        title="تعديل رقم الواتساب"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                      </button>
+                    )}
                   </span>
-                ) : (
+                ) : canEdit ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -1284,7 +1293,7 @@ ${balanceLine}
                     <MessageCircle className="w-3 h-3" />
                     <span>+ واتساب</span>
                   </button>
-                )}
+                ) : null}
 
                 {client.notes && (
                   <span className="truncate max-w-full sm:max-w-xs text-slate-400 dark:text-slate-500">
@@ -1308,23 +1317,27 @@ ${balanceLine}
           {/* Clean Action Buttons Group */}
           <div className="w-full xl:w-auto flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between xl:justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800/80 xl:pt-0 xl:border-t-0 shrink-0">
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2">
-              <button
-                onClick={handleOpenPayment}
-                className="btn-interactive inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors whitespace-nowrap"
-                title="تسجيل سداد دفعة نقدية لهذا العميل"
-              >
-                <Wallet className="w-3.5 h-3.5 shrink-0" />
-                <span>تسجيل سداد</span>
-              </button>
+              {canClientPayment && (
+                <button
+                  onClick={handleOpenPayment}
+                  className="btn-interactive inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors whitespace-nowrap"
+                  title="تسجيل سداد دفعة نقدية لهذا العميل"
+                >
+                  <Wallet className="w-3.5 h-3.5 shrink-0" />
+                  <span>تسجيل سداد</span>
+                </button>
+              )}
 
-              <button
-                onClick={handleAddWallet}
-                className="btn-interactive inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-bold rounded-xl bg-slate-100 hover:bg-red-50 dark:bg-slate-800 dark:hover:bg-red-950/50 text-slate-700 hover:text-red-600 dark:text-slate-200 dark:hover:text-red-400 border border-slate-200/80 dark:border-slate-700 transition-colors whitespace-nowrap"
-                title="إضافة رقم محمول إضافي لهذا العميل"
-              >
-                <Plus className="w-3.5 h-3.5 shrink-0" />
-                <span>إضافة رقم</span>
-              </button>
+              {canAddClient && (
+                <button
+                  onClick={handleAddWallet}
+                  className="btn-interactive inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-bold rounded-xl bg-slate-100 hover:bg-red-50 dark:bg-slate-800 dark:hover:bg-red-950/50 text-slate-700 hover:text-red-600 dark:text-slate-200 dark:hover:text-red-400 border border-slate-200/80 dark:border-slate-700 transition-colors whitespace-nowrap"
+                  title="إضافة رقم محمول إضافي لهذا العميل"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span>إضافة رقم</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1388,13 +1401,15 @@ ${balanceLine}
               </div>
 
               <div className="flex items-center gap-1">
-                <button
-                  onClick={handleDeleteClient}
-                  className="p-2 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                  title="حذف العميل بالكامل"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                {canDelete && (
+                  <button
+                    onClick={handleDeleteClient}
+                    className="p-2 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                    title="حذف العميل بالكامل"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -1669,13 +1684,15 @@ ${balanceLine}
                                 <span>شحن</span>
                               </button>
                             )}
-                            <button
-                              onClick={() => handleEditWallet(wallet)}
-                              className="h-9 px-2.5 rounded-xl bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
-                              title="تعديل اسم المحفظة"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
+                            {canEdit && (
+                              <button
+                                onClick={() => handleEditWallet(wallet)}
+                                className="h-9 px-2.5 rounded-xl bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                                title="تعديل اسم المحفظة"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -1691,13 +1708,15 @@ ${balanceLine}
                               <History className="w-3.5 h-3.5" />
                               <span>({walletTxList.length})</span>
                             </button>
-                            <button
-                              onClick={() => handleDeleteWallet(wallet)}
-                              className="h-9 w-9 flex items-center justify-center rounded-xl bg-white dark:bg-slate-800 text-slate-400 hover:text-rose-600 border border-slate-200 dark:border-slate-700"
-                              title="حذف هذا الرقم"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {canDelete && (
+                              <button
+                                onClick={() => handleDeleteWallet(wallet)}
+                                className="h-9 w-9 flex items-center justify-center rounded-xl bg-white dark:bg-slate-800 text-slate-400 hover:text-rose-600 border border-slate-200 dark:border-slate-700"
+                                title="حذف هذا الرقم"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
 
                           {isHistoryOpen && renderWalletHistoryPanel(wallet, walletTxList, stats, true)}
@@ -1818,7 +1837,7 @@ ${balanceLine}
                                 {/* Quick Actions */}
                                 <td className="py-3 px-3 text-center">
                                   <div className="flex items-center justify-center gap-1.5">
-                                    {!wallet.isShopWallet && (
+                                    {!wallet.isShopWallet && canNewTransfer && (
                                     <button
                                       onClick={() => handleRechargeWallet(wallet)}
                                       className="btn-interactive inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white font-bold text-xs shadow-xs shadow-emerald-600/20"
@@ -1829,13 +1848,15 @@ ${balanceLine}
                                     </button>
                                     )}
 
-                                    <button
-                                      onClick={() => handleEditWallet(wallet)}
-                                      className="p-1.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition-colors shadow-xs"
-                                      title="تعديل اسم المحفظة"
-                                    >
-                                      <Edit2 className="w-3.5 h-3.5" />
-                                    </button>
+                                    {canEdit && (
+                                      <button
+                                        onClick={() => handleEditWallet(wallet)}
+                                        className="p-1.5 rounded-xl bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors shadow-xs"
+                                        title="تعديل اسم المحفظة"
+                                      >
+                                        <Edit2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
 
                                     <button
                                       onClick={(e) => {
@@ -1853,13 +1874,15 @@ ${balanceLine}
                                       <span>({walletTxList.length})</span>
                                     </button>
 
-                                    <button
-                                      onClick={() => handleDeleteWallet(wallet)}
-                                      className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200 dark:border-slate-700 transition-colors shadow-xs"
-                                      title="حذف هذا الرقم"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
+                                    {canDelete && (
+                                      <button
+                                        onClick={() => handleDeleteWallet(wallet)}
+                                        className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200 dark:border-slate-700 transition-colors shadow-xs"
+                                        title="حذف هذا الرقم"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
                                   </div>
                                 </td>
                               </tr>
@@ -1979,7 +2002,7 @@ ${balanceLine}
                         {/* Action buttons for this wallet */}
                         <div className="flex items-center justify-between gap-1.5 sm:gap-2 pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
                           {/* Direct Recharge Button — only for client lines, not shop lines */}
-                          {!wallet.isShopWallet && (
+                          {!wallet.isShopWallet && canNewTransfer && (
                           <button
                             onClick={() => handleRechargeWallet(wallet)}
                             className="btn-interactive flex-1 min-w-0 h-9 sm:h-10 flex items-center justify-center gap-1.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white font-bold text-xs shadow-sm shadow-emerald-600/25 whitespace-nowrap"
@@ -1991,14 +2014,16 @@ ${balanceLine}
                           )}
 
                           {/* Edit Phone / Label */}
-                          <button
-                            onClick={() => handleEditWallet(wallet)}
-                            className="btn-interactive shrink-0 h-9 sm:h-10 px-2 sm:px-2.5 flex items-center justify-center gap-1 rounded-xl bg-white dark:bg-slate-700/80 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200/90 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-600 shadow-xs"
-                            title="تعديل اسم المحفظة"
-                          >
-                            <Edit2 className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
-                            <span className="hidden xl:inline">تعديل</span>
-                          </button>
+                          {canEdit && (
+                            <button
+                              onClick={() => handleEditWallet(wallet)}
+                              className="btn-interactive shrink-0 h-9 sm:h-10 px-2 sm:px-2.5 flex items-center justify-center gap-1 rounded-xl bg-white dark:bg-slate-700/80 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200/90 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-600 shadow-xs"
+                              title="تعديل اسم المحفظة"
+                            >
+                              <Edit2 className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+                              <span className="hidden xl:inline">تعديل</span>
+                            </button>
+                          )}
 
                           {/* History Toggle */}
                           <button
@@ -2017,13 +2042,15 @@ ${balanceLine}
                           </button>
 
                           {/* Delete Wallet */}
-                          <button
-                            onClick={() => handleDeleteWallet(wallet)}
-                            className="btn-interactive shrink-0 h-9 sm:h-10 w-9 sm:w-10 flex items-center justify-center rounded-xl bg-white dark:bg-slate-700/80 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 border border-slate-200/90 dark:border-slate-600 hover:border-rose-200 dark:hover:border-rose-900/50 hover:bg-rose-50 dark:hover:bg-rose-950/40 shadow-xs transition-colors"
-                            title="حذف هذا الرقم"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {canDelete && (
+                            <button
+                              onClick={() => handleDeleteWallet(wallet)}
+                              className="btn-interactive shrink-0 h-9 sm:h-10 w-9 sm:w-10 flex items-center justify-center rounded-xl bg-white dark:bg-slate-700/80 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 border border-slate-200/90 dark:border-slate-600 hover:border-rose-200 dark:hover:border-rose-900/50 hover:bg-rose-50 dark:hover:bg-rose-950/40 shadow-xs transition-colors"
+                              title="حذف هذا الرقم"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
 
                         {/* Floating History Popover outside normal div layout */}
