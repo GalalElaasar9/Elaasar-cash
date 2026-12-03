@@ -288,8 +288,12 @@ function MainApp() {
         isSidebarCollapsed ? 'lg:mr-20' : 'lg:mr-64 xl:mr-72'
       } flex flex-col min-h-screen`}>
 
-        {/* Main Content Container - 1550px Width with Mobile Bottom Bar Clearance */}
-        <main className="flex-1 w-full max-w-[1550px] mx-auto px-3 sm:px-6 lg:px-8 pt-16 lg:pt-6 pb-24 sm:pb-28 lg:pb-12 relative">
+        {/* Main Content Container - Wide Table Comfort on Accounts Tab with Mobile Bottom Bar Clearance */}
+        <main className={`flex-1 w-full ${
+          activeTab === 'accounts' || activeTab === 'supplierAccounts'
+            ? 'max-w-[1860px]'
+            : 'max-w-[1550px]'
+        } mx-auto px-3 sm:px-6 lg:px-8 pt-16 lg:pt-6 pb-24 sm:pb-28 lg:pb-12 relative`}>
         
         {/* KPI Stat Cards (Only on clients, daily, matrix tabs) */}
         {activeTab !== 'inventory' && activeTab !== 'inbound' && activeTab !== 'trash' && activeTab !== 'accounts' && activeTab !== 'suppliers' && activeTab !== 'supplierAccounts' && activeTab !== 'purchases' && activeTab !== 'capital' && (

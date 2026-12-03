@@ -2199,20 +2199,20 @@ ${balanceLine}
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-right border-collapse text-sm">
+            <table className="w-full text-right border-collapse text-sm sm:text-[15px]">
               <thead>
-                <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-xs font-black border-b border-slate-200 dark:border-slate-800">
-                  <th className="py-3.5 px-4 w-12 text-center">#</th>
-                  <th className="py-3.5 px-4 min-w-[170px]">اسم العميل</th>
-                  <th className="py-3.5 px-4 min-w-[260px]">أرقام وخطوط العميل</th>
-                  <th className="py-3.5 px-4 min-w-[140px] text-blue-700 dark:text-blue-300">
+                <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-xs sm:text-[13px] font-black border-b border-slate-200 dark:border-slate-800">
+                  <th className="py-4 px-5 w-14 text-center">#</th>
+                  <th className="py-4 px-5 min-w-[205px]">اسم العميل</th>
+                  <th className="py-4 px-5 min-w-[290px]">أرقام وخطوط العميل</th>
+                  <th className="py-4 px-5 min-w-[155px] text-blue-700 dark:text-blue-300">
                     المبلغ قبل العمولة
                   </th>
-                  <th className="py-3.5 px-4 min-w-[190px]">ضبط العمولة (% / خصم / إضافة)</th>
-                  <th className="py-3.5 px-4 min-w-[160px] text-slate-900 dark:text-white bg-slate-200/60 dark:bg-slate-800/60 font-black">
+                  <th className="py-4 px-5 min-w-[220px]">ضبط العمولة (% / خصم / إضافة)</th>
+                  <th className="py-4 px-5 min-w-[175px] text-slate-900 dark:text-white bg-slate-200/60 dark:bg-slate-800/60 font-black">
                     المبلغ الأساسي (قبل السداد)
                   </th>
-                  <th className={`py-3.5 px-4 min-w-[180px] ${
+                  <th className={`py-4 px-5 min-w-[200px] ${
                     accountTypeTab === 'مدين'
                       ? 'text-rose-700 dark:text-rose-300 bg-rose-50/50 dark:bg-rose-950/20'
                       : accountTypeTab === 'دائن'
@@ -2225,7 +2225,7 @@ ${balanceLine}
                       ? 'الرصيد الدائن المتبقي (بعد الصرف)' 
                       : 'حالة الحساب والرصيد'}
                   </th>
-                  <th className="py-3.5 px-4 w-32 text-center">إجراءات</th>
+                  <th className="py-4 px-5 min-w-[165px] text-center">إجراءات</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -2239,14 +2239,14 @@ ${balanceLine}
                       className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors group"
                     >
                       {/* Row index */}
-                      <td className="py-3.5 px-4 text-center font-mono text-xs text-slate-400">
+                      <td className="py-4 px-5 text-center font-mono text-xs sm:text-sm text-slate-400">
                         {rowNum}
                       </td>
 
                       {/* Client Identity */}
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-2.5">
-                          <div className={`w-9 h-9 rounded-xl text-white font-bold text-sm flex items-center justify-center shrink-0 shadow-xs ${
+                      <td className="py-4 px-5">
+                        <div className="flex items-center gap-3">
+                          <div className={`w-10 h-10 rounded-xl text-white font-bold text-sm flex items-center justify-center shrink-0 shadow-xs ${
                             item.clientType === 'مدين'
                               ? 'bg-gradient-to-tr from-slate-900 to-rose-900'
                               : 'bg-gradient-to-tr from-slate-900 to-emerald-900'
@@ -2255,7 +2255,7 @@ ${balanceLine}
                           </div>
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-black text-slate-900 dark:text-white text-sm leading-tight">
+                              <span className="font-black text-slate-900 dark:text-white text-sm sm:text-base leading-tight">
                                 {client.name}
                               </span>
 
@@ -2331,12 +2331,12 @@ ${balanceLine}
                       </td>
 
                       {/* Client Wallets & Breakdown */}
-                      <td className="py-3.5 px-4">
+                      <td className="py-4 px-5">
                         <div className="space-y-1.5">
                           {wallets.map(w => (
                             <div
                               key={w.id}
-                              className="flex items-center justify-between gap-2 p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-750 text-xs"
+                              className="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-750 text-xs sm:text-sm"
                             >
                               <div className="flex items-center flex-wrap gap-1.5 min-w-0">
                                 <Smartphone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -2368,14 +2368,14 @@ ${balanceLine}
                       </td>
 
                       {/* Amount before commission (المبلغ قبل العمولة) */}
-                      <td className="py-3.5 px-4 whitespace-nowrap font-mono text-base font-black text-blue-700 dark:text-blue-300" dir="ltr">
+                      <td className="py-4 px-5 whitespace-nowrap font-mono text-base sm:text-[17px] font-black text-blue-700 dark:text-blue-300" dir="ltr">
                         {item.isSettled || accountTypeTab === 'عادي' || (item.effectiveClientType || item.clientType) === 'عادي' || (baseAmount === 0 && item.remainingDebt <= 0 && item.creditAmount <= 0)
                           ? '0 ج.م'
                           : formatCurrency(item.hasExcessDebt ? item.excessDebt : baseAmount)}
                       </td>
 
                       {/* Commission Settings (معامل ونوع العمولة) */}
-                      <td className="py-3.5 px-4">
+                      <td className="py-4 px-5">
                         {accountTypeTab === 'عادي' || (item.effectiveClientType || item.clientType) === 'عادي' || item.isSettled || (baseAmount === 0 && item.remainingDebt <= 0 && item.creditAmount <= 0) || (item.finalAmount === 0 && item.remainingDebt <= 0) ? (
                           <div className="flex items-center gap-1.5 text-slate-400 dark:text-slate-500 text-xs font-bold">
                             <span className="px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200/60 dark:border-slate-700">
@@ -2435,8 +2435,8 @@ ${balanceLine}
                       </td>
 
                       {/* NEW COLUMN: المبلغ الأساسي (قبل السداد) */}
-                      <td className="py-3.5 px-4 whitespace-nowrap bg-slate-50/70 dark:bg-slate-800/40 font-mono">
-                        <div className="text-base font-black text-slate-900 dark:text-white" dir="ltr">
+                      <td className="py-4 px-5 whitespace-nowrap bg-slate-50/70 dark:bg-slate-800/40 font-mono">
+                        <div className="text-base sm:text-[17px] font-black text-slate-900 dark:text-white" dir="ltr">
                           {item.isSettled || accountTypeTab === 'عادي' || (item.effectiveClientType || item.clientType) === 'عادي' || (baseAmount === 0 && item.remainingDebt <= 0 && item.creditAmount <= 0)
                             ? '0 ج.م'
                             : formatCurrency(item.finalAmount)}
@@ -2453,7 +2453,7 @@ ${balanceLine}
                       </td>
 
                       {/* Amount after payment & Net balance (المتبقي المطلوب بعد السداد) */}
-                      <td className={`py-3.5 px-4 whitespace-nowrap ${
+                      <td className={`py-4 px-5 whitespace-nowrap ${
                         accountTypeTab === 'مدين' ? 'bg-rose-50/40 dark:bg-rose-950/20' : 'bg-emerald-50/40 dark:bg-emerald-950/20'
                       }`}>
                         {accountTypeTab === 'مدين' ? (
@@ -2512,7 +2512,7 @@ ${balanceLine}
                       </td>
 
                       {/* Actions */}
-                      <td className="py-3.5 px-4 text-center">
+                      <td className="py-4 px-5 text-center">
                         <div className="flex items-center justify-center gap-1.5">
                           {/* Payment Button */}
                           <button
@@ -2565,23 +2565,36 @@ ${balanceLine}
               {/* Exact Styled Footer Summary */}
               <tfoot>
                 <tr className="bg-slate-100/90 dark:bg-slate-800/90 border-t-2 border-slate-300 dark:border-slate-700 font-black">
-                  <td className="py-3.5 px-4 text-center text-xs">∑</td>
-                  <td className="py-3.5 px-4 text-sm font-black text-slate-900 dark:text-white">
+                  <td className="py-4 px-5 text-center text-xs">∑</td>
+                  <td className="py-4 px-5 text-sm sm:text-base font-black text-slate-900 dark:text-white">
                     الإجمالي العام ({filteredAccounts.length} عميل)
                   </td>
-                  <td className="py-3.5 px-4 text-xs text-slate-500">
+                  <td className="py-4 px-5 text-xs sm:text-sm text-slate-500">
                     {summaryTotals.totalWalletsCount} خط مسجل
                   </td>
-                  <td className="py-3.5 px-4 font-mono text-lg text-blue-700 dark:text-blue-300" dir="ltr">
+                  <td className="py-4 px-5 font-mono text-lg text-blue-700 dark:text-blue-300" dir="ltr">
                     {formatCurrency(summaryTotals.totalBase)}
                   </td>
-                  <td className="py-3.5 px-4 font-mono text-sm text-slate-700 dark:text-slate-300" dir="ltr">
+                  <td className="py-4 px-5 font-mono text-sm text-slate-700 dark:text-slate-300" dir="ltr">
                     {summaryTotals.totalCommission >= 0 ? '+' : ''}{formatCurrency(summaryTotals.totalCommission)}
                   </td>
-                  <td className="py-3.5 px-4 font-mono text-xl text-emerald-700 dark:text-emerald-300 bg-emerald-100/50 dark:bg-emerald-900/30" dir="ltr">
+                  <td className="py-4 px-5 font-mono text-lg text-slate-900 dark:text-white bg-slate-200/50 dark:bg-slate-800/70" dir="ltr">
                     {formatCurrency(summaryTotals.totalFinal)}
                   </td>
-                  <td className="py-3.5 px-4 text-center text-xs text-slate-400">-</td>
+                  <td className={`py-4 px-5 font-mono text-xl ${
+                    accountTypeTab === 'مدين'
+                      ? 'text-rose-700 dark:text-rose-300 bg-rose-100/50 dark:bg-rose-900/30'
+                      : accountTypeTab === 'دائن'
+                      ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-100/50 dark:bg-emerald-900/30'
+                      : 'text-blue-700 dark:text-blue-300 bg-blue-100/50 dark:bg-blue-900/30'
+                  }`} dir="ltr">
+                    {accountTypeTab === 'مدين'
+                      ? formatCurrency(summaryTotals.totalRemaining)
+                      : accountTypeTab === 'دائن'
+                      ? formatCurrency(summaryTotals.totalCredit)
+                      : '0 ج.م'}
+                  </td>
+                  <td className="py-4 px-5 text-center text-xs text-slate-400">-</td>
                 </tr>
               </tfoot>
             </table>
