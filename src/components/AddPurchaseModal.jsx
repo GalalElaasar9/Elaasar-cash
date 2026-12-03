@@ -35,7 +35,7 @@ import {
   Percent
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
-import { FeeCommissionControl } from './CommissionControl';
+import { FeeCommissionControl, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
 
 const GOODS_CATEGORIES = [
   { id: 'phones', label: 'أجهزة هواتف ذكية' },
@@ -72,6 +72,7 @@ export default function AddPurchaseModal() {
     instantBalanceAccounts = [],
     treasury = {},
     transactions,
+    suppliers = [],
     addPurchase, 
     uniqueSuppliers,
     askConfirm,
@@ -114,10 +115,14 @@ export default function AddPurchaseModal() {
   ]);
 
   // Cash Liquidity Specific State (شراء رصيد فودافون كاش ومحافظ)
+  const [liquiditySourceType, setLiquiditySourceType] = useState('supplier'); // 'supplier' | 'walkin_client'
+  const [selectedSupplierId, setSelectedSupplierId] = useState('');
   const [targetWalletId, setTargetWalletId] = useState('');
   const [purchasedCashAmount, setPurchasedCashAmount] = useState('');
   const [cashCostAmount, setCashCostAmount] = useState('');
   const [isCustomCost, setIsCustomCost] = useState(false);
+  const [applyVodafoneDiscount, setApplyVodafoneDiscount] = useState(true); // × 0.99 default
+  const [instapayFeeRate, setInstapayFeeRate] = useState('5'); // 5 / 1000 default
   // Commission for cash_liquidity (شراء رصيد فودافون كاش)
   const [cashCommissionMode, setCashCommissionMode] = useState('none'); // 'none'|'add'|'deduct'
   const [cashCommissionValue, setCashCommissionValue] = useState('');
@@ -189,10 +194,15 @@ export default function AddPurchaseModal() {
       ]);
 
       // Cash liquidity reset
-      setTargetWalletId(shopWallets?.[0]?.id || '');
-      setPurchasedCashAmount(modalData?.amount ? String(modalData.amount) : '');
-      setCashCostAmount(modalData?.amount ? String(modalData.amount) : '');
+      setLiquiditySourceType('supplier');
+      setSelectedSupplierId('');
+      setTargetWalletId(modalData?.targetWalletId || shopWallets?.[0]?.id || '');
+      const initAmt = modalData?.amount ? String(modalData.amount) : '';
+      setPurchasedCashAmount(initAmt);
+      setApplyVodafoneDiscount(true);
+      setCashCostAmount(initAmt ? String(Number((Number(initAmt) * 0.99).toFixed(2))) : '');
       setIsCustomCost(false);
+      setInstapayFeeRate('5');
 
       setExpenseCategory('other');
       setExpenseStatement('');
@@ -220,9 +230,12 @@ export default function AddPurchaseModal() {
     setInvoiceNumber(`${prefix}-${yyyy}-${Math.floor(100 + Math.random() * 900)}`);
 
     if (newType === 'cash_liquidity') {
-      if (!supplierName.trim()) setSupplierName('موزع فودافون كاش المعتمد');
+      if (!supplierName.trim()) setSupplierName(liquiditySourceType === 'walkin_client' ? 'عميل داخل المحل' : 'موزع فودافون كاش المعتمد');
       if (paymentMethod === 'wallet' || isInstantMethodKey(paymentMethod)) setPaymentMethod('cash');
       if (selectedPaidChannel === 'vodafoneCash' || isInstantMethodKey(selectedPaidChannel)) setSelectedPaidChannel('drawerCash');
+      if (liquiditySourceType === 'walkin_client' && paymentMethod !== 'cash' && paymentMethod !== 'instapay') {
+        setPaymentMethod('cash');
+      }
     }
   };
 
@@ -281,6 +294,11 @@ export default function AddPurchaseModal() {
   const isPayingViaInstant = (isInstantMethodKey(paymentMethod) || (paymentMethod === 'partial' && isInstantMethodKey(selectedPaidChannel))) && purchaseType !== 'cash_liquidity';
   const chosenInstantObj = isPayingViaInstant ? instantBalanceAccounts.find(a => a.id === selectedInstantAccountId) : null;
 
+  const instapayFeeCalc = (purchaseType === 'cash_liquidity' && isPayingViaInstapay && finalPaidAmount > 0)
+    ? calculateInstapayFee(finalPaidAmount, instapayFeeRate)
+    : { feeAmount: 0, rateNum: 0, totalWithFee: finalPaidAmount };
+  const totalInstapayWithFee = isPayingViaInstapay ? instapayFeeCalc.totalWithFee : finalPaidAmount;
+
   // Outbound payment available balance & limit checks
   const chosenWalletObj = isPayingViaWallet ? shopWallets.find(w => w.id === selectedWalletId) : null;
   const chosenInstapayObj = isPayingViaInstapay ? instapayAccounts.find(a => a.id === selectedInstapayAccountId) : null;
@@ -295,6 +313,7 @@ export default function AddPurchaseModal() {
       : isPayingViaInstant && chosenInstantObj
       ? (Number(chosenInstantObj.balance) || 0)
       : (Number(treasury?.[effectivePaidChannel]) || 0);
+  const effectiveRequiredSourceAmount = isPayingViaInstapay ? totalInstapayWithFee : finalPaidAmount;
   const purchaseSourceLabel = isPayingViaWallet
     ? (chosenWalletObj ? `خط فودافون كاش (${chosenWalletObj.label})` : 'فودافون كاش')
     : isPayingViaInstapay
@@ -316,7 +335,7 @@ export default function AddPurchaseModal() {
     (numPurchasedCash > targetLiquidityStats.remainingIncomingLimit || ((Number(targetLiquidityWalletObj?.balance) || 0) + numPurchasedCash) > (targetLiquidityStats.monthlyReceiveLimit || 200000))
   );
 
-  const isPurchaseInsufficient = finalPaidAmount > 0 && finalPaidAmount > purchaseSourceAvailable;
+  const isPurchaseInsufficient = effectiveRequiredSourceAmount > 0 && effectiveRequiredSourceAmount > purchaseSourceAvailable;
   const isPurchaseDailyExceeded = Boolean(isPayingViaWallet && chosenWalletStats && finalPaidAmount > 0 && finalPaidAmount > chosenWalletStats.remainingDailyTransfer);
   const isPurchaseLimitExceeded = Boolean(isPayingViaWallet && chosenWalletStats && finalPaidAmount > 0 && (finalPaidAmount > chosenWalletStats.remainingLimit || isPurchaseDailyExceeded));
   const isPurchaseBlocked = isPurchaseInsufficient || isPurchaseLimitExceeded;
@@ -467,8 +486,8 @@ export default function AddPurchaseModal() {
       const accObj = instapayAccounts.find(a => a.id === selectedInstapayAccountId);
       if (accObj) {
         const aBal = Number(accObj.balance) || 0;
-        if (finalPaidAmount > aBal) {
-          showToast(`الرصيد المتاح في حساب إنستاباي (${accObj.accountName}) هو (${formatCurrency(aBal)}) ولا يكفي لسداد (${formatCurrency(finalPaidAmount)})!`, 'error');
+        if (totalInstapayWithFee > aBal) {
+          showToast(`الرصيد المتاح في حساب إنستاباي (${accObj.accountName}) هو (${formatCurrency(aBal)}) ولا يكفي لسداد (${formatCurrency(totalInstapayWithFee)})!`, 'error');
           return;
         }
       }
@@ -531,15 +550,22 @@ export default function AddPurchaseModal() {
 
     const purchasePayload = {
       type: purchaseType,
+      liquiditySourceType: purchaseType === 'cash_liquidity' ? liquiditySourceType : null,
+      supplierId: purchaseType === 'cash_liquidity' && liquiditySourceType === 'supplier' ? (selectedSupplierId || null) : null,
       invoiceNumber: invoiceNumber.trim(),
       date,
       supplierName: purchaseType === 'inventory_goods' 
         ? supplierName.trim() 
-        : (purchaseType === 'cash_liquidity' ? (supplierName.trim() || 'موزع فودافون كاش معتمد') : (supplierName.trim() || 'مصروف عام للمحل')),
+        : (purchaseType === 'cash_liquidity'
+            ? (supplierName.trim() || (liquiditySourceType === 'walkin_client' ? 'عميل داخل المحل' : 'موزع فودافون كاش معتمد'))
+            : (supplierName.trim() || 'مصروف عام للمحل')),
       supplierPhone: supplierPhone.trim(),
       targetWalletId: purchaseType === 'cash_liquidity' ? targetWalletId : null,
       targetWalletPhone: purchaseType === 'cash_liquidity' ? (targetWalletObj?.phoneNumber || '') : null,
       purchasedCashAmount: purchaseType === 'cash_liquidity' ? Number(purchasedCashAmount) : 0,
+      applyVodafoneDiscount: purchaseType === 'cash_liquidity' ? applyVodafoneDiscount : false,
+      instapayFeeRate: purchaseType === 'cash_liquidity' && isPayingViaInstapay ? instapayFeeCalc.rateNum : 0,
+      instapayFeeAmount: purchaseType === 'cash_liquidity' && isPayingViaInstapay ? instapayFeeCalc.feeAmount : 0,
       expenseCategory: purchaseType === 'general_expense' ? expenseCategory : null,
       items: finalItems,
       totalAmount: totalInvoiceAmount,
@@ -713,12 +739,95 @@ export default function AddPurchaseModal() {
               </div>
             </div>
 
-            {/* Supplier Information */}
+            {/* Cash Liquidity Source Selector (Supplier vs Walk-in Client) */}
+            {purchaseType === 'cash_liquidity' && (
+              <div className="pt-1 space-y-2.5 border-t border-slate-200/80 dark:border-slate-700/80">
+                <label className="block text-xs font-black text-slate-800 dark:text-slate-100">
+                  مصدر شراء الرصيد لشحن خط المحل:
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLiquiditySourceType('supplier');
+                      if (supplierName === 'عميل داخل المحل') setSupplierName('');
+                    }}
+                    className={`py-2 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                      liquiditySourceType === 'supplier'
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Building2 className="w-4 h-4 shrink-0" />
+                    <span>من أحد الموردين</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLiquiditySourceType('walkin_client');
+                      setSelectedSupplierId('');
+                      if (!supplierName.trim() || supplierName === 'موزع فودافون كاش المعتمد') {
+                        setSupplierName('عميل داخل المحل');
+                      }
+                      if (paymentMethod !== 'cash' && paymentMethod !== 'instapay') {
+                        setPaymentMethod('cash');
+                      }
+                    }}
+                    className={`py-2 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                      liquiditySourceType === 'walkin_client'
+                        ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Phone className="w-4 h-4 shrink-0" />
+                    <span>عميل داخل المحل (غير دائم)</span>
+                  </button>
+                </div>
+
+                {liquiditySourceType === 'supplier' && suppliers.length > 0 && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                      اختيار مورد مسجل من «حسابات الموردين» (اختياري):
+                    </label>
+                    <select
+                      value={selectedSupplierId}
+                      onChange={(e) => {
+                        const sid = e.target.value;
+                        setSelectedSupplierId(sid);
+                        const sup = suppliers.find((s) => s.id === sid);
+                        if (sup) {
+                          setSupplierName(sup.name || '');
+                          setSupplierPhone(sup.phone || sup.whatsappPhone || '');
+                        }
+                      }}
+                      className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl focus:outline-none"
+                    >
+                      <option value="">-- أو كتابة اسم مورد / موزع آخر يدوياً بالأسفل --</option>
+                      {suppliers.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} {s.phone ? `(${formatPhone(s.phone)})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Supplier / Walk-in Client Information */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between">
-                  <span>اسم المورد / الموزع {purchaseType !== 'general_expense' && <span className="text-red-500">*</span>}</span>
-                  {uniqueSuppliers.length > 0 && (
+                  <span>
+                    {purchaseType === 'cash_liquidity' && liquiditySourceType === 'walkin_client'
+                      ? 'اسم العميل داخل المحل'
+                      : 'اسم المورد / الموزع'}{' '}
+                    {purchaseType !== 'general_expense' && !(purchaseType === 'cash_liquidity' && liquiditySourceType === 'walkin_client') && (
+                      <span className="text-red-500">*</span>
+                    )}
+                  </span>
+                  {uniqueSuppliers.length > 0 && !(purchaseType === 'cash_liquidity' && liquiditySourceType === 'walkin_client') && (
                     <span className="text-[10px] text-slate-400">سابقين: {uniqueSuppliers.length}</span>
                   )}
                 </label>
@@ -726,17 +835,20 @@ export default function AddPurchaseModal() {
                   <input
                     type="text"
                     value={supplierName}
-                    onChange={(e) => setSupplierName(e.target.value)}
+                    onChange={(e) => {
+                      setSupplierName(e.target.value);
+                      if (selectedSupplierId) setSelectedSupplierId('');
+                    }}
                     list="suppliers-datalist"
                     placeholder={
                       purchaseType === 'cash_liquidity'
-                        ? 'مثال: موزع فودافون كاش المعتمد / الحاج رأفت'
+                        ? (liquiditySourceType === 'walkin_client' ? 'عميل داخل المحل (اختياري)' : 'مثال: موزع فودافون كاش المعتمد / الحاج رأفت')
                         : purchaseType === 'inventory_goods'
                         ? 'مثال: شركة الفرسان لتوزيع الهواتف'
                         : 'مثال: شركة الكهرباء أو اسم المحل'
                     }
                     className="w-full pl-3 pr-8 py-2 text-xs sm:text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-red-500/20 focus:outline-none"
-                    required={purchaseType !== 'general_expense'}
+                    required={purchaseType !== 'general_expense' && !(purchaseType === 'cash_liquidity' && liquiditySourceType === 'walkin_client')}
                   />
                   <Building2 className="w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                   <datalist id="suppliers-datalist">
@@ -749,7 +861,9 @@ export default function AddPurchaseModal() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  رقم هاتف المورد / الواتساب
+                  {purchaseType === 'cash_liquidity' && liquiditySourceType === 'walkin_client'
+                    ? 'رقم هاتف العميل'
+                    : 'رقم هاتف المورد / الواتساب'}
                 </label>
                 <div className="relative">
                   <input
@@ -830,7 +944,14 @@ export default function AddPurchaseModal() {
                         const val = e.target.value;
                         setPurchasedCashAmount(val);
                         if (!isCustomCost) {
-                          setCashCostAmount(val);
+                          const numV = Number(val) || 0;
+                          setCashCostAmount(
+                            val === ''
+                              ? ''
+                              : applyVodafoneDiscount
+                              ? String(Number((numV * 0.99).toFixed(2)))
+                              : val
+                          );
                         }
                       }}
                       placeholder="مثال: 50000"
@@ -841,14 +962,20 @@ export default function AddPurchaseModal() {
                   </div>
 
                   {/* Quick Presets */}
-                  <div className="flex items-center gap-1.5 mt-2">
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
                     {[10000, 25000, 50000, 100000].map(amt => (
                       <button
                         key={amt}
                         type="button"
                         onClick={() => {
                           setPurchasedCashAmount(String(amt));
-                          if (!isCustomCost) setCashCostAmount(String(amt));
+                          if (!isCustomCost) {
+                            setCashCostAmount(
+                              applyVodafoneDiscount
+                                ? String(Number((amt * 0.99).toFixed(2)))
+                                : String(amt)
+                            );
+                          }
                         }}
                         className="px-2 py-0.5 rounded-lg bg-amber-100/70 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-bold hover:bg-amber-200 transition-colors"
                       >
@@ -859,20 +986,54 @@ export default function AddPurchaseModal() {
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1">
+                  <div className="flex items-center justify-between gap-1 mb-1">
                     <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                      المبلغ الفعلي المطلوب سداده للموزع (التكلفة) *
+                      المبلغ المطلوب سداده (التكلفة) *
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsCustomCost(!isCustomCost);
-                        if (isCustomCost) setCashCostAmount(purchasedCashAmount);
-                      }}
-                      className="text-[10px] text-amber-600 dark:text-amber-400 hover:underline font-bold"
-                    >
-                      {isCustomCost ? 'تطابق مع الرصيد' : 'تعديل التكلفة/عمولة'}
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextDisc = !applyVodafoneDiscount;
+                          setApplyVodafoneDiscount(nextDisc);
+                          setIsCustomCost(false);
+                          const numP = Number(purchasedCashAmount) || 0;
+                          if (numP > 0) {
+                            setCashCostAmount(
+                              nextDisc
+                                ? String(Number((numP * 0.99).toFixed(2)))
+                                : String(numP)
+                            );
+                          }
+                        }}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-black font-mono transition-all ${
+                          applyVodafoneDiscount && !isCustomCost
+                            ? 'bg-rose-600 text-white shadow-2xs'
+                            : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                        }`}
+                        title="شراء رصيد فودافون كاش (المبلغ × 0.99)"
+                        dir="ltr"
+                      >
+                        × 0.99
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsCustomCost(!isCustomCost);
+                          if (isCustomCost) {
+                            const numP = Number(purchasedCashAmount) || 0;
+                            setCashCostAmount(
+                              numP > 0
+                                ? (applyVodafoneDiscount ? String(Number((numP * 0.99).toFixed(2))) : String(numP))
+                                : ''
+                            );
+                          }
+                        }}
+                        className="text-[10px] text-amber-600 dark:text-amber-400 hover:underline font-bold"
+                      >
+                        {isCustomCost ? 'تلقائي (×0.99)' : 'تعديل يدوي'}
+                      </button>
+                    </div>
                   </div>
                   <div className="relative">
                     <input
@@ -1218,7 +1379,15 @@ export default function AddPurchaseModal() {
             </div>
 
             {/* Payment Method Selector Grid */}
-            <div className={`grid gap-2 ${purchaseType === 'cash_liquidity' ? 'grid-cols-2 sm:grid-cols-5' : 'grid-cols-2 sm:grid-cols-6'}`}>
+            <div
+              className={`grid gap-2 ${
+                purchaseType === 'cash_liquidity' && liquiditySourceType === 'walkin_client'
+                  ? 'grid-cols-2'
+                  : purchaseType === 'cash_liquidity'
+                  ? 'grid-cols-2 sm:grid-cols-5'
+                  : 'grid-cols-2 sm:grid-cols-6'
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => setPaymentMethod('cash')}
@@ -1247,63 +1416,67 @@ export default function AddPurchaseModal() {
                 <span className="text-[10px] font-mono opacity-80">{formatCurrency(treasury?.instapay || 0)}</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('bank')}
-                className={`p-2.5 rounded-xl border text-center transition-all ${
-                  paymentMethod === 'bank'
-                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-black shadow-xs ring-2 ring-blue-500/20'
-                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
-                }`}
-              >
-                <Landmark className="w-4 h-4 mx-auto mb-1 text-blue-600" />
-                <span className="text-xs block">حساب بنكي</span>
-                <span className="text-[10px] font-mono opacity-80">{formatCurrency(treasury?.bankAccounts || 0)}</span>
-              </button>
+              {!(purchaseType === 'cash_liquidity' && liquiditySourceType === 'walkin_client') && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('bank')}
+                    className={`p-2.5 rounded-xl border text-center transition-all ${
+                      paymentMethod === 'bank'
+                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-black shadow-xs ring-2 ring-blue-500/20'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    <Landmark className="w-4 h-4 mx-auto mb-1 text-blue-600" />
+                    <span className="text-xs block">حساب بنكي</span>
+                    <span className="text-[10px] font-mono opacity-80">{formatCurrency(treasury?.bankAccounts || 0)}</span>
+                  </button>
 
-              {purchaseType !== 'cash_liquidity' && (
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('wallet')}
-                  className={`p-2.5 rounded-xl border text-center transition-all ${
-                    paymentMethod === 'wallet'
-                      ? 'border-rose-500 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-black shadow-xs ring-2 ring-rose-500/20'
-                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  <Wallet className="w-4 h-4 mx-auto mb-1 text-rose-600" />
-                  <span className="text-xs block">فودافون كاش</span>
-                  <span className="text-[10px] font-mono opacity-80">{formatCurrency(treasury?.vodafoneCash || 0)}</span>
-                </button>
+                  {purchaseType !== 'cash_liquidity' && (
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('wallet')}
+                      className={`p-2.5 rounded-xl border text-center transition-all ${
+                        paymentMethod === 'wallet'
+                          ? 'border-rose-500 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-black shadow-xs ring-2 ring-rose-500/20'
+                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      <Wallet className="w-4 h-4 mx-auto mb-1 text-rose-600" />
+                      <span className="text-xs block">فودافون كاش</span>
+                      <span className="text-[10px] font-mono opacity-80">{formatCurrency(treasury?.vodafoneCash || 0)}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('partial')}
+                    className={`p-2.5 rounded-xl border text-center transition-all ${
+                      paymentMethod === 'partial'
+                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-black shadow-xs ring-2 ring-blue-500/20'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    <Layers className="w-4 h-4 mx-auto mb-1 text-blue-600" />
+                    <span className="text-xs block">سداد جزئي</span>
+                    <span className="text-[10px] opacity-75">جزء + آجل</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('credit')}
+                    className={`p-2.5 rounded-xl border text-center transition-all ${
+                      paymentMethod === 'credit'
+                        ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-black shadow-xs ring-2 ring-amber-500/20'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    <Clock className="w-4 h-4 mx-auto mb-1 text-amber-600" />
+                    <span className="text-xs block">آجل بالكامل</span>
+                    <span className="text-[10px] opacity-75">دين على المحل</span>
+                  </button>
+                </>
               )}
-
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('partial')}
-                className={`p-2.5 rounded-xl border text-center transition-all ${
-                  paymentMethod === 'partial'
-                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-black shadow-xs ring-2 ring-blue-500/20'
-                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
-                }`}
-              >
-                <Layers className="w-4 h-4 mx-auto mb-1 text-blue-600" />
-                <span className="text-xs block">سداد جزئي</span>
-                <span className="text-[10px] opacity-75">جزء + آجل</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('credit')}
-                className={`p-2.5 rounded-xl border text-center transition-all ${
-                  paymentMethod === 'credit'
-                    ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-black shadow-xs ring-2 ring-amber-500/20'
-                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
-                }`}
-              >
-                <Clock className="w-4 h-4 mx-auto mb-1 text-amber-600" />
-                <span className="text-xs block">آجل بالكامل</span>
-                <span className="text-[10px] opacity-75">دين على المحل</span>
-              </button>
             </div>
 
             {/* Instant Balance picker (فوري / أوباي / مصاري) - not for cash_liquidity */}
@@ -1454,7 +1627,7 @@ export default function AddPurchaseModal() {
                       const chosenAcc = instapayAccounts.find(a => a.id === selectedInstapayAccountId);
                       if (!chosenAcc) return null;
                       const bal = Number(chosenAcc.balance) || 0;
-                      const after = bal - finalPaidAmount;
+                      const after = bal - totalInstapayWithFee;
                       return (
                         <div className="flex items-center justify-between text-[11px] px-2 pt-1 text-blue-800 dark:text-blue-300">
                           <span>
@@ -1467,6 +1640,15 @@ export default function AddPurchaseModal() {
                       );
                     })()}
                   </>
+                )}
+
+                {purchaseType === 'cash_liquidity' && (
+                  <InstapayFeeControl
+                    amount={finalPaidAmount}
+                    ratePerThousand={instapayFeeRate}
+                    onChangeRate={setInstapayFeeRate}
+                    className="mt-2 bg-white/80 dark:bg-slate-900/70"
+                  />
                 )}
               </div>
             )}
@@ -1520,9 +1702,11 @@ export default function AddPurchaseModal() {
             {/* Summary Box: Paid vs Remaining */}
             <div className="grid grid-cols-2 gap-3 p-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-700">
               <div className="text-center">
-                <span className="text-[10px] text-slate-400 block">المبلغ المدفوع (مخصوم من رأس المال):</span>
+                <span className="text-[10px] text-slate-400 block">
+                  {instapayFeeCalc.feeAmount > 0 ? 'إجمالي المخصوم (شامل رسوم إنستاباي):' : 'المبلغ المدفوع (مخصوم من رأس المال):'}
+                </span>
                 <span className="text-sm font-black text-emerald-600 dark:text-emerald-400">
-                  {formatCurrency(finalPaidAmount)}
+                  {formatCurrency(effectiveRequiredSourceAmount)}
                 </span>
               </div>
               <div className="text-center border-r border-slate-200 dark:border-slate-800">
@@ -1564,7 +1748,7 @@ export default function AddPurchaseModal() {
                 <p className="font-semibold">
                   {isPurchaseInsufficient ? (
                     <>
-                      المبلغ المدفوع (<span className="font-mono font-black">{formatCurrency(finalPaidAmount)}</span>) أكبر من المتاح (<span className="font-mono font-black">{formatCurrency(purchaseSourceAvailable)}</span>). يمكنك اختيار حساب آخر أو تسجيل الفاتورة كـ <strong>سداد جزئي / آجل</strong>.
+                      المبلغ المطلوب (<span className="font-mono font-black">{formatCurrency(effectiveRequiredSourceAmount)}</span>) أكبر من المتاح (<span className="font-mono font-black">{formatCurrency(purchaseSourceAvailable)}</span>). يمكنك اختيار حساب آخر أو تسجيل الفاتورة كـ <strong>سداد جزئي / آجل</strong>.
                     </>
                   ) : isPurchaseDailyExceeded ? (
                     <>

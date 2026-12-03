@@ -239,4 +239,90 @@ export function FeeCommissionControl({
   );
 }
 
+/**
+ * Computes configurable InstaPay transfer fee (default 5 per 1000 = 0.5%).
+ */
+export function calculateInstapayFee(amount, ratePerThousand = 5) {
+  const base = Math.max(0, Number(amount) || 0);
+  const parsed = Number(ratePerThousand);
+  const rateNum = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  const feeAmount = Number(((base * rateNum) / 1000).toFixed(2));
+  const totalWithFee = Number((base + feeAmount).toFixed(2));
+  return { base, rateNum, feeAmount, totalWithFee };
+}
+
+/**
+ * Shared InstaPay Per-1000 Fee Control (افتراضي 5 / 1000 وقابل للتعديل من صاحب المحل).
+ */
+export function InstapayFeeControl({
+  amount = 0,
+  ratePerThousand = '5',
+  onChangeRate,
+  label = 'رسوم تحويل إنستاباي (لكل 1000 ج.م):',
+  className = '',
+}) {
+  const { base, rateNum, feeAmount, totalWithFee } = calculateInstapayFee(amount, ratePerThousand);
+
+  return (
+    <div
+      className={`p-3 rounded-2xl bg-blue-50/75 dark:bg-blue-950/35 border border-blue-200 dark:border-blue-900/50 space-y-2 ${className}`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="text-xs font-black text-blue-900 dark:text-blue-200">
+          {label}
+        </label>
+        <div className="flex items-center gap-1">
+          {[0, 3, 5, 10].map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => onChangeRate?.(String(preset))}
+              className={`px-2 py-0.5 rounded-lg text-[10px] font-black font-mono border transition-all ${
+                Number(ratePerThousand) === preset
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                  : 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800 hover:bg-blue-100/70'
+              }`}
+            >
+              {preset === 0 ? 'بدون' : `${preset}/1000`}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <input
+            type="number"
+            min="0"
+            step="any"
+            value={ratePerThousand}
+            onChange={(e) => onChangeRate?.(e.target.value)}
+            placeholder="5"
+            dir="ltr"
+            className="w-full px-3 py-1.5 text-xs sm:text-sm font-black font-mono text-center bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl text-blue-900 dark:text-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+          />
+          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">
+            لكل 1000 ج.م
+          </span>
+        </div>
+
+        <div className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 text-xs font-black font-mono text-blue-700 dark:text-blue-300 shrink-0" dir="ltr">
+          +{formatCurrency(feeAmount)}
+        </div>
+      </div>
+
+      {base > 0 && (
+        <div className="px-3 py-2 rounded-xl bg-blue-100/80 dark:bg-blue-950/60 border border-blue-300/80 dark:border-blue-800 text-[11px] font-bold text-blue-900 dark:text-blue-200 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            {formatCurrency(base)} + رسوم ({rateNum}/1000 = {formatCurrency(feeAmount)})
+          </span>
+          <span className="font-black font-mono">
+            = {formatCurrency(totalWithFee)} إجمالي الخصم من إنستاباي
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default ClientCommissionControl;

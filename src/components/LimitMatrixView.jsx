@@ -115,11 +115,20 @@ export default function LimitMatrixView() {
   };
 
   const handleRechargeWallet = (item) => {
+    if (item.isShopWallet) {
+      setModalData({
+        type: 'cash_liquidity',
+        targetWalletId: item.id,
+        wallet: item
+      });
+      setActiveModal('addCashLiquidity');
+      return;
+    }
     setModalData({
       clientId: item.clientId,
       clientName: item.clientName,
       wallet: item,
-      isShopWallet: item.isShopWallet
+      isShopWallet: false
     });
     setActiveModal('rechargeWallet');
   };

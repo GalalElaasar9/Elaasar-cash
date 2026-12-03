@@ -228,12 +228,11 @@ export default function InventoryView() {
 
   const handleShopRecharge = (wallet) => {
     setModalData({
-      clientId: 'shop',
-      clientName: 'أرقام وخطوط المحل',
-      wallet,
-      isShopWallet: true
+      type: 'cash_liquidity',
+      targetWalletId: wallet.id,
+      wallet
     });
-    setActiveModal('rechargeWallet');
+    setActiveModal('addCashLiquidity');
   };
 
   const handleShopEdit = (wallet) => {

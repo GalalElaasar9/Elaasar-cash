@@ -154,8 +154,8 @@ export default function SuppliersView() {
       const payments = sup.payments || [];
       const totalTransferred = transfers.reduce((s, t) => s + (Number(t.amount) || 0), 0);
       const immediatePaidTransfers = transfers
-        .filter(t => t.paymentStatus === 'paid')
-        .reduce((s, t) => s + (t.supplierPaidAmount != null ? Number(t.supplierPaidAmount) : (Number(t.amount) || 0)), 0);
+        .filter(t => t.paymentStatus === 'paid' || t.paymentStatus === 'partial')
+        .reduce((s, t) => s + (t.supplierPaidAmount != null ? Number(t.supplierPaidAmount) : (t.paymentStatus === 'paid' ? (Number(t.amount) || 0) : 0)), 0);
       const explicitPayments = payments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
       const totalPaid = immediatePaidTransfers + explicitPayments;
       const netBalance = totalTransferred - totalPaid; // > 0 means owed to supplier

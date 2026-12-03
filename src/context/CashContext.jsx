@@ -1540,6 +1540,7 @@ export function CashProvider({ children }) {
 
   // Recharge / Add balance to wallet (Open receiving, no daily limit)
   // Supports paymentType: 'deferred' (آجل على العميل) | 'immediate' (سداد فوري في وقتها)
+  // Also supports rechargeSource: 'legacy' | 'shop_balances' | 'unregistered_client'
   const addRecharge = ({
     walletId,
     amount,
@@ -1552,7 +1553,17 @@ export function CashProvider({ children }) {
     instapayAccountId = null,
     instantBalanceAccountId = null,
     paidAmount = null,
-    rawPaidAmount = null
+    rawPaidAmount = null,
+    rechargeSource = 'legacy',
+    sourceChannel = null,
+    sourceShopWalletId = null,
+    sourceInstapayAccountId = null,
+    sourceInstantAccountId = null,
+    unregisteredPhone = '',
+    unregisteredPayMethod = 'cash',
+    unregisteredInstapayAccountId = null,
+    unregisteredInstapayFeeRate = 5,
+    unregisteredInstapayFeeAmount = 0
   }) => {
     const { client, wallet, isShopWallet } = findWalletAndClient(walletId);
     if (!wallet) {
@@ -1566,7 +1577,113 @@ export function CashProvider({ children }) {
       return null;
     }
 
-    const isImmediateClientPayment = !isShopWallet && client && paymentType === 'immediate';
+    // For unregistered client funding, always record full amount as debt on the target client
+    const effectivePaymentType = (!isShopWallet && rechargeSource === 'unregistered_client') ? 'deferred' : paymentType;
+
+    // Validate & resolve source funding when explicitly specified for a client recharge
+    let srcShopWalletObj = null;
+    let srcInstapayObj = null;
+    let srcInstantObj = null;
+    let srcTreasuryDeductChannel = null;
+    let srcTreasuryDeductAmount = 0;
+    let cleanUnregPhone = '';
+    let unregInstapayFeeAmt = 0;
+
+    if (!isShopWallet && client && rechargeSource === 'shop_balances') {
+      const ch = sourceChannel || 'vodafone_cash';
+      if (ch === 'vodafone_cash') {
+        srcShopWalletObj = sourceShopWalletId
+          ? shopWallets.find(w => w.id === sourceShopWalletId)
+          : shopWallets[0];
+        if (!srcShopWalletObj) {
+          showToast('يرجى اختيار خط فودافون كاش المحول منه من خطوط المحل', 'error');
+          return null;
+        }
+        const wBal = Math.max(0, Number(srcShopWalletObj.balance) || 0);
+        const wStats = calculateWalletStats({ ...srcShopWalletObj, isShopWallet: true }, transactions);
+        if (numAmount > wBal) {
+          showToast(`رصيد السيولة في خط (${srcShopWalletObj.label}) هو (${formatCurrency(wBal)}) ولا يكفي لتحويل (${formatCurrency(numAmount)})!`, 'error');
+          return null;
+        }
+        if (numAmount > wStats.remainingDailyTransfer) {
+          showToast(`المبلغ يتجاوز الحد اليومي المتاح لخط (${srcShopWalletObj.label}) (المتبقي: ${formatCurrency(wStats.remainingDailyTransfer)})!`, 'error');
+          return null;
+        }
+        if (numAmount > wStats.remainingLimit) {
+          showToast(`المبلغ يتجاوز الليميت الشهري المتاح لخط (${srcShopWalletObj.label}) (المتبقي: ${formatCurrency(wStats.remainingLimit)})!`, 'error');
+          return null;
+        }
+        srcTreasuryDeductChannel = 'vodafoneCash';
+        srcTreasuryDeductAmount = numAmount;
+      } else if (ch === 'instapay') {
+        srcInstapayObj = sourceInstapayAccountId
+          ? instapayAccounts.find(a => a.id === sourceInstapayAccountId)
+          : (instapayAccounts.find(a => a.isDefault) || instapayAccounts[0] || null);
+        if (instapayAccounts.length > 0 && !srcInstapayObj) {
+          showToast('يرجى اختيار حساب إنستاباي المحول منه', 'error');
+          return null;
+        }
+        const avail = srcInstapayObj ? (Number(srcInstapayObj.balance) || 0) : (Number(treasury?.instapay) || 0);
+        if (numAmount > avail) {
+          showToast(`رصيد إنستاباي المتاح (${formatCurrency(avail)}) لا يكفي لتحويل (${formatCurrency(numAmount)})!`, 'error');
+          return null;
+        }
+        srcTreasuryDeductChannel = 'instapay';
+        srcTreasuryDeductAmount = numAmount;
+      } else if (['fawry', 'obay', 'opay', 'masary'].includes(ch)) {
+        srcInstantObj = sourceInstantAccountId
+          ? instantBalanceAccounts.find(a => a.id === sourceInstantAccountId)
+          : null;
+        if (!srcInstantObj || srcInstantObj.numberType !== 'master') {
+          showToast('يرجى اختيار الرقم الماستر للخدمة المراد التحويل منها', 'error');
+          return null;
+        }
+        const avail = Math.max(0, Number(srcInstantObj.balance) || 0);
+        if (numAmount > avail) {
+          showToast(`رصيد حساب ${srcInstantObj.label || srcInstantObj.phoneNumber} (${formatCurrency(avail)}) لا يكفي لتحويل (${formatCurrency(numAmount)})!`, 'error');
+          return null;
+        }
+        srcTreasuryDeductChannel = 'instantBalance';
+        srcTreasuryDeductAmount = numAmount;
+      }
+    } else if (!isShopWallet && client && rechargeSource === 'unregistered_client') {
+      cleanUnregPhone = cleanEgyptianPhone(unregisteredPhone || '');
+      if (!isValidEgyptianPhone(cleanUnregPhone)) {
+        showToast('يرجى إدخال رقم هاتف صحيح للعميل غير المسجل (11 رقماً يبدأ بـ 010/011/012/015)', 'error');
+        return null;
+      }
+      if (unregisteredPayMethod === 'instapay') {
+        srcInstapayObj = unregisteredInstapayAccountId
+          ? instapayAccounts.find(a => a.id === unregisteredInstapayAccountId)
+          : (instapayAccounts.find(a => a.isDefault) || instapayAccounts[0] || null);
+        if (instapayAccounts.length > 0 && !srcInstapayObj) {
+          showToast('يرجى اختيار حساب إنستاباي لسداد العميل غير المسجل', 'error');
+          return null;
+        }
+        const rateNum = Math.max(0, Number(unregisteredInstapayFeeRate) || 0);
+        unregInstapayFeeAmt = Number(unregisteredInstapayFeeAmount) > 0
+          ? Number(unregisteredInstapayFeeAmount)
+          : Number(((numAmount * rateNum) / 1000).toFixed(2));
+        const totalOut = Number((numAmount + unregInstapayFeeAmt).toFixed(2));
+        const avail = srcInstapayObj ? (Number(srcInstapayObj.balance) || 0) : (Number(treasury?.instapay) || 0);
+        if (totalOut > avail) {
+          showToast(`رصيد إنستاباي المتاح (${formatCurrency(avail)}) لا يكفي لسداد (${formatCurrency(totalOut)}) شاملة الرسوم!`, 'error');
+          return null;
+        }
+        srcTreasuryDeductChannel = 'instapay';
+        srcTreasuryDeductAmount = totalOut;
+      } else {
+        const drawerAvail = Math.max(0, Number(treasury?.drawerCash) || 0);
+        if (numAmount > drawerAvail) {
+          showToast(`رصيد كاش الدرج المتاح (${formatCurrency(drawerAvail)}) لا يكفي لسداد العميل غير المسجل (${formatCurrency(numAmount)})!`, 'error');
+          return null;
+        }
+        srcTreasuryDeductChannel = 'drawerCash';
+        srcTreasuryDeductAmount = numAmount;
+      }
+    }
+
+    const isImmediateClientPayment = !isShopWallet && client && effectivePaymentType === 'immediate';
     const immediateChannelMap = {
       cash: 'drawerCash',
       vodafone_cash: 'vodafoneCash',
@@ -1649,15 +1766,112 @@ export function CashProvider({ children }) {
       amount: numAmount,
       limitAfter,
       transactionCode: `RC-${Math.floor(100000 + Math.random() * 900000)}`,
-      paymentType: isShopWallet ? 'shop' : paymentType,
+      paymentType: isShopWallet ? 'shop' : effectivePaymentType,
       paidImmediately: isImmediateClientPayment,
       paymentMethod: isImmediateClientPayment ? paymentMethod : undefined,
-      notes: notes.trim() || (isImmediateClientPayment ? `شحن رصيد وسداد فوري في وقته (${wallet.phoneNumber})` : 'إضافة وشحن رصيد للمحفظة'),
+      rechargeSource: isShopWallet ? 'shop' : rechargeSource,
+      sourceChannel: !isShopWallet && rechargeSource === 'shop_balances' ? sourceChannel : null,
+      unregisteredPhone: !isShopWallet && rechargeSource === 'unregistered_client' ? cleanUnregPhone : null,
+      unregisteredPayMethod: !isShopWallet && rechargeSource === 'unregistered_client' ? unregisteredPayMethod : null,
+      unregisteredInstapayFeeAmount: unregInstapayFeeAmt || 0,
+      notes: notes.trim() || (
+        !isShopWallet && rechargeSource === 'unregistered_client'
+          ? `شحن من عميل غير مسجل (${cleanUnregPhone}) وسداد ${unregisteredPayMethod === 'instapay' ? 'إنستاباي' : 'نقدي من الدرج'} — مقيد كدين على العميل`
+          : !isShopWallet && rechargeSource === 'shop_balances'
+          ? `شحن من أرصدة المحل (${srcInstantObj ? `${getInstantProvider(srcInstantObj.provider)?.label || srcInstantObj.provider} ${srcInstantObj.label || srcInstantObj.phoneNumber}` : srcInstapayObj ? `إنستاباي ${srcInstapayObj.accountName}` : srcShopWalletObj ? `فودافون كاش ${srcShopWalletObj.label || srcShopWalletObj.phoneNumber}` : sourceChannel || ''})`
+          : isImmediateClientPayment
+          ? `شحن رصيد وسداد فوري في وقته (${wallet.phoneNumber})`
+          : 'إضافة وشحن رصيد للمحفظة'
+      ),
       date: dateObj.toISOString(),
       dateOnly,
       time: formatTimeArabic(dateObj),
       isSettled: isFullySettledOnSpot
     };
+
+    // Deduct funding source when charging a client from shop_balances or unregistered_client
+    let shopOutgoingTx = null;
+    if (!isShopWallet && client && (rechargeSource === 'shop_balances' || rechargeSource === 'unregistered_client')) {
+      if (rechargeSource === 'shop_balances') {
+        if (sourceChannel === 'vodafone_cash' && srcShopWalletObj) {
+          setShopWallets(prev => prev.map(w =>
+            w.id === srcShopWalletObj.id
+              ? { ...w, balance: Math.max(0, (Number(w.balance) || 0) - numAmount) }
+              : w
+          ));
+          const srcWStats = calculateWalletStats({ ...srcShopWalletObj, isShopWallet: true }, transactions);
+          shopOutgoingTx = {
+            id: `tx-${Date.now()}-shopsrc`,
+            walletId: srcShopWalletObj.id,
+            walletPhone: srcShopWalletObj.phoneNumber,
+            walletLabel: srcShopWalletObj.label,
+            customerId: 'shop',
+            customerName: 'أرقام وخطوط المحل',
+            type: 'transfer_out',
+            isShopWallet: true,
+            amount: numAmount,
+            fee: 0,
+            recipientPhone: wallet.phoneNumber,
+            recipientClientId: client.id,
+            recipientClientName: client.name,
+            recipientWalletId: wallet.id,
+            limitAfter: Math.max(0, srcWStats.remainingLimit - numAmount),
+            transactionCode: `TR-${Math.floor(100000 + Math.random() * 900000)}`,
+            notes: `تحويل شحن للعميل (${client.name} - ${wallet.phoneNumber})`,
+            date: new Date(txTime - 50).toISOString(),
+            dateOnly,
+            time: formatTimeArabic(dateObj),
+            isSettled: false
+          };
+        } else if (sourceChannel === 'instapay' && srcInstapayObj) {
+          setInstapayAccounts(prev => prev.map(acc =>
+            acc.id === srcInstapayObj.id
+              ? { ...acc, balance: Math.max(0, (Number(acc.balance) || 0) - numAmount) }
+              : acc
+          ));
+        } else if (['fawry', 'obay', 'opay', 'masary'].includes(sourceChannel) && srcInstantObj) {
+          setInstantBalanceAccounts(prev => prev.map(acc =>
+            acc.id === srcInstantObj.id
+              ? { ...acc, balance: Math.max(0, (Number(acc.balance) || 0) - numAmount) }
+              : acc
+          ));
+        }
+      } else if (rechargeSource === 'unregistered_client' && unregisteredPayMethod === 'instapay' && srcInstapayObj) {
+        setInstapayAccounts(prev => prev.map(acc =>
+          acc.id === srcInstapayObj.id
+            ? { ...acc, balance: Math.max(0, (Number(acc.balance) || 0) - srcTreasuryDeductAmount) }
+            : acc
+        ));
+      }
+
+      if (srcTreasuryDeductChannel && srcTreasuryDeductAmount > 0) {
+        setTreasury(prev => {
+          const next = { ...prev };
+          if (srcTreasuryDeductChannel !== 'instantBalance' && next[srcTreasuryDeductChannel] !== undefined) {
+            next[srcTreasuryDeductChannel] = Math.max(0, (Number(next[srcTreasuryDeductChannel]) || 0) - srcTreasuryDeductAmount);
+          }
+          const srcHistNote = rechargeSource === 'unregistered_client'
+            ? `سداد لعميل غير مسجل (${cleanUnregPhone}) لشحن العميل (${client.name})${unregInstapayFeeAmt > 0 ? ` — شامل رسوم إنستاباي +${formatCurrency(unregInstapayFeeAmt)}` : ''}`
+            : `خصم شحن العميل (${client.name}) من أرصدة المحل (${sourceChannel === 'vodafone_cash' ? `فودافون كاش ${srcShopWalletObj?.label || ''}` : sourceChannel === 'instapay' ? `إنستاباي ${srcInstapayObj?.accountName || ''}` : `${getInstantProvider(srcInstantObj?.provider)?.label || sourceChannel} ${srcInstantObj?.label || srcInstantObj?.phoneNumber || ''}`})`;
+          return {
+            ...next,
+            lastUpdated: new Date().toISOString(),
+            history: [
+              {
+                id: `mov-${Date.now()}-rcsrc`,
+                date: dateObj.toISOString(),
+                type: rechargeSource === 'unregistered_client' ? 'unregistered_client_payout' : 'shop_recharge_out',
+                channel: srcTreasuryDeductChannel,
+                amount: srcTreasuryDeductAmount,
+                isIncrease: false,
+                notes: srcHistNote
+              },
+              ...(prev.history || [])
+            ]
+          };
+        });
+      }
+    }
 
     if (isShopWallet && !skipBalanceSync && numAmount > 0) {
       setShopWallets(prev => prev.map(w =>
@@ -1686,8 +1900,9 @@ export function CashProvider({ children }) {
       }));
     }
 
-    setTransactions(prev => [newTx, ...prev]);
+    setTransactions(prev => (shopOutgoingTx ? [newTx, shopOutgoingTx, ...prev] : [newTx, ...prev]));
     realtime.addTransaction(newTx);
+    if (shopOutgoingTx) realtime.addTransaction(shopOutgoingTx);
 
     triggerConfetti();
 
@@ -3183,6 +3398,22 @@ export function CashProvider({ children }) {
       ? instantBalanceAccounts.find(a => a.id === purchaseData.paidFromInstantAccountId)
       : null;
 
+    const instapayFeeRate = paidChannel === 'instapay' ? (Number(purchaseData.instapayFeeRate) || 0) : 0;
+    const instapayFeeAmount = paidChannel === 'instapay' && paidAmount > 0
+      ? (Number(purchaseData.instapayFeeAmount) >= 0 ? Number(purchaseData.instapayFeeAmount) : 0)
+      : 0;
+    const totalInstapayDebit = paidChannel === 'instapay' && paidAmount > 0
+      ? Number((paidAmount + instapayFeeAmount).toFixed(2))
+      : paidAmount;
+
+    if (paidAmount > 0 && paidChannel === 'instapay') {
+      const ipaAvail = paidInstapayObj ? Math.max(0, Number(paidInstapayObj.balance) || 0) : Math.max(0, Number(treasury?.instapay) || 0);
+      if (totalInstapayDebit > ipaAvail) {
+        showToast(`رصيد إنستاباي المتاح (${formatCurrency(ipaAvail)}) لا يكفي لسداد (${formatCurrency(totalInstapayDebit)}) شاملة الرسوم!`, 'error');
+        return null;
+      }
+    }
+
     if (paidAmount > 0 && paidChannel === 'instantBalance' && paidInstantObj) {
       const instBal = Math.max(0, Number(paidInstantObj.balance) || 0);
       if (paidAmount > instBal) {
@@ -3225,6 +3456,9 @@ export function CashProvider({ children }) {
         id: `pay-${Date.now()}`,
         date: purchaseData.date || new Date().toISOString(),
         amount: paidAmount,
+        instapayFeeAmount,
+        instapayFeeRate,
+        totalDebited: paidChannel === 'instapay' ? totalInstapayDebit : paidAmount,
         method: purchaseData.initialPaymentMethod || purchaseData.paymentMethod || 'cash',
         channel: paidChannel,
         walletId: paidWalletObj?.id || null,
@@ -3236,15 +3470,25 @@ export function CashProvider({ children }) {
         notes: isLiquidity 
           ? (purchaseData.cashCommissionMode && purchaseData.cashCommissionMode !== 'none' && purchaseData.cashCommissionAmt > 0
               ? `سداد قيمة شراء رصيد كاش — ${purchaseData.cashCommissionMode === 'add' ? 'إضافة' : 'خصم'} عمولة ${formatCurrency(purchaseData.cashCommissionAmt)} (التكلفة الأصلية: ${formatCurrency(purchaseData.rawCashCost || totalAmount)})`
+              : instapayFeeAmount > 0
+              ? `سداد قيمة شراء رصيد كاش + رسوم إنستاباي (${instapayFeeRate}/1000 = ${formatCurrency(instapayFeeAmount)})`
               : 'سداد قيمة شراء رصيد كاش')
           : (isGoods ? 'دفعة أولى عند استلام فاتورة الشراء' : 'سداد قيمة المصروف')
       });
     }
 
+    const linkedSupplierObj = isLiquidity && purchaseData.supplierId
+      ? suppliers.find(s => s.id === purchaseData.supplierId)
+      : null;
+    const generatedSupplierTransferId = linkedSupplierObj ? `str-pur-${Date.now()}` : null;
+
     const newPurchase = {
       id: `pur-${Date.now()}`,
       invoiceNumber,
       type: purchaseData.type || 'inventory_goods',
+      liquiditySourceType: isLiquidity ? (purchaseData.liquiditySourceType || 'supplier') : null,
+      supplierId: linkedSupplierObj?.id || null,
+      supplierTransferId: generatedSupplierTransferId,
       expenseCategory: purchaseData.expenseCategory || null,
       date: purchaseData.date || new Date().toISOString(),
       supplierName: (purchaseData.supplierName || (isLiquidity ? 'موزع فودافون كاش' : (isGoods ? 'مورد عام' : 'مصروف عام للمحل'))).trim(),
@@ -3252,6 +3496,10 @@ export function CashProvider({ children }) {
       targetWalletId: purchaseData.targetWalletId || null,
       targetWalletPhone: purchaseData.targetWalletPhone || null,
       purchasedCashAmount: isLiquidity ? purchasedCashAmount : 0,
+      applyVodafoneDiscount: isLiquidity ? Boolean(purchaseData.applyVodafoneDiscount) : false,
+      instapayFeeRate,
+      instapayFeeAmount,
+      totalInstapayDebit: paidChannel === 'instapay' ? totalInstapayDebit : paidAmount,
       items: Array.isArray(purchaseData.items) ? purchaseData.items : [],
       totalAmount,
       paidAmount,
@@ -3353,11 +3601,11 @@ export function CashProvider({ children }) {
       });
     }
 
-    // 2B. If paid via specific InstaPay account, deduct from that InstaPay account's balance
+    // 2B. If paid via specific InstaPay account, deduct from that InstaPay account's balance (including InstaPay fee)
     if (paidAmount > 0 && paidChannel === 'instapay' && paidInstapayObj) {
       setInstapayAccounts(prev => prev.map(acc =>
         acc.id === paidInstapayObj.id
-          ? { ...acc, balance: Math.max(0, (Number(acc.balance) || 0) - paidAmount) }
+          ? { ...acc, balance: Math.max(0, (Number(acc.balance) || 0) - totalInstapayDebit) }
           : acc
       ));
     }
@@ -3410,16 +3658,17 @@ export function CashProvider({ children }) {
 
       if (paidAmount > 0 && paidChannel && paidChannel !== 'instantBalance' && nextTreasury[paidChannel] !== undefined) {
         const curBal = Number(nextTreasury[paidChannel]) || 0;
-        nextTreasury[paidChannel] = Math.max(0, curBal - paidAmount);
+        const deductAmount = paidChannel === 'instapay' ? totalInstapayDebit : paidAmount;
+        nextTreasury[paidChannel] = Math.max(0, curBal - deductAmount);
 
         newHistory.unshift({
           id: `mov-${Date.now()}-deduct`,
           date: purchaseData.date || new Date().toISOString(),
           type: 'purchase_deduction',
           channel: paidChannel,
-          amount: paidAmount,
+          amount: deductAmount,
           isIncrease: false,
-          notes: `خصم سداد فاتورة ${isLiquidity ? 'شراء رصيد كاش' : (isGoods ? 'مشتريات بضاعة' : 'مصروف')}: ${invoiceNumber} من ${sourceDetail} (${newPurchase.supplierName})`
+          notes: `خصم سداد فاتورة ${isLiquidity ? 'شراء رصيد كاش' : (isGoods ? 'مشتريات بضاعة' : 'مصروف')}: ${invoiceNumber} من ${sourceDetail} (${newPurchase.supplierName})${paidChannel === 'instapay' && instapayFeeAmount > 0 ? ` — شامل رسوم إنستاباي +${formatCurrency(instapayFeeAmount)}` : ''}`
         });
       } else if (paidAmount > 0 && paidChannel === 'instantBalance') {
         // Log history only — balance tracked per instant account
@@ -3453,6 +3702,43 @@ export function CashProvider({ children }) {
       nextTreasury.lastUpdated = new Date().toISOString();
       return nextTreasury;
     });
+
+    if (linkedSupplierObj && generatedSupplierTransferId) {
+      const pDateObj = purchaseData.date ? new Date(purchaseData.date) : new Date();
+      const targetWalletObj = purchaseData.targetWalletId
+        ? shopWallets.find(w => w.id === purchaseData.targetWalletId)
+        : null;
+      const supplierTransferRec = {
+        id: generatedSupplierTransferId,
+        supplierId: linkedSupplierObj.id,
+        supplierName: linkedSupplierObj.name,
+        amount: totalAmount,
+        rawAmount: purchasedCashAmount,
+        commissionMode: 'none',
+        commissionAmt: 0,
+        clientId: 'shop',
+        clientName: targetWalletObj ? `خط المحل (${targetWalletObj.label})` : 'خطوط المحل',
+        walletId: purchaseData.targetWalletId || null,
+        recipientPhone: purchaseData.targetWalletPhone || '',
+        recipientName: targetWalletObj ? `شحن خط المحل: ${targetWalletObj.label}` : 'شحن خط المحل',
+        transactionCode: invoiceNumber,
+        paymentStatus: remainingAmount <= 0 ? 'paid' : (paidAmount > 0 ? 'partial' : 'deferred'),
+        supplierPaidAmount: paidAmount,
+        supplierPayMethod: purchaseData.initialPaymentMethod || purchaseData.paymentMethod || 'cash',
+        purchaseId: newPurchase.id,
+        alsoRecordedOnClient: false,
+        notes: `شحن رصيد خط المحل (${purchaseData.targetWalletPhone || ''}) — فاتورة ${invoiceNumber}`,
+        date: pDateObj.toISOString(),
+        dateOnly: getLocalDateString(pDateObj),
+        time: formatTimeArabic(pDateObj),
+        createdAt: new Date().toISOString()
+      };
+      setSuppliers(prev => prev.map(s =>
+        s.id === linkedSupplierObj.id
+          ? { ...s, transfers: [supplierTransferRec, ...(s.transfers || [])] }
+          : s
+      ));
+    }
 
     setPurchases(prev => [newPurchase, ...prev]);
 
@@ -3513,12 +3799,13 @@ export function CashProvider({ children }) {
       paymentsList.forEach(pay => {
         const amt = Number(pay.amount) || 0;
         const payCh = pay.channel || channelMap[pay.method] || channel;
-        if (amt <= 0) return;
+        const revertAmt = payCh === 'instapay' && pay.totalDebited ? Number(pay.totalDebited) : amt;
+        if (revertAmt <= 0) return;
 
         if (payCh === 'instapay' && pay.instapayAccountId) {
           setInstapayAccounts(prev => prev.map(acc =>
             acc.id === pay.instapayAccountId
-              ? { ...acc, balance: (Number(acc.balance) || 0) + amt }
+              ? { ...acc, balance: (Number(acc.balance) || 0) + revertAmt }
               : acc
           ));
         }
@@ -3526,7 +3813,7 @@ export function CashProvider({ children }) {
         if (payCh === 'vodafoneCash' && pay.walletId) {
           setShopWallets(prev => prev.map(w =>
             w.id === pay.walletId
-              ? { ...w, balance: (Number(w.balance) || 0) + amt }
+              ? { ...w, balance: (Number(w.balance) || 0) + revertAmt }
               : w
           ));
         }
@@ -3548,14 +3835,15 @@ export function CashProvider({ children }) {
           paymentsList.forEach((pay, idx) => {
             const amt = Number(pay.amount) || 0;
             const payCh = pay.channel || channelMap[pay.method] || channel;
-            if (amt > 0 && nextTreasury[payCh] !== undefined) {
-              nextTreasury[payCh] = (Number(nextTreasury[payCh]) || 0) + amt;
+            const revertAmt = payCh === 'instapay' && pay.totalDebited ? Number(pay.totalDebited) : amt;
+            if (revertAmt > 0 && nextTreasury[payCh] !== undefined) {
+              nextTreasury[payCh] = (Number(nextTreasury[payCh]) || 0) + revertAmt;
               newHistory.unshift({
                 id: `mov-${Date.now()}-ref-${idx}`,
                 date: new Date().toISOString(),
                 type: 'purchase_reversal',
                 channel: payCh,
-                amount: amt,
+                amount: revertAmt,
                 isIncrease: true,
                 notes: `استرداد مبالغ فاتورة محذوفة (${purchase.invoiceNumber}) لحساب الخزينة`
               });
@@ -3582,6 +3870,14 @@ export function CashProvider({ children }) {
         nextTreasury.lastUpdated = new Date().toISOString();
         return nextTreasury;
       });
+    }
+
+    if (purchase.supplierId && purchase.supplierTransferId) {
+      setSuppliers(prev => prev.map(s =>
+        s.id === purchase.supplierId
+          ? { ...s, transfers: (s.transfers || []).filter(t => t.id !== purchase.supplierTransferId) }
+          : s
+      ));
     }
 
     setPurchases(prev => prev.filter(p => p.id !== purchaseId));
