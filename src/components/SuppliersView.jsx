@@ -19,7 +19,8 @@ import {
   calculateMultiplierCommission,
   toggleCommissionFactor,
   resolveEntityCommissionPreset,
-  formatCommissionBadgeText
+  formatCommissionBadgeText,
+  matchesClientSearch
 } from '../utils/formatters';
 import {
   Truck,
@@ -457,20 +458,10 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
     setShowChargeModal(true);
   };
 
-  const filteredChargeClients = useMemo(() => {
-    if (!chargeClientSearch.trim()) return clients;
-    const q = chargeClientSearch.trim().toLowerCase();
-    const cleanQ = cleanEgyptianPhone(q);
-    return clients.filter(
-      c =>
-        c.name?.toLowerCase().includes(q) ||
-        (cleanQ && cleanEgyptianPhone(c.whatsappPhone || '').includes(cleanQ)) ||
-        (c.wallets || []).some(w =>
-          w.phoneNumber?.includes(q) ||
-          (cleanQ && cleanEgyptianPhone(w.phoneNumber || '').includes(cleanQ))
-        )
-    );
-  }, [clients, chargeClientSearch]);
+  const filteredChargeClients = useMemo(
+    () => clients.filter(c => matchesClientSearch(c, chargeClientSearch)),
+    [clients, chargeClientSearch]
+  );
 
   const selectedChargeClient = useMemo(
     () =>

@@ -22,6 +22,7 @@ import OwnerPinModal from './components/OwnerPinModal';
 import RoleGateScreen from './components/RoleGateScreen';
 import Toast from './components/Toast';
 import { getFirstAllowedTab, shouldRequireRoleGate } from './utils/securityPermissions';
+import { matchesClientSearch } from './utils/formatters';
 
 // Modals
 import NewTransferModal from './components/NewTransferModal';
@@ -48,7 +49,7 @@ import DailyAuditModal from './components/DailyAuditModal';
 import DailyAuditDetailsModal from './components/DailyAuditDetailsModal';
 import RecordOpeningCapitalModal from './components/RecordOpeningCapitalModal';
 
-import { UserPlus, Send, Search, Users, AlertCircle, Sparkles, LayoutGrid, Table, FileSpreadsheet } from 'lucide-react';
+import { UserPlus, Send, Search, Users, AlertCircle, Sparkles, LayoutGrid, Table, FileSpreadsheet, X } from 'lucide-react';
 
 const VALID_TABS = ['clients', 'accounts', 'suppliers', 'supplierAccounts', 'daily', 'inventory', 'purchases', 'capital', 'matrix', 'inbound', 'reports', 'trash', 'permissions'];
 
@@ -270,15 +271,8 @@ function MainApp() {
     }
   };
 
-  // Filter clients based on search query
-  const filteredClients = clients.filter(c => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase().trim();
-    const matchName = c.name?.toLowerCase().includes(q);
-    const matchNotes = c.notes?.toLowerCase().includes(q);
-    const matchPhone = (c.wallets || []).some(w => w.phoneNumber?.includes(q) || w.label?.toLowerCase().includes(q));
-    return matchName || matchNotes || matchPhone;
-  });
+  // Filter clients based on search query (name, notes, WhatsApp, or any wallet number)
+  const filteredClients = clients.filter(c => matchesClientSearch(c, searchQuery));
 
   // Mandatory Google Auth Gate: lock application until signed in with Google
   if (authLoading || !currentUser) {
@@ -424,6 +418,37 @@ function MainApp() {
                     <span>تحويل سريع</span>
                   </button>
                 )}
+              </div>
+            </div>
+
+            {/* Client Search Bar (by Name or Phone/Wallet Number) */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 bg-white dark:bg-slate-900 px-3.5 py-2.5 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xs">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="ابحث عن عميل بالاسم أو رقم الموبايل / المحفظة..."
+                  className="w-full pr-9 pl-9 py-2 text-xs sm:text-sm font-bold bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-red-500/30"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 absolute left-2 top-1/2 -translate-y-1/2"
+                    title="مسح البحث"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 text-[11px] font-bold text-slate-500 dark:text-slate-400 px-1">
+                <span>
+                  {searchQuery.trim()
+                    ? `نتائج البحث: ${filteredClients.length} من ${clients.length}`
+                    : `إجمالي العملاء: ${clients.length}`}
+                </span>
               </div>
             </div>
 

@@ -20,7 +20,8 @@ import {
   getClientSupplierSummary,
   buildClientWhatsAppStatement,
   resolveArchiveRechargeAmounts,
-  getTxRawRechargeAmount
+  getTxRawRechargeAmount,
+  matchesClientSearch
 } from '../utils/formatters';
 import ClientCommissionControl from './CommissionControl';
 import {
@@ -619,16 +620,9 @@ export default function ClientAccountsView({ onNavigateToClients }) {
         if (accountTypeTab === 'دائن' && item.creditAmount <= 0) return false;
       }
 
-      // 3. Search query
-      if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase().trim();
-      const matchName = item.client.name?.toLowerCase().includes(q);
-      const matchNotes = item.client.notes?.toLowerCase().includes(q);
-      const matchPhone = item.wallets.some(w => 
-        w.phoneNumber?.includes(q) || w.label?.toLowerCase().includes(q)
-      );
-
-      return matchName || matchNotes || matchPhone;
+      // 3. Search query (name, notes, WhatsApp, or any wallet number/label)
+      return matchesClientSearch(item.client, searchQuery) ||
+        item.wallets.some(w => w.phoneNumber?.includes(searchQuery.trim()) || w.label?.toLowerCase().includes(searchQuery.trim().toLowerCase()));
     });
   }, [clientAccountsData, accountTypeTab, searchQuery, filterActiveOnly]);
 

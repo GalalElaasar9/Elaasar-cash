@@ -68,6 +68,30 @@ export function cleanInstantAccountNumber(value) {
 }
 
 /**
+ * Matches a client against a search query by name, notes, wallet label, WhatsApp phone,
+ * or any wallet number (normalizes Arabic digits and strips formatting spaces/dashes).
+ */
+export function matchesClientSearch(client, query) {
+  if (!query || !query.trim()) return true;
+  if (!client) return false;
+  const rawQ = convertArabicDigits(query).toLowerCase().trim();
+  const digitQ = rawQ.replace(/\D/g, '');
+  if ((client.name || '').toLowerCase().includes(rawQ)) return true;
+  if ((client.notes || '').toLowerCase().includes(rawQ)) return true;
+  const whatsappRaw = convertArabicDigits(client.whatsappPhone || '').toLowerCase();
+  const whatsappDigits = whatsappRaw.replace(/\D/g, '');
+  if (whatsappRaw.includes(rawQ)) return true;
+  if (digitQ && whatsappDigits.includes(digitQ)) return true;
+  return (client.wallets || []).some((w) => {
+    if ((w.label || '').toLowerCase().includes(rawQ)) return true;
+    const phoneRaw = convertArabicDigits(w.phoneNumber || '').toLowerCase();
+    const phoneDigits = phoneRaw.replace(/\D/g, '');
+    if (phoneRaw.includes(rawQ)) return true;
+    return Boolean(digitQ && phoneDigits.includes(digitQ));
+  });
+}
+
+/**
  * Strictly validates an Egyptian mobile phone number:
  * - Must start with 010, 011, 012, or 015
  * - Must be exactly 11 digits

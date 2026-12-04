@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   cleanEgyptianPhone,
   cleanInstantAccountNumber,
+  matchesClientSearch,
   isValidEgyptianPhone,
   getEgyptianPhoneError,
   getEgyptianCarrier,
@@ -74,6 +75,10 @@ describe('Egyptian Phone Validation & Normalization', () => {
     expect(formatPhone('12345678901234')).toBe('12345678901234');
     expect(cleanInstantAccountNumber('١٢٣٤٥٦')).toBe('123456');
     expect(cleanInstantAccountNumber('90012345678901')).toBe('90012345678901');
+    expect(matchesClientSearch({ name: 'قلاققة', whatsappPhone: '01232326598', wallets: [{ phoneNumber: '01045698745', label: 'فودافون' }] }, 'قلاق')).toBe(true);
+    expect(matchesClientSearch({ name: 'قلاققة', whatsappPhone: '01232326598', wallets: [{ phoneNumber: '01045698745', label: 'فودافون' }] }, '4569')).toBe(true);
+    expect(matchesClientSearch({ name: 'قلاققة', whatsappPhone: '01232326598', wallets: [{ phoneNumber: '01045698745', label: 'فودافون' }] }, '٠١٢٣٢')).toBe(true);
+    expect(matchesClientSearch({ name: 'قلاققة', whatsappPhone: '01232326598', wallets: [{ phoneNumber: '01045698745', label: 'فودافون' }] }, '015999')).toBe(false);
     expect(buildWhatsAppUrl('01011119018', 'مرحبا')).toContain('https://wa.me/201011119018?text=');
   });
 });

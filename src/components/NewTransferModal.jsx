@@ -14,7 +14,8 @@ import {
   resolveWalletCarrier,
   calculateMultiplierCommission,
   getShopWalletCostRate,
-  calculateShopSaleProfit
+  calculateShopSaleProfit,
+  matchesClientSearch
 } from '../utils/formatters';
 import { ClientCommissionControl, useClientCommission } from './CommissionControl';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
@@ -74,6 +75,7 @@ export default function NewTransferModal() {
   const [sourceType, setSourceType] = useState('shop'); // 'shop' | 'client'
   const [selectedClientId, setSelectedClientId] = useState('');
   const [selectedWalletId, setSelectedWalletId] = useState('');
+  const [sourceClientSearch, setSourceClientSearch] = useState('');
   const [amount, setAmount] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
   const [recipientMode, setRecipientMode] = useState('unregistered'); // 'unregistered' | 'client'
@@ -118,6 +120,7 @@ export default function NewTransferModal() {
       setRecipientMode('unregistered');
       setRecipientClientId('');
       setRecipientWalletId('');
+      setSourceClientSearch('');
       setClientSearch('');
       setRecordClientRecharge(true);
       setPaymentType('immediate');
@@ -245,14 +248,24 @@ export default function NewTransferModal() {
     return selectedRecipientClient.wallets?.find(w => w.id === recipientWalletId) || null;
   }, [selectedRecipientClient, recipientWalletId]);
 
-  const filteredRecipientClients = useMemo(() => {
-    if (!clientSearch.trim()) return clients;
-    const q = clientSearch.trim().toLowerCase();
-    return clients.filter(c => 
-      c.name.toLowerCase().includes(q) ||
-      c.wallets?.some(w => w.phoneNumber.includes(q))
-    );
-  }, [clients, clientSearch]);
+  const filteredRecipientClients = useMemo(
+    () => clients.filter(c => matchesClientSearch(c, clientSearch)),
+    [clients, clientSearch]
+  );
+
+  const filteredSourceClients = useMemo(
+    () => clients.filter(c => matchesClientSearch(c, sourceClientSearch)),
+    [clients, sourceClientSearch]
+  );
+
+  useEffect(() => {
+    if (isShopMode || filteredSourceClients.length === 0) return;
+    if (!filteredSourceClients.some(c => c.id === selectedClientId)) {
+      const next = filteredSourceClients[0];
+      setSelectedClientId(next.id);
+      setSelectedWalletId(next.wallets?.[0]?.id || '');
+    }
+  }, [isShopMode, filteredSourceClients, selectedClientId]);
 
   const handleSwitchToClientRecipient = (clientToSelect = null, walletToSelect = null) => {
     setRecipientMode('client');
@@ -862,24 +875,50 @@ export default function NewTransferModal() {
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                {/* Customer select */}
+                {/* Customer select with Search */}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
                     <User className="w-3.5 h-3.5 text-red-600" />
                     <span>العميل</span>
                   </label>
-                  <select
-                    value={selectedClientId}
-                    onChange={(e) => setSelectedClientId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-2 focus:ring-red-500/50"
-                    required
-                  >
-                    {clients.map(c => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} ({c.wallets?.length || 0} أرقام)
-                      </option>
-                    ))}
-                  </select>
+                  <div className="space-y-1.5">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={sourceClientSearch}
+                        onChange={(e) => setSourceClientSearch(e.target.value)}
+                        placeholder="ابحث بالاسم أو الرقم..."
+                        className="w-full pr-8 pl-7 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-red-500/40"
+                      />
+                      {sourceClientSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setSourceClientSearch('')}
+                          className="p-0.5 text-slate-400 hover:text-slate-600 absolute left-2 top-1/2 -translate-y-1/2"
+                          title="مسح البحث"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      value={selectedClientId}
+                      onChange={(e) => setSelectedClientId(e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-2 focus:ring-red-500/50"
+                      required
+                    >
+                      {filteredSourceClients.length === 0 ? (
+                        <option value="">لا يوجد عميل مطابق للبحث</option>
+                      ) : (
+                        filteredSourceClients.map(c => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({c.wallets?.length || 0} أرقام)
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
                 </div>
 
                 {/* Wallet Number select */}
