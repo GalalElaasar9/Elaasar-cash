@@ -843,6 +843,89 @@ export function calculateShopSaleProfit({ faceAmount = 0, saleAmount = 0, costRa
 }
 
 /**
+ * Resolves an active per-entity (client or supplier) daily shift's business date metadata.
+ * Operations created while a shift is open stay attributed to `shift.businessDate`
+ * even after midnight until the user clicks Close Day.
+ */
+export function resolveActiveEntityShiftMeta(entity, explicitDate = null) {
+  const shift = entity?.dailyShift;
+  if (!shift?.isActive || !shift?.businessDate) {
+    return { shiftId: null, shiftBusinessDate: null };
+  }
+  if (explicitDate) {
+    const reqDay = getLocalDateString(new Date(explicitDate));
+    const nowDay = getTodayString();
+    if (reqDay !== nowDay && reqDay !== shift.businessDate) {
+      return { shiftId: null, shiftBusinessDate: null };
+    }
+  }
+  return {
+    shiftId: shift.shiftId || null,
+    shiftBusinessDate: shift.businessDate
+  };
+}
+
+/**
+ * Creates a new open daily shift session anchored to today's local business date.
+ */
+export function createDailyShiftSession(entityId, idPrefix = 'shift', now = new Date()) {
+  const businessDate = getLocalDateString(now);
+  return {
+    isActive: true,
+    shiftId: `${idPrefix}-${entityId}-${businessDate}-${now.getTime()}`,
+    businessDate,
+    businessDateLabel: formatDateArabic(now),
+    startedAt: now.toISOString(),
+    startedAtTimeStr: formatTimeArabic(now)
+  };
+}
+
+/**
+ * Closes an open daily shift and returns both the closed archive snapshot
+ * (always locked to `activeShift.businessDate`) and the next inactive shift state.
+ */
+export function closeDailyShiftSession({
+  activeShift,
+  summary = {},
+  closedBy = '',
+  idPrefix = 'dclose',
+  now = new Date()
+}) {
+  const bDate = activeShift?.businessDate || getLocalDateString(now);
+  const bLabel = activeShift?.businessDateLabel || formatDateArabic(now);
+  const endClockDate = getLocalDateString(now);
+  const closedEntry = {
+    id: `${idPrefix}-${bDate}-${now.getTime()}`,
+    shiftId: activeShift?.shiftId || null,
+    businessDate: bDate,
+    businessDateLabel: bLabel,
+    startedAt: activeShift?.startedAt || now.toISOString(),
+    startedAtTimeStr: activeShift?.startedAtTimeStr || formatTimeArabic(now),
+    endedAt: now.toISOString(),
+    endedAtTimeStr: formatTimeArabic(now),
+    endedClockDate: endClockDate,
+    isPastMidnightEnd: endClockDate !== bDate,
+    closedBy,
+    ...summary
+  };
+
+  const nextShiftState = {
+    isActive: false,
+    businessDate: bDate,
+    businessDateLabel: bLabel,
+    lastClosedDate: bDate,
+    lastClosedDateLabel: bLabel,
+    lastEndedAt: now.toISOString(),
+    lastClosingBalance:
+      summary?.closingRemainingDebt !== undefined
+        ? Number(summary.closingRemainingDebt) || 0
+        : Number(summary?.closingNetBalance) || 0
+  };
+
+  return { closedEntry, nextShiftState };
+}
+
+/**
  * Formats a YYYY-MM-DD business date key safely in Arabic without timezone day-shifts.
  */
 export function formatBusinessDayArabic(dayKey) {

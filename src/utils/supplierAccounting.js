@@ -1,5 +1,8 @@
 import {
+  formatCurrency,
+  formatNumber,
   formatTimeArabic,
+  formatBusinessDayArabic,
   getLocalDateString,
   getPaymentMethodLabel
 } from './formatters.js';
@@ -32,17 +35,20 @@ export function computeSupplierAccounts({
     }
   }
 
-  const matchRange = (dateStr, fallbackDateOnly = '') => {
-    const dk = fallbackDateOnly || (dateStr ? getLocalDateString(dateStr) : '');
-    if (timeRange === 'today') return dk === todayKey;
-    if (timeRange === 'month') return dk.slice(0, 7) === currentMonthKey;
-    return true;
-  };
-
   const buildAccount = (sup, matchedPurchases = []) => {
     const rawTransfers = sup.transfers || [];
     const transfers = rawTransfers.filter(tr => !(tr.purchaseId && allPurchaseIds.has(tr.purchaseId)));
     const payments = sup.payments || [];
+    const effectiveTodayKey = (sup.dailyShift?.isActive && sup.dailyShift?.businessDate)
+      ? sup.dailyShift.businessDate
+      : todayKey;
+
+    const matchAccountRange = (dateStr, fallbackDateOnly = '') => {
+      const dk = fallbackDateOnly || (dateStr ? getLocalDateString(dateStr) : '');
+      if (timeRange === 'today') return dk === effectiveTodayKey;
+      if (timeRange === 'month') return dk.slice(0, 7) === currentMonthKey;
+      return true;
+    };
 
     const operationsList = [];
     const paymentRecordsList = [];
@@ -56,9 +62,9 @@ export function computeSupplierAccounts({
     for (const tr of transfers) {
       const amt = Number(tr.amount) || 0;
       const dStr = tr.date || tr.createdAt || '';
-      const dOnly = tr.dateOnly || (dStr ? getLocalDateString(dStr) : '');
+      const dOnly = tr.shiftBusinessDate || tr.dateOnly || (dStr ? getLocalDateString(dStr) : '');
       allOwed += amt;
-      if (matchRange(dStr, dOnly)) periodOwed += amt;
+      if (matchAccountRange(dStr, dOnly)) periodOwed += amt;
 
       operationsList.push({
         id: tr.id,
@@ -72,6 +78,7 @@ export function computeSupplierAccounts({
         notes: tr.notes || '',
         date: dStr,
         dateOnly: dOnly,
+        shiftBusinessDate: tr.shiftBusinessDate || null,
         time: tr.time || (dStr ? formatTimeArabic(dStr) : '')
       });
 
@@ -81,7 +88,7 @@ export function computeSupplierAccounts({
           : (tr.paymentStatus === 'paid' ? amt : 0);
         if (immAmt > 0) {
           allPaid += immAmt;
-          if (matchRange(dStr, dOnly)) periodPaid += immAmt;
+          if (matchAccountRange(dStr, dOnly)) periodPaid += immAmt;
           paymentRecordsList.push({
             id: `${tr.id}-imm`,
             kind: 'immediate_transfer_pay',
@@ -91,6 +98,7 @@ export function computeSupplierAccounts({
             notes: `سداد فوري عند الشحن (${tr.recipientName || 'عميل'})`,
             date: dStr,
             dateOnly: dOnly,
+            shiftBusinessDate: tr.shiftBusinessDate || null,
             time: tr.time || (dStr ? formatTimeArabic(dStr) : '')
           });
         }
@@ -102,10 +110,10 @@ export function computeSupplierAccounts({
       const tot = Number(inv.totalAmount) || 0;
       const paid = Number(inv.paidAmount) || 0;
       const dStr = inv.date || '';
-      const dOnly = inv.dateOnly || (dStr ? getLocalDateString(dStr) : '');
+      const dOnly = inv.shiftBusinessDate || inv.dateOnly || (dStr ? getLocalDateString(dStr) : '');
       allOwed += tot;
       allPaid += paid;
-      if (matchRange(dStr, dOnly)) {
+      if (matchAccountRange(dStr, dOnly)) {
         periodOwed += tot;
         periodPaid += paid;
       }
@@ -123,6 +131,7 @@ export function computeSupplierAccounts({
         notes: inv.notes || '',
         date: dStr,
         dateOnly: dOnly,
+        shiftBusinessDate: inv.shiftBusinessDate || null,
         time: dStr ? formatTimeArabic(dStr) : ''
       });
 
@@ -136,6 +145,7 @@ export function computeSupplierAccounts({
           notes: `سداد من فاتورة (${inv.invoiceNumber || 'مشتريات'})`,
           date: dStr,
           dateOnly: dOnly,
+          shiftBusinessDate: inv.shiftBusinessDate || null,
           time: dStr ? formatTimeArabic(dStr) : ''
         });
       }
@@ -146,9 +156,9 @@ export function computeSupplierAccounts({
       const amt = Number(pm.amount) || 0;
       const netContribution = pm.isDebtorCollection ? -amt : amt;
       const dStr = pm.date || '';
-      const dOnly = pm.dateOnly || (dStr ? getLocalDateString(dStr) : '');
+      const dOnly = pm.shiftBusinessDate || pm.dateOnly || (dStr ? getLocalDateString(dStr) : '');
       allPaid += netContribution;
-      if (matchRange(dStr, dOnly)) periodPaid += netContribution;
+      if (matchAccountRange(dStr, dOnly)) periodPaid += netContribution;
 
       paymentRecordsList.push({
         id: pm.id,
@@ -160,6 +170,7 @@ export function computeSupplierAccounts({
         notes: pm.notes || (pm.isDebtorCollection ? 'تحصيل من المورد' : 'سداد دفعة للمورد'),
         date: dStr,
         dateOnly: dOnly,
+        shiftBusinessDate: pm.shiftBusinessDate || null,
         time: pm.time || (dStr ? formatTimeArabic(dStr) : '')
       });
     }
@@ -195,12 +206,13 @@ export function computeSupplierAccounts({
     });
 
     const latestEvent = events.length > 0 ? events[events.length - 1] : null;
-    const periodOps = operationsList.filter(o => matchRange(o.date, o.dateOnly));
-    const periodPays = paymentRecordsList.filter(p => matchRange(p.date, p.dateOnly));
+    const periodOps = operationsList.filter(o => matchAccountRange(o.date, o.dateOnly));
+    const periodPays = paymentRecordsList.filter(p => matchAccountRange(p.date, p.dateOnly));
 
     return {
       supplier: sup,
       isInvoiceOnly: Boolean(sup.isInvoiceOnly),
+      currentDayKey: effectiveTodayKey,
       effectiveType,
       allOwed: Number(allOwed.toFixed(2)),
       allPaid: Number(allPaid.toFixed(2)),
@@ -301,4 +313,159 @@ export function buildSupplierTransfersFeed(suppliers = []) {
     const ta = new Date(a.date || a.createdAt || 0).getTime() || 0;
     return tb - ta;
   });
+}
+
+/**
+ * Generates a polite Arabic WhatsApp statement for a supplier, breaking down
+ * multi-day payable balances cleanly (FIFO settlement across business days)
+ * when dues span prior day(s) and today.
+ */
+export function buildSupplierWhatsAppStatement(account, currentDayKey = null) {
+  const supName = account?.supplier?.name || account?.name || '';
+  const netBalance = Number(account?.netBalance) || 0;
+  const remainingCreditor = account?.remainingCreditor != null ? Number(account.remainingCreditor) : Math.max(0, netBalance);
+  const debtorBalance = account?.debtorBalance != null ? Number(account.debtorBalance) : (netBalance < 0 ? Math.abs(netBalance) : 0);
+  const allOwed = Number(account?.allOwed ?? account?.totalTransferred ?? 0) || 0;
+  const allPaid = Number(account?.allPaid ?? account?.totalPaid ?? 0) || 0;
+  const ops = account?.operations || account?.transfers || [];
+  const todayKey = currentDayKey || account?.currentDayKey || getLocalDateString(new Date());
+
+  if (remainingCreditor > 0.009 && ops.length > 0) {
+    const dayMap = new Map();
+    for (const op of ops) {
+      const dk = op.shiftBusinessDate || op.dateOnly || getLocalDateString(op.date || op.createdAt);
+      if (!dayMap.has(dk)) dayMap.set(dk, { dayKey: dk, grossDue: 0, count: 0 });
+      const b = dayMap.get(dk);
+      b.grossDue = Number((b.grossDue + (Number(op.amount) || 0)).toFixed(2));
+      b.count += 1;
+    }
+
+    const sortedDays = Array.from(dayMap.values()).sort((a, b) => a.dayKey.localeCompare(b.dayKey));
+    const totalGross = sortedDays.reduce((s, d) => s + d.grossDue, 0);
+    let toAllocate = Math.max(0, Number((totalGross - remainingCreditor).toFixed(2)));
+
+    const unpaidDays = sortedDays
+      .map((d) => {
+        const paidApplied = Number(Math.min(d.grossDue, toAllocate).toFixed(2));
+        toAllocate = Math.max(0, Number((toAllocate - paidApplied).toFixed(2)));
+        const remaining = Math.max(0, Number((d.grossDue - paidApplied).toFixed(2)));
+        return {
+          ...d,
+          dayLabel: formatBusinessDayArabic(d.dayKey),
+          paidApplied,
+          remaining
+        };
+      })
+      .filter((d) => d.remaining > 0.009);
+
+    const prevDays = unpaidDays.filter((d) => d.dayKey < todayKey);
+    const todayItem = unpaidDays.find((d) => d.dayKey === todayKey) || null;
+    const futureDays = unpaidDays.filter((d) => d.dayKey > todayKey);
+
+    if (prevDays.length > 0) {
+      const lines = [];
+      for (const prev of prevDays) {
+        if (prev.paidApplied > 0.009) {
+          lines.push(
+            `• متبقي لحضرتكم من يوم (${prev.dayLabel}): ${formatCurrency(prev.remaining)} (من أصل ${formatCurrency(prev.grossDue)} — تم سداد ${formatCurrency(prev.paidApplied)})`
+          );
+        } else {
+          lines.push(`• مستحق لحضرتكم من يوم (${prev.dayLabel}): ${formatCurrency(prev.remaining)} (${prev.count} عملية)`);
+        }
+      }
+      if (todayItem) {
+        if (todayItem.paidApplied > 0.009) {
+          lines.push(
+            `• ومستحق اليوم (${todayItem.dayLabel}): ${formatCurrency(todayItem.remaining)} (من أصل ${formatCurrency(todayItem.grossDue)} — تم سداد ${formatCurrency(todayItem.paidApplied)})`
+          );
+        } else {
+          lines.push(`• ومستحق اليوم (${todayItem.dayLabel}): ${formatCurrency(todayItem.remaining)} (${todayItem.count} عملية)`);
+        }
+      }
+      for (const fut of futureDays) {
+        lines.push(`• بتاريخ (${fut.dayLabel}): ${formatCurrency(fut.remaining)} (${fut.count} عملية)`);
+      }
+
+      return `السلام عليكم ورحمة الله وبركاته،
+كشف حساب مورد - محلات الأعصر
+المورد: ${supName}
+-----------------------------
+${lines.join('\n')}
+-----------------------------
+إجمالي المستحق لحضرتكم الآن: ${formatCurrency(remainingCreditor)}
+-----------------------------
+شاكرين لحضرتكم، نسعد بالتعاون الدائم معكم.`;
+    }
+  }
+
+  const statusLine =
+    remainingCreditor > 0.009
+      ? `المتبقي المستحق لحضرتكم (دائن): ${formatNumber(remainingCreditor)} ج.م`
+      : debtorBalance > 0.009
+      ? `الرصيد المتبقي لصالح المحل (مدين): ${formatNumber(debtorBalance)} ج.م`
+      : 'الحساب خالص تماماً (0 ج.م)';
+
+  return `السلام عليكم ورحمة الله،
+كشف حساب مورد - محلات الأعصر:
+المورد: ${supName}
+-----------------------------
+إجمالي التوريدات والتحويلات: ${formatNumber(allOwed)} ج.م
+إجمالي المدفوعات المسددة: ${formatNumber(allPaid)} ج.م
+${statusLine}
+-----------------------------
+شاكرين لحضرتكم، نسعد بالتعاون الدائم معكم.`;
+}
+
+/**
+ * Builds shift-closing summary metrics and confirmation message for a supplier's open daily shift.
+ */
+export function buildSupplierDailyShiftCloseSummary(accountItem) {
+  const sup = accountItem?.supplier || accountItem || {};
+  const activeShift = sup.dailyShift?.isActive ? sup.dailyShift : null;
+  if (!activeShift) return null;
+
+  const dayKey = activeShift.businessDate || getTodayString();
+  const operations = accountItem?.operations || [];
+  const payments = accountItem?.payments || [];
+
+  const dayOps = operations.filter(
+    op => (op.shiftBusinessDate || op.dateOnly) === dayKey
+  );
+  const dayPays = payments.filter(
+    p => (p.shiftBusinessDate || p.dateOnly) === dayKey && !p.isDebtorCollection
+  );
+
+  const dayOperationsCount = dayOps.length;
+  const dayOperationsAmount = dayOps.reduce((sum, op) => sum + (Number(op.amount) || 0), 0);
+  const dayPaymentsAmount =
+    dayOps.reduce((sum, op) => sum + (Number(op.immediatePaid) || 0), 0) +
+    dayPays.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+
+  const netBalance = Number(accountItem?.netBalance) || 0;
+  const remainingCreditor = Math.max(0, netBalance);
+  const debtorBalance = netBalance < 0 ? Math.abs(netBalance) : 0;
+
+  const confirmMessage = [
+    `تقفيل يومية المورد "${sup.name || ''}" عن يوم (${activeShift.businessDateLabel || dayKey})؟`,
+    `• عمليات اليوم: ${dayOperationsCount} عملية بإجمالي ${formatCurrency(dayOperationsAmount)}`,
+    `• المسدد في اليومية: ${formatCurrency(dayPaymentsAmount)}`,
+    remainingCreditor > 0
+      ? `• المتبقي المستحق للمورد (دائن سيُرحّل): ${formatCurrency(remainingCreditor)}`
+      : debtorBalance > 0
+      ? `• الرصيد لصالح المحل عند المورد (مدين): ${formatCurrency(debtorBalance)}`
+      : '• الحساب خالص (0 ج.م)'
+  ].join('\n');
+
+  return {
+    activeShift,
+    summary: {
+      dayOperationsCount,
+      dayOperationsAmount,
+      dayPaymentsAmount,
+      closingNetBalance: netBalance,
+      closingRemainingCreditor: remainingCreditor,
+      closingDebtorBalance: debtorBalance
+    },
+    confirmMessage
+  };
 }

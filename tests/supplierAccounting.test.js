@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
   computeSupplierAccounts,
   computeTotalSupplierDebt,
-  buildSupplierTransfersFeed
+  buildSupplierTransfersFeed,
+  buildSupplierWhatsAppStatement,
+  buildSupplierDailyShiftCloseSummary
 } from '../src/utils/supplierAccounting.js';
 
 describe('Supplier Accounting & Financial Linkage Logic', () => {
@@ -218,5 +220,101 @@ describe('Supplier Accounting & Financial Linkage Logic', () => {
     const feed = buildSupplierTransfersFeed(suppliers);
     expect(feed.map(t => t.id)).toEqual(['tr-3', 'tr-2', 'tr-1']);
     expect(feed[1].supplierName).toBe('ب');
+  });
+
+  it('pins post-midnight operations to the open supplier dailyShift businessDate in today filter and shift-close summary', () => {
+    const shiftDay = '2026-12-03';
+    const nextClockDay = '2026-12-04';
+    const suppliers = [
+      {
+        id: 'sup-shift',
+        name: 'مورد اليومية',
+        dailyShift: {
+          isActive: true,
+          shiftId: 'sshift-sup-shift-2026-12-03-1',
+          businessDate: shiftDay,
+          businessDateLabel: '٣ ديسمبر ٢٠٢٦',
+          startedAtTimeStr: '10:00 م'
+        },
+        transfers: [
+          {
+            id: 'tr-post-midnight',
+            amount: 7000,
+            paymentStatus: 'deferred',
+            date: `${nextClockDay}T01:10:00`,
+            dateOnly: shiftDay,
+            shiftBusinessDate: shiftDay
+          }
+        ],
+        payments: [
+          {
+            id: 'sp-post-midnight',
+            amount: 2000,
+            isDebtorCollection: false,
+            date: `${nextClockDay}T01:30:00`,
+            dateOnly: shiftDay,
+            shiftBusinessDate: shiftDay
+          }
+        ]
+      }
+    ];
+
+    const [acc] = computeSupplierAccounts({
+      suppliers,
+      purchases: [],
+      timeRange: 'today',
+      todayKey: nextClockDay,
+      currentMonthKey: '2026-12'
+    });
+
+    expect(acc.currentDayKey).toBe(shiftDay);
+    expect(acc.periodOwed).toBe(7000);
+    expect(acc.periodPaid).toBe(2000);
+    expect(acc.remainingCreditor).toBe(5000);
+
+    const closePayload = buildSupplierDailyShiftCloseSummary(acc);
+    expect(closePayload.summary).toEqual({
+      dayOperationsCount: 1,
+      dayOperationsAmount: 7000,
+      dayPaymentsAmount: 2000,
+      closingNetBalance: 5000,
+      closingRemainingCreditor: 5000,
+      closingDebtorBalance: 0
+    });
+    expect(closePayload.confirmMessage).toContain('5,000');
+  });
+
+  it('builds a polite multi-day FIFO WhatsApp statement for creditor suppliers', () => {
+    const yesterday = '2026-12-03';
+    const today = '2026-12-04';
+    const suppliers = [
+      {
+        id: 'sup-wa',
+        name: 'الحاج محمود',
+        transfers: [
+          { id: 't1', amount: 10000, paymentStatus: 'deferred', dateOnly: yesterday, date: `${yesterday}T14:00:00` },
+          { id: 't2', amount: 6000, paymentStatus: 'deferred', dateOnly: today, date: `${today}T11:00:00` }
+        ],
+        payments: [
+          { id: 'p1', amount: 3000, isDebtorCollection: false, dateOnly: yesterday, date: `${yesterday}T20:00:00` }
+        ]
+      }
+    ];
+
+    const [account] = computeSupplierAccounts({
+      suppliers,
+      purchases: [],
+      timeRange: 'all',
+      todayKey: today,
+      currentMonthKey: '2026-12'
+    });
+
+    const msg = buildSupplierWhatsAppStatement(account, today);
+    expect(msg).toContain('الحاج محمود');
+    expect(msg).toContain('متبقي لحضرتكم من يوم');
+    expect(msg).toContain('7,000');
+    expect(msg).toContain('ومستحق اليوم');
+    expect(msg).toContain('6,000');
+    expect(msg).toContain('إجمالي المستحق لحضرتكم الآن: 13,000 ج.م');
   });
 });

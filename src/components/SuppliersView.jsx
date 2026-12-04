@@ -8,6 +8,7 @@ import {
   formatPhone,
   formatTimeArabic,
   formatDateArabic,
+  getTodayString,
   cleanEgyptianPhone,
   isValidEgyptianPhone,
   getEgyptianPhoneError,
@@ -56,7 +57,12 @@ import {
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ClientCommissionControl, SupplierClientCommissionPanel, useClientCommission } from './CommissionControl';
-import { computeSupplierAccounts } from '../utils/supplierAccounting';
+import DailyShiftButton from './DailyShiftButton';
+import {
+  computeSupplierAccounts,
+  buildSupplierWhatsAppStatement,
+  buildSupplierDailyShiftCloseSummary
+} from '../utils/supplierAccounting';
 
 export default function SuppliersView({ embedded = false, onNavigateToAccounts }) {
   const {
@@ -76,6 +82,8 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
     recordExistingSupplierTransferOnClient,
     addSupplierPayment,
     deleteSupplierPayment,
+    startSupplierDailyShift,
+    closeSupplierDailyShift,
     showToast,
     askConfirm
   } = useCash();
@@ -183,10 +191,16 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
         ...sup,
         transfers,
         payments: sup.payments || [],
+        operations: acc ? acc.operations : [],
+        currentDayKey: acc ? acc.currentDayKey : getTodayString(),
         transfersCount: acc ? acc.allOperationsCount : transfers.length,
         totalTransferred: acc ? acc.allOwed : 0,
         totalPaid: acc ? acc.allPaid : 0,
         netBalance: acc ? acc.netBalance : 0,
+        remainingCreditor: acc ? acc.remainingCreditor : 0,
+        debtorBalance: acc ? acc.debtorBalance : 0,
+        allOwed: acc ? acc.allOwed : 0,
+        allPaid: acc ? acc.allPaid : 0,
         latestTransfer: transfers[0] || null
       };
     });
@@ -280,35 +294,28 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
     return items;
   }, [activeArchiveSupplier, archiveModalTab, archiveSortOrder]);
 
-  // WhatsApp Statement Text Builder
-  const generateSupplierWhatsAppText = (sup) => {
-    const recentLines = (sup.transfers || [])
-      .slice(0, 8)
-      .map((t, idx) => {
-        const dt = t.dateOnly || '';
-        const phone = t.recipientPhone ? ` (${t.recipientPhone})` : '';
-        return `${idx + 1}. ${t.recipientName || 'عميل'}${phone}: ${formatNumber(t.amount)} ج.م [${dt}]`;
-      })
-      .join('\n');
-
-    const balanceStatus =
-      sup.netBalance > 0
-        ? `المتبقي المستحق لحضرتكم (آجل): ${formatNumber(sup.netBalance)} ج.م`
-        : sup.netBalance < 0
-        ? `رصيد مسدد بالزيادة لصالحنا: ${formatNumber(Math.abs(sup.netBalance))} ج.م`
-        : 'الحساب خالص تماماً (0 ج.م)';
-
-    return `السلام عليكم ورحمة الله،
-كشف حساب مورد - محلات الأعصر:
-المورد: ${sup.name}
-عدد عمليات الشحن المتممة: ${sup.transfersCount} عملية
------------------------------
-إجمالي مبالغ الشحن المنفذة: ${formatNumber(sup.totalTransferred)} ج.م
-إجمالي المدفوعات المسددة: ${formatNumber(sup.totalPaid)} ج.م
-${balanceStatus}
------------------------------
-${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentLines}\n-----------------------------\n` : ''}شاكرين لحضرتك، نسعد بالتعاون الدائم معكم.`;
+  const handleToggleSupplierDailyShift = (sup, activeShift) => {
+    if (!sup?.id) return;
+    if (!activeShift) {
+      startSupplierDailyShift?.(sup.id);
+      return;
+    }
+    const closePayload = buildSupplierDailyShiftCloseSummary(sup);
+    if (!closePayload) return;
+    askConfirm({
+      title: 'تقفيل يومية المورد',
+      message: closePayload.confirmMessage,
+      confirmText: 'تأكيد تقفيل اليوم',
+      cancelText: 'إلغاء',
+      type: 'info',
+      onConfirm: () => {
+        closeSupplierDailyShift?.(sup.id, closePayload.summary);
+      }
+    });
   };
+
+  // WhatsApp Statement Text Builder
+  const generateSupplierWhatsAppText = (sup) => buildSupplierWhatsAppStatement(sup, sup?.currentDayKey);
 
   const handleOpenWhatsApp = (sup) => {
     const targetPhone = sup.whatsappPhone || sup.phone;
@@ -1013,9 +1020,16 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                   {sup.name?.charAt(0) || 'م'}
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-base font-black text-slate-900 dark:text-white truncate">
-                    {sup.name}
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h3 className="text-base font-black text-slate-900 dark:text-white truncate">
+                      {sup.name}
+                    </h3>
+                    <DailyShiftButton
+                      entity={sup}
+                      labelPrefix="يومية المورد"
+                      onToggle={handleToggleSupplierDailyShift}
+                    />
+                  </div>
                   <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-slate-500 dark:text-slate-400">
                     {sup.phone && (
                       <span className="inline-flex items-center gap-1 font-mono font-bold" dir="ltr">
@@ -1214,8 +1228,15 @@ ${recentLines ? `أحدث عمليات التحويل المتممة:\n${recentL
                               {sup.name?.charAt(0) || 'م'}
                             </div>
                             <div className="min-w-0">
-                              <div className="font-black text-slate-900 dark:text-white text-sm truncate">
-                                {sup.name}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-black text-slate-900 dark:text-white text-sm truncate">
+                                  {sup.name}
+                                </span>
+                                <DailyShiftButton
+                                  entity={sup}
+                                  labelPrefix="يومية المورد"
+                                  onToggle={handleToggleSupplierDailyShift}
+                                />
                               </div>
                               {(sup.phone || sup.whatsappPhone) && (
                                 <span className="text-[11px] font-mono text-slate-400 block" dir="ltr">

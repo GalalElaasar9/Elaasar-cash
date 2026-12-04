@@ -17,7 +17,12 @@ import {
 } from '../utils/formatters';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ClientCommissionControl, useClientCommission } from './CommissionControl';
-import { computeSupplierAccounts } from '../utils/supplierAccounting';
+import DailyShiftButton from './DailyShiftButton';
+import {
+  computeSupplierAccounts,
+  buildSupplierWhatsAppStatement,
+  buildSupplierDailyShiftCloseSummary
+} from '../utils/supplierAccounting';
 import {
   Truck,
   Search,
@@ -57,6 +62,8 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
     recordSupplierPayment,
     deleteSupplierPayment,
     deleteSupplierTransfer,
+    startSupplierDailyShift,
+    closeSupplierDailyShift,
     showToast,
     askConfirm
   } = useCash();
@@ -293,24 +300,28 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
     setPayTarget(null);
   };
 
-  const generateWhatsAppText = (item) => {
-    const statusLine =
-      item.effectiveType === 'دائن'
-        ? `المستحق لحضرتكم (دائن): ${formatNumber(item.remainingCreditor)} ج.م`
-        : item.effectiveType === 'مدين'
-        ? `الرصيد المتبقي لصالح المحل (مدين): ${formatNumber(item.debtorBalance)} ج.م`
-        : 'الحساب خالص تماماً (0 ج.م)';
-
-    return `السلام عليكم ورحمة الله،
-كشف حساب مورد - محلات الأعصر:
-المورد: ${item.supplier.name}
------------------------------
-إجمالي التوريدات والتحويلات: ${formatNumber(item.allOwed)} ج.م
-إجمالي المدفوعات المسددة: ${formatNumber(item.allPaid)} ج.م
-${statusLine}
------------------------------
-شاكرين لحضرتك، نسعد بالتعاون الدائم معكم.`;
+  const handleToggleSupplierDailyShift = (item, activeShift) => {
+    const sup = item?.supplier || item;
+    if (!sup?.id || item?.isInvoiceOnly) return;
+    if (!activeShift) {
+      startSupplierDailyShift?.(sup.id);
+      return;
+    }
+    const closePayload = buildSupplierDailyShiftCloseSummary(item);
+    if (!closePayload) return;
+    askConfirm({
+      title: 'تقفيل يومية المورد',
+      message: closePayload.confirmMessage,
+      confirmText: 'تأكيد تقفيل اليوم',
+      cancelText: 'إلغاء',
+      type: 'info',
+      onConfirm: () => {
+        closeSupplierDailyShift?.(sup.id, closePayload.summary);
+      }
+    });
   };
+
+  const generateWhatsAppText = (item) => buildSupplierWhatsAppStatement(item, item?.currentDayKey);
 
   const handleOpenWhatsApp = (item) => {
     const targetPhone = item.supplier.whatsappPhone || item.supplier.phone;
@@ -801,6 +812,13 @@ ${statusLine}
                             <span className="font-black text-slate-900 dark:text-white text-sm truncate">
                               {item.supplier.name}
                             </span>
+                            {!item.isInvoiceOnly && (
+                              <DailyShiftButton
+                                entity={item.supplier}
+                                labelPrefix="يومية المورد"
+                                onToggle={(_ent, activeShift) => handleToggleSupplierDailyShift(item, activeShift)}
+                              />
+                            )}
                             <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
                               item.effectiveType === 'دائن'
                                 ? 'bg-emerald-600 text-white'
@@ -951,6 +969,13 @@ ${statusLine}
                                 <span className="font-black text-slate-900 dark:text-white text-sm">
                                   {item.supplier.name}
                                 </span>
+                                {!item.isInvoiceOnly && (
+                                  <DailyShiftButton
+                                    entity={item.supplier}
+                                    labelPrefix="يومية المورد"
+                                    onToggle={(_ent, activeShift) => handleToggleSupplierDailyShift(item, activeShift)}
+                                  />
+                                )}
                                 <span className={`px-2 py-0.5 rounded text-[10px] font-black ${
                                   item.effectiveType === 'دائن'
                                     ? 'bg-emerald-600 text-white'

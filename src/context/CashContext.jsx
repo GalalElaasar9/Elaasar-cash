@@ -23,7 +23,10 @@ import {
   getEgyptianPhoneError,
   getEgyptianCarrier,
   getPaymentMethodLabel,
-  calculateClientCycleTotals
+  calculateClientCycleTotals,
+  resolveActiveEntityShiftMeta,
+  createDailyShiftSession,
+  closeDailyShiftSession
 } from '../utils/formatters';
 import { isValidInstantType, getInstantProvider, getDefaultInstantType } from '../utils/instantBalance';
 import { computeTotalSupplierDebt } from '../utils/supplierAccounting';
@@ -1114,40 +1117,15 @@ export function CashProvider({ children }) {
     return true;
   };
 
-  const resolveActiveClientShiftMeta = (targetClient, explicitDate = null) => {
-    const shift = targetClient?.dailyShift;
-    if (!shift?.isActive || !shift?.businessDate) {
-      return { shiftId: null, shiftBusinessDate: null };
-    }
-    if (explicitDate) {
-      const reqDay = getLocalDateString(new Date(explicitDate));
-      const nowDay = getTodayString();
-      if (reqDay !== nowDay && reqDay !== shift.businessDate) {
-        return { shiftId: null, shiftBusinessDate: null };
-      }
-    }
-    return {
-      shiftId: shift.shiftId || null,
-      shiftBusinessDate: shift.businessDate
-    };
-  };
+  const resolveActiveClientShiftMeta = (targetClient, explicitDate = null) =>
+    resolveActiveEntityShiftMeta(targetClient, explicitDate);
 
   const startClientDailyShift = (clientId) => {
     const targetClient = clients.find(c => c.id === clientId);
     if (!targetClient) return null;
-    const now = new Date();
-    const businessDate = getLocalDateString(now);
-    const businessDateLabel = formatDateArabic(now);
-    const nextShift = {
-      isActive: true,
-      shiftId: `cshift-${clientId}-${businessDate}-${Date.now()}`,
-      businessDate,
-      businessDateLabel,
-      startedAt: now.toISOString(),
-      startedAtTimeStr: formatTimeArabic(now)
-    };
+    const nextShift = createDailyShiftSession(clientId, 'cshift');
     updateClient(clientId, { dailyShift: nextShift }, { internal: true, silentToast: true });
-    showToast(`تم بدء يومية العميل "${targetClient.name}" بتاريخ (${businessDateLabel})`, 'success');
+    showToast(`تم بدء يومية العميل "${targetClient.name}" بتاريخ (${nextShift.businessDateLabel})`, 'success');
     return nextShift;
   };
 
@@ -1160,38 +1138,18 @@ export function CashProvider({ children }) {
       return null;
     }
 
-    const now = new Date();
-    const bDate = activeShift.businessDate || getLocalDateString(now);
-    const bLabel = activeShift.businessDateLabel || formatDateArabic(now);
-    const endClockDate = getLocalDateString(now);
-    const closedEntry = {
-      id: `cdclose-${bDate}-${Date.now()}`,
-      shiftId: activeShift.shiftId || null,
-      businessDate: bDate,
-      businessDateLabel: bLabel,
-      startedAt: activeShift.startedAt || now.toISOString(),
-      startedAtTimeStr: activeShift.startedAtTimeStr || formatTimeArabic(now),
-      endedAt: now.toISOString(),
-      endedAtTimeStr: formatTimeArabic(now),
-      endedClockDate: endClockDate,
-      isPastMidnightEnd: endClockDate !== bDate,
-      dayRechargesCount: Number(summary?.dayRechargesCount) || 0,
-      dayRechargesAmount: Number(summary?.dayRechargesAmount) || 0,
-      dayPaymentsAmount: Number(summary?.dayPaymentsAmount) || 0,
-      closingRemainingDebt: Number(summary?.closingRemainingDebt) || 0,
-      closingCreditExcess: Number(summary?.closingCreditExcess) || 0,
-      closedBy: activeActorName
-    };
-
-    const nextShiftState = {
-      isActive: false,
-      businessDate: bDate,
-      businessDateLabel: bLabel,
-      lastClosedDate: bDate,
-      lastClosedDateLabel: bLabel,
-      lastEndedAt: now.toISOString(),
-      lastClosingBalance: closedEntry.closingRemainingDebt
-    };
+    const { closedEntry, nextShiftState } = closeDailyShiftSession({
+      activeShift,
+      idPrefix: 'cdclose',
+      closedBy: activeActorName,
+      summary: {
+        dayRechargesCount: Number(summary?.dayRechargesCount) || 0,
+        dayRechargesAmount: Number(summary?.dayRechargesAmount) || 0,
+        dayPaymentsAmount: Number(summary?.dayPaymentsAmount) || 0,
+        closingRemainingDebt: Number(summary?.closingRemainingDebt) || 0,
+        closingCreditExcess: Number(summary?.closingCreditExcess) || 0
+      }
+    });
 
     const nextClosings = [closedEntry, ...(targetClient.dailyClosings || [])].slice(0, 90);
     updateClient(
@@ -1201,7 +1159,7 @@ export function CashProvider({ children }) {
     );
     triggerConfetti();
     showToast(
-      `تم تقفيل يومية "${targetClient.name}" لحساب يوم (${bLabel})${closedEntry.closingRemainingDebt > 0 ? ` — المتبقي المرحّل: ${formatCurrency(closedEntry.closingRemainingDebt)}` : ''}`,
+      `تم تقفيل يومية "${targetClient.name}" لحساب يوم (${closedEntry.businessDateLabel})${closedEntry.closingRemainingDebt > 0 ? ` — المتبقي المرحّل: ${formatCurrency(closedEntry.closingRemainingDebt)}` : ''}`,
       'success'
     );
     return closedEntry;
@@ -4216,6 +4174,11 @@ export function CashProvider({ children }) {
     const linkedSupplierObj = isLiquidity && purchaseData.supplierId
       ? suppliers.find(s => s.id === purchaseData.supplierId)
       : null;
+    const purchaseShiftSupplier =
+      linkedSupplierObj ||
+      (purchaseData.supplierId ? suppliers.find(s => s.id === purchaseData.supplierId) : null) ||
+      (purchaseData.supplierName ? suppliers.find(s => (s.name || '').trim() === purchaseData.supplierName.trim()) : null);
+    const purchaseShiftMeta = resolveActiveEntityShiftMeta(purchaseShiftSupplier, purchaseData.date);
     const generatedSupplierTransferId = linkedSupplierObj ? `str-pur-${Date.now()}` : null;
 
     const newPurchase = {
@@ -4225,6 +4188,8 @@ export function CashProvider({ children }) {
       liquiditySourceType: isLiquidity ? (purchaseData.liquiditySourceType || 'supplier') : null,
       supplierId: linkedSupplierObj?.id || null,
       supplierTransferId: generatedSupplierTransferId,
+      shiftId: purchaseShiftMeta.shiftId,
+      shiftBusinessDate: purchaseShiftMeta.shiftBusinessDate,
       expenseCategory: purchaseData.expenseCategory || null,
       date: purchaseData.date || new Date().toISOString(),
       supplierName: (purchaseData.supplierName || (isLiquidity ? 'موزع فودافون كاش' : (isGoods ? 'مورد عام' : 'مصروف عام للمحل'))).trim(),
@@ -4477,9 +4442,11 @@ export function CashProvider({ children }) {
         supplierPayMethod: purchaseData.initialPaymentMethod || purchaseData.paymentMethod || 'cash',
         purchaseId: newPurchase.id,
         alsoRecordedOnClient: false,
+        shiftId: purchaseShiftMeta.shiftId,
+        shiftBusinessDate: purchaseShiftMeta.shiftBusinessDate,
         notes: `شحن رصيد خط المحل (${purchaseData.targetWalletPhone || ''}) — فاتورة ${invoiceNumber}`,
         date: pDateObj.toISOString(),
-        dateOnly: getLocalDateString(pDateObj),
+        dateOnly: purchaseShiftMeta.shiftBusinessDate || getLocalDateString(pDateObj),
         time: formatTimeArabic(pDateObj),
         createdAt: new Date().toISOString()
       };
@@ -5934,12 +5901,62 @@ export function CashProvider({ children }) {
     return newSupplier;
   };
 
-  const updateSupplier = (supplierId, updatedFields) => {
-    if (!requirePermission('allowEdit')) return false;
+  const updateSupplier = (supplierId, updatedFields, options = {}) => {
+    if (!options?.internal && !requirePermission('allowEdit')) return false;
     setSuppliers(prev =>
       prev.map(s => (s.id === supplierId ? { ...s, ...updatedFields } : s))
     );
-    showToast('تم تحديث بيانات المورد بنجاح', 'success');
+    if (!options?.silentToast) {
+      showToast('تم تحديث بيانات المورد بنجاح', 'success');
+    }
+    return true;
+  };
+
+  const startSupplierDailyShift = (supplierId) => {
+    const targetSupplier = suppliers.find(s => s.id === supplierId);
+    if (!targetSupplier) return null;
+    const nextShift = createDailyShiftSession(supplierId, 'sshift');
+    updateSupplier(supplierId, { dailyShift: nextShift }, { internal: true, silentToast: true });
+    showToast(`تم بدء يومية المورد "${targetSupplier.name}" بتاريخ (${nextShift.businessDateLabel})`, 'success');
+    return nextShift;
+  };
+
+  const closeSupplierDailyShift = (supplierId, summary = {}) => {
+    const targetSupplier = suppliers.find(s => s.id === supplierId);
+    if (!targetSupplier) return null;
+    const activeShift = targetSupplier.dailyShift;
+    if (!activeShift?.isActive) {
+      showToast('لا توجد يومية مفتوحة حالياً لهذا المورد', 'info');
+      return null;
+    }
+
+    const closingNetBalance = Number(summary?.closingNetBalance) || 0;
+    const { closedEntry, nextShiftState } = closeDailyShiftSession({
+      activeShift,
+      idPrefix: 'sdclose',
+      closedBy: activeActorName,
+      summary: {
+        dayOperationsCount: Number(summary?.dayOperationsCount) || 0,
+        dayOperationsAmount: Number(summary?.dayOperationsAmount) || 0,
+        dayPaymentsAmount: Number(summary?.dayPaymentsAmount) || 0,
+        closingNetBalance,
+        closingRemainingCreditor: Number(summary?.closingRemainingCreditor) || 0,
+        closingDebtorBalance: Number(summary?.closingDebtorBalance) || 0
+      }
+    });
+
+    const nextClosings = [closedEntry, ...(targetSupplier.dailyClosings || [])].slice(0, 90);
+    updateSupplier(
+      supplierId,
+      { dailyShift: nextShiftState, dailyClosings: nextClosings },
+      { internal: true, silentToast: true }
+    );
+    triggerConfetti();
+    showToast(
+      `تم تقفيل يومية المورد "${targetSupplier.name}" لحساب يوم (${closedEntry.businessDateLabel})${closingNetBalance > 0 ? ` — المتبقي للمورد: ${formatCurrency(closingNetBalance)}` : ''}`,
+      'success'
+    );
+    return closedEntry;
   };
 
   const deleteSupplier = (supplierId) => {
@@ -6012,7 +6029,8 @@ export function CashProvider({ children }) {
     }
 
     const dateObj = transferData.date ? new Date(transferData.date) : new Date();
-    const dateOnly = getLocalDateString(dateObj);
+    const supShiftMeta = resolveActiveEntityShiftMeta(supplier, transferData.date);
+    const dateOnly = supShiftMeta.shiftBusinessDate || getLocalDateString(dateObj);
     const timeStr = formatTimeArabic(dateObj);
 
     const commMode = transferData.commissionMode || 'none';
@@ -6167,6 +6185,8 @@ export function CashProvider({ children }) {
       supplierPayCommissionAmt: isPaidToSupplier ? supPayCommAmt : 0,
       alsoRecordedOnClient: shouldRecordOnClient,
       clientPaymentType: transferData.clientPaymentType || 'deferred',
+      shiftId: supShiftMeta.shiftId,
+      shiftBusinessDate: supShiftMeta.shiftBusinessDate,
       notes: ((transferData.notes || '').trim() + commNote).trim(),
       date: dateObj.toISOString(),
       dateOnly,
@@ -6745,6 +6765,7 @@ export function CashProvider({ children }) {
     }
 
     const dateObj = date ? new Date(date) : new Date();
+    const supShiftMeta = resolveActiveEntityShiftMeta(supplier, date);
     const payId = `spay-${Date.now()}`;
     const commissionNote = commissionMode !== 'none' && commissionAmt > 0
       ? ` — ${commissionMode === 'add' ? 'إضافة' : 'خصم'} عمولة ${formatCurrency(commissionAmt)}`
@@ -6859,7 +6880,9 @@ export function CashProvider({ children }) {
       commissionAmt,
       notes: (notes.trim() || (isDebtorCollection ? 'تحصيل مستحقات المحل من المورد (مدين)' : 'سداد دفعة من حساب المورد')) + commissionNote,
       date: dateObj.toISOString(),
-      dateOnly: getLocalDateString(dateObj),
+      dateOnly: supShiftMeta.shiftBusinessDate || getLocalDateString(dateObj),
+      shiftId: supShiftMeta.shiftId,
+      shiftBusinessDate: supShiftMeta.shiftBusinessDate,
       time: formatTimeArabic(dateObj)
     };
 
@@ -7160,7 +7183,9 @@ export function CashProvider({ children }) {
         completeRoleGateLogin,
         lockToRoleGate,
         startClientDailyShift,
-        closeClientDailyShift
+        closeClientDailyShift,
+        startSupplierDailyShift,
+        closeSupplierDailyShift
       }}
     >
       {children}

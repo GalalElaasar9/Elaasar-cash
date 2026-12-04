@@ -18,6 +18,9 @@ import {
   calculateWalletStats,
   computeClientMultiDayBreakdown,
   buildClientWhatsAppStatement,
+  resolveActiveEntityShiftMeta,
+  createDailyShiftSession,
+  closeDailyShiftSession,
   DEFAULT_WALLET_LIMIT,
   DAILY_TRANSFER_OUT_LIMIT
 } from '../src/utils/formatters.js';
@@ -434,5 +437,52 @@ describe('Client Multi-Day Unpaid Breakdown & WhatsApp Statement', () => {
     expect(breakdown.previousUnpaidDays).toHaveLength(0);
     expect(breakdown.todayUnpaid?.remaining).toBe(3000);
     expect(breakdown.todayUnpaid?.paidApplied).toBe(2000);
+  });
+});
+
+describe('Shared Daily Shift Session Helpers (Clients & Suppliers)', () => {
+  it('creates an active shift session and resolves post-midnight transactions into the open businessDate', () => {
+    const startNow = new Date(2026, 11, 3, 21, 30, 0);
+    const session = createDailyShiftSession('sup-99', 'sshift', startNow);
+
+    expect(session.isActive).toBe(true);
+    expect(session.shiftId).toContain('sshift-sup-99-2026-12-03');
+    expect(session.businessDate).toBe('2026-12-03');
+
+    const sup = { id: 'sup-99', dailyShift: session };
+    // Even if a transfer arrives with no explicit date or today's clock date while open, it stays in 2026-12-03
+    const metaNoExplicit = resolveActiveEntityShiftMeta(sup, null);
+    expect(metaNoExplicit).toEqual({
+      shiftId: session.shiftId,
+      shiftBusinessDate: '2026-12-03'
+    });
+
+    // Explicitly backdated historical entry should NOT hijack into the active shift unless it's today or shift day
+    const metaHistorical = resolveActiveEntityShiftMeta(sup, '2025-01-15T10:00:00');
+    expect(metaHistorical).toEqual({ shiftId: null, shiftBusinessDate: null });
+  });
+
+  it('closes an open shift session with past-midnight flag and archives closing balance', () => {
+    const startNow = new Date(2026, 11, 3, 22, 0, 0);
+    const session = createDailyShiftSession('sup-99', 'sshift', startNow);
+    const closeNow = new Date(2026, 11, 4, 1, 15, 0);
+
+    const { closedEntry, nextShiftState } = closeDailyShiftSession({
+      activeShift: session,
+      idPrefix: 'sdclose',
+      closedBy: 'محمد',
+      now: closeNow,
+      summary: { dayOperationsCount: 4, closingNetBalance: 4500 }
+    });
+
+    expect(closedEntry.businessDate).toBe('2026-12-03');
+    expect(closedEntry.endedClockDate).toBe('2026-12-04');
+    expect(closedEntry.isPastMidnightEnd).toBe(true);
+    expect(closedEntry.closedBy).toBe('محمد');
+    expect(closedEntry.dayOperationsCount).toBe(4);
+
+    expect(nextShiftState.isActive).toBe(false);
+    expect(nextShiftState.lastClosedDate).toBe('2026-12-03');
+    expect(nextShiftState.lastClosingBalance).toBe(4500);
   });
 });
