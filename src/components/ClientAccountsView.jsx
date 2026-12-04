@@ -19,7 +19,8 @@ import {
   extractSupplierAttribution,
   getClientSupplierSummary,
   buildClientWhatsAppStatement,
-  resolveArchiveRechargeAmounts
+  resolveArchiveRechargeAmounts,
+  getTxRawRechargeAmount
 } from '../utils/formatters';
 import ClientCommissionControl from './CommissionControl';
 import {
@@ -269,13 +270,24 @@ export default function ClientAccountsView({ onNavigateToClients }) {
 
         const walletTodayRecharge = walletRechargeTx
           .filter(t => (t.dateOnly || t.date || '').startsWith(todayKey))
-          .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+          .reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0);
 
         const walletMonthRecharge = walletRechargeTx
           .filter(t => (t.dateOnly || t.date || '').slice(0, 7) === currentMonthKey)
-          .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+          .reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0);
 
         const walletAllRecharge = walletRechargeTx
+          .reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0);
+
+        const walletTodayNet = walletRechargeTx
+          .filter(t => (t.dateOnly || t.date || '').startsWith(todayKey))
+          .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+
+        const walletMonthNet = walletRechargeTx
+          .filter(t => (t.dateOnly || t.date || '').slice(0, 7) === currentMonthKey)
+          .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+
+        const walletAllNet = walletRechargeTx
           .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
         const walletActiveAmount = timeRange === 'today'
@@ -283,6 +295,12 @@ export default function ClientAccountsView({ onNavigateToClients }) {
           : timeRange === 'month'
           ? walletMonthRecharge
           : walletAllRecharge;
+
+        const walletActiveNetAmount = timeRange === 'today'
+          ? walletTodayNet
+          : timeRange === 'month'
+          ? walletMonthNet
+          : walletAllNet;
 
         const carrier = resolveWalletCarrier(wallet);
         const walletSupplierNames = Array.from(
@@ -302,6 +320,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
           monthRecharges: walletMonthRecharge,
           allRecharges: walletAllRecharge,
           amount: walletActiveAmount,
+          netAmount: walletActiveNetAmount,
           supplierNames: walletSupplierNames
         };
       });
@@ -316,12 +335,12 @@ export default function ClientAccountsView({ onNavigateToClients }) {
       );
       const directTodayRecharges = directClientRecharges
         .filter(t => (t.dateOnly || t.date || '').startsWith(todayKey))
-        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+        .reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0);
       const directMonthRecharges = directClientRecharges
         .filter(t => (t.dateOnly || t.date || '').slice(0, 7) === currentMonthKey)
-        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+        .reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0);
       const directAllRecharges = directClientRecharges
-        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+        .reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0);
 
       const clientTodayRecharges = walletsBreakdown.reduce((sum, w) => sum + w.todayRecharges, 0) + directTodayRecharges;
       const clientMonthRecharges = walletsBreakdown.reduce((sum, w) => sum + w.monthRecharges, 0) + directMonthRecharges;
@@ -1029,6 +1048,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
       const isClientDirect = (t.customerId === cId || t.clientId === cId);
       if ((isClientWallet || isClientDirect) && (t.type === 'recharge' || t.type === 'limit_reset')) {
         const amt = Number(t.amount) || 0;
+        const rawAmt = getTxRawRechargeAmount(t);
         const key = t.id || `${t.dateOnly}_${t.walletPhone}_${amt}`;
         if (!seenRechargeKeys.has(key)) {
           seenRechargeKeys.add(key);
@@ -1036,6 +1056,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
             id: t.id,
             transactionId: t.id,
             amount: amt,
+            rawAmount: rawAmt,
             walletPhone: t.walletPhone || '',
             walletLabel: t.walletLabel || '',
             notes: t.notes || (t.walletPhone ? `شحن رصيد لرقم ${formatPhone(t.walletPhone)}` : 'شحن رصيد للخط'),
@@ -1050,14 +1071,15 @@ export default function ClientAccountsView({ onNavigateToClients }) {
 
     for (const a of (clientArchives || [])) {
       if (a.clientId === cId && (a.operationCategory === 'recharge' || a.cycleType?.includes('شحن'))) {
-        const amt = Number(a.rechargeAmount) || Number(a.amountPaid) || 0;
-        const key = a.transactionId || a.id || `${a.dateOnly}_${a.walletPhone}_${amt}`;
+        const { rawRechargeAmt, netRechargeAmt } = resolveArchiveRechargeAmounts(a);
+        const key = a.transactionId || a.id || `${a.dateOnly}_${a.walletPhone}_${netRechargeAmt}`;
         if (!seenRechargeKeys.has(key)) {
           seenRechargeKeys.add(key);
           recharges.push({
             id: a.id,
             transactionId: a.transactionId || a.id,
-            amount: amt,
+            amount: netRechargeAmt,
+            rawAmount: rawRechargeAmt,
             walletPhone: a.walletPhone || '',
             walletLabel: a.walletLabel || '',
             notes: a.notes || 'شحن رصيد للخط',
@@ -1125,7 +1147,8 @@ export default function ClientAccountsView({ onNavigateToClients }) {
     const group = groupedArchives.find(g => (g.clientId || g.clientName) === (cId || client.name));
     const chronologicalSteps = group?.records || [];
 
-    const totalRechargesAmount = recharges.reduce((sum, r) => sum + r.amount, 0);
+    const totalRechargesAmount = recharges.reduce((sum, r) => sum + (Number(r.rawAmount) || r.amount), 0);
+    const totalNetRechargesAmount = recharges.reduce((sum, r) => sum + r.amount, 0);
     const totalPaymentsAmount = payments.reduce((sum, p) => sum + p.amount, 0);
 
     return {
@@ -1133,6 +1156,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
       payments,
       chronologicalSteps,
       totalRechargesAmount,
+      totalNetRechargesAmount,
       totalPaymentsAmount
     };
   }, [selectedClientForStatement, transactions, clientArchives, groupedArchives]);
@@ -2435,9 +2459,16 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                               </span>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
-                              <span className="font-mono font-black text-slate-900 dark:text-white" dir="ltr">
-                                {formatCurrency(w.amount)}
-                              </span>
+                              <div className="text-left">
+                                <span className="font-mono font-black text-slate-900 dark:text-white block" dir="ltr">
+                                  {formatCurrency(w.amount)}
+                                </span>
+                                {w.netAmount !== undefined && Math.abs((Number(w.netAmount) || 0) - (Number(w.amount) || 0)) > 0.009 && (
+                                  <span className="block text-[9px] text-slate-500 dark:text-slate-400 font-bold" dir="ltr">
+                                    بعد العمولة: {formatCurrency(w.netAmount)}
+                                  </span>
+                                )}
+                              </div>
                               <button
                                 onClick={() => handleQuickRecharge(client, w)}
                                 className="p-1 rounded-md text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
@@ -2701,9 +2732,16 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                               </div>
 
                               <div className="flex items-center gap-2 shrink-0">
-                                <span className="font-mono font-black text-slate-900 dark:text-white" dir="ltr">
-                                  {formatCurrency(w.amount)}
-                                </span>
+                                <div className="text-left">
+                                  <span className="font-mono font-black text-slate-900 dark:text-white block" dir="ltr">
+                                    {formatCurrency(w.amount)}
+                                  </span>
+                                  {w.netAmount !== undefined && Math.abs((Number(w.netAmount) || 0) - (Number(w.amount) || 0)) > 0.009 && (
+                                    <span className="block text-[10px] text-slate-500 dark:text-slate-400 font-bold" dir="ltr">
+                                      بعد العمولة: {formatCurrency(w.netAmount)}
+                                    </span>
+                                  )}
+                                </div>
                                 <button
                                   onClick={() => handleQuickRecharge(client, w)}
                                   className="btn-interactive p-1 rounded-md text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
@@ -3054,6 +3092,12 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                   <strong className="font-mono text-lg font-black text-blue-700 dark:text-blue-300" dir="ltr">
                     +{formatCurrency(statementClientData?.totalRechargesAmount || selectedClientForStatement.baseAmount)}
                   </strong>
+                  {statementClientData?.totalNetRechargesAmount > 0 &&
+                    Math.abs((statementClientData.totalRechargesAmount || 0) - statementClientData.totalNetRechargesAmount) > 0.009 && (
+                      <span className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mt-0.5">
+                        بعد العمولة (المطلوب): {formatCurrency(statementClientData.totalNetRechargesAmount)}
+                      </span>
+                    )}
                 </div>
                 <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200">
                   {statementClientData?.recharges?.length || 0} شحنة
@@ -3189,7 +3233,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {paginatedStatementList.map((step, idx) => {
                           const isRec = step.operationCategory === 'recharge' || step.cycleType?.includes('شحن');
-                          const rechargeAmt = isRec ? (Number(step.rechargeAmount) || Number(step.amountPaid) || 0) : 0;
+                          const { rawRechargeAmt, netRechargeAmt, hasCommissionDiff } = resolveArchiveRechargeAmounts(step);
                           const paidAmt = !isRec ? (Number(step.amountPaid) || 0) : 0;
                           const isNormal = step.balanceAfter === 0;
                           const isDebtor = step.balanceAfter > 0;
@@ -3232,10 +3276,17 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                 </div>
                               </td>
                               <td className="py-2.5 px-3 font-mono font-bold">
-                                {rechargeAmt > 0 ? (
-                                  <span className="text-blue-700 dark:text-blue-300 font-black text-xs sm:text-sm" dir="ltr">
-                                    +{formatCurrency(rechargeAmt)}
-                                  </span>
+                                {rawRechargeAmt > 0 ? (
+                                  <div>
+                                    <span className="text-blue-700 dark:text-blue-300 font-black text-xs sm:text-sm" dir="ltr">
+                                      +{formatCurrency(rawRechargeAmt)}
+                                    </span>
+                                    {hasCommissionDiff && (
+                                      <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-0.5" dir="ltr">
+                                        بعد العمولة: {formatCurrency(netRechargeAmt)}
+                                      </span>
+                                    )}
+                                  </div>
                                 ) : (
                                   <span className="text-slate-300 dark:text-slate-600">-</span>
                                 )}
@@ -3338,7 +3389,12 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                 })()}
                               </td>
                               <td className="py-2.5 px-3 font-mono font-black text-blue-700 dark:text-blue-300 text-sm" dir="ltr">
-                                +{formatCurrency(tx.amount)}
+                                <div>+{formatCurrency(Number(tx.rawAmount) || tx.amount)}</div>
+                                {tx.rawAmount > 0 && Math.abs((Number(tx.rawAmount) || 0) - (Number(tx.amount) || 0)) > 0.009 && (
+                                  <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">
+                                    بعد العمولة: {formatCurrency(tx.amount)}
+                                  </div>
+                                )}
                               </td>
                               <td className="py-2.5 px-3">
                                 <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold border ${

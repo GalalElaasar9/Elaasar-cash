@@ -385,11 +385,6 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
       (t.shopWalletId === wallet.id && t.type === 'product_sale' && (t.paidChannel === 'vodafoneCash' || t.paymentMethod === 'vodafone_cash'))
     );
 
-  const getPhysicalIncomingAmount = (t) =>
-    t.rawAmount != null && Number(t.rawAmount) > 0
-      ? Number(t.rawAmount)
-      : (Number(t.amount) || 0);
-
   const isOutgoingTransfer = (t) =>
     t.type === 'transfer_out' || t.type === 'purchase_payment' || isShopCreditorPayout(t);
 
@@ -407,8 +402,8 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
     .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
   const totalRecharges = isShop
-    ? walletTx.filter(isShopIncomingTx).reduce((sum, t) => sum + getPhysicalIncomingAmount(t), 0)
-    : walletTx.filter(t => t.type === 'recharge' || t.type === 'limit_reset').reduce((sum, t) => sum + getPhysicalIncomingAmount(t), 0);
+    ? walletTx.filter(isShopIncomingTx).reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0)
+    : walletTx.filter(t => t.type === 'recharge' || t.type === 'limit_reset').reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0);
 
   // For shop lines: track total monthly incoming liquidity (capped at monthlyReceiveLimit = totalLimit / 200,000)
   const extraMonthlyInflow = isShop && wallet?.monthlyInflowMonth === activeMonth
@@ -451,8 +446,8 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
 
   // 2. Daily Recharge / Deposit tracking
   const todayRecharges = isShop
-    ? todayTx.filter(isShopIncomingTx).reduce((sum, t) => sum + getPhysicalIncomingAmount(t), 0)
-    : todayTx.filter(t => t.type === 'recharge' || t.type === 'limit_reset').reduce((sum, t) => sum + getPhysicalIncomingAmount(t), 0);
+    ? todayTx.filter(isShopIncomingTx).reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0)
+    : todayTx.filter(t => t.type === 'recharge' || t.type === 'limit_reset').reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0);
   const remainingDailyRecharge = Infinity;
   // Room in wallet to reach totalLimit (0 if already at or above cap)
   const roomInWallet = isShop ? remainingIncomingLimit : Math.max(0, totalLimit - remainingLimit);
@@ -773,6 +768,16 @@ export function calculateClientCycleTotals(txList = [], commissionMode = 'deduct
     hasAnyPreset: presetTx.length > 0,
     presetTx,
   };
+}
+
+/**
+ * Returns the physical shipped amount for a wallet transaction (`rawAmount` if recorded, otherwise `amount`).
+ */
+export function getTxRawRechargeAmount(tx) {
+  if (!tx) return 0;
+  return tx.rawAmount != null && Number(tx.rawAmount) > 0
+    ? Number(tx.rawAmount)
+    : (Number(tx.amount) || 0);
 }
 
 /**

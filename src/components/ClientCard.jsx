@@ -23,7 +23,8 @@ import {
   extractSupplierAttribution,
   getClientSupplierSummary,
   buildClientWhatsAppStatement,
-  resolveArchiveRechargeAmounts
+  resolveArchiveRechargeAmounts,
+  getTxRawRechargeAmount
 } from '../utils/formatters';
 import ClientCommissionControl from './CommissionControl';
 import {
@@ -728,14 +729,14 @@ export default function ClientCard({ client }) {
 
     const today = clientCycleActiveTx
       .filter(t => (t.shiftBusinessDate || t.dateOnly || t.date || '').startsWith(todayKey))
-      .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+      .reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0);
 
     const month = clientCycleActiveTx
       .filter(t => (t.dateOnly || t.date || '').slice(0, 7) === currentMonthKey)
-      .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+      .reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0);
 
     const all = clientCycleActiveTx
-      .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+      .reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0);
 
     return { today, month, all };
   }, [clientCycleActiveTx, activeBusinessDayKey]);
