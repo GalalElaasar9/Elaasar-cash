@@ -52,6 +52,7 @@ export default function Sidebar({
     purchases,
     suppliers,
     isCashierMode,
+    securityConfig,
     activeActorName,
     hasTabAccess,
     hasPermission,
@@ -332,15 +333,17 @@ export default function Sidebar({
                   )}
                 </div>
               </button>
-              <button
-                type="button"
-                onClick={() => lockToRoleGate()}
-                className={`w-full flex items-center ${isCollapsed ? 'justify-center p-2' : 'justify-center gap-1.5 px-3 py-1.5'} rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-750 text-[11px] font-bold transition-colors`}
-                title="قفل الشاشة والرجوع لاختيار المدير / الموظف"
-              >
-                <Users className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                {!isCollapsed && <span>شاشة تبديل المستخدم (PIN)</span>}
-              </button>
+              {Boolean(securityConfig?.ownerPinHash) && (
+                <button
+                  type="button"
+                  onClick={() => lockToRoleGate()}
+                  className={`w-full flex items-center ${isCollapsed ? 'justify-center p-2' : 'justify-center gap-1.5 px-3 py-1.5'} rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-750 text-[11px] font-bold transition-colors`}
+                  title="قفل الشاشة والرجوع لاختيار المدير / الموظف"
+                >
+                  <Users className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  {!isCollapsed && <span>شاشة تبديل المستخدم (PIN)</span>}
+                </button>
+              )}
             </div>
           )}
 
@@ -693,17 +696,19 @@ export default function Sidebar({
                     <Lock className="w-3.5 h-3.5 text-amber-400" />
                     <span>تفعيل وضع الموظف 🔒</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileDrawerOpen(false);
-                      lockToRoleGate();
-                    }}
-                    className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold"
-                  >
-                    <Users className="w-3.5 h-3.5 text-slate-500" />
-                    <span>شاشة تبديل المستخدم (PIN)</span>
-                  </button>
+                  {Boolean(securityConfig?.ownerPinHash) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileDrawerOpen(false);
+                        lockToRoleGate();
+                      }}
+                      className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold"
+                    >
+                      <Users className="w-3.5 h-3.5 text-slate-500" />
+                      <span>شاشة تبديل المستخدم (PIN)</span>
+                    </button>
+                  )}
                 </div>
               )}
 

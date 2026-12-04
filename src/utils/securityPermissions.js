@@ -527,3 +527,13 @@ export function authenticateRoleGate({
   }
   return { ok: true, isCashierMode: true, cashier: chosen };
 }
+
+/**
+ * Only show the post-login Role Gate page when the Manager has configured
+ * an Owner PIN; before any PIN is created, the Manager enters the app directly.
+ */
+export function shouldRequireRoleGate({ securityConfig, isRoleVerified }) {
+  const hasOwnerPin = Boolean(securityConfig?.ownerPinHash);
+  if (!hasOwnerPin) return false;
+  return !isRoleVerified;
+}

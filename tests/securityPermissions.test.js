@@ -11,7 +11,8 @@ import {
   getFirstAllowedTab,
   findCashierByPin,
   validateEmployeePin,
-  authenticateRoleGate
+  authenticateRoleGate,
+  shouldRequireRoleGate
 } from '../src/utils/securityPermissions.js';
 
 describe('Security, Cashier Mode & Granular Permissions', () => {
@@ -185,5 +186,14 @@ describe('Security, Cashier Mode & Granular Permissions', () => {
     expect(setupRes.ok).toBe(true);
     expect(setupRes.isCashierMode).toBe(false);
     expect(setupRes.setupOwnerPinHash).toBe(hashPin('5678'));
+  });
+
+  it('bypasses post-login role gate until manager creates an owner PIN', () => {
+    const withoutPin = sanitizeSecurityConfig(DEFAULT_SECURITY_CONFIG);
+    expect(shouldRequireRoleGate({ securityConfig: withoutPin, isRoleVerified: false })).toBe(false);
+
+    const withPin = sanitizeSecurityConfig({ ownerPinHash: hashPin('4321') });
+    expect(shouldRequireRoleGate({ securityConfig: withPin, isRoleVerified: false })).toBe(true);
+    expect(shouldRequireRoleGate({ securityConfig: withPin, isRoleVerified: true })).toBe(false);
   });
 });

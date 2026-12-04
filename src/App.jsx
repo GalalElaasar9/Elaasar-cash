@@ -21,7 +21,7 @@ import PermissionsView from './components/PermissionsView';
 import OwnerPinModal from './components/OwnerPinModal';
 import RoleGateScreen from './components/RoleGateScreen';
 import Toast from './components/Toast';
-import { getFirstAllowedTab } from './utils/securityPermissions';
+import { getFirstAllowedTab, shouldRequireRoleGate } from './utils/securityPermissions';
 
 // Modals
 import NewTransferModal from './components/NewTransferModal';
@@ -300,8 +300,8 @@ function MainApp() {
     );
   }
 
-  // Post-login Role Verification Gate (Manager PIN vs Employee PIN)
-  if (!isRoleVerified) {
+  // Post-login Role Verification Gate: shown ONLY when Manager has configured an Owner PIN
+  if (shouldRequireRoleGate({ securityConfig, isRoleVerified })) {
     return (
       <>
         <RoleGateScreen />

@@ -502,7 +502,13 @@ export function CashProvider({ children }) {
     }
     setSecurityConfig(prev => {
       const rawNext = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
-      return sanitizeSecurityConfig(rawNext);
+      const sanitized = sanitizeSecurityConfig(rawNext);
+      if (sanitized.ownerPinHash && !prev?.ownerPinHash) {
+        // Keep the current Manager session inside the app right after setting the PIN for the first time
+        storage.setRoleGateVerified(true);
+        setIsRoleVerified(true);
+      }
+      return sanitized;
     });
     return true;
   };
@@ -641,9 +647,14 @@ export function CashProvider({ children }) {
   };
 
   const lockToRoleGate = () => {
+    if (!securityConfig?.ownerPinHash) {
+      showToast('قم بتعيين رمز أمان المدير (PIN) أولاً لتفعيل شاشة التحقق', 'info');
+      return false;
+    }
     storage.setRoleGateVerified(false);
     setIsRoleVerified(false);
     setActiveModalState(null);
+    return true;
   };
 
   // Trash & Recycle Bin State
