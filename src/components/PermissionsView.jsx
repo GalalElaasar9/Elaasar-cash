@@ -59,7 +59,7 @@ export default function PermissionsView() {
   } = useCash();
 
   const [selectedCashierId, setSelectedCashierId] = useState(
-    securityConfig?.cashiers?.[0]?.id || 'cashier-default'
+    securityConfig?.cashiers?.[0]?.id || ''
   );
 
   // Owner PIN Form state
@@ -247,23 +247,23 @@ export default function PermissionsView() {
   };
 
   const handleDeleteCashier = (cashierId) => {
-    if (cashiers.length <= 1) {
-      showToast('يجب الإبقاء على موظف واحد على الأقل', 'warning');
-      return;
-    }
     updateSecurityConfig((prev) => ({
       ...prev,
       cashiers: (prev.cashiers || []).filter((c) => c.id !== cashierId)
     }));
     if (selectedCashierId === cashierId) {
       const remaining = cashiers.filter((c) => c.id !== cashierId);
-      setSelectedCashierId(remaining[0]?.id || 'cashier-default');
+      setSelectedCashierId(remaining[0]?.id || '');
     }
     showToast('تم حذف الموظف بنجاح', 'info');
   };
 
   const handleActivateCashierMode = () => {
-    const chosen = cashiers.find((c) => c.id === selectedCashierId) || cashiers[0];
+    const chosen = cashiers.find((c) => c.id === selectedCashierId) || cashiers[0] || null;
+    if (!chosen) {
+      showToast('يرجى إضافة موظف واحد على الأقل أولاً من قائمة الموظفين', 'warning');
+      return;
+    }
     lockToCashierMode(chosen);
   };
 
@@ -549,7 +549,17 @@ export default function PermissionsView() {
           </form>
 
           <div className="space-y-2 max-h-64 overflow-y-auto custom-scrollbar">
-            {cashiers.map((c) => {
+            {cashiers.length === 0 ? (
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-1">
+                <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                  لا يوجد موظفون مسجلون حالياً
+                </p>
+                <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                  أضف أسماء الموظفين ورموز الـ PIN الخاصة بهم أعلاه ليتمكن كل موظف من الدخول بحسابه المقيّد.
+                </p>
+              </div>
+            ) : (
+              cashiers.map((c) => {
               const isEditingThis = editingPinCashierId === c.id;
               return (
                 <div
@@ -598,16 +608,14 @@ export default function PermissionsView() {
                       >
                         دخول بهذا الموظف 🔒
                       </button>
-                      {cashiers.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteCashier(c.id)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
-                          title="حذف الموظف"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCashier(c.id)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                        title="حذف الموظف"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
 
@@ -653,7 +661,7 @@ export default function PermissionsView() {
                   )}
                 </div>
               );
-            })}
+            }))}
           </div>
         </div>
       </div>

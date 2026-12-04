@@ -279,9 +279,7 @@ export const DEFAULT_SECURITY_CONFIG = {
   autoLockMinutes: 0, // 0 = disabled, or 5, 10, 15, 30
   cashierTabs: { ...PERMISSION_PRESETS.strict.tabs },
   cashierRules: { ...PERMISSION_PRESETS.strict.rules },
-  cashiers: [
-    { id: 'cashier-default', name: 'موظف المحل', pinHash: '' }
-  ]
+  cashiers: []
 };
 
 /**
@@ -372,7 +370,7 @@ export function sanitizeSecurityConfig(raw) {
       : Boolean(r.defaultCashier);
   });
 
-  const cashiers = Array.isArray(src.cashiers) && src.cashiers.length > 0
+  const cashiers = Array.isArray(src.cashiers)
     ? src.cashiers
         .filter((c) => c && typeof c === 'object' && String(c.name || '').trim())
         .map((c, idx) => {
@@ -383,7 +381,7 @@ export function sanitizeSecurityConfig(raw) {
             pinHash: typeof c.pinHash === 'string' ? c.pinHash : ''
           };
         })
-    : [...DEFAULT_SECURITY_CONFIG.cashiers];
+    : [];
 
   const allowedAutoLock = [0, 5, 10, 15, 30];
   const parsedAutoLock = Number(src.autoLockMinutes) || 0;
@@ -393,7 +391,7 @@ export function sanitizeSecurityConfig(raw) {
     autoLockMinutes: allowedAutoLock.includes(parsedAutoLock) ? parsedAutoLock : 0,
     cashierTabs,
     cashierRules,
-    cashiers: cashiers.length > 0 ? cashiers : [...DEFAULT_SECURITY_CONFIG.cashiers]
+    cashiers
   };
 }
 
@@ -499,6 +497,13 @@ export function authenticateRoleGate({
     return {
       ok: false,
       error: 'يجب على المدير تعيين رمز أمان المدير (PIN) أولاً من تبويب (أنا المدير) لتأمين وضع الموظف'
+    };
+  }
+
+  if (cfg.cashiers.length === 0) {
+    return {
+      ok: false,
+      error: 'لم يضف المدير أي موظف بعد — يجب على المدير إضافة موظف وتعيين رمز PIN له أولاً'
     };
   }
 

@@ -102,15 +102,17 @@ describe('Security, Cashier Mode & Granular Permissions', () => {
     expect(getFirstAllowedTab(true, customCfg)).toBe('accounts');
   });
 
-  it('sanitizes invalid autoLockMinutes and empty employee profiles safely', () => {
+  it('keeps cashiers empty by default when no employees have been added by manager', () => {
     const cleaned = sanitizeSecurityConfig({
       autoLockMinutes: 999,
       cashiers: []
     });
     expect(cleaned.autoLockMinutes).toBe(0);
-    expect(cleaned.cashiers.length).toBeGreaterThanOrEqual(1);
-    expect(cleaned.cashiers[0].name).toBe('موظف المحل');
+    expect(cleaned.cashiers).toEqual([]);
     expect(Object.keys(PERMISSION_PRESETS)).toEqual(['strict', 'standard']);
+
+    const ownerOnlyCfg = sanitizeSecurityConfig({ ownerPinHash: hashPin('9999'), cashiers: [] });
+    expect(authenticateRoleGate({ role: 'employee', cashierId: 'auto', pin: '1111', securityConfig: ownerOnlyCfg }).ok).toBe(false);
   });
 
   it('supports distinct PINs per employee without collisions against owner or peers', () => {

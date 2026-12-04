@@ -436,12 +436,12 @@ export function CashProvider({ children }) {
   const isCashierMode = Boolean(securitySession?.isCashierMode && securityConfig?.ownerPinHash);
   const isOwnerMode = !isCashierMode;
   const activeActorName = isCashierMode
-    ? (securitySession?.activeCashierName || 'موظف المحل')
+    ? (securitySession?.activeCashierName || 'موظف')
     : (currentUser?.displayName || 'صاحب المحل');
 
   actorMetaRef.current = {
     performedBy: activeActorName,
-    performedById: isCashierMode ? (securitySession?.activeCashierId || 'cashier-default') : (currentUser?.uid || 'owner'),
+    performedById: isCashierMode ? (securitySession?.activeCashierId || 'cashier') : (currentUser?.uid || 'owner'),
     actorRole: isCashierMode ? 'cashier' : 'owner'
   };
 
@@ -523,7 +523,11 @@ export function CashProvider({ children }) {
   };
 
   const lockToCashierMode = (cashierObj = null) => {
-    const chosenCashier = cashierObj || securityConfig.cashiers?.[0] || { id: 'cashier-default', name: 'موظف المحل' };
+    const chosenCashier = cashierObj || securityConfig.cashiers?.[0] || null;
+    if (!chosenCashier) {
+      showToast('أضف موظفاً واحداً على الأقل من صفحة «التحكم والصلاحيات» قبل تفعيل وضع الموظف', 'warning');
+      return false;
+    }
     if (!securityConfig.ownerPinHash) {
       setPinModalState({
         isOpen: true,
@@ -535,13 +539,13 @@ export function CashProvider({ children }) {
     }
     setSecuritySession({
       isCashierMode: true,
-      activeCashierId: chosenCashier.id || 'cashier-default',
-      activeCashierName: chosenCashier.name || 'موظف المحل'
+      activeCashierId: chosenCashier.id,
+      activeCashierName: chosenCashier.name
     });
     storage.setRoleGateVerified(true);
     setIsRoleVerified(true);
     setActiveModalState(null);
-    showToast(`🔒 تم تفعيل وضع الموظف (${chosenCashier.name || 'موظف المحل'})`, 'info');
+    showToast(`🔒 تم تفعيل وضع الموظف (${chosenCashier.name})`, 'info');
     return true;
   };
 
@@ -551,18 +555,22 @@ export function CashProvider({ children }) {
       return { ok: false, error: 'يجب أن يتكون الرمز السري من 4 أرقام على الأقل' };
     }
     const pinHash = hashPin(cleanPin);
-    const chosen = cashierObj || pinModalState.pendingCashier || securityConfig.cashiers?.[0] || { id: 'cashier-default', name: 'موظف المحل' };
+    const chosen = cashierObj || pinModalState.pendingCashier || securityConfig.cashiers?.[0] || null;
     setSecurityConfig(prev => sanitizeSecurityConfig({ ...prev, ownerPinHash: pinHash }));
-    setSecuritySession({
-      isCashierMode: true,
-      activeCashierId: chosen.id || 'cashier-default',
-      activeCashierName: chosen.name || 'موظف المحل'
-    });
+    if (chosen) {
+      setSecuritySession({
+        isCashierMode: true,
+        activeCashierId: chosen.id,
+        activeCashierName: chosen.name
+      });
+      showToast(`🔒 تم حفظ رمز المدير وتفعيل وضع الموظف (${chosen.name})`, 'success');
+    } else {
+      showToast('🔓 تم حفظ رمز المدير بنجاح', 'success');
+    }
     storage.setRoleGateVerified(true);
     setIsRoleVerified(true);
     setPinModalState({ isOpen: false, mode: 'unlock', pendingCashier: null, reason: '' });
     setActiveModalState(null);
-    showToast(`🔒 تم حفظ رمز المدير وتفعيل وضع الموظف (${chosen.name || 'موظف المحل'})`, 'success');
     return { ok: true };
   };
 
@@ -800,14 +808,21 @@ export function CashProvider({ children }) {
       lastReset = now;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
-        const chosenCashier = securityConfig.cashiers?.[0] || { id: 'cashier-default', name: 'موظف المحل' };
-        setSecuritySession({
-          isCashierMode: true,
-          activeCashierId: chosenCashier.id || 'cashier-default',
-          activeCashierName: chosenCashier.name || 'موظف المحل'
-        });
-        setActiveModalState(null);
-        showToast('🔒 تم التحويل التلقائي لوضع الموظف بعد فترة عدم نشاط', 'info');
+        const chosenCashier = securityConfig.cashiers?.[0] || null;
+        if (chosenCashier) {
+          setSecuritySession({
+            isCashierMode: true,
+            activeCashierId: chosenCashier.id,
+            activeCashierName: chosenCashier.name
+          });
+          setActiveModalState(null);
+          showToast(`🔒 تم التحويل التلقائي لوضع الموظف (${chosenCashier.name}) بعد فترة عدم نشاط`, 'info');
+        } else {
+          storage.setRoleGateVerified(false);
+          setIsRoleVerified(false);
+          setActiveModalState(null);
+          showToast('🔒 تم قفل الشاشة تلقائياً بعد فترة عدم نشاط', 'info');
+        }
       }, timeoutMs);
     };
 

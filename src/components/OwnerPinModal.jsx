@@ -20,7 +20,7 @@ export default function OwnerPinModal() {
   const [showPin, setShowPin] = useState(false);
   const [error, setError] = useState('');
   const [selectedCashierId, setSelectedCashierId] = useState(
-    securityConfig?.cashiers?.[0]?.id || 'cashier-default'
+    securityConfig?.cashiers?.[0]?.id || ''
   );
 
   const isOpen = Boolean(pinModalState?.isOpen);
@@ -45,7 +45,7 @@ export default function OwnerPinModal() {
       setError('');
       setShowPin(false);
       setSelectedCashierId(
-        pinModalState?.pendingCashier?.id || securityConfig?.cashiers?.[0]?.id || 'cashier-default'
+        pinModalState?.pendingCashier?.id || securityConfig?.cashiers?.[0]?.id || ''
       );
       setTimeout(() => inputRef.current?.focus(), 60);
     }

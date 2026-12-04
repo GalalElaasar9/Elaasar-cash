@@ -34,7 +34,7 @@ export default function RoleGateScreen() {
 
   const [role, setRole] = useState('owner'); // 'owner' | 'employee'
   const [selectedCashierId, setSelectedCashierId] = useState(() =>
-    hasAnyEmployeePin ? 'auto' : (cashiers[0]?.id || 'cashier-default')
+    hasAnyEmployeePin ? 'auto' : (cashiers[0]?.id || '')
   );
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
@@ -49,7 +49,7 @@ export default function RoleGateScreen() {
         return prev;
       }
       if (!hasAnyEmployeePin) {
-        return cashiers[0]?.id || 'cashier-default';
+        return cashiers[0]?.id || '';
       }
       return 'auto';
     });
@@ -326,6 +326,25 @@ export default function RoleGateScreen() {
                   className="w-full py-2.5 rounded-xl bg-slate-900 dark:bg-slate-800 text-white text-xs sm:text-sm font-black"
                 >
                   الانتقال لإعداد رمز المدير
+                </button>
+              </div>
+            ) : cashiers.length === 0 ? (
+              <div className="space-y-4">
+                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-700 dark:text-slate-200 space-y-2">
+                  <div className="flex items-center gap-2 font-black">
+                    <Users className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>لا يوجد موظفون مضافون حالياً</span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                    يجب على المدير الدخول أولاً وإضافة الموظفين وتعيين رمز PIN لكل موظف من صفحة «التحكم والصلاحيات».
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRole('owner')}
+                  className="w-full py-2.5 rounded-xl bg-slate-900 dark:bg-slate-800 text-white text-xs sm:text-sm font-black"
+                >
+                  الرجوع لدخول المدير
                 </button>
               </div>
             ) : (

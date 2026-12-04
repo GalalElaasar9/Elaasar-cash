@@ -2004,17 +2004,17 @@ export const storage = {
   getSecuritySession() {
     try {
       const data = localStorage.getItem(getScopedStorageKey(STORAGE_KEYS.SECURITY_SESSION));
-      if (!data) return { isCashierMode: false, activeCashierId: 'cashier-default', activeCashierName: 'موظف المحل' };
+      if (!data) return { isCashierMode: false, activeCashierId: '', activeCashierName: '' };
       const parsed = JSON.parse(data);
       return parsed && typeof parsed === 'object'
         ? {
             isCashierMode: Boolean(parsed.isCashierMode),
-            activeCashierId: String(parsed.activeCashierId || 'cashier-default'),
-            activeCashierName: String(parsed.activeCashierName === 'كاشير المحل' ? 'موظف المحل' : (parsed.activeCashierName || 'موظف المحل'))
+            activeCashierId: String(parsed.activeCashierId || ''),
+            activeCashierName: String(parsed.activeCashierName === 'كاشير المحل' ? 'موظف المحل' : (parsed.activeCashierName || ''))
           }
-        : { isCashierMode: false, activeCashierId: 'cashier-default', activeCashierName: 'موظف المحل' };
+        : { isCashierMode: false, activeCashierId: '', activeCashierName: '' };
     } catch {
-      return { isCashierMode: false, activeCashierId: 'cashier-default', activeCashierName: 'موظف المحل' };
+      return { isCashierMode: false, activeCashierId: '', activeCashierName: '' };
     }
   },
 
