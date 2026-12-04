@@ -8,6 +8,7 @@ import {
   formatPhone, 
   calculateWalletStats, 
   getEgyptianCarrier,
+  resolveWalletCarrier,
   getTodayString,
   getShopWalletCostRate
 } from '../utils/formatters';
@@ -1785,7 +1786,7 @@ export default function InventoryView() {
                       const isNear = stats.isNearLimit;
                       const isExhausted = stats.isExhausted;
                       const isHistoryOpen = activeHistoryWalletId === wallet.id;
-                      const carrier = getEgyptianCarrier(wallet.phoneNumber);
+                      const carrier = resolveWalletCarrier(wallet);
                       const costInfo = getShopWalletCostRate(wallet);
 
                       return (
@@ -1985,7 +1986,7 @@ export default function InventoryView() {
                 const isNear = stats.isNearLimit;
                 const isExhausted = stats.isExhausted;
                 const isHistoryOpen = activeHistoryWalletId === wallet.id;
-                const carrier = getEgyptianCarrier(wallet.phoneNumber);
+                const carrier = resolveWalletCarrier(wallet);
                 const costInfo = getShopWalletCostRate(wallet);
 
                 return (

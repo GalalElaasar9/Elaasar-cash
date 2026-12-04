@@ -93,26 +93,65 @@ export function getEgyptianPhoneError(phone) {
   return null;
 }
 
-/**
- * Returns the Egyptian telecom carrier information
- */
-export function getEgyptianCarrier(phone) {
+export const EGYPTIAN_CARRIERS = [
+  { id: 'vodafone', name: 'فودافون كاش', shortName: 'فودافون', code: '010', color: 'rose' },
+  { id: 'etisalat', name: 'اتصالات كاش', shortName: 'اتصالات', code: '011', color: 'emerald' },
+  { id: 'orange', name: 'أورنج كاش', shortName: 'أورنج', code: '012', color: 'orange' },
+  { id: 'we', name: 'وي باي (WE)', shortName: 'وي (WE)', code: '015', color: 'purple' }
+];
+
+function getPrefixCarrier(phone) {
   if (!phone) return null;
   const clean = cleanEgyptianPhone(phone);
   if (clean.length < 3) return null;
   const prefix = clean.slice(0, 3);
-  switch (prefix) {
-    case '010':
-      return { name: 'فودافون كاش', code: '010', color: 'rose' };
-    case '011':
-      return { name: 'اتصالات كاش', code: '011', color: 'emerald' };
-    case '012':
-      return { name: 'أورنج كاش', code: '012', color: 'orange' };
-    case '015':
-      return { name: 'وي باي (WE)', code: '015', color: 'purple' };
-    default:
-      return null;
+  return EGYPTIAN_CARRIERS.find((c) => c.code === prefix) || null;
+}
+
+export function findCarrierByIdOrName(carrierId) {
+  if (!carrierId) return null;
+  const key = String(carrierId).trim().toLowerCase();
+  return EGYPTIAN_CARRIERS.find(
+    (c) => c.id === key || c.name === carrierId || c.shortName === carrierId
+  ) || null;
+}
+
+/**
+ * Returns the Egyptian telecom carrier information, preferring an explicit
+ * MNP carrier override when provided and falling back to phone prefix suggestion.
+ */
+export function getEgyptianCarrier(phone, customCarrier = null) {
+  const prefixCarrier = getPrefixCarrier(phone);
+  const overrideCarrier = findCarrierByIdOrName(customCarrier);
+
+  if (overrideCarrier) {
+    return {
+      id: overrideCarrier.id,
+      name: overrideCarrier.name,
+      shortName: overrideCarrier.shortName,
+      code: prefixCarrier?.code || overrideCarrier.code,
+      color: overrideCarrier.color,
+      isCustom: Boolean(prefixCarrier && prefixCarrier.id !== overrideCarrier.id)
+    };
   }
+
+  if (!prefixCarrier) return null;
+  return {
+    id: prefixCarrier.id,
+    name: prefixCarrier.name,
+    shortName: prefixCarrier.shortName,
+    code: prefixCarrier.code,
+    color: prefixCarrier.color,
+    isCustom: false
+  };
+}
+
+/**
+ * Resolves a saved wallet object's effective carrier (explicit override > phone prefix).
+ */
+export function resolveWalletCarrier(wallet) {
+  if (!wallet) return null;
+  return getEgyptianCarrier(wallet.phoneNumber, wallet.carrier);
 }
 
 /**

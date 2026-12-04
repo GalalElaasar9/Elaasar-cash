@@ -8,6 +8,7 @@ import {
   formatTimeArabic,
   formatDateArabic,
   getEgyptianCarrier,
+  resolveWalletCarrier,
   calculateWalletStats,
   getTodayString,
   getCurrentMonthKey,
@@ -282,7 +283,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
           ? walletMonthRecharge
           : walletAllRecharge;
 
-        const carrier = getEgyptianCarrier(wallet.phoneNumber);
+        const carrier = resolveWalletCarrier(wallet);
         const walletSupplierNames = Array.from(
           new Set(
             walletRechargeTx

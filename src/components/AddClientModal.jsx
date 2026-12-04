@@ -5,7 +5,8 @@ import {
   cleanEgyptianPhone, 
   isValidEgyptianPhone, 
   getEgyptianPhoneError, 
-  getEgyptianCarrier 
+  getEgyptianCarrier,
+  EGYPTIAN_CARRIERS
 } from '../utils/formatters';
 import { UserPlus, X, Plus, Trash2, Smartphone, CheckCircle2, AlertCircle, MessageCircle } from 'lucide-react';
 
@@ -18,7 +19,7 @@ export default function AddClientModal() {
   const [notes, setNotes] = useState('');
   const [clientType, setClientType] = useState('عادي');
   const [wallets, setWallets] = useState([
-    { phoneNumber: '', label: 'محفظة 1', totalLimit: 200000 }
+    { phoneNumber: '', label: 'محفظة 1', totalLimit: 200000, carrier: '' }
   ]);
 
   const resetForm = () => {
@@ -26,7 +27,7 @@ export default function AddClientModal() {
     setWhatsappPhone('');
     setNotes('');
     setClientType('عادي');
-    setWallets([{ phoneNumber: '', label: 'محفظة 1', totalLimit: 200000 }]);
+    setWallets([{ phoneNumber: '', label: 'محفظة 1', totalLimit: 200000, carrier: '' }]);
   };
 
   const handleClose = () => {
@@ -46,7 +47,7 @@ export default function AddClientModal() {
   const handleAddWalletRow = () => {
     setWallets(prev => [
       ...prev,
-      { phoneNumber: '', label: `محفظة ${prev.length + 1}`, totalLimit: 200000 }
+      { phoneNumber: '', label: `محفظة ${prev.length + 1}`, totalLimit: 200000, carrier: '' }
     ]);
   };
 
@@ -79,6 +80,7 @@ export default function AddClientModal() {
         return;
       }
       filledWallets[i].phoneNumber = clean;
+      filledWallets[i].carrier = filledWallets[i].carrier || getEgyptianCarrier(clean)?.id || '';
     }
 
     // Validate WhatsApp number if entered
@@ -287,7 +289,7 @@ export default function AddClientModal() {
           <div className="space-y-3">
             {wallets.map((wallet, idx) => {
               const cleanVal = cleanEgyptianPhone(wallet.phoneNumber);
-              const carrier = getEgyptianCarrier(wallet.phoneNumber);
+              const carrier = getEgyptianCarrier(wallet.phoneNumber, wallet.carrier);
               const isValid = isValidEgyptianPhone(wallet.phoneNumber);
               const hasInput = wallet.phoneNumber.length > 0;
               const hasError = hasInput && !isValid && wallet.phoneNumber.length >= 3;
@@ -301,14 +303,22 @@ export default function AddClientModal() {
                   key={idx}
                   className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-700/70 space-y-2"
                 >
-                  <div className="flex items-center justify-between text-xs text-slate-500">
-                    <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold">الرقم #{idx + 1}</span>
-                      {carrier && (
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400">
-                          {carrier.name} ({carrier.code})
-                        </span>
-                      )}
+                      <select
+                        value={carrier?.id || ''}
+                        onChange={(e) => handleWalletChange(idx, 'carrier', e.target.value)}
+                        className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-900/50 focus:outline-none focus:ring-1 focus:ring-red-400"
+                        title="نوع الشبكة المقترح تلقائياً (يمكنك تغييره لو الرقم محوّل لشبكة أخرى)"
+                      >
+                        {!carrier && <option value="">الشبكة (تلقائي)</option>}
+                        {EGYPTIAN_CARRIERS.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                     {wallets.length > 1 && (
                       <button

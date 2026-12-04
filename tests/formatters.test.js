@@ -4,6 +4,7 @@ import {
   isValidEgyptianPhone,
   getEgyptianPhoneError,
   getEgyptianCarrier,
+  resolveWalletCarrier,
   buildWhatsAppUrl,
   formatPhone,
   formatCurrency,
@@ -52,6 +53,14 @@ describe('Egyptian Phone Validation & Normalization', () => {
   it('identifies telecom carrier and formats phone/WhatsApp URL', () => {
     expect(getEgyptianCarrier('01011119018').code).toBe('010');
     expect(getEgyptianCarrier('01555556666').code).toBe('015');
+    // Ported MNP number: 011 prefix manually set to Vodafone Cash
+    const ported = getEgyptianCarrier('01122223333', 'vodafone');
+    expect(ported.id).toBe('vodafone');
+    expect(ported.name).toBe('فودافون كاش');
+    expect(ported.code).toBe('011');
+    expect(ported.isCustom).toBe(true);
+    expect(resolveWalletCarrier({ phoneNumber: '01122223333', carrier: 'vodafone' }).name).toBe('فودافون كاش');
+    expect(resolveWalletCarrier({ phoneNumber: '01233334444' }).name).toBe('أورنج كاش');
     expect(formatPhone('01011119018')).toBe('010 1111 9018');
     expect(buildWhatsAppUrl('01011119018', 'مرحبا')).toContain('https://wa.me/201011119018?text=');
   });

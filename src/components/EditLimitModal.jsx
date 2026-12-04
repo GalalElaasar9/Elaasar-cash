@@ -10,6 +10,7 @@ import {
   formatCurrency,
   getShopWalletCostRate
 } from '../utils/formatters';
+import CarrierSelector from './CarrierSelector';
 import { Edit2, X, RefreshCw, CheckCircle2, AlertCircle, Coins } from 'lucide-react';
 
 export default function EditLimitModal() {
@@ -17,6 +18,7 @@ export default function EditLimitModal() {
   const dialogRef = useRef(null);
 
   const [phoneNumber, setPhoneNumber] = useState('');
+  const [customCarrier, setCustomCarrier] = useState('');
   const [label, setLabel] = useState('');
   const [totalLimit, setTotalLimit] = useState(200000);
   const [balance, setBalance] = useState('0');
@@ -35,6 +37,7 @@ export default function EditLimitModal() {
   useEffect(() => {
     if (isOpen) {
       setPhoneNumber(modalData.wallet.phoneNumber || '');
+      setCustomCarrier(modalData.wallet.carrier || '');
       setLabel(modalData.wallet.label || '');
       setTotalLimit(modalData.wallet.totalLimit || 200000);
       setBalance(String(modalData.wallet.balance !== undefined ? modalData.wallet.balance : 0));
@@ -42,7 +45,7 @@ export default function EditLimitModal() {
   }, [isOpen, modalData]);
 
   const clean = cleanEgyptianPhone(phoneNumber);
-  const carrier = getEgyptianCarrier(phoneNumber);
+  const carrier = getEgyptianCarrier(phoneNumber, customCarrier);
   const phoneError = phoneNumber.length >= 3 ? getEgyptianPhoneError(phoneNumber) : null;
   const isPhoneValid = isValidEgyptianPhone(phoneNumber);
 
@@ -69,6 +72,7 @@ export default function EditLimitModal() {
     if (isShopWallet) {
       updateShopWallet(modalData.wallet.id, {
         phoneNumber: clean,
+        carrier: carrier?.id || '',
         label,
         totalLimit: Number(totalLimit) || 200000
       });
@@ -89,6 +93,7 @@ export default function EditLimitModal() {
 
     const ok = updateWallet(modalData.clientId, modalData.wallet.id, {
       phoneNumber: clean,
+      carrier: carrier?.id || '',
       label,
       totalLimit: Number(totalLimit) || 200000
     });
@@ -187,6 +192,12 @@ export default function EditLimitModal() {
             </div>
           )}
         </div>
+
+        <CarrierSelector
+          phoneNumber={phoneNumber}
+          value={customCarrier}
+          onChange={setCustomCarrier}
+        />
 
         <div>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">

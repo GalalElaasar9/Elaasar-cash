@@ -7,6 +7,7 @@ import {
   getEgyptianPhoneError, 
   getEgyptianCarrier 
 } from '../utils/formatters';
+import CarrierSelector from './CarrierSelector';
 import { Smartphone, X, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export default function AddWalletModal() {
@@ -14,6 +15,7 @@ export default function AddWalletModal() {
   const dialogRef = useRef(null);
 
   const [phoneNumber, setPhoneNumber] = useState('');
+  const [customCarrier, setCustomCarrier] = useState('');
   const [label, setLabel] = useState('');
   const [totalLimit, setTotalLimit] = useState(200000);
   const [initialBalance, setInitialBalance] = useState('0');
@@ -31,6 +33,7 @@ export default function AddWalletModal() {
   useEffect(() => {
     if (isOpen) {
       setPhoneNumber('');
+      setCustomCarrier('');
       setLabel(isShopWallet ? 'خط مبيعات المحل' : '');
       setTotalLimit(200000);
       setInitialBalance('0');
@@ -38,7 +41,7 @@ export default function AddWalletModal() {
   }, [isOpen, isShopWallet]);
 
   const clean = cleanEgyptianPhone(phoneNumber);
-  const carrier = getEgyptianCarrier(phoneNumber);
+  const carrier = getEgyptianCarrier(phoneNumber, customCarrier);
   const phoneError = phoneNumber.length >= 3 ? getEgyptianPhoneError(phoneNumber) : null;
   const isPhoneValid = isValidEgyptianPhone(phoneNumber);
 
@@ -71,6 +74,7 @@ export default function AddWalletModal() {
       }
       addShopWallet({
         phoneNumber: clean,
+        carrier: carrier?.id || '',
         label: label || 'خط المحل',
         totalLimit: Number(totalLimit) || 200000,
         initialBalance: 0
@@ -92,6 +96,7 @@ export default function AddWalletModal() {
 
     const added = addWallet(modalData.clientId, {
       phoneNumber: clean,
+      carrier: carrier?.id || '',
       label: label || 'محفظة جديدة',
       totalLimit: Number(totalLimit) || 200000
     });
@@ -194,6 +199,12 @@ export default function AddWalletModal() {
             </div>
           )}
         </div>
+
+        <CarrierSelector
+          phoneNumber={phoneNumber}
+          value={customCarrier}
+          onChange={setCustomCarrier}
+        />
 
         <div>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">

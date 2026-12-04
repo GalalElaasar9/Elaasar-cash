@@ -11,6 +11,7 @@ import {
   isValidEgyptianPhone,
   getEgyptianPhoneError,
   getEgyptianCarrier,
+  resolveWalletCarrier,
   calculateMultiplierCommission,
   getShopWalletCostRate,
   calculateShopSaleProfit
@@ -848,7 +849,7 @@ export default function NewTransferModal() {
                   >
                     {shopWallets.map(w => {
                       const s = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
-                      const carrier = getEgyptianCarrier(w.phoneNumber);
+                      const carrier = resolveWalletCarrier(w);
                       const wBal = Math.max(0, Number(w.balance) || 0);
                       return (
                         <option key={w.id} value={w.id}>
@@ -1161,7 +1162,7 @@ export default function NewTransferModal() {
                     </label>
                     {selectedRecipientWallet && (
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
-                        {getEgyptianCarrier(selectedRecipientWallet.phoneNumber)?.name || 'محفظة'}
+                        {resolveWalletCarrier(selectedRecipientWallet)?.name || 'محفظة'}
                       </span>
                     )}
                   </div>
@@ -1177,7 +1178,7 @@ export default function NewTransferModal() {
                         required
                       >
                         {selectedRecipientClient.wallets.map(w => {
-                          const carrier = getEgyptianCarrier(w.phoneNumber);
+                          const carrier = resolveWalletCarrier(w);
                           return (
                             <option key={w.id} value={w.id}>
                               {w.phoneNumber} ({carrier?.name || 'محفظة'}) - {w.label || 'محفظة'}

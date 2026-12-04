@@ -21,6 +21,7 @@ import {
   cleanEgyptianPhone,
   isValidEgyptianPhone,
   getEgyptianPhoneError,
+  getEgyptianCarrier,
   getPaymentMethodLabel,
   calculateClientCycleTotals
 } from '../utils/formatters';
@@ -1072,6 +1073,7 @@ export function CashProvider({ children }) {
           newClient.wallets.push({
             id: `wallet-${Date.now()}-${idx}`,
             phoneNumber: clean,
+            carrier: w.carrier || getEgyptianCarrier(clean)?.id || '',
             label: (w.label || `محفظة ${idx + 1}`).trim(),
             totalLimit: Number(w.totalLimit) || 200000,
             createdAt: new Date().toISOString()
@@ -1084,6 +1086,7 @@ export function CashProvider({ children }) {
         newClient.wallets.push({
           id: `wallet-${Date.now()}`,
           phoneNumber: clean,
+          carrier: getEgyptianCarrier(clean)?.id || '',
           label: initialWalletLabel.trim() || 'المحفظة الأساسية',
           totalLimit: Number(initialLimit) || 200000,
           createdAt: new Date().toISOString()
@@ -1225,7 +1228,7 @@ export function CashProvider({ children }) {
   };
 
   // Wallet Management
-  const addWallet = (clientId, { phoneNumber, label = 'محفظة جديدة', totalLimit = 200000 }) => {
+  const addWallet = (clientId, { phoneNumber, label = 'محفظة جديدة', totalLimit = 200000, carrier = '' }) => {
     if (!requirePermission('allowAddClient')) return null;
     const cleanPhone = cleanEgyptianPhone(phoneNumber);
     if (!isValidEgyptianPhone(cleanPhone)) {
@@ -1252,7 +1255,8 @@ export function CashProvider({ children }) {
     const newWallet = {
       id: `wallet-${Date.now()}`,
       phoneNumber: cleanPhone,
-      label: label.trim() || 'محفظة فودافون',
+      carrier: carrier || getEgyptianCarrier(cleanPhone)?.id || '',
+      label: label.trim() || 'محفظة جديدة',
       totalLimit: cleanLimit,
       createdAt: new Date().toISOString()
     };
@@ -1360,7 +1364,7 @@ export function CashProvider({ children }) {
   // ==========================================
   // SHOP WALLETS MANAGEMENT (أرقام وخطوط المحل الشخصية)
   // ==========================================
-  const addShopWallet = ({ phoneNumber, label = 'خط المحل', totalLimit = 200000, initialBalance = 0 }) => {
+  const addShopWallet = ({ phoneNumber, label = 'خط المحل', totalLimit = 200000, initialBalance = 0, carrier = '' }) => {
     if (!requirePermission('allowManageWalletsAndTreasury')) return null;
     const cleanPhone = cleanEgyptianPhone(phoneNumber);
     if (!isValidEgyptianPhone(cleanPhone)) {
@@ -1374,6 +1378,7 @@ export function CashProvider({ children }) {
     const newWallet = {
       id: `shop-wallet-${Date.now()}`,
       phoneNumber: cleanPhone,
+      carrier: carrier || getEgyptianCarrier(cleanPhone)?.id || '',
       label: label.trim() || 'خط المحل',
       totalLimit: cleanLimit,
       balance: initBal,

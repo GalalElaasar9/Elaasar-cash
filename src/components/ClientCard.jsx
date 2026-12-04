@@ -11,6 +11,7 @@ import {
   getTodayString,
   getCurrentMonthKey,
   getEgyptianCarrier,
+  resolveWalletCarrier,
   buildWhatsAppUrl,
   cleanEgyptianPhone,
   isValidEgyptianPhone,
@@ -1663,7 +1664,7 @@ export default function ClientCard({ client }) {
                     {paginatedWallets.map((wallet, index) => {
                       const isHistoryOpen = activeHistoryWalletId === wallet.id;
                       const walletTxList = transactions.filter(t => t.walletId === wallet.id);
-                      const carrier = getEgyptianCarrier(wallet.phoneNumber);
+                      const carrier = resolveWalletCarrier(wallet);
                       const stats = calculateWalletStats(wallet, transactions);
                       const rowNumber = (validWalletPage - 1) * WALLETS_PER_PAGE + index + 1;
                       const monthlyPct = Math.min(100, (stats.totalRecharges / stats.clientMonthlyLimit) * 100);
@@ -1809,7 +1810,7 @@ export default function ClientCard({ client }) {
                         {paginatedWallets.map((wallet, index) => {
                           const isHistoryOpen = activeHistoryWalletId === wallet.id;
                           const walletTxList = transactions.filter(t => t.walletId === wallet.id);
-                          const carrier = getEgyptianCarrier(wallet.phoneNumber);
+                          const carrier = resolveWalletCarrier(wallet);
                           const stats = calculateWalletStats(wallet, transactions);
                           const rowNumber = (validWalletPage - 1) * WALLETS_PER_PAGE + index + 1;
 
@@ -1975,7 +1976,7 @@ export default function ClientCard({ client }) {
                   {paginatedWallets.map((wallet) => {
                     const isHistoryOpen = activeHistoryWalletId === wallet.id;
                     const walletTxList = transactions.filter(t => t.walletId === wallet.id);
-                    const carrier = getEgyptianCarrier(wallet.phoneNumber);
+                    const carrier = resolveWalletCarrier(wallet);
                     const stats = calculateWalletStats(wallet, transactions);
 
                     return (
