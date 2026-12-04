@@ -23,6 +23,8 @@ import {
   closeDailyShiftSession,
   resolveArchiveRechargeAmounts,
   getTxRawRechargeAmount,
+  resolveEntityCommissionPreset,
+  formatCommissionBadgeText,
   DEFAULT_WALLET_LIMIT,
   DAILY_TRANSFER_OUT_LIMIT
 } from '../src/utils/formatters.js';
@@ -112,6 +114,20 @@ describe('Multiplier Commission & Dual Supplier/Client Profit Spreads', () => {
 
     // Explicit stored shopProfit wins (e.g. from supplier 9,920 -> client 10,050 = 130)
     expect(getSupplierTransferShopProfit({ shopProfit: 130, amount: 9920, clientAmount: 10050 })).toBe(130);
+  });
+
+  it('resolves saved default commission presets and badges for both suppliers and clients', () => {
+    const sup = { defaultCommissionMode: 'deduct', defaultCommissionFactor: '0.994' };
+    expect(resolveEntityCommissionPreset(sup)).toEqual({ mode: 'deduct', factor: '0.994' });
+    expect(formatCommissionBadgeText('deduct', '0.994')).toBe('خصم ×0.994');
+
+    const cli = { commissionMode: 'add', commissionPercent: 1.005 };
+    expect(resolveEntityCommissionPreset(cli)).toEqual({ mode: 'add', factor: '1.005' });
+    expect(formatCommissionBadgeText('add', 1.005)).toBe('إضافة ×1.005');
+
+    const neutral = { defaultCommissionMode: 'none', defaultCommissionFactor: '1' };
+    expect(resolveEntityCommissionPreset(neutral)).toEqual({ mode: 'none', factor: '0.995' });
+    expect(formatCommissionBadgeText('none', '1')).toBe('');
   });
 });
 

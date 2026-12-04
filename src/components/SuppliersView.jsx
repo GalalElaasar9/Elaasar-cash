@@ -17,7 +17,9 @@ import {
   getPaymentMethodLabel,
   calculateWalletStats,
   calculateMultiplierCommission,
-  toggleCommissionFactor
+  toggleCommissionFactor,
+  resolveEntityCommissionPreset,
+  formatCommissionBadgeText
 } from '../utils/formatters';
 import {
   Truck,
@@ -57,6 +59,7 @@ import {
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ClientCommissionControl, SupplierClientCommissionPanel, useClientCommission } from './CommissionControl';
+import SearchableSupplierSelect from './SearchableSupplierSelect';
 import DailyShiftButton from './DailyShiftButton';
 import {
   computeSupplierAccounts,
@@ -116,6 +119,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
   const [supPhone, setSupPhone] = useState('');
   const [supWhatsapp, setSupWhatsapp] = useState('');
   const [supNotes, setSupNotes] = useState('');
+  const supDefaultCommission = useClientCommission('none', '0.995');
   const supplierDialogRef = useRef(null);
 
   // Charge Client as Supplier Modal
@@ -344,6 +348,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
     setSupPhone('');
     setSupWhatsapp('');
     setSupNotes('');
+    supDefaultCommission.reset('none', '0.995');
     setShowSupplierModal(true);
   };
 
@@ -353,6 +358,8 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
     setSupPhone(sup.phone || '');
     setSupWhatsapp(sup.whatsappPhone || '');
     setSupNotes(sup.notes || '');
+    const preset = resolveEntityCommissionPreset(sup);
+    supDefaultCommission.reset(preset.mode, preset.factor);
     setShowSupplierModal(true);
   };
 
@@ -373,22 +380,43 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
       return;
     }
 
+    const commissionFields = {
+      defaultCommissionMode: supDefaultCommission.mode,
+      defaultCommissionFactor: supDefaultCommission.mode === 'none'
+        ? '1'
+        : String(supDefaultCommission.factor || '0.995')
+    };
+
     if (editingSupplier) {
       updateSupplier(editingSupplier.id, {
         name: supName.trim(),
         phone: cleanP,
         whatsappPhone: cleanW || cleanP,
-        notes: supNotes.trim()
+        notes: supNotes.trim(),
+        ...commissionFields
       });
     } else {
       addSupplier({
         name: supName.trim(),
         phone: cleanP,
         whatsappPhone: cleanW || cleanP,
-        notes: supNotes.trim()
+        notes: supNotes.trim(),
+        ...commissionFields
       });
     }
     setShowSupplierModal(false);
+  };
+
+  const applyChargeSupplier = (supplierId) => {
+    setChargeSupplierId(supplierId);
+    const sup = suppliers.find(s => s.id === supplierId);
+    const preset = resolveEntityCommissionPreset(sup);
+    chargeSupplierCommission.reset(preset.mode, preset.factor);
+  };
+
+  const applyChargeClientPreset = (clientObj) => {
+    const cPreset = resolveEntityCommissionPreset(clientObj);
+    chargeClientCommission.reset(cPreset.mode, cPreset.factor);
   };
 
   // Open Charge Client Modal
@@ -398,7 +426,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
       openAddSupplierModal();
       return;
     }
-    setChargeSupplierId(supplier?.id || suppliers[0]?.id || '');
+    const initialSupplier = supplier || suppliers[0] || null;
     const firstClient = clients[0] || null;
     setChargeRecipientMode(firstClient ? 'client' : 'manual');
     setChargeClientId(firstClient?.id || '');
@@ -417,8 +445,8 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
     setClientInstantAccountId('');
     setChargeNotes('');
     setCreateClientIfMissing(true);
-    chargeSupplierCommission.reset('none', '0.995');
-    chargeClientCommission.reset('none', '0.995');
+    applyChargeSupplier(initialSupplier?.id || '');
+    applyChargeClientPreset(firstClient);
     setSupplierPayAmount('');
     setSupplierPayMethod('cash');
     setSupplierPayWalletId(shopWallets?.[0]?.id || '');
@@ -497,7 +525,14 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
     setChargeClientId(cid);
     const c = clients.find(cl => cl.id === cid);
     setChargeWalletId(c?.wallets?.[0]?.id || '');
+    applyChargeClientPreset(c);
   };
+
+  useEffect(() => {
+    if (showChargeModal && chargeRecipientMode === 'manual' && manualMatchedClient?.client) {
+      applyChargeClientPreset(manualMatchedClient.client);
+    }
+  }, [showChargeModal, chargeRecipientMode, manualMatchedClient?.client?.id]);
 
   const handleSubmitCharge = (e) => {
     e.preventDefault();
@@ -1043,6 +1078,14 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
                         {formatPhone(sup.whatsappPhone)}
                       </span>
                     )}
+                    {(() => {
+                      const rateText = formatCommissionBadgeText(sup.defaultCommissionMode, sup.defaultCommissionFactor);
+                      return rateText ? (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-black font-mono bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800" dir="ltr">
+                          {rateText}
+                        </span>
+                      ) : null;
+                    })()}
                   </div>
                   {sup.notes && (
                     <p className="text-[11px] text-slate-400 mt-1 line-clamp-1">{sup.notes}</p>
@@ -1243,6 +1286,14 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
                                   {formatPhone(sup.phone || sup.whatsappPhone)}
                                 </span>
                               )}
+                              {(() => {
+                                const rateText = formatCommissionBadgeText(sup.defaultCommissionMode, sup.defaultCommissionFactor);
+                                return rateText ? (
+                                  <span className="inline-flex items-center mt-0.5 px-1.5 py-0.2 rounded text-[10px] font-black font-mono bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800" dir="ltr">
+                                    {rateText}
+                                  </span>
+                                ) : null;
+                              })()}
                             </div>
                           </div>
                         </td>
@@ -1596,6 +1647,14 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
               />
             </div>
 
+            <ClientCommissionControl
+              compact={false}
+              allowNone
+              title="نسبة تعامل المورد الافتراضية (اختياري):"
+              commission={supDefaultCommission}
+              summaryLabel="للمورد"
+            />
+
             <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
@@ -1642,21 +1701,16 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
           </div>
 
           <form onSubmit={handleSubmitCharge} className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
-            {/* Select Supplier */}
+            {/* Select Supplier (Searchable) */}
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                 المورد المنفذ للشحن *
               </label>
-              <select
-                value={chargeSupplierId}
-                onChange={(e) => setChargeSupplierId(e.target.value)}
-                required
-                className="w-full px-3.5 py-2.5 text-sm font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
-              >
-                {suppliers.map(s => (
-                  <option key={s.id} value={s.id}>{s.name} {s.phone ? `(${s.phone})` : ''}</option>
-                ))}
-              </select>
+              <SearchableSupplierSelect
+                suppliers={suppliers}
+                selectedSupplierId={chargeSupplierId}
+                onSelectSupplier={applyChargeSupplier}
+              />
             </div>
 
             {/* Recipient Mode */}

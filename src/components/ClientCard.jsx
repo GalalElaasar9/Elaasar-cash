@@ -524,11 +524,20 @@ export default function ClientCard({ client }) {
     showToast(`تم تحديد العميل (${client.name}) كـ ${type === 'مدين' ? 'مدين (عليه آجل)' : 'عادي (حساب خالص)'}`);
   };
 
-  // Toggle between deduct and add while updating the multiplier factor (0.995 <-> 1.005)
+  // Toggle or explicitly set commission mode (supports 'none' | 'add' | 'deduct')
   const handleToggleMode = () => {
     const nextMode = commissionMode === 'add' ? 'deduct' : 'add';
     setCommissionMode(nextMode);
     setCommissionPercent(prev => toggleCommissionFactor(prev, nextMode));
+  };
+
+  const handleSelectMode = (nextMode) => {
+    setCommissionMode(nextMode);
+    if (nextMode === 'none') {
+      setCommissionPercent('1');
+    } else {
+      setCommissionPercent(prev => toggleCommissionFactor(prev, nextMode));
+    }
   };
 
   // Keep state in sync if client object is updated from ClientAccountsView
@@ -1567,10 +1576,12 @@ export default function ClientCard({ client }) {
               <div className="w-full sm:w-auto flex">
                 <ClientCommissionControl
                   compact
+                  allowNone
                   baseAmount={baseAmount}
                   mode={effectiveMode}
                   factor={commissionPercent}
                   onToggleMode={handleToggleMode}
+                  onSelectMode={handleSelectMode}
                   onChangeFactor={setCommissionPercent}
                 />
               </div>

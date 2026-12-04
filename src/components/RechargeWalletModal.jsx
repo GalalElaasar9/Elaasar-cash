@@ -11,11 +11,13 @@ import {
   getEgyptianNetworkName,
   calculateMultiplierCommission,
   getShopWalletCostRate,
-  calculateShopSaleProfit
+  calculateShopSaleProfit,
+  resolveEntityCommissionPreset
 } from '../utils/formatters';
 import { INSTANT_PROVIDERS } from '../utils/instantBalance';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ClientCommissionControl, SupplierClientCommissionPanel, useClientCommission, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
+import SearchableSupplierSelect from './SearchableSupplierSelect';
 import {
   ArrowDownToLine,
   X,
@@ -43,6 +45,7 @@ export default function RechargeWalletModal() {
     setModalData,
     addRecharge,
     addSupplierTransfer,
+    clients = [],
     suppliers = [],
     transactions,
     shopWallets = [],
@@ -100,8 +103,22 @@ export default function RechargeWalletModal() {
 
   const wallet = modalData?.wallet;
   const clientName = modalData?.clientName || 'عميل';
+  const targetClient = React.useMemo(
+    () =>
+      (clients || []).find(
+        c => c.id === modalData?.clientId || (c.wallets || []).some(w => w.id === wallet?.id)
+      ) || null,
+    [clients, modalData?.clientId, wallet?.id]
+  );
   const stats = wallet ? calculateWalletStats(wallet, transactions) : null;
   const isShopWallet = Boolean(modalData?.isShopWallet || wallet?.isShopWallet);
+
+  const handleSelectSupplier = (supId) => {
+    setSelectedSupplierId(supId);
+    const sup = suppliers.find(s => s.id === supId);
+    const preset = resolveEntityCommissionPreset(sup);
+    supplierCommission.reset(preset.mode, preset.factor);
+  };
 
   const resetForm = () => {
     setAmount('');
@@ -149,10 +166,14 @@ export default function RechargeWalletModal() {
       setSrcShopWalletId(defShopWallet);
       setSrcInstapayId(defInstapay);
       setSrcInstantAccountId('');
-      setSelectedSupplierId(suppliers?.[0]?.id || '');
+      const defSup = suppliers?.[0] || null;
+      const supPreset = resolveEntityCommissionPreset(defSup);
+      const clientPreset = resolveEntityCommissionPreset(targetClient);
+      setSelectedSupplierId(defSup?.id || '');
       setSupplierCode(`SUP-${Math.floor(100000 + Math.random() * 900000)}`);
-      supplierCommission.reset('none', '0.995');
-      supplierClientCommission.reset('none', '0.995');
+      supplierCommission.reset(supPreset.mode, supPreset.factor);
+      supplierClientCommission.reset(clientPreset.mode, clientPreset.factor);
+      shopBalanceCommission.reset(clientPreset.mode, clientPreset.factor);
       setSupplierPayStatus('deferred');
       setSupplierPayMethod('cash');
       setSupplierPayWalletId(defShopWallet);
@@ -895,27 +916,14 @@ export default function RechargeWalletModal() {
             {rechargeSource === 'supplier' && (
               <div className="space-y-3 pt-1 animate-fadeIn">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    اختر المورد الذي قام بالشحن للعميل *:
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                    ابحث واختر المورد الذي قام بالشحن للعميل *:
                   </label>
-                  {suppliers.length === 0 ? (
-                    <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-800">
-                      لا يوجد موردون مسجلون حالياً — أضف مورداً أولاً من تبويب «حسابات الموردين».
-                    </p>
-                  ) : (
-                    <select
-                      value={selectedSupplierId}
-                      onChange={(e) => setSelectedSupplierId(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl"
-                      required
-                    >
-                      {suppliers.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} {s.phone ? `(${formatPhone(s.phone)})` : ''}
-                        </option>
-                      ))}
-                    </select>
-                  )}
+                  <SearchableSupplierSelect
+                    suppliers={suppliers}
+                    selectedSupplierId={selectedSupplierId}
+                    onSelectSupplier={handleSelectSupplier}
+                  />
                 </div>
 
                 {suppliers.length > 0 && (

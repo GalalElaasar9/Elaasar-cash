@@ -8,6 +8,7 @@ import {
   getEgyptianCarrier,
   EGYPTIAN_CARRIERS
 } from '../utils/formatters';
+import { ClientCommissionControl, useClientCommission } from './CommissionControl';
 import { UserPlus, X, Plus, Trash2, Smartphone, CheckCircle2, AlertCircle, MessageCircle } from 'lucide-react';
 
 export default function AddClientModal() {
@@ -18,6 +19,7 @@ export default function AddClientModal() {
   const [whatsappPhone, setWhatsappPhone] = useState('');
   const [notes, setNotes] = useState('');
   const [clientType, setClientType] = useState('عادي');
+  const defaultCommission = useClientCommission('none', '0.995');
   const [wallets, setWallets] = useState([
     { phoneNumber: '', label: 'محفظة 1', totalLimit: 200000, carrier: '' }
   ]);
@@ -27,6 +29,7 @@ export default function AddClientModal() {
     setWhatsappPhone('');
     setNotes('');
     setClientType('عادي');
+    defaultCommission.reset('none', '0.995');
     setWallets([{ phoneNumber: '', label: 'محفظة 1', totalLimit: 200000, carrier: '' }]);
   };
 
@@ -119,7 +122,9 @@ export default function AddClientModal() {
       notes,
       clientType,
       whatsappPhone: cleanWhatsapp,
-      wallets: filledWallets
+      wallets: filledWallets,
+      commissionMode: defaultCommission.mode,
+      commissionPercent: defaultCommission.mode === 'none' ? 1 : (Number(defaultCommission.factor) || 0.995)
     });
 
     handleClose();
@@ -268,6 +273,15 @@ export default function AddClientModal() {
             ملاحظة: يتحول العميل تلقائياً إلى «دائن» في حالة واحدة فقط: عندما يقوم بسداد مبلغ أكبر من الدين المستحق عليه.
           </p>
         </div>
+
+        {/* Default Client Commission Ratio */}
+        <ClientCommissionControl
+          compact={false}
+          allowNone
+          title="نسبة العمولة الافتراضية للعميل (اختياري):"
+          commission={defaultCommission}
+          summaryLabel="على العميل"
+        />
 
         {/* Wallets / Phone numbers list */}
         <div className="pt-2">

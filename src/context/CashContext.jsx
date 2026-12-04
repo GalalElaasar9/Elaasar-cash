@@ -1053,21 +1053,42 @@ export function CashProvider({ children }) {
   };
 
   // Client Management
-  const addClient = ({ name, notes = '', clientType = 'عادي', whatsappPhone = '', initialPhoneNumber, initialWalletLabel = 'المحفظة الأساسية', initialLimit = 200000, wallets = [] }) => {
+  const addClient = ({
+    name,
+    notes = '',
+    clientType = 'عادي',
+    whatsappPhone = '',
+    initialPhoneNumber,
+    initialWalletLabel = 'المحفظة الأساسية',
+    initialLimit = 200000,
+    wallets = [],
+    commissionMode = 'none',
+    commissionPercent = 1
+  }) => {
     if (!requirePermission('allowAddClient')) return null;
     const finalType = clientType || 'عادي';
     const cleanWhatsapp = whatsappPhone ? cleanEgyptianPhone(whatsappPhone) : '';
+    const resolvedCommMode = commissionMode || 'none';
+    const resolvedCommPercent = resolvedCommMode === 'none'
+      ? 1
+      : (Number(commissionPercent) || 0.995);
     const newClient = {
       id: `client-${Date.now()}`,
       name: name.trim(),
       notes: notes.trim(),
       clientType: finalType,
       whatsappPhone: cleanWhatsapp,
+      commissionMode: resolvedCommMode,
+      commissionPercent: resolvedCommPercent,
       createdAt: new Date().toISOString(),
       wallets: []
     };
 
     storage.setScopedMeta(`elaasar_client_type_${newClient.id}`, finalType);
+    try {
+      localStorage.setItem(`elaasar_client_commission_mode_${newClient.id}`, resolvedCommMode);
+      localStorage.setItem(`elaasar_client_commission_${newClient.id}`, String(resolvedCommPercent));
+    } catch {}
 
     if (Array.isArray(wallets) && wallets.length > 0) {
       wallets.forEach((w, idx) => {
@@ -5888,12 +5909,18 @@ export function CashProvider({ children }) {
     const cleanWhatsapp = supplierData.whatsappPhone
       ? cleanEgyptianPhone(supplierData.whatsappPhone)
       : cleanPhone;
+    const defaultCommissionMode = supplierData.defaultCommissionMode || 'none';
+    const defaultCommissionFactor = defaultCommissionMode === 'none'
+      ? '1'
+      : String(supplierData.defaultCommissionFactor || '0.995');
     const newSupplier = {
       id: `supplier-${Date.now()}`,
       name: (supplierData.name || '').trim(),
       phone: cleanPhone,
       whatsappPhone: cleanWhatsapp,
       notes: (supplierData.notes || '').trim(),
+      defaultCommissionMode,
+      defaultCommissionFactor,
       createdAt: new Date().toISOString(),
       transfers: [],
       payments: []

@@ -2459,16 +2459,9 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                               </span>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
-                              <div className="text-left">
-                                <span className="font-mono font-black text-slate-900 dark:text-white block" dir="ltr">
-                                  {formatCurrency(w.amount)}
-                                </span>
-                                {w.netAmount !== undefined && Math.abs((Number(w.netAmount) || 0) - (Number(w.amount) || 0)) > 0.009 && (
-                                  <span className="block text-[9px] text-slate-500 dark:text-slate-400 font-bold" dir="ltr">
-                                    بعد العمولة: {formatCurrency(w.netAmount)}
-                                  </span>
-                                )}
-                              </div>
+                              <span className="font-mono font-black text-slate-900 dark:text-white" dir="ltr">
+                                {formatCurrency(w.amount)}
+                              </span>
                               <button
                                 onClick={() => handleQuickRecharge(client, w)}
                                 className="p-1 rounded-md text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
@@ -2732,16 +2725,9 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                               </div>
 
                               <div className="flex items-center gap-2 shrink-0">
-                                <div className="text-left">
-                                  <span className="font-mono font-black text-slate-900 dark:text-white block" dir="ltr">
-                                    {formatCurrency(w.amount)}
-                                  </span>
-                                  {w.netAmount !== undefined && Math.abs((Number(w.netAmount) || 0) - (Number(w.amount) || 0)) > 0.009 && (
-                                    <span className="block text-[10px] text-slate-500 dark:text-slate-400 font-bold" dir="ltr">
-                                      بعد العمولة: {formatCurrency(w.netAmount)}
-                                    </span>
-                                  )}
-                                </div>
+                                <span className="font-mono font-black text-slate-900 dark:text-white" dir="ltr">
+                                  {formatCurrency(w.amount)}
+                                </span>
                                 <button
                                   onClick={() => handleQuickRecharge(client, w)}
                                   className="btn-interactive p-1 rounded-md text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"

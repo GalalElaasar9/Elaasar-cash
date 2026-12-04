@@ -596,6 +596,35 @@ export function toggleCommissionFactor(currentFactor, nextMode) {
 }
 
 /**
+ * Resolves saved default commission `{ mode, factor }` for a supplier or client entity.
+ */
+export function resolveEntityCommissionPreset(entity, fallbackFactor = '0.995') {
+  if (!entity) return { mode: 'none', factor: fallbackFactor };
+  const rawMode = entity.defaultCommissionMode || entity.commissionMode || 'none';
+  const rawFactor =
+    entity.defaultCommissionFactor ??
+    entity.commissionPercent ??
+    fallbackFactor;
+  const factorNum = Number(rawFactor);
+  if (rawMode === 'none' || !rawFactor || isNaN(factorNum) || factorNum <= 0 || factorNum === 1) {
+    return { mode: 'none', factor: fallbackFactor };
+  }
+  const effectiveMode = factorNum >= 0.5 ? (factorNum < 1 ? 'deduct' : 'add') : rawMode;
+  return { mode: effectiveMode, factor: String(rawFactor) };
+}
+
+/**
+ * Formats a compact Arabic commission badge string (e.g. "خصم ×0.994" or "إضافة ×1.005").
+ */
+export function formatCommissionBadgeText(mode, factor) {
+  if (!mode || mode === 'none') return '';
+  const num = Number(factor);
+  if (isNaN(num) || num <= 0 || num === 1) return '';
+  const effectiveMode = num >= 0.5 ? (num < 1 ? 'deduct' : 'add') : mode;
+  return effectiveMode === 'add' ? `إضافة ×${factor}` : `خصم ×${factor}`;
+}
+
+/**
  * Extracts supplier attribution ({ supplierId, supplierName }) from a transaction or archive record.
  * Supports both structured fields (`supplierName`, `rechargeSource === 'supplier'`) and legacy notes.
  */
