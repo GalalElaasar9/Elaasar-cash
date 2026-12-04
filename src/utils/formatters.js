@@ -71,6 +71,18 @@ export function cleanInstantAccountNumber(value) {
  * Matches a client against a search query by name, notes, wallet label, WhatsApp phone,
  * or any wallet number (normalizes Arabic digits and strips formatting spaces/dashes).
  */
+export function matchesWalletSearch(wallet, query) {
+  if (!query || !query.trim()) return true;
+  if (!wallet) return false;
+  const rawQ = convertArabicDigits(query).toLowerCase().trim();
+  const digitQ = rawQ.replace(/\D/g, '');
+  if ((wallet.label || '').toLowerCase().includes(rawQ)) return true;
+  const phoneRaw = convertArabicDigits(wallet.phoneNumber || '').toLowerCase();
+  const phoneDigits = phoneRaw.replace(/\D/g, '');
+  if (phoneRaw.includes(rawQ)) return true;
+  return Boolean(digitQ && phoneDigits.includes(digitQ));
+}
+
 export function matchesClientSearch(client, query) {
   if (!query || !query.trim()) return true;
   if (!client) return false;
@@ -82,13 +94,18 @@ export function matchesClientSearch(client, query) {
   const whatsappDigits = whatsappRaw.replace(/\D/g, '');
   if (whatsappRaw.includes(rawQ)) return true;
   if (digitQ && whatsappDigits.includes(digitQ)) return true;
-  return (client.wallets || []).some((w) => {
-    if ((w.label || '').toLowerCase().includes(rawQ)) return true;
-    const phoneRaw = convertArabicDigits(w.phoneNumber || '').toLowerCase();
-    const phoneDigits = phoneRaw.replace(/\D/g, '');
-    if (phoneRaw.includes(rawQ)) return true;
-    return Boolean(digitQ && phoneDigits.includes(digitQ));
-  });
+  return (client.wallets || []).some((w) => matchesWalletSearch(w, query));
+}
+
+/**
+ * Filters a client's wallets when a search query matches specific wallet(s) (e.g. a phone number inside
+ * a client with 10 wallets). Falls back to all wallets if the query only matched client name/notes/WhatsApp.
+ */
+export function filterClientWalletsForQuery(client, wallets, query) {
+  const list = Array.isArray(wallets) ? wallets : [];
+  if (!query || !query.trim()) return list;
+  const matched = list.filter((w) => matchesWalletSearch(w, query));
+  return matched.length > 0 ? matched : list;
 }
 
 /**

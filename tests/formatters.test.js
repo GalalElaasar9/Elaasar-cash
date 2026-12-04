@@ -3,6 +3,7 @@ import {
   cleanEgyptianPhone,
   cleanInstantAccountNumber,
   matchesClientSearch,
+  filterClientWalletsForQuery,
   isValidEgyptianPhone,
   getEgyptianPhoneError,
   getEgyptianCarrier,
@@ -79,6 +80,10 @@ describe('Egyptian Phone Validation & Normalization', () => {
     expect(matchesClientSearch({ name: 'قلاققة', whatsappPhone: '01232326598', wallets: [{ phoneNumber: '01045698745', label: 'فودافون' }] }, '4569')).toBe(true);
     expect(matchesClientSearch({ name: 'قلاققة', whatsappPhone: '01232326598', wallets: [{ phoneNumber: '01045698745', label: 'فودافون' }] }, '٠١٢٣٢')).toBe(true);
     expect(matchesClientSearch({ name: 'قلاققة', whatsappPhone: '01232326598', wallets: [{ phoneNumber: '01045698745', label: 'فودافون' }] }, '015999')).toBe(false);
+    const tenWallets = Array.from({ length: 10 }, (_, idx) => ({ id: `w-${idx}`, phoneNumber: `0100000000${idx}`, label: `محفظة ${idx + 1}` }));
+    const multiClient = { name: 'محمود', wallets: tenWallets };
+    expect(filterClientWalletsForQuery(multiClient, tenWallets, '0007').map(w => w.id)).toEqual(['w-7']);
+    expect(filterClientWalletsForQuery(multiClient, tenWallets, 'محمود')).toHaveLength(10);
     expect(buildWhatsAppUrl('01011119018', 'مرحبا')).toContain('https://wa.me/201011119018?text=');
   });
 });

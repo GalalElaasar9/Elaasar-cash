@@ -20,7 +20,8 @@ import {
   toggleCommissionFactor,
   resolveEntityCommissionPreset,
   formatCommissionBadgeText,
-  matchesClientSearch
+  matchesClientSearch,
+  filterClientWalletsForQuery
 } from '../utils/formatters';
 import {
   Truck,
@@ -507,9 +508,21 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
     return null;
   }, [chargeRecipientMode, chargeManualPhone, chargeManualName, clients]);
 
+  const filteredChargeWallets = useMemo(
+    () => filterClientWalletsForQuery(selectedChargeClient, selectedChargeClient?.wallets, chargeClientSearch),
+    [selectedChargeClient, chargeClientSearch]
+  );
+
+  useEffect(() => {
+    if (chargeRecipientMode !== 'client' || filteredChargeWallets.length === 0) return;
+    if (!filteredChargeWallets.some(w => w.id === chargeWalletId)) {
+      setChargeWalletId(filteredChargeWallets[0].id);
+    }
+  }, [chargeRecipientMode, filteredChargeWallets, chargeWalletId]);
+
   const selectedChargeWallet = useMemo(
-    () => selectedChargeClient?.wallets?.find(w => w.id === chargeWalletId) || selectedChargeClient?.wallets?.[0] || null,
-    [selectedChargeClient, chargeWalletId]
+    () => filteredChargeWallets.find(w => w.id === chargeWalletId) || filteredChargeWallets[0] || null,
+    [filteredChargeWallets, chargeWalletId]
   );
 
   const handleSelectChargeClient = (cid) => {
@@ -1758,10 +1771,10 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
                         onChange={(e) => setChargeWalletId(e.target.value)}
                         className="px-3 py-2 text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
                       >
-                        {(selectedChargeClient?.wallets || []).length === 0 ? (
+                        {filteredChargeWallets.length === 0 ? (
                           <option value="">بدون محفظة مسجلة</option>
                         ) : (
-                          selectedChargeClient.wallets.map(w => (
+                          filteredChargeWallets.map(w => (
                             <option key={w.id} value={w.id}>{w.phoneNumber} ({w.label})</option>
                           ))
                         )}

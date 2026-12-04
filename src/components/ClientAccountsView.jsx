@@ -21,7 +21,8 @@ import {
   buildClientWhatsAppStatement,
   resolveArchiveRechargeAmounts,
   getTxRawRechargeAmount,
-  matchesClientSearch
+  matchesClientSearch,
+  filterClientWalletsForQuery
 } from '../utils/formatters';
 import ClientCommissionControl from './CommissionControl';
 import {
@@ -2441,9 +2442,11 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                     </div>
 
                     {/* Wallets Chips */}
-                    {wallets.length > 0 && (
+                    {(() => {
+                      const displayedWallets = filterClientWalletsForQuery(client, wallets, searchQuery);
+                      return displayedWallets.length > 0 ? (
                       <div className="space-y-1">
-                        {wallets.map(w => (
+                        {displayedWallets.map(w => (
                           <div
                             key={w.id}
                             className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-750 text-xs"
@@ -2469,7 +2472,8 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                           </div>
                         ))}
                       </div>
-                    )}
+                      ) : null;
+                    })()}
 
                     {/* Financial Strip */}
                     <div className="grid grid-cols-3 gap-1.5 text-xs bg-slate-50 dark:bg-slate-800/50 p-2.5 rounded-xl">
@@ -2716,7 +2720,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                       {/* Client Wallets & Breakdown */}
                       <td className="py-4 px-5">
                         <div className="space-y-1.5">
-                          {wallets.map(w => (
+                          {filterClientWalletsForQuery(client, wallets, searchQuery).map(w => (
                             <div
                               key={w.id}
                               className="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-750 text-xs sm:text-sm"

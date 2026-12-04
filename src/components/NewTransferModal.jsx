@@ -15,7 +15,8 @@ import {
   calculateMultiplierCommission,
   getShopWalletCostRate,
   calculateShopSaleProfit,
-  matchesClientSearch
+  matchesClientSearch,
+  filterClientWalletsForQuery
 } from '../utils/formatters';
 import { ClientCommissionControl, useClientCommission } from './CommissionControl';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
@@ -258,14 +259,41 @@ export default function NewTransferModal() {
     [clients, sourceClientSearch]
   );
 
+  const filteredSourceWallets = useMemo(
+    () => filterClientWalletsForQuery(currentClient, currentClient?.wallets, sourceClientSearch),
+    [currentClient, sourceClientSearch]
+  );
+
+  const filteredRecipientWallets = useMemo(
+    () => filterClientWalletsForQuery(selectedRecipientClient, selectedRecipientClient?.wallets, clientSearch),
+    [selectedRecipientClient, clientSearch]
+  );
+
   useEffect(() => {
     if (isShopMode || filteredSourceClients.length === 0) return;
     if (!filteredSourceClients.some(c => c.id === selectedClientId)) {
       const next = filteredSourceClients[0];
       setSelectedClientId(next.id);
-      setSelectedWalletId(next.wallets?.[0]?.id || '');
+      const nextWallets = filterClientWalletsForQuery(next, next.wallets, sourceClientSearch);
+      setSelectedWalletId(nextWallets[0]?.id || next.wallets?.[0]?.id || '');
     }
-  }, [isShopMode, filteredSourceClients, selectedClientId]);
+  }, [isShopMode, filteredSourceClients, selectedClientId, sourceClientSearch]);
+
+  useEffect(() => {
+    if (isShopMode || filteredSourceWallets.length === 0) return;
+    if (!filteredSourceWallets.some(w => w.id === selectedWalletId)) {
+      setSelectedWalletId(filteredSourceWallets[0].id);
+    }
+  }, [isShopMode, filteredSourceWallets, selectedWalletId]);
+
+  useEffect(() => {
+    if (recipientMode !== 'client' || filteredRecipientWallets.length === 0) return;
+    if (!filteredRecipientWallets.some(w => w.id === recipientWalletId)) {
+      const nextW = filteredRecipientWallets[0];
+      setRecipientWalletId(nextW.id);
+      setRecipientPhone(nextW.phoneNumber || '');
+    }
+  }, [recipientMode, filteredRecipientWallets, recipientWalletId]);
 
   const handleSwitchToClientRecipient = (clientToSelect = null, walletToSelect = null) => {
     setRecipientMode('client');
@@ -933,7 +961,7 @@ export default function NewTransferModal() {
                     className="w-full px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white font-bold font-mono focus:outline-none focus:ring-2 focus:ring-red-500/50"
                     required
                   >
-                    {currentClient?.wallets?.map(w => {
+                    {filteredSourceWallets.map(w => {
                       const s = calculateWalletStats(w, transactions);
                       return (
                         <option key={w.id} value={w.id}>
@@ -1216,7 +1244,7 @@ export default function NewTransferModal() {
                         className="w-full h-11 px-3 text-sm font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-red-500/50"
                         required
                       >
-                        {selectedRecipientClient.wallets.map(w => {
+                        {filteredRecipientWallets.map(w => {
                           const carrier = resolveWalletCarrier(w);
                           return (
                             <option key={w.id} value={w.id}>

@@ -24,7 +24,8 @@ import {
   getClientSupplierSummary,
   buildClientWhatsAppStatement,
   resolveArchiveRechargeAmounts,
-  getTxRawRechargeAmount
+  getTxRawRechargeAmount,
+  filterClientWalletsForQuery
 } from '../utils/formatters';
 import ClientCommissionControl from './CommissionControl';
 import {
@@ -63,7 +64,7 @@ import {
   Square
 } from 'lucide-react';
 
-export default function ClientCard({ client }) {
+export default function ClientCard({ client, searchQuery = '' }) {
   const {
     transactions,
     updateClient,
@@ -707,15 +708,19 @@ export default function ClientCard({ client }) {
     return false;
   };
 
-  // Client wallets
+  // Client wallets (filtered to matching wallet(s) when searching by wallet number/label)
+  const displayedWallets = useMemo(
+    () => filterClientWalletsForQuery(client, wallets, searchQuery),
+    [client, wallets, searchQuery]
+  );
   const WALLETS_PER_PAGE = walletsViewMode === 'table' ? 6 : 3;
-  const totalWalletPages = Math.ceil(wallets.length / WALLETS_PER_PAGE) || 1;
+  const totalWalletPages = Math.ceil(displayedWallets.length / WALLETS_PER_PAGE) || 1;
   const validWalletPage = Math.min(Math.max(1, walletPage), totalWalletPages);
 
   const paginatedWallets = useMemo(() => {
     const startIndex = (validWalletPage - 1) * WALLETS_PER_PAGE;
-    return wallets.slice(startIndex, startIndex + WALLETS_PER_PAGE);
-  }, [wallets, validWalletPage, WALLETS_PER_PAGE]);
+    return displayedWallets.slice(startIndex, startIndex + WALLETS_PER_PAGE);
+  }, [displayedWallets, validWalletPage, WALLETS_PER_PAGE]);
 
   // Calculations for total amounts entered into client lines (recharges)
   const clientCycleActiveTx = useMemo(() => {
@@ -1683,6 +1688,11 @@ export default function ClientCard({ client }) {
       <div className={`accordion-wrapper ${isExpanded ? 'expanded' : 'collapsed'}`}>
         <div className={`accordion-inner ${isExpanded ? 'sm:overflow-visible' : 'overflow-hidden'}`}>
           <div className="p-3.5 sm:p-5 lg:p-6 space-y-4">
+          {searchQuery.trim() && displayedWallets.length > 0 && displayedWallets.length < wallets.length && (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 text-[11px] font-black text-blue-700 dark:text-blue-300">
+              <span>تصفية الأرقام حسب البحث: يظهر {displayedWallets.length} من أصل {wallets.length} أرقام</span>
+            </div>
+          )}
           {wallets.length === 0 ? (
             <div className="text-center py-8 px-4 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
               <Smartphone className="w-8 h-8 mx-auto text-slate-400 mb-2" />

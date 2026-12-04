@@ -477,7 +477,7 @@ function MainApp() {
             ) : (
               <div className="space-y-4 sm:space-y-5">
                 {filteredClients.map((client) => (
-                  <ClientCard key={client.id} client={client} />
+                  <ClientCard key={client.id} client={client} searchQuery={searchQuery} />
                 ))}
               </div>
             )}
