@@ -387,6 +387,12 @@ export function SupplierClientCommissionPanel({
   clientFactor = '0.995',
   onSelectClientMode,
   onChangeClientFactor,
+  sourceTitle = 'نسبة المورد:',
+  sourceSummaryLabel = 'للمورد',
+  sourceTotalLabel = 'المستحق للمورد',
+  clientTitle = 'نسبة العميل:',
+  clientSummaryLabel = 'على العميل',
+  clientTotalLabel = 'المطلوب على العميل',
   className = '',
 }) {
   const base = Number(baseAmount) || 0;
@@ -404,39 +410,39 @@ export function SupplierClientCommissionPanel({
       <ClientCommissionControl
         compact={false}
         allowNone
-        title="نسبة المورد:"
+        title={sourceTitle}
         baseAmount={base}
         commission={supplierCommission}
         mode={supplierMode}
         factor={supplierFactor}
         onSelectMode={onSelectSupplierMode}
         onChangeFactor={onChangeSupplierFactor}
-        summaryLabel="للمورد"
+        summaryLabel={sourceSummaryLabel}
       />
 
       <ClientCommissionControl
         compact={false}
         allowNone
-        title="نسبة العميل:"
+        title={clientTitle}
         baseAmount={base}
         commission={clientCommission}
         mode={clientMode}
         factor={clientFactor}
         onSelectMode={onSelectClientMode}
         onChangeFactor={onChangeClientFactor}
-        summaryLabel="على العميل"
+        summaryLabel={clientSummaryLabel}
       />
 
       {base > 0 && (
         <div className="grid grid-cols-3 gap-2 pt-1">
           <div className="px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-center">
-            <span className="block text-[10px] font-bold text-slate-500">المستحق للمورد</span>
+            <span className="block text-[10px] font-bold text-slate-500">{sourceTotalLabel}</span>
             <span className="font-mono text-xs font-black text-blue-700 dark:text-blue-300" dir="ltr">
               {formatCurrency(supCalc.finalAmount)}
             </span>
           </div>
           <div className="px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-center">
-            <span className="block text-[10px] font-bold text-slate-500">المطلوب على العميل</span>
+            <span className="block text-[10px] font-bold text-slate-500">{clientTotalLabel}</span>
             <span className="font-mono text-xs font-black text-slate-900 dark:text-white" dir="ltr">
               {formatCurrency(cliCalc.finalAmount)}
             </span>

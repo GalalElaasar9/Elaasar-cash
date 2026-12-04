@@ -2154,6 +2154,10 @@ export function CashProvider({ children }) {
     unregisteredInstapayAccountId = null,
     unregisteredInstapayFeeRate = 5,
     unregisteredInstapayFeeAmount = 0,
+    unregisteredPayoutAmount = null,
+    unregisteredCommissionMode = 'none',
+    unregisteredCommissionFactor = null,
+    unregisteredCommissionAmt = 0,
     supplierId = null,
     supplierName = null,
     supplierTransferId = null,
@@ -2275,6 +2279,9 @@ export function CashProvider({ children }) {
         showToast('يرجى إدخال رقم هاتف صحيح للعميل غير المسجل (11 رقماً يبدأ بـ 010/011/012/015)', 'error');
         return null;
       }
+      const unregBasePayout = (unregisteredPayoutAmount != null && Number(unregisteredPayoutAmount) > 0)
+        ? Number(unregisteredPayoutAmount)
+        : physicalSimAmount;
       if (unregisteredPayMethod === 'instapay') {
         srcInstapayObj = unregisteredInstapayAccountId
           ? instapayAccounts.find(a => a.id === unregisteredInstapayAccountId)
@@ -2286,8 +2293,8 @@ export function CashProvider({ children }) {
         const rateNum = Math.max(0, Number(unregisteredInstapayFeeRate) || 0);
         unregInstapayFeeAmt = Number(unregisteredInstapayFeeAmount) > 0
           ? Number(unregisteredInstapayFeeAmount)
-          : Number(((numAmount * rateNum) / 1000).toFixed(2));
-        const totalOut = Number((numAmount + unregInstapayFeeAmt).toFixed(2));
+          : Number(((unregBasePayout * rateNum) / 1000).toFixed(2));
+        const totalOut = Number((unregBasePayout + unregInstapayFeeAmt).toFixed(2));
         const avail = srcInstapayObj ? (Number(srcInstapayObj.balance) || 0) : (Number(treasury?.instapay) || 0);
         if (totalOut > avail) {
           showToast(`رصيد إنستاباي المتاح (${formatCurrency(avail)}) لا يكفي لسداد (${formatCurrency(totalOut)}) شاملة الرسوم!`, 'error');
@@ -2297,12 +2304,12 @@ export function CashProvider({ children }) {
         srcTreasuryDeductAmount = totalOut;
       } else {
         const drawerAvail = Math.max(0, Number(treasury?.drawerCash) || 0);
-        if (numAmount > drawerAvail) {
-          showToast(`رصيد كاش الدرج المتاح (${formatCurrency(drawerAvail)}) لا يكفي لسداد العميل غير المسجل (${formatCurrency(numAmount)})!`, 'error');
+        if (unregBasePayout > drawerAvail) {
+          showToast(`رصيد كاش الدرج المتاح (${formatCurrency(drawerAvail)}) لا يكفي لسداد العميل غير المسجل (${formatCurrency(unregBasePayout)})!`, 'error');
           return null;
         }
         srcTreasuryDeductChannel = 'drawerCash';
-        srcTreasuryDeductAmount = numAmount;
+        srcTreasuryDeductAmount = unregBasePayout;
       }
     }
 
@@ -2414,6 +2421,10 @@ export function CashProvider({ children }) {
       unregisteredPhone: !isShopWallet && rechargeSource === 'unregistered_client' ? cleanUnregPhone : null,
       unregisteredPayMethod: !isShopWallet && rechargeSource === 'unregistered_client' ? unregisteredPayMethod : null,
       unregisteredInstapayFeeAmount: unregInstapayFeeAmt || 0,
+      unregisteredPayoutAmount: !isShopWallet && rechargeSource === 'unregistered_client' ? (unregisteredPayoutAmount != null ? Number(unregisteredPayoutAmount) : physicalSimAmount) : null,
+      unregisteredCommissionMode: !isShopWallet && rechargeSource === 'unregistered_client' ? unregisteredCommissionMode : 'none',
+      unregisteredCommissionFactor: !isShopWallet && rechargeSource === 'unregistered_client' ? unregisteredCommissionFactor : null,
+      unregisteredCommissionAmt: !isShopWallet && rechargeSource === 'unregistered_client' ? (Number(unregisteredCommissionAmt) || 0) : 0,
       notes: notes.trim() || (
         !isShopWallet && (supplierName || rechargeSource === 'supplier')
           ? `محوّل من ${supplierName || 'المورد'}${supplierTransactionCode ? ` - كود ${supplierTransactionCode}` : ''}`

@@ -87,11 +87,13 @@ export default function RechargeWalletModal() {
   const [supplierPayInstapayId, setSupplierPayInstapayId] = useState('');
   const [supplierPayInstantId, setSupplierPayInstantId] = useState('');
 
-  // Choice 3: From Unregistered Client (رقم العميل + نقدي أو إنستاباي + رسوم 5/1000)
+  // Choice 3: From Unregistered Client (رقم العميل + عمولة 0.99 + نقدي أو إنستاباي + رسوم 5/1000)
   const [unregisteredPhone, setUnregisteredPhone] = useState('');
   const [unregisteredPayMethod, setUnregisteredPayMethod] = useState('cash'); // 'cash' | 'instapay'
   const [unregisteredInstapayId, setUnregisteredInstapayId] = useState('');
   const [unregisteredInstapayFeeRate, setUnregisteredInstapayFeeRate] = useState('5');
+  const unregSourceCommission = useClientCommission('deduct', '0.99');
+  const unregClientCommission = useClientCommission('none', '0.995');
 
   // Target Client Settlement Status ('immediate' | 'deferred')
   const [paymentType, setPaymentType] = useState('deferred'); // 'immediate' | 'deferred'
@@ -129,6 +131,8 @@ export default function RechargeWalletModal() {
     setUnregisteredPhone('');
     setUnregisteredPayMethod('cash');
     setUnregisteredInstapayFeeRate('5');
+    unregSourceCommission.reset('deduct', '0.99');
+    unregClientCommission.reset('none', '0.995');
     setSupplierCode('');
     supplierCommission.reset('none', '0.995');
     supplierClientCommission.reset('none', '0.995');
@@ -193,6 +197,8 @@ export default function RechargeWalletModal() {
     setUnregisteredPayMethod('cash');
     setUnregisteredInstapayId(defInstapay);
     setUnregisteredInstapayFeeRate('5');
+    unregSourceCommission.reset('deduct', '0.99');
+    unregClientCommission.reset(clientPreset.mode, clientPreset.factor);
     setPaymentType('deferred');
     setPaymentMethod('cash');
     setSelectedShopWalletId(defShopWallet);
@@ -288,11 +294,15 @@ export default function RechargeWalletModal() {
   const unregPhoneError = unregisteredPhone.length >= 3 ? getEgyptianPhoneError(unregisteredPhone) : null;
   const unregPhoneCarrier = getEgyptianNetworkName(unregisteredPhone);
   const isUnregPhoneValid = isValidEgyptianPhone(unregisteredPhone);
+  const unregSourceCommCalc = calculateMultiplierCommission(numAmount, unregSourceCommission.mode, unregSourceCommission.factor);
+  const effectiveUnregPayoutAmt = unregSourceCommission.mode !== 'none' ? unregSourceCommCalc.finalAmount : numAmount;
+  const unregClientCommCalc = calculateMultiplierCommission(numAmount, unregClientCommission.mode, unregClientCommission.factor);
+  const effectiveUnregClientAmt = unregClientCommission.mode !== 'none' ? unregClientCommCalc.finalAmount : numAmount;
   const unregInstapayObj = rechargeSource === 'unregistered_client' && unregisteredPayMethod === 'instapay'
     ? (instapayAccounts.find(a => a.id === unregisteredInstapayId) || instapayAccounts[0] || null)
     : null;
-  const unregInstapayCalc = calculateInstapayFee(numAmount, unregisteredInstapayFeeRate);
-  const unregTotalToDeduct = unregisteredPayMethod === 'instapay' ? unregInstapayCalc.totalWithFee : numAmount;
+  const unregInstapayCalc = calculateInstapayFee(effectiveUnregPayoutAmt, unregisteredInstapayFeeRate);
+  const unregTotalToDeduct = unregisteredPayMethod === 'instapay' ? unregInstapayCalc.totalWithFee : effectiveUnregPayoutAmt;
   const unregSourceAvailable = unregisteredPayMethod === 'instapay'
     ? (unregInstapayObj ? (Number(unregInstapayObj.balance) || 0) : (Number(treasury?.instapay) || 0))
     : (Number(treasury?.drawerCash) || 0);
@@ -451,16 +461,32 @@ export default function RechargeWalletModal() {
 
     setIsSubmitting(true);
     try {
-      const finalAmtToClient = isShopVodafoneRecharge ? effectiveShopVodafoneClientAmt : numAmount;
+      const isUnregSrc = isClientWallet && rechargeSource === 'unregistered_client';
+      const finalAmtToClient = isShopVodafoneRecharge
+        ? effectiveShopVodafoneClientAmt
+        : isUnregSrc
+        ? effectiveUnregClientAmt
+        : numAmount;
       const hasPresetShopBalComm = Boolean(isShopVodafoneRecharge && shopBalanceCommission.mode !== 'none');
+      const hasPresetCommFlag = isUnregSrc ? true : hasPresetShopBalComm;
+      const activeClientCommMode = isUnregSrc
+        ? (unregClientCommission.mode !== 'none' ? unregClientCommCalc.effectiveMode : 'none')
+        : (hasPresetShopBalComm ? shopBalCommCalc.effectiveMode : 'none');
+      const activeClientCommFactor = isUnregSrc
+        ? (unregClientCommission.mode !== 'none' ? unregClientCommission.factor : null)
+        : (hasPresetShopBalComm ? shopBalanceCommission.factor : null);
+      const activeClientCommAmt = isUnregSrc
+        ? (unregClientCommission.mode !== 'none' ? unregClientCommCalc.commissionAmount : 0)
+        : (hasPresetShopBalComm ? shopBalCommCalc.commissionAmount : 0);
+
       const res = addRecharge({
         walletId: wallet.id,
         amount: finalAmtToClient,
         rawAmount: numAmount,
-        hasPresetClientCommission: hasPresetShopBalComm,
-        clientCommissionMode: hasPresetShopBalComm ? shopBalCommCalc.effectiveMode : 'none',
-        clientCommissionFactor: hasPresetShopBalComm ? shopBalanceCommission.factor : null,
-        clientCommissionAmt: hasPresetShopBalComm ? shopBalCommCalc.commissionAmount : 0,
+        hasPresetClientCommission: hasPresetCommFlag,
+        clientCommissionMode: activeClientCommMode,
+        clientCommissionFactor: activeClientCommFactor,
+        clientCommissionAmt: activeClientCommAmt,
         shopSaleCostBasis: isShopVodafoneRecharge && srcShopSaleEval ? srcShopSaleEval.costBasis : null,
         shopSaleCostRate: isShopVodafoneRecharge ? srcShopCostInfo.costRate : null,
         shopSaleAmount: isShopVodafoneRecharge && srcShopSaleEval ? srcShopSaleEval.saleAmount : null,
@@ -478,11 +504,15 @@ export default function RechargeWalletModal() {
         sourceShopWalletId: rechargeSource === 'shop_balances' && srcShopChannel === 'vodafone_cash' ? (srcShopWalletObj?.id || null) : null,
         sourceInstapayAccountId: rechargeSource === 'shop_balances' && srcShopChannel === 'instapay' ? (srcInstapayObj?.id || null) : null,
         sourceInstantAccountId: isSrcInstant ? (resolvedSrcInstantAcc?.id || null) : null,
-        unregisteredPhone: rechargeSource === 'unregistered_client' ? cleanUnregPhone : '',
-        unregisteredPayMethod: rechargeSource === 'unregistered_client' ? unregisteredPayMethod : 'cash',
-        unregisteredInstapayAccountId: rechargeSource === 'unregistered_client' && unregisteredPayMethod === 'instapay' ? (unregInstapayObj?.id || null) : null,
-        unregisteredInstapayFeeRate: rechargeSource === 'unregistered_client' && unregisteredPayMethod === 'instapay' ? unregInstapayCalc.rateNum : 0,
-        unregisteredInstapayFeeAmount: rechargeSource === 'unregistered_client' && unregisteredPayMethod === 'instapay' ? unregInstapayCalc.feeAmount : 0,
+        unregisteredPhone: isUnregSrc ? cleanUnregPhone : '',
+        unregisteredPayMethod: isUnregSrc ? unregisteredPayMethod : 'cash',
+        unregisteredInstapayAccountId: isUnregSrc && unregisteredPayMethod === 'instapay' ? (unregInstapayObj?.id || null) : null,
+        unregisteredInstapayFeeRate: isUnregSrc && unregisteredPayMethod === 'instapay' ? unregInstapayCalc.rateNum : 0,
+        unregisteredInstapayFeeAmount: isUnregSrc && unregisteredPayMethod === 'instapay' ? unregInstapayCalc.feeAmount : 0,
+        unregisteredPayoutAmount: isUnregSrc ? effectiveUnregPayoutAmt : null,
+        unregisteredCommissionMode: isUnregSrc && unregSourceCommission.mode !== 'none' ? unregSourceCommCalc.effectiveMode : 'none',
+        unregisteredCommissionFactor: isUnregSrc && unregSourceCommission.mode !== 'none' ? unregSourceCommission.factor : null,
+        unregisteredCommissionAmt: isUnregSrc && unregSourceCommission.mode !== 'none' ? unregSourceCommCalc.commissionAmount : 0,
       });
       if (res) {
         handleClose();
@@ -1080,6 +1110,16 @@ export default function RechargeWalletModal() {
                   )}
                 </div>
 
+                <SupplierClientCommissionPanel
+                  baseAmount={numAmount}
+                  supplierCommission={unregSourceCommission}
+                  clientCommission={unregClientCommission}
+                  sourceTitle="نسبة المحاسبة للعميل غير المسجل:"
+                  sourceSummaryLabel="صرف للعميل"
+                  sourceTotalLabel="الصرف لغير المسجل"
+                  clientTitle="نسبة العميل المسجل (اختياري):"
+                />
+
                 <div className="space-y-2">
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
                     طريقة سداد المحل للعميل غير المسجل:
@@ -1133,7 +1173,7 @@ export default function RechargeWalletModal() {
                       )}
 
                       <InstapayFeeControl
-                        amount={numAmount}
+                        amount={effectiveUnregPayoutAmt}
                         ratePerThousand={unregisteredInstapayFeeRate}
                         onChangeRate={setUnregisteredInstapayFeeRate}
                       />
