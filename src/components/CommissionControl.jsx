@@ -17,10 +17,14 @@ export function useClientCommission(defaultMode = 'none', defaultFactor = '0.995
 
   const changeFactor = (val) => {
     setFactor(val);
+    if (val === '' || val === '0' || val === '0.' || val === '1' || val === '1.') {
+      return;
+    }
     const n = Number(val);
-    if (!val || isNaN(n) || n <= 0 || n === 1) {
-      setMode('none');
-    } else if (n >= 0.5) {
+    if (isNaN(n) || n <= 0 || n === 1) {
+      return;
+    }
+    if (n >= 0.5) {
       setMode(n < 1 ? 'deduct' : 'add');
     } else if (mode === 'none') {
       setMode('deduct');
@@ -137,6 +141,7 @@ export function ClientCommissionControl({
               type="number"
               step="any"
               value={resolvedFactor}
+              onFocus={(e) => e.target.select()}
               onChange={(e) => handleChangeFactor?.(e.target.value)}
               placeholder={isAdd ? '1.005' : '0.995'}
               title="معامل الحساب (مثال: 0.995 أو 1.005)"

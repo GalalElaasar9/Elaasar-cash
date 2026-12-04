@@ -155,41 +155,50 @@ export default function RechargeWalletModal() {
     onExited: resetForm,
   });
 
+  const prevInitKeyRef = useRef(null);
   useEffect(() => {
-    if (isOpen && wallet) {
-      const defShopWallet = shopWallets?.[0]?.id || '';
-      const defInstapay = instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '';
-      setAmount('');
-      setNotes('');
-      setRechargeSource('shop_balances');
-      setSrcShopChannel('vodafone_cash');
-      setSrcShopWalletId(defShopWallet);
-      setSrcInstapayId(defInstapay);
-      setSrcInstantAccountId('');
-      const defSup = suppliers?.[0] || null;
-      const supPreset = resolveEntityCommissionPreset(defSup);
-      const clientPreset = resolveEntityCommissionPreset(targetClient);
-      setSelectedSupplierId(defSup?.id || '');
-      setSupplierCode(`SUP-${Math.floor(100000 + Math.random() * 900000)}`);
-      supplierCommission.reset(supPreset.mode, supPreset.factor);
-      supplierClientCommission.reset(clientPreset.mode, clientPreset.factor);
-      shopBalanceCommission.reset(clientPreset.mode, clientPreset.factor);
-      setSupplierPayStatus('deferred');
-      setSupplierPayMethod('cash');
-      setSupplierPayWalletId(defShopWallet);
-      setSupplierPayInstapayId(defInstapay);
-      setSupplierPayInstantId('');
-      setUnregisteredPhone('');
-      setUnregisteredPayMethod('cash');
-      setUnregisteredInstapayId(defInstapay);
-      setUnregisteredInstapayFeeRate('5');
-      setPaymentType('deferred');
-      setPaymentMethod('cash');
-      setSelectedShopWalletId(defShopWallet);
-      setSelectedInstapayId(defInstapay);
-      setSelectedInstantAccountId('');
+    if (!isOpen || !wallet) {
+      prevInitKeyRef.current = null;
+      return;
     }
-  }, [isOpen, wallet, shopWallets, instapayAccounts, suppliers]);
+    const initKey = `${wallet.id || 'direct'}_${modalData?.clientId || ''}`;
+    if (prevInitKeyRef.current === initKey) {
+      return;
+    }
+    prevInitKeyRef.current = initKey;
+
+    const defShopWallet = shopWallets?.[0]?.id || '';
+    const defInstapay = instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '';
+    const defSup = suppliers?.[0] || null;
+    const supPreset = resolveEntityCommissionPreset(defSup);
+    const clientPreset = resolveEntityCommissionPreset(targetClient);
+    setAmount('');
+    setNotes('');
+    setRechargeSource('shop_balances');
+    setSrcShopChannel('vodafone_cash');
+    setSrcShopWalletId(defShopWallet);
+    setSrcInstapayId(defInstapay);
+    setSrcInstantAccountId('');
+    setSelectedSupplierId(defSup?.id || '');
+    setSupplierCode(`SUP-${Math.floor(100000 + Math.random() * 900000)}`);
+    supplierCommission.reset(supPreset.mode, supPreset.factor);
+    supplierClientCommission.reset(clientPreset.mode, clientPreset.factor);
+    shopBalanceCommission.reset(clientPreset.mode, clientPreset.factor);
+    setSupplierPayStatus('deferred');
+    setSupplierPayMethod('cash');
+    setSupplierPayWalletId(defShopWallet);
+    setSupplierPayInstapayId(defInstapay);
+    setSupplierPayInstantId('');
+    setUnregisteredPhone('');
+    setUnregisteredPayMethod('cash');
+    setUnregisteredInstapayId(defInstapay);
+    setUnregisteredInstapayFeeRate('5');
+    setPaymentType('deferred');
+    setPaymentMethod('cash');
+    setSelectedShopWalletId(defShopWallet);
+    setSelectedInstapayId(defInstapay);
+    setSelectedInstantAccountId('');
+  }, [isOpen, wallet, modalData?.clientId, shopWallets, instapayAccounts, suppliers, targetClient]);
 
   const handleDialogClick = (e) => {
     if (e.target === dialogRef.current) {
