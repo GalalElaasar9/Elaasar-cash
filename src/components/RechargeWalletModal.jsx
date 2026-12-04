@@ -1047,15 +1047,16 @@ export default function RechargeWalletModal() {
                     <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                       رقم هاتف العميل غير المسجل *
                     </label>
-                    {unregPhoneCarrier && isUnregPhoneValid && (
+                    {unregPhoneCarrier?.name && isUnregPhoneValid && (
                       <span className="text-[10px] font-black text-emerald-600 dark:text-emerald-400">
-                        ✓ {unregPhoneCarrier}
+                        ✓ {unregPhoneCarrier.name}
                       </span>
                     )}
                   </div>
                   <input
                     type="tel"
                     inputMode="numeric"
+                    maxLength={11}
                     dir="ltr"
                     value={unregisteredPhone}
                     onChange={(e) => setUnregisteredPhone(cleanEgyptianPhone(e.target.value))}
