@@ -2,10 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
 import { useDialogPresence } from '../design-system';
 import {
-  cleanEgyptianPhone,
-  isValidEgyptianPhone,
-  getEgyptianPhoneError,
-  getEgyptianNetworkName
+  cleanInstantAccountNumber
 } from '../utils/formatters';
 import {
   INSTANT_PROVIDER_ORDER,
@@ -15,7 +12,7 @@ import {
   getDefaultInstantType,
   isValidInstantType
 } from '../utils/instantBalance';
-import { X, Zap, AlertCircle, CheckCircle2, Smartphone } from 'lucide-react';
+import { X, Zap, AlertCircle, Smartphone } from 'lucide-react';
 
 export default function AddInstantBalanceModal() {
   const {
@@ -82,15 +79,12 @@ export default function AddInstantBalanceModal() {
   }, [isOpen, isEdit, editingAccount, modalData]);
 
   const types = getInstantProviderTypes(provider);
-  const clean = cleanEgyptianPhone(phoneNumber);
-  const carrier = getEgyptianNetworkName(phoneNumber);
-  const phoneError = phoneNumber.length >= 3 ? getEgyptianPhoneError(phoneNumber) : null;
-  const isPhoneValid = isValidEgyptianPhone(phoneNumber);
+  const clean = cleanInstantAccountNumber(phoneNumber);
 
-  const duplicateAccount = isPhoneValid
+  const duplicateAccount = clean
     ? instantBalanceAccounts.find((acc) => {
         if (isEdit && editingAccount && acc.id === editingAccount.id) return false;
-        return acc.provider === provider && cleanEgyptianPhone(acc.phoneNumber) === clean;
+        return acc.provider === provider && cleanInstantAccountNumber(acc.phoneNumber) === clean;
       })
     : null;
 
@@ -112,8 +106,8 @@ export default function AddInstantBalanceModal() {
       showToast('نوع الرقم غير متاح لهذه الخدمة', 'error');
       return;
     }
-    if (!isValidEgyptianPhone(clean)) {
-      showToast(getEgyptianPhoneError(clean) || 'يجب أن يبدأ الرقم بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً', 'error');
+    if (!clean) {
+      showToast('يرجى إدخال رقم الحساب أو المكنة', 'error');
       return;
     }
     if (duplicateAccount) {
@@ -232,48 +226,24 @@ export default function AddInstantBalanceModal() {
         <div>
           <div className="flex items-center justify-between mb-1.5">
             <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-              رقم الخدمة (11 رقم مصري) *
+              رقم الحساب / المكنة / الخدمة *
             </label>
-            {carrier ? (
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/50">
-                {carrier.name}
-              </span>
-            ) : (
-              <span className="text-[10px] text-slate-400 font-mono">010 / 011 / 012 / 015</span>
-            )}
+            <span className="text-[10px] text-slate-400">يقبل أي طول رقم أو كود</span>
           </div>
           <div className="relative">
             <Smartphone className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
             <input
-              type="tel"
+              type="text"
+              inputMode="numeric"
               required
               autoFocus
-              maxLength={11}
-              placeholder="010XXXXXXXX"
+              placeholder="مثال: 123456 أو 010XXXXXXXX"
               value={phoneNumber}
-              onChange={(e) => setPhoneNumber(cleanEgyptianPhone(e.target.value))}
+              onChange={(e) => setPhoneNumber(cleanInstantAccountNumber(e.target.value))}
               dir="ltr"
-              className={`w-full pl-3.5 pr-10 py-2.5 text-base font-bold font-mono bg-slate-50 dark:bg-slate-800 border rounded-xl text-slate-900 dark:text-white ${
-                isPhoneValid
-                  ? 'border-emerald-500 focus:ring-2 focus:ring-emerald-500/40'
-                  : phoneError
-                  ? 'border-rose-400 focus:ring-2 focus:ring-rose-500/40'
-                  : 'border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-emerald-500/40'
-              }`}
+              className="w-full pl-3.5 pr-10 py-2.5 text-base font-bold font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500/40"
             />
           </div>
-          {phoneError && (
-            <p className="text-[11px] text-rose-500 font-bold mt-1 flex items-center gap-1">
-              <AlertCircle className="w-3 h-3 shrink-0" />
-              <span>{phoneError}</span>
-            </p>
-          )}
-          {isPhoneValid && !duplicateAccount && (
-            <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold mt-1 flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              <span>رقم صحيح وجاهز للتسجيل</span>
-            </p>
-          )}
           {duplicateAccount && (
             <div className="mt-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] font-black flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />

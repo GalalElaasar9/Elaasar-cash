@@ -59,6 +59,15 @@ export function cleanEgyptianPhone(value) {
 }
 
 /**
+ * Normalizes Fawry / Masary / OPay account or terminal numbers without truncating length
+ * or requiring Egyptian 01x mobile prefixes.
+ */
+export function cleanInstantAccountNumber(value) {
+  if (!value) return '';
+  return convertArabicDigits(String(value)).trim().replace(/\s+/g, '');
+}
+
+/**
  * Strictly validates an Egyptian mobile phone number:
  * - Must start with 010, 011, 012, or 015
  * - Must be exactly 11 digits
@@ -196,12 +205,14 @@ export function buildWhatsAppUrl(phone, messageText = '') {
 
 export function formatPhone(phone) {
   if (!phone) return '';
-  const clean = cleanEgyptianPhone(phone);
-  if (clean.length === 11 && clean.startsWith('01')) {
+  const str = convertArabicDigits(String(phone)).trim();
+  const rawDigits = str.replace(/\D/g, '');
+  const clean = cleanEgyptianPhone(str);
+  if (clean.length === 11 && clean.startsWith('01') && rawDigits.length <= 13 && (rawDigits === clean || rawDigits.startsWith('20') || rawDigits.startsWith('0020'))) {
     // Format Egyptian mobile: 010 1234 5678
     return `${clean.slice(0, 3)} ${clean.slice(3, 7)} ${clean.slice(7)}`;
   }
-  return clean || phone;
+  return str;
 }
 
 export function getLocalDateString(dateInput = new Date()) {

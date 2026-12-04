@@ -19,6 +19,7 @@ import {
   formatTimeArabic,
   formatDateArabic,
   cleanEgyptianPhone,
+  cleanInstantAccountNumber,
   isValidEgyptianPhone,
   getEgyptianPhoneError,
   getEgyptianCarrier,
@@ -1673,13 +1674,13 @@ export function CashProvider({ children }) {
       return null;
     }
     const typeId = isValidInstantType(provider, numberType) ? numberType : getDefaultInstantType(provider);
-    const cleanPhone = cleanEgyptianPhone(phoneNumber);
-    if (!isValidEgyptianPhone(cleanPhone)) {
-      showToast(getEgyptianPhoneError(cleanPhone) || 'رقم غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً', 'error');
+    const cleanPhone = cleanInstantAccountNumber(phoneNumber);
+    if (!cleanPhone) {
+      showToast('يرجى إدخال رقم الحساب أو المكنة', 'error');
       return null;
     }
     const duplicate = instantBalanceAccounts.find(
-      (a) => a.provider === provider && cleanEgyptianPhone(a.phoneNumber) === cleanPhone
+      (a) => a.provider === provider && cleanInstantAccountNumber(a.phoneNumber) === cleanPhone
     );
     if (duplicate) {
       showToast(`هذا الرقم مسجل بالفعل على ${providerMeta.label}`, 'error');
@@ -1722,13 +1723,13 @@ export function CashProvider({ children }) {
       return;
     }
     if (fieldsToUpdate.phoneNumber) {
-      const cleanPhone = cleanEgyptianPhone(fieldsToUpdate.phoneNumber);
-      if (!isValidEgyptianPhone(cleanPhone)) {
-        showToast(getEgyptianPhoneError(cleanPhone) || 'رقم غير صحيح', 'error');
+      const cleanPhone = cleanInstantAccountNumber(fieldsToUpdate.phoneNumber);
+      if (!cleanPhone) {
+        showToast('يرجى إدخال رقم الحساب أو المكنة', 'error');
         return;
       }
       const duplicate = instantBalanceAccounts.find(
-        (a) => a.id !== id && a.provider === nextProvider && cleanEgyptianPhone(a.phoneNumber) === cleanPhone
+        (a) => a.id !== id && a.provider === nextProvider && cleanInstantAccountNumber(a.phoneNumber) === cleanPhone
       );
       if (duplicate) {
         showToast(`هذا الرقم مسجل بالفعل على ${providerMeta.label}`, 'error');
