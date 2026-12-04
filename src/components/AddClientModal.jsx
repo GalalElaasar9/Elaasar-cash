@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useCash } from '../context/CashContext';
 import { useDialogPresence } from '../design-system';
 import { 
@@ -6,14 +6,18 @@ import {
   isValidEgyptianPhone, 
   getEgyptianPhoneError, 
   getEgyptianCarrier,
-  EGYPTIAN_CARRIERS
+  EGYPTIAN_CARRIERS,
+  resolveEntityCommissionPreset
 } from '../utils/formatters';
 import { ClientCommissionControl, useClientCommission } from './CommissionControl';
 import { UserPlus, X, Plus, Trash2, Smartphone, CheckCircle2, AlertCircle, MessageCircle } from 'lucide-react';
 
 export default function AddClientModal() {
-  const { activeModal, setActiveModal, addClient, showToast, clients } = useCash();
+  const { activeModal, setActiveModal, modalData, setModalData, addClient, updateClient, showToast, clients } = useCash();
   const dialogRef = useRef(null);
+
+  const isEdit = activeModal === 'editClient';
+  const editingClient = isEdit ? modalData?.client : null;
 
   const [name, setName] = useState('');
   const [whatsappPhone, setWhatsappPhone] = useState('');
@@ -34,14 +38,42 @@ export default function AddClientModal() {
   };
 
   const handleClose = () => {
+    if (isEdit && setModalData) setModalData(null);
     setActiveModal(null);
   };
 
-  const isOpen = activeModal === 'addClient';
+  const isOpen = (activeModal === 'addClient' || isEdit) && (!isEdit || Boolean(editingClient));
   const shouldRender = useDialogPresence(isOpen, dialogRef, {
     onRequestClose: handleClose,
     onExited: resetForm,
   });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (isEdit && editingClient) {
+      setName(editingClient.name || '');
+      setWhatsappPhone(editingClient.whatsappPhone || '');
+      setNotes(editingClient.notes || '');
+      setClientType(editingClient.clientType || 'عادي');
+      const preset = resolveEntityCommissionPreset(editingClient);
+      defaultCommission.reset(preset.mode, preset.factor);
+      const existingWallets = (editingClient.wallets || []).map((w, idx) => ({
+        id: w.id,
+        createdAt: w.createdAt,
+        phoneNumber: w.phoneNumber || '',
+        label: w.label || `محفظة ${idx + 1}`,
+        totalLimit: Number(w.totalLimit) || 200000,
+        carrier: w.carrier || ''
+      }));
+      setWallets(
+        existingWallets.length > 0
+          ? existingWallets
+          : [{ phoneNumber: '', label: 'محفظة 1', totalLimit: 200000, carrier: '' }]
+      );
+    } else if (activeModal === 'addClient') {
+      resetForm();
+    }
+  }, [isOpen, isEdit, editingClient?.id]);
 
   const whatsappCarrier = getEgyptianCarrier(whatsappPhone);
   const whatsappPhoneError = whatsappPhone.length >= 3 ? getEgyptianPhoneError(whatsappPhone) : null;
@@ -104,11 +136,14 @@ export default function AddClientModal() {
       return;
     }
 
-    // ✅ Check for duplicate phone numbers across all existing clients
-    const allExistingPhones = (clients || []).flatMap(c => (c.wallets || []).map(w => w.phoneNumber));
+    // ✅ Check for duplicate phone numbers across all other clients
+    const otherClients = isEdit && editingClient
+      ? (clients || []).filter(c => c.id !== editingClient.id)
+      : (clients || []);
+    const allExistingPhones = otherClients.flatMap(c => (c.wallets || []).map(w => w.phoneNumber));
     for (let i = 0; i < filledWallets.length; i++) {
       if (allExistingPhones.includes(filledWallets[i].phoneNumber)) {
-        const owner = clients.find(c => (c.wallets || []).some(w => w.phoneNumber === filledWallets[i].phoneNumber));
+        const owner = otherClients.find(c => (c.wallets || []).some(w => w.phoneNumber === filledWallets[i].phoneNumber));
         showToast(
           `⚠️ الرقم ${filledWallets[i].phoneNumber} مكرر! مسجل بالفعل للعميل "${owner?.name || 'عميل آخر'}"`,
           'error'
@@ -117,15 +152,44 @@ export default function AddClientModal() {
       }
     }
 
-    addClient({
-      name,
-      notes,
-      clientType,
-      whatsappPhone: cleanWhatsapp,
-      wallets: filledWallets,
-      commissionMode: defaultCommission.mode,
-      commissionPercent: defaultCommission.mode === 'none' ? 1 : (Number(defaultCommission.factor) || 0.995)
-    });
+    const nextCommMode = defaultCommission.mode;
+    const nextCommPercent = nextCommMode === 'none' ? 1 : (Number(defaultCommission.factor) || 0.995);
+
+    if (isEdit && editingClient) {
+      const nowStamp = Date.now();
+      const updatedWallets = filledWallets.map((w, idx) => ({
+        id: w.id || `wallet-${nowStamp}-${idx}`,
+        phoneNumber: w.phoneNumber,
+        carrier: w.carrier || getEgyptianCarrier(w.phoneNumber)?.id || '',
+        label: (w.label || `محفظة ${idx + 1}`).trim(),
+        totalLimit: Number(w.totalLimit) || 200000,
+        createdAt: w.createdAt || new Date().toISOString()
+      }));
+
+      try {
+        localStorage.setItem(`elaasar_client_commission_mode_${editingClient.id}`, nextCommMode);
+        localStorage.setItem(`elaasar_client_commission_${editingClient.id}`, String(nextCommPercent));
+      } catch {}
+
+      updateClient(editingClient.id, {
+        name: name.trim(),
+        notes: notes.trim(),
+        whatsappPhone: cleanWhatsapp,
+        commissionMode: nextCommMode,
+        commissionPercent: nextCommPercent,
+        wallets: updatedWallets
+      });
+    } else {
+      addClient({
+        name,
+        notes,
+        clientType,
+        whatsappPhone: cleanWhatsapp,
+        wallets: filledWallets,
+        commissionMode: nextCommMode,
+        commissionPercent: nextCommPercent
+      });
+    }
 
     handleClose();
   };
@@ -146,10 +210,10 @@ export default function AddClientModal() {
           </div>
           <div>
             <h2 id="add-client-title" className="text-lg font-bold">
-              إضافة عميل جديد
+              {isEdit ? 'تعديل بيانات العميل' : 'إضافة عميل جديد'}
             </h2>
             <p className="text-xs text-slate-400">
-              يمكنك إضافة أكثر من رقم محمول وتعيين الليميت لكل رقم
+              {isEdit ? 'تعديل الاسم والواتساب ونسبة العمولة وأرقام المحافظ والليميت' : 'يمكنك إضافة أكثر من رقم محمول وتعيين الليميت لكل رقم'}
             </p>
           </div>
         </div>
@@ -240,39 +304,41 @@ export default function AddClientModal() {
           />
         </div>
 
-        {/* Client classification: عادي أو مدين */}
-        <div>
-          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-            تصنيف نوع العميل الأولي
-          </label>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setClientType('عادي')}
-              className={`btn-interactive py-2.5 px-2 rounded-xl border text-xs font-black flex items-center justify-center gap-1 transition-all ${
-                clientType === 'عادي'
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                  : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-750'
-              }`}
-            >
-              <span>عادي (حساب خالص)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setClientType('مدين')}
-              className={`btn-interactive py-2.5 px-2 rounded-xl border text-xs font-black flex items-center justify-center gap-1 transition-all ${
-                clientType === 'مدين'
-                  ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
-                  : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-750'
-              }`}
-            >
-              <span>مدين (عليه آجل)</span>
-            </button>
+        {/* Client classification: عادي أو مدين (عند الإضافة فقط) */}
+        {!isEdit && (
+          <div>
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              تصنيف نوع العميل الأولي
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setClientType('عادي')}
+                className={`btn-interactive py-2.5 px-2 rounded-xl border text-xs font-black flex items-center justify-center gap-1 transition-all ${
+                  clientType === 'عادي'
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-750'
+                }`}
+              >
+                <span>عادي (حساب خالص)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setClientType('مدين')}
+                className={`btn-interactive py-2.5 px-2 rounded-xl border text-xs font-black flex items-center justify-center gap-1 transition-all ${
+                  clientType === 'مدين'
+                    ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-750'
+                }`}
+              >
+                <span>مدين (عليه آجل)</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-1">
+              ملاحظة: يتحول العميل تلقائياً إلى «دائن» في حالة واحدة فقط: عندما يقوم بسداد مبلغ أكبر من الدين المستحق عليه.
+            </p>
           </div>
-          <p className="text-[11px] text-slate-400 mt-1">
-            ملاحظة: يتحول العميل تلقائياً إلى «دائن» في حالة واحدة فقط: عندما يقوم بسداد مبلغ أكبر من الدين المستحق عليه.
-          </p>
-        </div>
+        )}
 
         {/* Default Client Commission Ratio */}
         <ClientCommissionControl
@@ -309,7 +375,7 @@ export default function AddClientModal() {
               const hasError = hasInput && !isValid && wallet.phoneNumber.length >= 3;
               const isDupInForm = isValid && wallets.some((other, oIdx) => oIdx !== idx && cleanEgyptianPhone(other.phoneNumber) === cleanVal);
               const dupOwner = isValid && !isDupInForm
-                ? (clients || []).find(c => (c.wallets || []).some(w => cleanEgyptianPhone(w.phoneNumber) === cleanVal))
+                ? (isEdit && editingClient ? (clients || []).filter(c => c.id !== editingClient.id) : (clients || [])).find(c => (c.wallets || []).some(w => cleanEgyptianPhone(w.phoneNumber) === cleanVal))
                 : null;
 
               return (
@@ -417,7 +483,7 @@ export default function AddClientModal() {
             type="submit"
             className="btn-interactive px-6 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm shadow-md"
           >
-            حفظ العميل
+            {isEdit ? 'حفظ التعديلات' : 'حفظ العميل'}
           </button>
         </div>
       </form>

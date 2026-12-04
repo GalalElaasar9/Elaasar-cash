@@ -1497,6 +1497,19 @@ export default function ClientCard({ client }) {
               </div>
 
               <div className="flex items-center gap-1">
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalData({ client });
+                      setActiveModal('editClient');
+                    }}
+                    className="p-2 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded-xl hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
+                    title="تعديل بيانات العميل وأرقامه ونسبته"
+                  >
+                    <Edit2 className="w-4 h-4" />
+                  </button>
+                )}
                 {canDelete && (
                   <button
                     onClick={handleDeleteClient}

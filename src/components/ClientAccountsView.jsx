@@ -57,7 +57,8 @@ import {
   History,
   Receipt,
   MessageCircle,
-  Truck
+  Truck,
+  Edit2
 } from 'lucide-react';
 
 export default function ClientAccountsView({ onNavigateToClients }) {
@@ -81,6 +82,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
   } = useCash();
 
   const canDelete = hasPermission ? hasPermission('allowDelete') : true;
+  const canEdit = hasPermission ? hasPermission('allowEdit') : true;
 
   // Selected time range for activity display: 'all' (default: shows all open balances from yesterday & today) | 'month' | 'today'
   const [timeRange, setTimeRange] = useState('all');
@@ -2531,6 +2533,19 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                         <Eye className="w-3.5 h-3.5" />
                         <span>كشف</span>
                       </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModalData({ client });
+                            setActiveModal('editClient');
+                          }}
+                          className="btn-interactive p-2 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400"
+                          title="تعديل بيانات العميل"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                      )}
                       <button
                         onClick={() => handleOpenWhatsAppChat(item)}
                         className="btn-interactive p-2 rounded-xl bg-emerald-600 text-white"
@@ -2906,6 +2921,20 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                           >
                             <Eye className="w-4 h-4" />
                           </button>
+
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setModalData({ client });
+                                setActiveModal('editClient');
+                              }}
+                              className="btn-interactive p-2 rounded-xl bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-600 dark:text-blue-400 transition-colors"
+                              title="تعديل بيانات العميل وأرقامه ونسبته"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                          )}
 
                           {/* Direct WhatsApp Action Button */}
                           <button
