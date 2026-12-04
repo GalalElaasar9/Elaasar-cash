@@ -776,6 +776,33 @@ export function calculateClientCycleTotals(txList = [], commissionMode = 'deduct
 }
 
 /**
+ * Extracts original shipped SIM amount (`rawRechargeAmt`) and net billed amount after commission (`netRechargeAmt`)
+ * for client archive recharge rows, falling back to the linked wallet transaction when legacy archives lack `rawRechargeAmount`.
+ */
+export function resolveArchiveRechargeAmounts(arch, txById = null) {
+  const isRecharge = arch?.operationCategory === 'recharge' || arch?.cycleType?.includes('شحن');
+  if (!isRecharge) {
+    return { rawRechargeAmt: 0, netRechargeAmt: 0, hasCommissionDiff: false };
+  }
+  const netRechargeAmt =
+    Number(arch.rechargeAmount) ||
+    Number(arch.amountPaid) ||
+    Number(arch.amount) ||
+    Number(arch.finalBalance) ||
+    0;
+  const linkedTx = txById && arch.transactionId ? txById.get(arch.transactionId) : null;
+  const rawCandidate =
+    Number(arch.rawRechargeAmount) ||
+    Number(linkedTx?.rawAmount) ||
+    Number(arch.rawAmount) ||
+    netRechargeAmt;
+  const rawRechargeAmt = rawCandidate > 0 ? rawCandidate : netRechargeAmt;
+  const hasCommissionDiff =
+    rawRechargeAmt > 0 && Math.abs(rawRechargeAmt - netRechargeAmt) > 0.009;
+  return { rawRechargeAmt, netRechargeAmt, hasCommissionDiff };
+}
+
+/**
  * Returns the shop owner's net profit (client charge minus supplier charge)
  * for a supplier-to-client transfer record.
  */

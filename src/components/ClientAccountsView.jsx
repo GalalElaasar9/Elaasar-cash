@@ -18,7 +18,8 @@ import {
   calculateClientCycleTotals,
   extractSupplierAttribution,
   getClientSupplierSummary,
-  buildClientWhatsAppStatement
+  buildClientWhatsAppStatement,
+  resolveArchiveRechargeAmounts
 } from '../utils/formatters';
 import ClientCommissionControl from './CommissionControl';
 import {
@@ -639,10 +640,18 @@ export default function ClientAccountsView({ onNavigateToClients }) {
 
   // Unified Archives: Combines explicit archive records + any client recharges / payments from transactions
   const allUnifiedArchives = useMemo(() => {
-    const list = [...(clientArchives || [])].filter(a =>
-      !dismissedArchiveIds?.has(a.id) &&
-      !dismissedArchiveIds?.has(a.transactionId)
-    );
+    const txById = new Map((transactions || []).map(t => [t.id, t]));
+    const list = [...(clientArchives || [])]
+      .filter(a =>
+        !dismissedArchiveIds?.has(a.id) &&
+        !dismissedArchiveIds?.has(a.transactionId)
+      )
+      .map(a => {
+        const isRec = a.operationCategory === 'recharge' || a.cycleType?.includes('شحن');
+        if (!isRec) return a;
+        const { rawRechargeAmt } = resolveArchiveRechargeAmounts(a, txById);
+        return rawRechargeAmt > 0 ? { ...a, rawRechargeAmount: rawRechargeAmt } : a;
+      });
     const archivedTxIds = new Set(list.map(a => a.transactionId || a.id).filter(Boolean));
 
     // Signatures of already-archived operations to catch past/legacy records without transactionId
@@ -701,6 +710,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
           cycleType: 'شحن رصيد للخط',
           operationCategory: 'recharge',
           rechargeAmount: numAmt,
+          rawRechargeAmount: t.rawAmount != null && Number(t.rawAmount) > 0 ? Number(t.rawAmount) : numAmt,
           amountPaid: 0,
           debtBefore: 0,
           excessAmount: 0,
@@ -836,6 +846,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
           clientName: arch.clientName,
           records: [],
           totalRecharged: 0,
+          totalRawRecharged: 0,
           totalPaid: 0,
           totalExcess: 0,
           latestDate: arch.date,
@@ -847,7 +858,9 @@ export default function ClientAccountsView({ onNavigateToClients }) {
 
       const isRecharge = arch.operationCategory === 'recharge' || arch.cycleType?.includes('شحن');
       if (isRecharge) {
-        group.totalRecharged += (Number(arch.rechargeAmount) || Number(arch.amountPaid) || 0);
+        const { rawRechargeAmt, netRechargeAmt } = resolveArchiveRechargeAmounts(arch);
+        group.totalRecharged += netRechargeAmt;
+        group.totalRawRecharged += rawRechargeAmt;
       } else {
         group.totalPaid += (Number(arch.amountPaid) || 0);
       }
@@ -2037,8 +2050,15 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                           <div>
                             <span className="text-[10px] text-slate-400 block">الشحن</span>
                             <span className="font-mono font-black text-blue-600 dark:text-blue-400" dir="ltr">
-                              {group.totalRecharged > 0 ? `+${formatCurrency(group.totalRecharged)}` : '-'}
+                              {(group.totalRawRecharged || group.totalRecharged) > 0
+                                ? `+${formatCurrency(group.totalRawRecharged || group.totalRecharged)}`
+                                : '-'}
                             </span>
+                            {group.totalRawRecharged > 0 && Math.abs(group.totalRawRecharged - group.totalRecharged) > 0.009 && (
+                              <span className="block text-[9px] text-slate-400 font-bold" dir="ltr">
+                                بعد العمولة: {formatCurrency(group.totalRecharged)}
+                              </span>
+                            )}
                           </div>
                           <div>
                             <span className="text-[10px] text-slate-400 block">المسدد</span>
@@ -2162,7 +2182,16 @@ export default function ClientAccountsView({ onNavigateToClients }) {
 
                           {/* Total Recharged */}
                           <td className="py-3.5 px-4 font-mono text-sm font-black text-blue-600 dark:text-blue-400" dir="ltr">
-                            {group.totalRecharged > 0 ? `+${formatCurrency(group.totalRecharged)}` : '-'}
+                            {(group.totalRawRecharged || group.totalRecharged) > 0 ? (
+                              <div>
+                                <div>+{formatCurrency(group.totalRawRecharged || group.totalRecharged)}</div>
+                                {group.totalRawRecharged > 0 && Math.abs(group.totalRawRecharged - group.totalRecharged) > 0.009 && (
+                                  <div className="text-[10px] text-slate-500 dark:text-slate-400 font-bold mt-0.5">
+                                    بعد العمولة: {formatCurrency(group.totalRecharged)}
+                                  </div>
+                                )}
+                              </div>
+                            ) : '-'}
                           </td>
 
                           {/* Total Paid */}
@@ -3544,8 +3573,14 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                 <div>
                   <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300 block mb-0.5">إجمالي مبالغ الشحن</span>
                   <strong className="font-mono text-lg font-black text-blue-700 dark:text-blue-300" dir="ltr">
-                    +{formatCurrency(activeSelectedArchiveGroup.totalRecharged)}
+                    +{formatCurrency(activeSelectedArchiveGroup.totalRawRecharged || activeSelectedArchiveGroup.totalRecharged)}
                   </strong>
+                  {activeSelectedArchiveGroup.totalRawRecharged > 0 &&
+                    Math.abs(activeSelectedArchiveGroup.totalRawRecharged - activeSelectedArchiveGroup.totalRecharged) > 0.009 && (
+                      <span className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mt-0.5">
+                        بعد العمولة (المطلوب): {formatCurrency(activeSelectedArchiveGroup.totalRecharged)}
+                      </span>
+                    )}
                 </div>
                 <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200">
                   {archiveGroupRecharges.length} شحنة
@@ -3676,7 +3711,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                     {paginatedArchiveModalList.map((arch, idx) => {
                       const isRecharge = arch.operationCategory === 'recharge' || arch.cycleType?.includes('شحن');
                       const isPayout = arch.operationCategory === 'payout' || arch.cycleType?.includes('صرف مستحقات');
-                      const rechargeAmt = Number(arch.rechargeAmount) || (isRecharge ? (Number(arch.amountPaid) || Number(arch.amount) || 0) : 0);
+                      const { rawRechargeAmt, netRechargeAmt, hasCommissionDiff } = resolveArchiveRechargeAmounts(arch);
                       const paidAmt = !isRecharge ? (Number(arch.amountPaid) || Number(arch.amount) || 0) : 0;
                       const isNormal = arch.resultingType === 'عادي' || arch.balanceAfter === 0;
                       const isCreditor = arch.balanceAfter < 0;
@@ -3747,9 +3782,16 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                           </td>
 
                           <td className="py-2.5 px-3 font-mono font-bold">
-                            {rechargeAmt > 0 ? (
-                              <div className="font-black text-blue-700 dark:text-blue-300 text-xs sm:text-sm" dir="ltr">
-                                +{formatCurrency(rechargeAmt)}
+                            {rawRechargeAmt > 0 ? (
+                              <div>
+                                <div className="font-black text-blue-700 dark:text-blue-300 text-xs sm:text-sm" dir="ltr">
+                                  +{formatCurrency(rawRechargeAmt)}
+                                </div>
+                                {hasCommissionDiff && (
+                                  <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-0.5" dir="ltr">
+                                    بعد العمولة: {formatCurrency(netRechargeAmt)}
+                                  </div>
+                                )}
                               </div>
                             ) : (
                               <span className="text-slate-300 dark:text-slate-600 font-normal">-</span>
@@ -3848,7 +3890,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {paginatedArchiveModalList.map((rec, idx) => {
                           const rowNum = (safeArchiveModalPage - 1) * ITEMS_PER_PAGE + idx + 1;
-                          const amt = Number(rec.rechargeAmount) || Number(rec.amountPaid) || Number(rec.amount) || 0;
+                          const { rawRechargeAmt, netRechargeAmt, hasCommissionDiff } = resolveArchiveRechargeAmounts(rec);
                           return (
                             <tr key={rec.id || idx} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
                               <td className="py-2.5 px-3 text-center font-mono text-slate-400">{rowNum}</td>
@@ -3869,7 +3911,12 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                 )}
                               </td>
                               <td className="py-2.5 px-3 font-mono font-black text-blue-700 dark:text-blue-300 text-sm" dir="ltr">
-                                +{formatCurrency(amt)}
+                                <div>+{formatCurrency(rawRechargeAmt)}</div>
+                                {hasCommissionDiff && (
+                                  <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">
+                                    بعد العمولة: {formatCurrency(netRechargeAmt)}
+                                  </div>
+                                )}
                               </td>
                               <td className="py-2.5 px-3 text-slate-500 text-[11px] max-w-xs truncate" title={rec.notes}>
                                 {rec.notes || 'شحن رصيد للخط'}

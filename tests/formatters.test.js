@@ -21,6 +21,7 @@ import {
   resolveActiveEntityShiftMeta,
   createDailyShiftSession,
   closeDailyShiftSession,
+  resolveArchiveRechargeAmounts,
   DEFAULT_WALLET_LIMIT,
   DAILY_TRANSFER_OUT_LIMIT
 } from '../src/utils/formatters.js';
@@ -323,6 +324,20 @@ describe('Wallet Stats & Daily / Monthly Limit Accounting', () => {
     const cycleTotals = calculateClientCycleTotals(txs);
     expect(cycleTotals.baseAmount).toBe(5000);
     expect(cycleTotals.finalAmount).toBe(4970);
+
+    // Archive display helper resolves shipped 5,000 from linked tx even on legacy archive rows lacking rawRechargeAmount
+    const txById = new Map(txs.map(t => [t.id, t]));
+    const legacyArch = {
+      id: 'arch-1',
+      transactionId: 'rc-sup-1',
+      operationCategory: 'recharge',
+      rechargeAmount: 4970
+    };
+    expect(resolveArchiveRechargeAmounts(legacyArch, txById)).toEqual({
+      rawRechargeAmt: 5000,
+      netRechargeAmt: 4970,
+      hasCommissionDiff: true
+    });
   });
 });
 
