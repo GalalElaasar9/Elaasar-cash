@@ -31,6 +31,7 @@ import {
   sanitizeSecurityConfig,
   hashPin,
   verifyPinHash,
+  authenticateRoleGate,
   canAccessTab,
   canPerformRule,
   getRuleLabel
@@ -169,6 +170,9 @@ export function CashProvider({ children }) {
     sanitizeSecurityConfig(storage.getSecurityConfig() || DEFAULT_SECURITY_CONFIG)
   );
   const [securitySession, setSecuritySession] = useState(() => storage.getSecuritySession());
+  const [isRoleVerified, setIsRoleVerified] = useState(() =>
+    currentUser?.uid ? storage.getRoleGateVerified() : false
+  );
   const [pinModalState, setPinModalState] = useState({
     isOpen: false,
     mode: 'unlock', // 'unlock' | 'setup_and_lock'
@@ -199,6 +203,7 @@ export function CashProvider({ children }) {
     setSuppliersRaw(storage.getSuppliers());
     setSecurityConfig(sanitizeSecurityConfig(storage.getSecurityConfig() || DEFAULT_SECURITY_CONFIG));
     setSecuritySession(storage.getSecuritySession());
+    setIsRoleVerified(storage.getRoleGateVerified());
   }, [currentUser?.uid]);
   const [selectedDate, setSelectedDate] = useState(getTodayString());
   const [toast, setToast] = useState(null);
@@ -527,6 +532,8 @@ export function CashProvider({ children }) {
       activeCashierId: chosenCashier.id || 'cashier-default',
       activeCashierName: chosenCashier.name || 'موظف المحل'
     });
+    storage.setRoleGateVerified(true);
+    setIsRoleVerified(true);
     setActiveModalState(null);
     showToast(`🔒 تم تفعيل وضع الموظف (${chosenCashier.name || 'موظف المحل'})`, 'info');
     return true;
@@ -545,6 +552,8 @@ export function CashProvider({ children }) {
       activeCashierId: chosen.id || 'cashier-default',
       activeCashierName: chosen.name || 'موظف المحل'
     });
+    storage.setRoleGateVerified(true);
+    setIsRoleVerified(true);
     setPinModalState({ isOpen: false, mode: 'unlock', pendingCashier: null, reason: '' });
     setActiveModalState(null);
     showToast(`🔒 تم حفظ رمز المدير وتفعيل وضع الموظف (${chosen.name || 'موظف المحل'})`, 'success');
@@ -555,6 +564,8 @@ export function CashProvider({ children }) {
     const cleanPin = String(enteredPin || '').trim();
     if (!securityConfig.ownerPinHash) {
       setSecuritySession(prev => ({ ...prev, isCashierMode: false }));
+      storage.setRoleGateVerified(true);
+      setIsRoleVerified(true);
       setPinModalState({ isOpen: false, mode: 'unlock', pendingCashier: null, reason: '' });
       return { ok: true };
     }
@@ -562,6 +573,8 @@ export function CashProvider({ children }) {
       return { ok: false, error: 'الرمز السري غير صحيح، حاول مرة أخرى' };
     }
     setSecuritySession(prev => ({ ...prev, isCashierMode: false }));
+    storage.setRoleGateVerified(true);
+    setIsRoleVerified(true);
     setPinModalState({ isOpen: false, mode: 'unlock', pendingCashier: null, reason: '' });
     showToast('🔓 تم فتح وضع المدير بكامل الصلاحيات', 'success');
     return { ok: true };
@@ -577,8 +590,60 @@ export function CashProvider({ children }) {
       activeCashierId: cashierObj.id,
       activeCashierName: cashierObj.name
     });
+    storage.setRoleGateVerified(true);
+    setIsRoleVerified(true);
     showToast(`تم تسجيل شفت الموظف: ${cashierObj.name}`, 'info');
     return { ok: true };
+  };
+
+  const completeRoleGateLogin = ({
+    role = 'owner',
+    pin = '',
+    confirmPin = '',
+    cashierId = 'auto',
+    allowSkipInitialOwnerSetup = false
+  } = {}) => {
+    const res = authenticateRoleGate({
+      role,
+      pin,
+      confirmPin,
+      cashierId,
+      allowSkipInitialOwnerSetup,
+      securityConfig
+    });
+    if (!res.ok) return res;
+
+    if (res.setupOwnerPinHash) {
+      setSecurityConfig(prev => sanitizeSecurityConfig({ ...prev, ownerPinHash: res.setupOwnerPinHash }));
+    }
+
+    if (res.isCashierMode && res.cashier) {
+      setSecuritySession({
+        isCashierMode: true,
+        activeCashierId: res.cashier.id,
+        activeCashierName: res.cashier.name
+      });
+      showToast(`🔒 تم الدخول بوضع الموظف (${res.cashier.name})`, 'info');
+    } else {
+      setSecuritySession(prev => ({ ...prev, isCashierMode: false }));
+      showToast(
+        res.setupOwnerPinHash
+          ? '🔓 تم تعيين رمز المدير والدخول بكامل الصلاحيات'
+          : '🔓 أهلاً بك أيها المدير — الصلاحيات الكاملة مفعّلة',
+        'success'
+      );
+    }
+
+    storage.setRoleGateVerified(true);
+    setIsRoleVerified(true);
+    setActiveModalState(null);
+    return { ok: true, isCashierMode: res.isCashierMode, cashier: res.cashier || null };
+  };
+
+  const lockToRoleGate = () => {
+    storage.setRoleGateVerified(false);
+    setIsRoleVerified(false);
+    setActiveModalState(null);
   };
 
   // Trash & Recycle Bin State
@@ -6940,6 +7005,8 @@ export function CashProvider({ children }) {
         // Security, Cashier Mode & Permissions
         securityConfig,
         securitySession,
+        isRoleVerified,
+        cloudHydrated,
         isCashierMode,
         isOwnerMode,
         activeActorName,
@@ -6953,7 +7020,9 @@ export function CashProvider({ children }) {
         lockToCashierMode,
         setupOwnerPinAndLock,
         unlockOwnerMode,
-        switchCashierProfile
+        switchCashierProfile,
+        completeRoleGateLogin,
+        lockToRoleGate
       }}
     >
       {children}

@@ -19,6 +19,7 @@ import SuppliersView from './components/SuppliersView';
 import SupplierAccountsView from './components/SupplierAccountsView';
 import PermissionsView from './components/PermissionsView';
 import OwnerPinModal from './components/OwnerPinModal';
+import RoleGateScreen from './components/RoleGateScreen';
 import Toast from './components/Toast';
 import { getFirstAllowedTab } from './utils/securityPermissions';
 
@@ -213,6 +214,8 @@ function MainApp() {
     clients,
     setActiveModal,
     isCashierMode,
+    isRoleVerified,
+    cloudHydrated,
     securityConfig,
     hasTabAccess,
     hasPermission
@@ -282,6 +285,26 @@ function MainApp() {
     return (
       <>
         <LoginScreen />
+        <Toast />
+      </>
+    );
+  }
+
+  // Wait for per-user cloud security settings hydration before deciding role gate status
+  if (!cloudHydrated) {
+    return (
+      <div dir="rtl" className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center gap-3 text-slate-700 dark:text-slate-200 p-6">
+        <div className="w-10 h-10 rounded-full border-4 border-red-200 border-t-red-600 animate-spin" />
+        <p className="text-xs sm:text-sm font-black">جاري تحميل الحساب وإعدادات الأمان...</p>
+      </div>
+    );
+  }
+
+  // Post-login Role Verification Gate (Manager PIN vs Employee PIN)
+  if (!isRoleVerified) {
+    return (
+      <>
+        <RoleGateScreen />
         <Toast />
       </>
     );

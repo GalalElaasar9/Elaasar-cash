@@ -8,7 +8,10 @@ import {
   verifyPinHash,
   canAccessTab,
   canPerformRule,
-  getFirstAllowedTab
+  getFirstAllowedTab,
+  findCashierByPin,
+  validateEmployeePin,
+  authenticateRoleGate
 } from '../src/utils/securityPermissions.js';
 
 describe('Security, Cashier Mode & Granular Permissions', () => {
@@ -107,5 +110,80 @@ describe('Security, Cashier Mode & Granular Permissions', () => {
     expect(cleaned.cashiers.length).toBeGreaterThanOrEqual(1);
     expect(cleaned.cashiers[0].name).toBe('موظف المحل');
     expect(Object.keys(PERMISSION_PRESETS)).toEqual(['strict', 'standard']);
+  });
+
+  it('supports distinct PINs per employee without collisions against owner or peers', () => {
+    const ownerHash = hashPin('9999');
+    const cashiers = [
+      { id: 'emp-1', name: 'أحمد', pinHash: hashPin('1111') },
+      { id: 'emp-2', name: 'محمد', pinHash: hashPin('2222') }
+    ];
+
+    expect(findCashierByPin('1111', cashiers)?.id).toBe('emp-1');
+    expect(findCashierByPin('2222', cashiers)?.id).toBe('emp-2');
+    expect(findCashierByPin('7777', cashiers)).toBeNull();
+
+    expect(validateEmployeePin('12', cashiers, ownerHash).ok).toBe(false);
+    expect(validateEmployeePin('9999', cashiers, ownerHash).ok).toBe(false);
+    expect(validateEmployeePin('1111', cashiers, ownerHash, 'emp-2').ok).toBe(false);
+    expect(validateEmployeePin('1111', cashiers, ownerHash, 'emp-1').ok).toBe(true);
+    expect(validateEmployeePin('3333', cashiers, ownerHash, 'emp-2').ok).toBe(true);
+  });
+
+  it('authenticates post-login role gate accurately for manager PIN and multi-employee PINs', () => {
+    const ownerHash = hashPin('9999');
+    const cfg = sanitizeSecurityConfig({
+      ownerPinHash: ownerHash,
+      cashiers: [
+        { id: 'emp-1', name: 'أحمد', pinHash: hashPin('1111') },
+        { id: 'emp-2', name: 'محمد', pinHash: hashPin('2222') }
+      ]
+    });
+
+    expect(authenticateRoleGate({ role: 'owner', pin: '0000', securityConfig: cfg }).ok).toBe(false);
+    expect(authenticateRoleGate({ role: 'owner', pin: '9999', securityConfig: cfg })).toEqual({
+      ok: true,
+      isCashierMode: false,
+      setupOwnerPinHash: null
+    });
+
+    const emp1Login = authenticateRoleGate({
+      role: 'employee',
+      cashierId: 'auto',
+      pin: '1111',
+      securityConfig: cfg
+    });
+    expect(emp1Login.ok).toBe(true);
+    expect(emp1Login.isCashierMode).toBe(true);
+    expect(emp1Login.cashier.name).toBe('أحمد');
+
+    const emp2Login = authenticateRoleGate({
+      role: 'employee',
+      cashierId: 'auto',
+      pin: '2222',
+      securityConfig: cfg
+    });
+    expect(emp2Login.ok).toBe(true);
+    expect(emp2Login.isCashierMode).toBe(true);
+    expect(emp2Login.cashier.name).toBe('محمد');
+
+    const mismatch = authenticateRoleGate({
+      role: 'employee',
+      cashierId: 'emp-2',
+      pin: '1111',
+      securityConfig: cfg
+    });
+    expect(mismatch.ok).toBe(false);
+
+    expect(authenticateRoleGate({ role: 'employee', cashierId: 'auto', pin: '9999', securityConfig: cfg }).ok).toBe(false);
+
+    const freshCfg = sanitizeSecurityConfig(DEFAULT_SECURITY_CONFIG);
+    expect(authenticateRoleGate({ role: 'employee', cashierId: 'auto', pin: '1111', securityConfig: freshCfg }).ok).toBe(false);
+
+    expect(authenticateRoleGate({ role: 'owner', pin: '1234', confirmPin: '9999', securityConfig: freshCfg }).ok).toBe(false);
+    const setupRes = authenticateRoleGate({ role: 'owner', pin: '5678', confirmPin: '5678', securityConfig: freshCfg });
+    expect(setupRes.ok).toBe(true);
+    expect(setupRes.isCashierMode).toBe(false);
+    expect(setupRes.setupOwnerPinHash).toBe(hashPin('5678'));
   });
 });

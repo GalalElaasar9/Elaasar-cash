@@ -423,3 +423,107 @@ export function getRuleLabel(ruleId) {
   );
   return found?.label || 'هذه العملية';
 }
+
+export function findCashierByPin(pin, cashiers = []) {
+  const clean = String(pin ?? '').trim();
+  if (!clean) return null;
+  const targetHash = hashPin(clean);
+  if (!targetHash) return null;
+  return (cashiers || []).find((c) => c?.pinHash && c.pinHash === targetHash) || null;
+}
+
+export function validateEmployeePin(pin, cashiers = [], ownerPinHash = '', excludeCashierId = null) {
+  const clean = String(pin ?? '').trim();
+  if (clean.length < 4 || clean.length > 8) {
+    return { ok: false, error: 'يجب أن يتكون رمز الموظف (PIN) من 4 إلى 8 أرقام' };
+  }
+  const candidateHash = hashPin(clean);
+  if (ownerPinHash && candidateHash === ownerPinHash) {
+    return { ok: false, error: 'رمز الموظف يجب أن يختلف عن الرمز السري للمدير' };
+  }
+  const duplicate = (cashiers || []).find(
+    (c) => c.id !== excludeCashierId && c.pinHash && c.pinHash === candidateHash
+  );
+  if (duplicate) {
+    return { ok: false, error: `هذا الرمز مستخدم بالفعل للموظف "${duplicate.name}"، اختر رمزاً مختلفاً` };
+  }
+  return { ok: true, pinHash: candidateHash };
+}
+
+/**
+ * Authenticates the post-login Role Gate page for either the shop Manager ('owner')
+ * or an Employee ('employee') with per-employee PIN support.
+ */
+export function authenticateRoleGate({
+  role = 'owner',
+  pin = '',
+  confirmPin = '',
+  cashierId = 'auto',
+  allowSkipInitialOwnerSetup = false,
+  securityConfig
+}) {
+  const cfg = sanitizeSecurityConfig(securityConfig);
+  const cleanPin = String(pin ?? '').trim();
+  const cleanConfirm = String(confirmPin ?? '').trim();
+
+  if (role === 'owner') {
+    if (cfg.ownerPinHash) {
+      if (!cleanPin) {
+        return { ok: false, error: 'يرجى إدخال الرمز السري للمدير (PIN)' };
+      }
+      if (!verifyPinHash(cleanPin, cfg.ownerPinHash)) {
+        return { ok: false, error: 'الرمز السري للمدير غير صحيح، حاول مرة أخرى' };
+      }
+      return { ok: true, isCashierMode: false, setupOwnerPinHash: null };
+    }
+
+    if (allowSkipInitialOwnerSetup && !cleanPin) {
+      return { ok: true, isCashierMode: false, setupOwnerPinHash: null };
+    }
+
+    if (cleanPin.length < 4 || cleanPin.length > 8) {
+      return { ok: false, error: 'يجب أن يتكون الرمز السري للمدير من 4 إلى 8 أرقام' };
+    }
+    if (cleanPin !== cleanConfirm) {
+      return { ok: false, error: 'الرمز السري وتأكيده غير متطابقين' };
+    }
+    const newHash = hashPin(cleanPin);
+    const conflictEmp = cfg.cashiers.find((c) => c.pinHash && c.pinHash === newHash);
+    if (conflictEmp) {
+      return { ok: false, error: `هذا الرمز مستخدم للموظف "${conflictEmp.name}"، اختر رمزاً مختلفاً للمدير` };
+    }
+    return { ok: true, isCashierMode: false, setupOwnerPinHash: newHash };
+  }
+
+  if (!cfg.ownerPinHash) {
+    return {
+      ok: false,
+      error: 'يجب على المدير تعيين رمز أمان المدير (PIN) أولاً من تبويب (أنا المدير) لتأمين وضع الموظف'
+    };
+  }
+
+  if (!cashierId || cashierId === 'auto') {
+    if (!cleanPin) {
+      return { ok: false, error: 'أدخل رمز الموظف (PIN) الخاص بك أو اختر اسمك من القائمة' };
+    }
+    const matched = findCashierByPin(cleanPin, cfg.cashiers);
+    if (!matched) {
+      return { ok: false, error: 'رمز الموظف (PIN) غير صحيح، تأكد من الرمز أو اختر اسمك' };
+    }
+    return { ok: true, isCashierMode: true, cashier: matched };
+  }
+
+  const chosen = cfg.cashiers.find((c) => c.id === cashierId);
+  if (!chosen) {
+    return { ok: false, error: 'الموظف المحدد غير موجود' };
+  }
+  if (chosen.pinHash) {
+    if (!cleanPin) {
+      return { ok: false, error: `يرجى إدخال رمز PIN الخاص بالموظف "${chosen.name}"` };
+    }
+    if (!verifyPinHash(cleanPin, chosen.pinHash)) {
+      return { ok: false, error: `الرمز السري للموظف "${chosen.name}" غير صحيح` };
+    }
+  }
+  return { ok: true, isCashierMode: true, cashier: chosen };
+}

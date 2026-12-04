@@ -2027,6 +2027,29 @@ export const storage = {
     }
   },
 
+  getRoleGateVerified() {
+    if (!activeUserId) return false;
+    try {
+      return sessionStorage.getItem(getScopedStorageKey('elaasar_role_gate_verified_v1')) === 'true';
+    } catch {
+      return false;
+    }
+  },
+
+  setRoleGateVerified(verified) {
+    if (!activeUserId) return;
+    try {
+      const key = getScopedStorageKey('elaasar_role_gate_verified_v1');
+      if (verified) {
+        sessionStorage.setItem(key, 'true');
+      } else {
+        sessionStorage.removeItem(key);
+      }
+    } catch (e) {
+      console.error('Error saving role gate session:', e);
+    }
+  },
+
   // User-scoped lightweight metadata helpers (never shared across Firebase accounts)
   getScopedMeta(key, defaultValue = null) {
     try {

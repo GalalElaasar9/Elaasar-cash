@@ -29,7 +29,8 @@ import {
   Truck,
   ShieldCheck,
   Lock,
-  Unlock
+  Unlock,
+  Users
 } from 'lucide-react';
 
 export default function Sidebar({
@@ -55,6 +56,7 @@ export default function Sidebar({
     hasTabAccess,
     hasPermission,
     lockToCashierMode,
+    lockToRoleGate,
     openPinUnlockModal
   } = useCash();
 
@@ -287,37 +289,59 @@ export default function Sidebar({
           
           {/* Owner / Cashier Mode Toggle Button */}
           {isCashierMode ? (
-            <button
-              type="button"
-              onClick={() => openPinUnlockModal('أدخل الرمز السري للمدير لفتح جميع الصلاحيات')}
-              className={`w-full flex items-center ${isCollapsed ? 'justify-center p-2.5' : 'justify-between px-3 py-2'} rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors`}
-              title="وضع الموظف مفعّل — اضغط لإدخال رمز المدير"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <Lock className="w-4 h-4 text-amber-600 shrink-0" />
-                {!isCollapsed && (
-                  <div className="text-right min-w-0">
-                    <span className="text-[11px] font-black block truncate">وضع الموظف: {activeActorName}</span>
-                    <span className="text-[10px] text-amber-600 dark:text-amber-400 block">اضغط لفتح وضع المدير</span>
-                  </div>
-                )}
-              </div>
-              {!isCollapsed && <Unlock className="w-3.5 h-3.5 shrink-0" />}
-            </button>
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                onClick={() => openPinUnlockModal('أدخل الرمز السري للمدير لفتح جميع الصلاحيات')}
+                className={`w-full flex items-center ${isCollapsed ? 'justify-center p-2.5' : 'justify-between px-3 py-2'} rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors`}
+                title="وضع الموظف مفعّل — اضغط لإدخال رمز المدير"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+                  {!isCollapsed && (
+                    <div className="text-right min-w-0">
+                      <span className="text-[11px] font-black block truncate">وضع الموظف: {activeActorName}</span>
+                      <span className="text-[10px] text-amber-600 dark:text-amber-400 block">اضغط لفتح وضع المدير</span>
+                    </div>
+                  )}
+                </div>
+                {!isCollapsed && <Unlock className="w-3.5 h-3.5 shrink-0" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => lockToRoleGate()}
+                className={`w-full flex items-center ${isCollapsed ? 'justify-center p-2' : 'justify-center gap-1.5 px-3 py-1.5'} rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-750 text-[11px] font-bold transition-colors`}
+                title="تبديل الموظف أو العودة لشاشة الدخول بـ PIN"
+              >
+                <Users className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                {!isCollapsed && <span>تبديل الموظف (PIN)</span>}
+              </button>
+            </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => lockToCashierMode()}
-              className={`w-full flex items-center ${isCollapsed ? 'justify-center p-2.5' : 'justify-between px-3 py-2'} rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white transition-colors`}
-              title="قفل النظام والتحويل لوضع الموظف"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                {!isCollapsed && (
-                  <span className="text-xs font-black truncate">تفعيل وضع الموظف 🔒</span>
-                )}
-              </div>
-            </button>
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                onClick={() => lockToCashierMode()}
+                className={`w-full flex items-center ${isCollapsed ? 'justify-center p-2.5' : 'justify-between px-3 py-2'} rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white transition-colors`}
+                title="قفل النظام والتحويل لوضع الموظف"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  {!isCollapsed && (
+                    <span className="text-xs font-black truncate">تفعيل وضع الموظف 🔒</span>
+                  )}
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => lockToRoleGate()}
+                className={`w-full flex items-center ${isCollapsed ? 'justify-center p-2' : 'justify-center gap-1.5 px-3 py-1.5'} rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-750 text-[11px] font-bold transition-colors`}
+                title="قفل الشاشة والرجوع لاختيار المدير / الموظف"
+              >
+                <Users className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                {!isCollapsed && <span>شاشة تبديل المستخدم (PIN)</span>}
+              </button>
+            </div>
           )}
 
           {/* User Profile Card (when expanded and logged in) */}
@@ -632,29 +656,55 @@ export default function Sidebar({
             {/* Drawer Footer */}
             <div className="p-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 space-y-2">
               {isCashierMode ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileDrawerOpen(false);
-                    openPinUnlockModal('أدخل رمز المدير لفتح الصلاحيات الكاملة');
-                  }}
-                  className="w-full flex items-center justify-between py-2.5 px-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs font-black"
-                >
-                  <span>وضع الموظف ({activeActorName})</span>
-                  <span className="flex items-center gap-1">فتح المدير <Unlock className="w-3.5 h-3.5" /></span>
-                </button>
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDrawerOpen(false);
+                      openPinUnlockModal('أدخل رمز المدير لفتح الصلاحيات الكاملة');
+                    }}
+                    className="w-full flex items-center justify-between py-2.5 px-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs font-black"
+                  >
+                    <span>وضع الموظف ({activeActorName})</span>
+                    <span className="flex items-center gap-1">فتح المدير <Unlock className="w-3.5 h-3.5" /></span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDrawerOpen(false);
+                      lockToRoleGate();
+                    }}
+                    className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold"
+                  >
+                    <Users className="w-3.5 h-3.5 text-amber-600" />
+                    <span>تبديل الموظف (PIN)</span>
+                  </button>
+                </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileDrawerOpen(false);
-                    lockToCashierMode();
-                  }}
-                  className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-slate-900 dark:bg-slate-800 text-white text-xs font-black"
-                >
-                  <Lock className="w-3.5 h-3.5 text-amber-400" />
-                  <span>تفعيل وضع الموظف 🔒</span>
-                </button>
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDrawerOpen(false);
+                      lockToCashierMode();
+                    }}
+                    className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-slate-900 dark:bg-slate-800 text-white text-xs font-black"
+                  >
+                    <Lock className="w-3.5 h-3.5 text-amber-400" />
+                    <span>تفعيل وضع الموظف 🔒</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDrawerOpen(false);
+                      lockToRoleGate();
+                    }}
+                    className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold"
+                  >
+                    <Users className="w-3.5 h-3.5 text-slate-500" />
+                    <span>شاشة تبديل المستخدم (PIN)</span>
+                  </button>
+                </div>
               )}
 
               {currentUser && (
