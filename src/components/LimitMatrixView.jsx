@@ -3,6 +3,7 @@ import { useCash } from '../context/CashContext';
 import { 
   formatCurrency, 
   formatPhone, 
+  convertArabicDigits,
   calculateWalletStats 
 } from '../utils/formatters';
 import { 
@@ -10,21 +11,22 @@ import {
   Send, 
   Edit2, 
   AlertCircle, 
-  CheckCircle2, 
   Smartphone, 
   Search, 
-  Filter,
   Lock,
   Calendar,
   ArrowDownToLine,
   ChevronRight,
-  ChevronLeft
+  ChevronLeft,
+  Store,
+  User
 } from 'lucide-react';
 
 export default function LimitMatrixView() {
   const { clients, shopWallets, transactions, setActiveModal, setModalData, hasPermission } = useCash();
   const canNewTransfer = hasPermission ? hasPermission('allowNewTransfer') : true;
   const canEdit = hasPermission ? hasPermission('allowEdit') : true;
+  const [ownerFilter, setOwnerFilter] = useState('all'); // 'all' | 'shop' | 'client'
   const [filterStatus, setFilterStatus] = useState('all'); // all, near, exhausted, safe
   const [query, setQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -58,35 +60,47 @@ export default function LimitMatrixView() {
     return list;
   }, [shopWallets, clients, transactions]);
 
+  const ownerScopedWallets = useMemo(() => {
+    if (ownerFilter === 'shop') return allWallets.filter(w => w.isShopWallet);
+    if (ownerFilter === 'client') return allWallets.filter(w => !w.isShopWallet);
+    return allWallets;
+  }, [allWallets, ownerFilter]);
+
   const filteredWallets = useMemo(() => {
-    return allWallets.filter(item => {
+    const rawQ = query.toLowerCase().trim();
+    const normQ = convertArabicDigits(rawQ);
+    const digitQ = normQ.replace(/\D/g, '');
+    return ownerScopedWallets.filter(item => {
       // Status filter
       if (filterStatus === 'near' && !item.stats.isNearLimit) return false;
       if (filterStatus === 'exhausted' && !item.stats.isExhausted) return false;
       if (filterStatus === 'safe' && !item.stats.isSafe) return false;
 
       // Query filter
-      if (query.trim()) {
-        const q = query.toLowerCase().trim();
+      if (rawQ) {
+        const phoneStr = String(item.phoneNumber || '');
         return (
-          item.clientName.toLowerCase().includes(q) ||
-          item.phoneNumber.includes(q) ||
-          item.label.toLowerCase().includes(q)
+          (item.clientName || '').toLowerCase().includes(rawQ) ||
+          phoneStr.includes(normQ) ||
+          (digitQ && phoneStr.replace(/\D/g, '').includes(digitQ)) ||
+          (item.label || '').toLowerCase().includes(rawQ)
         );
       }
       return true;
     });
-  }, [allWallets, filterStatus, query]);
+  }, [ownerScopedWallets, filterStatus, query]);
 
-  // Status counts for filter buttons
-  const safeCount = useMemo(() => allWallets.filter(w => w.stats.isSafe).length, [allWallets]);
-  const nearCount = useMemo(() => allWallets.filter(w => w.stats.isNearLimit).length, [allWallets]);
-  const exhaustedCount = useMemo(() => allWallets.filter(w => w.stats.isExhausted).length, [allWallets]);
+  // Owner & Status counts for filter buttons
+  const shopCount = useMemo(() => allWallets.filter(w => w.isShopWallet).length, [allWallets]);
+  const clientCount = useMemo(() => allWallets.filter(w => !w.isShopWallet).length, [allWallets]);
+  const safeCount = useMemo(() => ownerScopedWallets.filter(w => w.stats.isSafe).length, [ownerScopedWallets]);
+  const nearCount = useMemo(() => ownerScopedWallets.filter(w => w.stats.isNearLimit).length, [ownerScopedWallets]);
+  const exhaustedCount = useMemo(() => ownerScopedWallets.filter(w => w.stats.isExhausted).length, [ownerScopedWallets]);
 
   // Reset to first page whenever filter or query changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [filterStatus, query]);
+  }, [ownerFilter, filterStatus, query]);
 
   const totalPages = Math.ceil(filteredWallets.length / ITEMS_PER_PAGE) || 1;
   const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
@@ -97,11 +111,13 @@ export default function LimitMatrixView() {
   }, [filteredWallets, safeCurrentPage]);
 
   const handleQuickTransfer = (item) => {
+    // Only shop wallets can initiate outbound transfers from Limits Monitor
+    if (!item?.isShopWallet) return;
     setModalData({
       clientId: item.clientId,
       walletId: item.id,
       wallet: item,
-      isShopWallet: item.isShopWallet
+      isShopWallet: true
     });
     setActiveModal('transfer');
   };
@@ -146,7 +162,7 @@ export default function LimitMatrixView() {
             <span>لوحة مراقبة الليميت الشهري لكافة المحافظ</span>
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            الليميت شهري يتجدد تلقائياً أول كل شهر جديد (1 في الشهر)
+            الليميت شهري يتجدد تلقائياً أول كل شهر جديد (1 في الشهر) • التحويل والخصم متاح من أرقام المحل فقط
           </p>
         </div>
 
@@ -160,7 +176,7 @@ export default function LimitMatrixView() {
                 : 'text-slate-600 dark:text-slate-400'
             }`}
           >
-            الكل ({allWallets.length})
+            الكل ({ownerScopedWallets.length})
           </button>
 
           <button
@@ -198,16 +214,53 @@ export default function LimitMatrixView() {
         </div>
       </div>
 
-      {/* Search */}
-      <div className="relative">
-        <Search className="w-4 h-4 absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-        <input
-          type="text"
-          placeholder="بحث في المحافظ (اسم العميل، رقم الهاتف، أو اسم المحفظة)..."
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          className="w-full pl-4 pr-10 py-3 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-red-500/40 shadow-sm"
-        />
+      {/* Owner Scope Filter + Search */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+        <div className="flex items-center gap-1 bg-white dark:bg-slate-900 p-1 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm shrink-0 overflow-x-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+          <button
+            onClick={() => setOwnerFilter('all')}
+            className={`px-3 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
+              ownerFilter === 'all'
+                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            كل المحافظ ({allWallets.length})
+          </button>
+          <button
+            onClick={() => setOwnerFilter('shop')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
+              ownerFilter === 'shop'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+            }`}
+          >
+            <Store className="w-3.5 h-3.5" />
+            <span>أرقام المحل ({shopCount})</span>
+          </button>
+          <button
+            onClick={() => setOwnerFilter('client')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
+              ownerFilter === 'client'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40'
+            }`}
+          >
+            <User className="w-3.5 h-3.5" />
+            <span>أرقام العملاء ({clientCount})</span>
+          </button>
+        </div>
+
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            placeholder="بحث في المحافظ (اسم العميل، رقم الهاتف، أو اسم المحفظة)..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="w-full pl-4 pr-10 py-3 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-red-500/40 shadow-sm"
+          />
+        </div>
       </div>
 
       {/* Grid of Wallets */}
@@ -232,9 +285,22 @@ export default function LimitMatrixView() {
                 {/* Header */}
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <span className="text-xs font-bold text-slate-400 block truncate">
-                      العميل: {item.clientName}
-                    </span>
+                    {item.isShopWallet ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 mb-1">
+                        <Store className="w-3 h-3 shrink-0" />
+                        <span>رقم محل • متاح للتحويل</span>
+                      </span>
+                    ) : (
+                      <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                        <span className="text-xs font-bold text-slate-500 dark:text-slate-400 truncate">
+                          العميل: {item.clientName}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 shrink-0">
+                          <User className="w-2.5 h-2.5" />
+                          <span>للمتابعة فقط</span>
+                        </span>
+                      </div>
+                    )}
                     <div className="text-base font-black font-mono tracking-wider text-slate-900 dark:text-white mt-0.5" dir="ltr">
                       {formatPhone(item.phoneNumber)}
                     </div>
@@ -316,51 +382,64 @@ export default function LimitMatrixView() {
 
                 {/* Quick Action */}
                 <div className="flex items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  {stats.isLocked ? (
-                    <button
-                      disabled
-                      className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 font-bold text-xs cursor-not-allowed border border-slate-300 dark:border-slate-700 shadow-none"
+                  {item.isShopWallet ? (
+                    stats.isLocked ? (
+                      <button
+                        disabled
+                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 font-bold text-xs cursor-not-allowed border border-slate-300 dark:border-slate-700 shadow-none"
+                        title={`الرقم مقفول لتجاوز الليميت الشهري (200,000 ج.م) - يتجدد تلقائياً في ${stats.nextResetDateShort}`}
+                      >
+                        <Lock className="w-3.5 h-3.5 text-rose-500" />
+                        <span>مقفول (200 ألف)</span>
+                      </button>
+                    ) : stats.isDailyTransferExhausted ? (
+                      <button
+                        disabled
+                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 font-bold text-xs cursor-not-allowed border border-amber-300 dark:border-amber-800 shadow-none"
+                        title="اكتمل الحد اليومي للتحويل (60,000 ج.م)"
+                      >
+                        <Lock className="w-3.5 h-3.5 text-amber-600" />
+                        <span>حد اليوم منتهي</span>
+                      </button>
+                    ) : stats.isBalanceEmpty ? (
+                      <button
+                        disabled
+                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-bold text-xs cursor-not-allowed border border-slate-300 dark:border-slate-700 shadow-none"
+                        title="رصيد السيولة بالخط 0 ج.م — الليميت مجرد حد أقصى وليس رصيداً فعلياً"
+                      >
+                        <AlertCircle className="w-3.5 h-3.5 text-rose-500" />
+                        <span>لا توجد سيولة</span>
+                      </button>
+                    ) : canNewTransfer ? (
+                      <button
+                        onClick={() => handleQuickTransfer(item)}
+                        className="btn-interactive flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-sm"
+                      >
+                        <Send className="w-3.5 h-3.5 rotate-180" />
+                        <span>تحويل وخصم</span>
+                      </button>
+                    ) : null
+                  ) : stats.isLocked ? (
+                    <div
+                      className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 font-bold text-xs border border-slate-200 dark:border-slate-700"
                       title={`الرقم مقفول لتجاوز الليميت الشهري (200,000 ج.م) - يتجدد تلقائياً في ${stats.nextResetDateShort}`}
                     >
                       <Lock className="w-3.5 h-3.5 text-rose-500" />
                       <span>مقفول (200 ألف)</span>
-                    </button>
-                  ) : stats.isDailyTransferExhausted ? (
-                    <button
-                      disabled
-                      className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 font-bold text-xs cursor-not-allowed border border-amber-300 dark:border-amber-800 shadow-none"
-                      title="اكتمل الحد اليومي للتحويل (60,000 ج.م)"
-                    >
-                      <Lock className="w-3.5 h-3.5 text-amber-600" />
-                      <span>حد اليوم منتهي</span>
-                    </button>
-                  ) : item.isShopWallet && stats.isBalanceEmpty ? (
-                    <button
-                      disabled
-                      className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-bold text-xs cursor-not-allowed border border-slate-300 dark:border-slate-700 shadow-none"
-                      title="رصيد السيولة بالخط 0 ج.م — الليميت مجرد حد أقصى وليس رصيداً فعلياً"
-                    >
-                      <AlertCircle className="w-3.5 h-3.5 text-rose-500" />
-                      <span>لا توجد سيولة</span>
-                    </button>
+                    </div>
                   ) : canNewTransfer ? (
                     <button
-                      onClick={() => handleQuickTransfer(item)}
-                      className="btn-interactive flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-sm"
-                    >
-                      <Send className="w-3.5 h-3.5 rotate-180" />
-                      <span>تحويل وخصم</span>
-                    </button>
-                  ) : null}
-
-                  {!item.isShopWallet && canNewTransfer && (
-                    <button
                       onClick={() => handleRechargeWallet(item)}
-                      className="btn-interactive px-2.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-xs font-bold border border-emerald-200 dark:border-emerald-800/60"
-                      title="شحن رصيد للمحفظة"
+                      className="btn-interactive flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-xs font-bold border border-emerald-200 dark:border-emerald-800/60"
+                      title="شحن رصيد للمحفظة (رقم عميل لا يُحوَّل منه)"
                     >
                       <ArrowDownToLine className="w-3.5 h-3.5" />
+                      <span>شحن للمحفظة</span>
                     </button>
+                  ) : (
+                    <div className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-bold text-xs border border-slate-200 dark:border-slate-700">
+                      <span>رقم عميل (لا يُحوَّل منه)</span>
+                    </div>
                   )}
 
                   {canEdit && (
