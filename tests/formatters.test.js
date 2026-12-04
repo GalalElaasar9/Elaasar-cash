@@ -15,6 +15,8 @@ import {
   getClientSupplierSummary,
   getSupplierTransferShopProfit,
   calculateWalletStats,
+  computeClientMultiDayBreakdown,
+  buildClientWhatsAppStatement,
   DEFAULT_WALLET_LIMIT,
   DAILY_TRANSFER_OUT_LIMIT
 } from '../src/utils/formatters.js';
@@ -291,5 +293,137 @@ describe('Instant Balance Providers & Currency Formatting', () => {
     expect(formatInstantAccountLabel({ provider: 'fawry', numberType: 'master', label: 'فوري ١' }))
       .toBe('فوري ١ — فوري (ماستر)');
     expect(formatCurrency(12500.5)).toBe('12,500.5 ج.م');
+  });
+});
+
+describe('Client Multi-Day Unpaid Breakdown & WhatsApp Statement', () => {
+  it('breaks down yesterday unpaid balance after partial payment plus today charges accurately', () => {
+    const yesterday = '2026-12-03';
+    const today = '2026-12-04';
+    const recharges = [
+      ...Array.from({ length: 10 }, (_, idx) => ({
+        id: `rc-y-${idx}`,
+        type: 'recharge',
+        amount: 1000,
+        hasPresetClientCommission: true,
+        date: `${yesterday}T14:00:00`,
+        dateOnly: yesterday,
+        shiftBusinessDate: yesterday
+      })),
+      {
+        id: 'rc-t-1',
+        type: 'recharge',
+        amount: 2000,
+        hasPresetClientCommission: true,
+        date: `${today}T10:00:00`,
+        dateOnly: today
+      },
+      {
+        id: 'rc-t-2',
+        type: 'recharge',
+        amount: 3000,
+        hasPresetClientCommission: true,
+        date: `${today}T11:00:00`,
+        dateOnly: today
+      }
+    ];
+    const payments = [
+      { id: 'pay-1', type: 'client_payment', amount: 4000, date: `${yesterday}T20:00:00`, dateOnly: yesterday }
+    ];
+
+    const breakdown = computeClientMultiDayBreakdown({
+      recharges,
+      payments,
+      commissionMode: 'none',
+      commissionPercent: '1',
+      remainingDebt: 11000,
+      currentDayKey: today
+    });
+
+    expect(breakdown.previousUnpaidDays).toHaveLength(1);
+    expect(breakdown.previousUnpaidDays[0].dayKey).toBe(yesterday);
+    expect(breakdown.previousUnpaidDays[0].grossDue).toBe(10000);
+    expect(breakdown.previousUnpaidDays[0].paidApplied).toBe(4000);
+    expect(breakdown.previousUnpaidDays[0].remaining).toBe(6000);
+
+    expect(breakdown.todayUnpaid).not.toBeNull();
+    expect(breakdown.todayUnpaid.dayKey).toBe(today);
+    expect(breakdown.todayUnpaid.remaining).toBe(5000);
+
+    const msg = buildClientWhatsAppStatement({
+      clientName: 'محمود السيد',
+      walletsCount: 2,
+      baseAmount: 15000,
+      effectiveMode: 'none',
+      finalAmount: 15000,
+      paidAmount: 4000,
+      remainingDebt: 11000,
+      recharges,
+      payments,
+      currentDayKey: today
+    });
+
+    expect(msg).toContain('محمود السيد');
+    expect(msg).toContain('كان متبقي على حضرتكم من يوم');
+    expect(msg).toContain('6,000 ج.م');
+    expect(msg).toContain('تم سداد 4,000 ج.م');
+    expect(msg).toContain('وعليكم اليوم');
+    expect(msg).toContain('5,000 ج.م');
+    expect(msg).toContain('إجمالي المبلغ المطلوب سداده الآن: 11,000 ج.م');
+  });
+
+  it('attributes post-midnight recharges under open shiftBusinessDate until day close', () => {
+    const shiftDay = '2026-12-03';
+    const nextDay = '2026-12-04';
+    const recharges = [
+      {
+        id: 'rc-late',
+        type: 'recharge',
+        amount: 2500,
+        hasPresetClientCommission: true,
+        date: `${nextDay}T00:45:00`,
+        dateOnly: shiftDay,
+        shiftBusinessDate: shiftDay
+      }
+    ];
+
+    const breakdownWhileOpen = computeClientMultiDayBreakdown({
+      recharges,
+      payments: [],
+      remainingDebt: 2500,
+      currentDayKey: shiftDay
+    });
+    expect(breakdownWhileOpen.todayUnpaid?.dayKey).toBe(shiftDay);
+    expect(breakdownWhileOpen.previousUnpaidDays).toHaveLength(0);
+
+    const breakdownNextDay = computeClientMultiDayBreakdown({
+      recharges,
+      payments: [],
+      remainingDebt: 2500,
+      currentDayKey: nextDay
+    });
+    expect(breakdownNextDay.previousUnpaidDays).toHaveLength(1);
+    expect(breakdownNextDay.previousUnpaidDays[0].dayKey).toBe(shiftDay);
+  });
+
+  it('uses FIFO payment allocation so fully paid prior days drop out when payments exceed prior balance', () => {
+    const yesterday = '2026-12-03';
+    const today = '2026-12-04';
+    const recharges = [
+      { id: 'r1', type: 'recharge', amount: 10000, hasPresetClientCommission: true, dateOnly: yesterday },
+      { id: 'r2', type: 'recharge', amount: 5000, hasPresetClientCommission: true, dateOnly: today }
+    ];
+    const payments = [{ id: 'p1', type: 'client_payment', amount: 12000, dateOnly: today }];
+
+    const breakdown = computeClientMultiDayBreakdown({
+      recharges,
+      payments,
+      remainingDebt: 3000,
+      currentDayKey: today
+    });
+
+    expect(breakdown.previousUnpaidDays).toHaveLength(0);
+    expect(breakdown.todayUnpaid?.remaining).toBe(3000);
+    expect(breakdown.todayUnpaid?.paidApplied).toBe(2000);
   });
 });

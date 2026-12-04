@@ -17,6 +17,7 @@ import {
   getCurrentMonthKey,
   formatCurrency,
   formatTimeArabic,
+  formatDateArabic,
   cleanEgyptianPhone,
   isValidEgyptianPhone,
   getEgyptianPhoneError,
@@ -1104,7 +1105,103 @@ export function CashProvider({ children }) {
       if (updated) realtime.saveClient(updated);
       return next;
     });
-    showToast('تم تحديث بيانات العميل بنجاح');
+    if (!options?.silentToast) {
+      showToast('تم تحديث بيانات العميل بنجاح');
+    }
+    return true;
+  };
+
+  const resolveActiveClientShiftMeta = (targetClient, explicitDate = null) => {
+    const shift = targetClient?.dailyShift;
+    if (!shift?.isActive || !shift?.businessDate) {
+      return { shiftId: null, shiftBusinessDate: null };
+    }
+    if (explicitDate) {
+      const reqDay = getLocalDateString(new Date(explicitDate));
+      const nowDay = getTodayString();
+      if (reqDay !== nowDay && reqDay !== shift.businessDate) {
+        return { shiftId: null, shiftBusinessDate: null };
+      }
+    }
+    return {
+      shiftId: shift.shiftId || null,
+      shiftBusinessDate: shift.businessDate
+    };
+  };
+
+  const startClientDailyShift = (clientId) => {
+    const targetClient = clients.find(c => c.id === clientId);
+    if (!targetClient) return null;
+    const now = new Date();
+    const businessDate = getLocalDateString(now);
+    const businessDateLabel = formatDateArabic(now);
+    const nextShift = {
+      isActive: true,
+      shiftId: `cshift-${clientId}-${businessDate}-${Date.now()}`,
+      businessDate,
+      businessDateLabel,
+      startedAt: now.toISOString(),
+      startedAtTimeStr: formatTimeArabic(now)
+    };
+    updateClient(clientId, { dailyShift: nextShift }, { internal: true, silentToast: true });
+    showToast(`تم بدء يومية العميل "${targetClient.name}" بتاريخ (${businessDateLabel})`, 'success');
+    return nextShift;
+  };
+
+  const closeClientDailyShift = (clientId, summary = {}) => {
+    const targetClient = clients.find(c => c.id === clientId);
+    if (!targetClient) return null;
+    const activeShift = targetClient.dailyShift;
+    if (!activeShift?.isActive) {
+      showToast('لا توجد يومية مفتوحة حالياً لهذا العميل', 'info');
+      return null;
+    }
+
+    const now = new Date();
+    const bDate = activeShift.businessDate || getLocalDateString(now);
+    const bLabel = activeShift.businessDateLabel || formatDateArabic(now);
+    const endClockDate = getLocalDateString(now);
+    const closedEntry = {
+      id: `cdclose-${bDate}-${Date.now()}`,
+      shiftId: activeShift.shiftId || null,
+      businessDate: bDate,
+      businessDateLabel: bLabel,
+      startedAt: activeShift.startedAt || now.toISOString(),
+      startedAtTimeStr: activeShift.startedAtTimeStr || formatTimeArabic(now),
+      endedAt: now.toISOString(),
+      endedAtTimeStr: formatTimeArabic(now),
+      endedClockDate: endClockDate,
+      isPastMidnightEnd: endClockDate !== bDate,
+      dayRechargesCount: Number(summary?.dayRechargesCount) || 0,
+      dayRechargesAmount: Number(summary?.dayRechargesAmount) || 0,
+      dayPaymentsAmount: Number(summary?.dayPaymentsAmount) || 0,
+      closingRemainingDebt: Number(summary?.closingRemainingDebt) || 0,
+      closingCreditExcess: Number(summary?.closingCreditExcess) || 0,
+      closedBy: activeActorName
+    };
+
+    const nextShiftState = {
+      isActive: false,
+      businessDate: bDate,
+      businessDateLabel: bLabel,
+      lastClosedDate: bDate,
+      lastClosedDateLabel: bLabel,
+      lastEndedAt: now.toISOString(),
+      lastClosingBalance: closedEntry.closingRemainingDebt
+    };
+
+    const nextClosings = [closedEntry, ...(targetClient.dailyClosings || [])].slice(0, 90);
+    updateClient(
+      clientId,
+      { dailyShift: nextShiftState, dailyClosings: nextClosings },
+      { internal: true, silentToast: true }
+    );
+    triggerConfetti();
+    showToast(
+      `تم تقفيل يومية "${targetClient.name}" لحساب يوم (${bLabel})${closedEntry.closingRemainingDebt > 0 ? ` — المتبقي المرحّل: ${formatCurrency(closedEntry.closingRemainingDebt)}` : ''}`,
+      'success'
+    );
+    return closedEntry;
   };
 
   const deleteClient = (clientId) => {
@@ -2295,7 +2392,8 @@ export function CashProvider({ children }) {
     const requestedTime = date ? new Date(date).getTime() : nowTime;
     const txTime = Math.max(requestedTime, cutoffMax + 1000);
     const dateObj = new Date(txTime);
-    const dateOnly = getLocalDateString(dateObj);
+    const activeShiftMeta = !isShopWallet ? resolveActiveClientShiftMeta(client, date) : { shiftId: null, shiftBusinessDate: null };
+    const dateOnly = activeShiftMeta.shiftBusinessDate || getLocalDateString(dateObj);
     // For shop lines, monthly limit is only an outgoing transfer counter (not increased by recharging liquidity)
     const limitAfter = isShopWallet ? stats.remainingLimit : (stats.remainingLimit + numAmount);
 
@@ -2307,6 +2405,8 @@ export function CashProvider({ children }) {
       customerId: client?.id || null,
       clientId: client?.id || null,
       customerName: client?.name || null,
+      shiftId: activeShiftMeta.shiftId,
+      shiftBusinessDate: activeShiftMeta.shiftBusinessDate,
       type: 'recharge',
       isShopWallet,
       amount: numAmount,
@@ -2569,6 +2669,8 @@ export function CashProvider({ children }) {
         instapayAccountId: selectedInstapayAcc?.id || null,
         instantBalanceAccountId: selectedInstantAcc?.id || null,
         paymentSourceLabel,
+        shiftId: activeShiftMeta.shiftId,
+        shiftBusinessDate: activeShiftMeta.shiftBusinessDate,
         notes: notes.trim()
           ? `${notes.trim()} (${isVodafoneCashPay ? `فودافون كاش ${formatCurrency(treasuryAmt)} × 0.99 = ${formatCurrency(paidAmt)}` : `سداد فوري ${wallet.phoneNumber}`})`
           : isVodafoneCashPay
@@ -3088,7 +3190,8 @@ export function CashProvider({ children }) {
       : 'كاش بالدرج';
 
     const dateObj = date ? new Date(date) : new Date();
-    const dateOnly = getLocalDateString(dateObj);
+    const activeShiftMeta = resolveActiveClientShiftMeta(client, date);
+    const dateOnly = activeShiftMeta.shiftBusinessDate || getLocalDateString(dateObj);
     const timeStr = time ? formatTimeArabic(time) : formatTimeArabic(dateObj);
     const stamp = Date.now();
     const payTxId = `tx-pay-${stamp}`;
@@ -3099,6 +3202,8 @@ export function CashProvider({ children }) {
       clientId: client.id,
       customerId: client.id,
       customerName: client.name,
+      shiftId: activeShiftMeta.shiftId,
+      shiftBusinessDate: activeShiftMeta.shiftBusinessDate,
       type: 'client_payment',
       isCreditorPayout: Boolean(isCreditorPayout),
       amount: numAmount,
@@ -7048,7 +7153,9 @@ export function CashProvider({ children }) {
         unlockOwnerMode,
         switchCashierProfile,
         completeRoleGateLogin,
-        lockToRoleGate
+        lockToRoleGate,
+        startClientDailyShift,
+        closeClientDailyShift
       }}
     >
       {children}

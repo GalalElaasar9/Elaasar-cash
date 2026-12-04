@@ -16,7 +16,8 @@ import {
   calculateMultiplierCommission,
   calculateClientCycleTotals,
   extractSupplierAttribution,
-  getClientSupplierSummary
+  getClientSupplierSummary,
+  buildClientWhatsAppStatement
 } from '../utils/formatters';
 import ClientCommissionControl from './CommissionControl';
 import {
@@ -549,6 +550,9 @@ export default function ClientAccountsView({ onNavigateToClients }) {
         excessDebt: clientExcessDebt,
         excessCredit: clientExcessCredit,
         payments: clientPayments,
+        allRechargesTx: clientAllActiveRechargesTx,
+        excessDebtDate: clientExcessDate,
+        currentDayKey: client?.dailyShift?.isActive ? client.dailyShift.businessDate : todayKey,
         transactionsCount: clientTxList.length,
         transactions: clientTxList,
         supplierAttributions,
@@ -1383,37 +1387,28 @@ export default function ClientAccountsView({ onNavigateToClients }) {
     setActiveModal('rechargeWallet');
   };
 
-  // Helper: Generate WhatsApp Statement text
+  // Helper: Generate WhatsApp Statement text (shared multi-day itemized builder)
   const generateWhatsAppStatementText = (item) => {
-    const isAdd = (item.effectiveMode || item.commissionMode) === 'add';
-    const modeText = isAdd ? 'إضافة' : 'خصم';
-    const periodLabel = timeRange === 'today' ? 'اليوم' : timeRange === 'month' ? 'هذا الشهر' : 'الإجمالي';
-
-    let balanceLine = '';
-    if (item.paidAmount > 0) {
-      if (item.creditAmount > 0) {
-        balanceLine = `المبالغ المسددة: ${formatNumber(item.paidAmount)} ج.م\nالرصيد الدائن المستحق لحضرتكم: ${formatNumber(item.creditAmount)} ج.م`;
-      } else if (item.isSettled) {
-        balanceLine = `المبالغ المسددة: ${formatNumber(item.paidAmount)} ج.م\nالحساب خالص تماماً (0 ج.م)`;
-      } else {
-        balanceLine = `المبالغ المسددة: ${formatNumber(item.paidAmount)} ج.م\nالمتبقي المطلوب سداده: ${formatNumber(item.remainingDebt)} ج.م`;
-      }
-    } else {
-      balanceLine = `المطلوب سداده بعد العمولة: ${formatNumber(item.finalAmount)} ج.م`;
-    }
-
-    return `السلام عليكم ورحمة الله،
-كشف حساب (${periodLabel}) - محلات الأعصر:
-العميل: ${item.client.name}
-عدد الخطوط: ${item.wallets.filter(w => w.amount > 0).length || item.wallets.length}
------------------------------
-المبلغ قبل العمولة: ${formatNumber(item.baseAmount)} ج.م
-${item.hasExcessDebt ? 'العمولة: بدون عمولة (صافي نقدي مباشر)' : `معامل الحساب: × ${item.commissionPercent} (${modeText} ${formatNumber(item.commissionAmount)} ج.م)`}
-المبلغ الأساسي المطلوب (قبل السداد): ${formatNumber(item.finalAmount)} ج.م
------------------------------
-${balanceLine}
------------------------------
-شاكرين لحضرتك، نسعد بخدمتك دائماً.`;
+    return buildClientWhatsAppStatement({
+      clientName: item.client.name,
+      walletsCount: item.wallets.filter(w => w.amount > 0).length || item.wallets.length,
+      timeRange,
+      baseAmount: item.baseAmount,
+      commissionPercent: item.commissionPercent,
+      commissionAmount: item.commissionAmount,
+      effectiveMode: item.effectiveMode || item.commissionMode,
+      hasExcessDebt: item.hasExcessDebt,
+      finalAmount: item.finalAmount,
+      paidAmount: item.paidAmount,
+      remainingDebt: item.remainingDebt,
+      creditExcess: item.creditAmount,
+      isSettled: item.isSettled,
+      recharges: item.allRechargesTx || item.transactions || [],
+      payments: item.payments || [],
+      excessDebt: item.hasExcessDebt ? item.excessDebt : 0,
+      excessDebtDate: item.excessDebtDate,
+      currentDayKey: item.currentDayKey || todayKey
+    });
   };
 
   // Direct action: Open WhatsApp Chat directly with pre-filled statement

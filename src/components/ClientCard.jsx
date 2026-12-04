@@ -20,7 +20,8 @@ import {
   calculateClientCycleTotals,
   toggleCommissionFactor,
   extractSupplierAttribution,
-  getClientSupplierSummary
+  getClientSupplierSummary,
+  buildClientWhatsAppStatement
 } from '../utils/formatters';
 import ClientCommissionControl from './CommissionControl';
 import {
@@ -54,7 +55,9 @@ import {
   ArrowUpDown,
   MessageCircle,
   ExternalLink,
-  Truck
+  Truck,
+  Play,
+  Square
 } from 'lucide-react';
 
 export default function ClientCard({ client }) {
@@ -73,6 +76,8 @@ export default function ClientCard({ client }) {
     archiveClientCycle,
     suppliers = [],
     recordExistingSupplierTransferOnClient,
+    startClientDailyShift,
+    closeClientDailyShift,
     hasPermission
   } = useCash();
 
@@ -699,12 +704,18 @@ export default function ClientCard({ client }) {
     );
   }, [transactions, clientWalletIds, client.id, effectiveCutoff]);
 
+  const activeDailyShift = client?.dailyShift?.isActive ? client.dailyShift : null;
+  const activeBusinessDayKey = activeDailyShift?.businessDate || getTodayString();
+  const isClientShiftPastMidnight = Boolean(
+    activeDailyShift?.businessDate && activeDailyShift.businessDate !== getTodayString()
+  );
+
   const clientStats = useMemo(() => {
-    const todayKey = getTodayString();
+    const todayKey = activeBusinessDayKey;
     const currentMonthKey = getCurrentMonthKey();
 
     const today = clientCycleActiveTx
-      .filter(t => (t.dateOnly || t.date || '').startsWith(todayKey))
+      .filter(t => (t.shiftBusinessDate || t.dateOnly || t.date || '').startsWith(todayKey))
       .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
     const month = clientCycleActiveTx
@@ -715,19 +726,19 @@ export default function ClientCard({ client }) {
       .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
     return { today, month, all };
-  }, [clientCycleActiveTx]);
+  }, [clientCycleActiveTx, activeBusinessDayKey]);
 
   const periodCycleTx = useMemo(() => {
     if (timeRange === 'today') {
-      const todayKey = getTodayString();
-      return clientCycleActiveTx.filter(t => (t.dateOnly || t.date || '').startsWith(todayKey));
+      const todayKey = activeBusinessDayKey;
+      return clientCycleActiveTx.filter(t => (t.shiftBusinessDate || t.dateOnly || t.date || '').startsWith(todayKey));
     }
     if (timeRange === 'month') {
       const currentMonthKey = getCurrentMonthKey();
       return clientCycleActiveTx.filter(t => (t.dateOnly || t.date || '').slice(0, 7) === currentMonthKey);
     }
     return clientCycleActiveTx;
-  }, [clientCycleActiveTx, timeRange]);
+  }, [clientCycleActiveTx, timeRange, activeBusinessDayKey]);
 
   const periodTotals = calculateClientCycleTotals(periodCycleTx, commissionMode, commissionPercent);
   const overallTotals = calculateClientCycleTotals(clientCycleActiveTx, commissionMode, commissionPercent);
@@ -756,13 +767,13 @@ export default function ClientCard({ client }) {
   }, [clientPayments]);
 
   const paidAmount = useMemo(() => {
-    const todayKey = getTodayString();
+    const todayKey = activeBusinessDayKey;
     const currentMonthKey = getCurrentMonthKey();
     const calcNet = (tx) => tx.isCreditorPayout ? -Number(tx.amount) : Number(tx.amount);
 
     if (timeRange === 'today') {
       return clientPayments
-        .filter(t => (t.dateOnly || t.date || '').startsWith(todayKey))
+        .filter(t => (t.shiftBusinessDate || t.dateOnly || t.date || '').startsWith(todayKey))
         .reduce((sum, t) => sum + calcNet(t), 0);
     }
     if (timeRange === 'month') {
@@ -771,7 +782,7 @@ export default function ClientCard({ client }) {
         .reduce((sum, t) => sum + calcNet(t), 0);
     }
     return allPaidAmount;
-  }, [clientPayments, timeRange, allPaidAmount]);
+  }, [clientPayments, timeRange, allPaidAmount, activeBusinessDayKey]);
 
   if (hasExcessDebt) {
     commissionAmount = 0;
@@ -986,35 +997,61 @@ export default function ClientCard({ client }) {
   };
 
   const generateClientWhatsAppReport = () => {
-    const isAdd = effectiveMode === 'add';
-    const modeText = isAdd ? 'إضافة' : 'خصم';
-    const periodLabel = timeRange === 'today' ? 'اليوم' : timeRange === 'month' ? 'هذا الشهر' : 'الإجمالي';
+    return buildClientWhatsAppStatement({
+      clientName: client.name,
+      walletsCount: wallets.length,
+      timeRange,
+      baseAmount: (timeRange !== 'all' && baseAmount === 0 && overallAllRecharges > 0) ? overallAllRecharges : baseAmount,
+      commissionPercent,
+      commissionAmount: (timeRange !== 'all' && baseAmount === 0 && overallAllRecharges > 0) ? overallTotals.commissionAmount : commissionAmount,
+      effectiveMode,
+      hasExcessDebt,
+      finalAmount,
+      paidAmount: (timeRange !== 'all' && baseAmount === 0 && overallAllRecharges > 0) ? allPaidAmount : paidAmount,
+      remainingDebt,
+      creditExcess,
+      isSettled,
+      recharges: clientCycleActiveTx,
+      payments: clientPayments,
+      excessDebt: hasExcessDebt ? clientExcessDebt : 0,
+      excessDebtDate: clientExcessDate,
+      currentDayKey: activeBusinessDayKey
+    });
+  };
 
-    let balanceLine = '';
-    if (paidAmount > 0) {
-      if (creditExcess > 0) {
-        balanceLine = `المبالغ المسددة: ${formatCurrency(paidAmount)}\nالرصيد الدائن المستحق لحضرتكم: ${formatCurrency(creditExcess)}`;
-      } else if (isSettled) {
-        balanceLine = `المبالغ المسددة: ${formatCurrency(paidAmount)}\nالحساب خالص تماماً (0 ج.م)`;
-      } else {
-        balanceLine = `المبالغ المسددة: ${formatCurrency(paidAmount)}\nالمتبقي المطلوب سداده: ${formatCurrency(remainingDebt)}`;
-      }
-    } else {
-      balanceLine = `المطلوب سداده بعد العمولة: ${formatCurrency(finalAmount)}`;
+  const handleToggleDailyShift = async (e) => {
+    if (e) e.stopPropagation();
+    if (!activeDailyShift) {
+      startClientDailyShift?.(client.id);
+      return;
     }
+    const dayKey = activeDailyShift.businessDate;
+    const dayRecharges = clientCycleActiveTx.filter(
+      (t) => (t.shiftBusinessDate || t.dateOnly || t.date || '').startsWith(dayKey)
+    );
+    const dayRechargesTotals = calculateClientCycleTotals(dayRecharges, commissionMode, commissionPercent);
+    const dayPaidTotal = clientPayments
+      .filter((t) => (t.shiftBusinessDate || t.dateOnly || t.date || '').startsWith(dayKey))
+      .reduce((sum, t) => sum + (t.isCreditorPayout ? -Number(t.amount) : Number(t.amount)), 0);
 
-    return `السلام عليكم ورحمة الله،
-كشف حساب (${periodLabel}) - محلات الأعصر:
-العميل: ${client.name}
-عدد الخطوط: ${wallets.length}
------------------------------
-المبلغ قبل العمولة: ${formatCurrency(baseAmount)}
-${hasExcessDebt ? 'العمولة: بدون عمولة (صافي نقدي مباشر)' : `معامل الحساب: × ${commissionPercent} (${modeText} ${formatCurrency(commissionAmount)})`}
-المبلغ الأساسي المطلوب (قبل السداد): ${formatCurrency(finalAmount)}
------------------------------
-${balanceLine}
------------------------------
-نسعد دائماً بخدمتكم، شكراً لتعاملكم معنا.`;
+    const confirmed = await askConfirm({
+      title: `تقفيل يومية العميل: ${client.name}`,
+      message: `سيتم غلق يومية العميل وحفظها لحساب يوم (${activeDailyShift.businessDateLabel})${isClientShiftPastMidnight ? ' (تم إغلاقها بعد منتصف الليل وتُحسب ليوم البدء)' : ''}.`,
+      details: `شحنات هذه اليومية: ${formatCurrency(dayRechargesTotals.finalAmount)} (${dayRecharges.length} عملية) | السداد فيها: ${formatCurrency(dayPaidTotal)} | المتبقي المرحّل على العميل: ${formatCurrency(remainingDebt)}`,
+      type: 'info',
+      confirmText: 'تأكيد تقفيل اليوم',
+      cancelText: 'تراجع'
+    });
+
+    if (confirmed) {
+      closeClientDailyShift?.(client.id, {
+        dayRechargesCount: dayRecharges.length,
+        dayRechargesAmount: dayRechargesTotals.finalAmount,
+        dayPaymentsAmount: dayPaidTotal,
+        closingRemainingDebt: remainingDebt,
+        closingCreditExcess: creditExcess
+      });
+    }
   };
 
   const handleOpenClientWhatsApp = (e) => {
@@ -1209,6 +1246,36 @@ ${balanceLine}
                     </button>
                   </div>
                 )}
+
+                {/* Compact Green Per-Client Daily Shift Button */}
+                <button
+                  type="button"
+                  onClick={handleToggleDailyShift}
+                  className={`btn-interactive inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black transition-colors shrink-0 ${
+                    activeDailyShift
+                      ? isClientShiftPastMidnight
+                        ? 'bg-emerald-700 hover:bg-emerald-800 text-white ring-1 ring-amber-400'
+                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  }`}
+                  title={
+                    activeDailyShift
+                      ? `يومية مفتوحة منذ (${activeDailyShift.businessDateLabel} - ${activeDailyShift.startedAtTimeStr}) — اضغط لتقفيل اليومية`
+                      : 'بدء يومية جديدة لهذا العميل (كل العمليات القادمة تُحسب في يوم البدء حتى تقفلها)'
+                  }
+                >
+                  {activeDailyShift ? (
+                    <>
+                      <Square className="w-2.5 h-2.5 fill-current shrink-0" />
+                      <span>تقفيل اليوم</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-2.5 h-2.5 fill-current shrink-0" />
+                      <span>بدء يوم</span>
+                    </>
+                  )}
+                </button>
               </div>
 
               {/* Clean Subtle Meta Line: Wallets count + Notes + Inline WhatsApp */}

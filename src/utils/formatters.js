@@ -802,3 +802,237 @@ export function calculateShopSaleProfit({ faceAmount = 0, saleAmount = 0, costRa
     isBreakEven,
   };
 }
+
+/**
+ * Formats a YYYY-MM-DD business date key safely in Arabic without timezone day-shifts.
+ */
+export function formatBusinessDayArabic(dayKey) {
+  if (!dayKey) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(dayKey))) {
+    return formatDateArabic(`${dayKey}T12:00:00`);
+  }
+  return formatDateArabic(dayKey);
+}
+
+function formatArabicOpCount(count) {
+  const n = Number(count) || 0;
+  if (n <= 0) return '';
+  if (n === 1) return 'عملية واحدة';
+  if (n === 2) return 'عمليتان';
+  if (n <= 10) return `${n} عمليات`;
+  return `${n} عملية`;
+}
+
+/**
+ * Computes chronological per-day unpaid debt breakdown (FIFO settlement against oldest days first)
+ * so multi-day unpaid balances show each prior day's remaining debt alongside today's new charges.
+ */
+export function computeClientMultiDayBreakdown({
+  recharges = [],
+  payments = [],
+  commissionMode = 'deduct',
+  commissionPercent = '0.995',
+  excessDebt = 0,
+  excessDebtDate = null,
+  remainingDebt = 0,
+  currentDayKey = null
+} = {}) {
+  const todayKey = currentDayKey || getLocalDateString(new Date());
+  const dayBuckets = new Map();
+
+  for (const t of (recharges || [])) {
+    const dayKey = t.shiftBusinessDate || t.dateOnly || getLocalDateString(t.date);
+    if (!dayBuckets.has(dayKey)) {
+      dayBuckets.set(dayKey, { dayKey, txs: [], priorCarriedDebt: 0 });
+    }
+    dayBuckets.get(dayKey).txs.push(t);
+  }
+
+  const extraDebtNum = Math.max(0, Number(excessDebt) || 0);
+  if (extraDebtNum > 0) {
+    const priorKey = excessDebtDate ? getLocalDateString(excessDebtDate) : '0000-01-01';
+    if (!dayBuckets.has(priorKey)) {
+      dayBuckets.set(priorKey, { dayKey: priorKey, txs: [], priorCarriedDebt: 0 });
+    }
+    dayBuckets.get(priorKey).priorCarriedDebt += extraDebtNum;
+  }
+
+  const sortedRaw = Array.from(dayBuckets.values())
+    .sort((a, b) => a.dayKey.localeCompare(b.dayKey))
+    .map((bucket) => {
+      const totals = calculateClientCycleTotals(bucket.txs, commissionMode, commissionPercent);
+      const grossDue = Number((totals.finalAmount + bucket.priorCarriedDebt).toFixed(2));
+      return {
+        dayKey: bucket.dayKey,
+        dayLabel: bucket.dayKey === '0000-01-01' ? 'رصيد سابق مرحّل' : formatBusinessDayArabic(bucket.dayKey),
+        txCount: bucket.txs.length,
+        baseAmount: Number((totals.baseAmount + bucket.priorCarriedDebt).toFixed(2)),
+        grossDue,
+        hasPriorCarriedDebt: bucket.priorCarriedDebt > 0
+      };
+    })
+    .filter((d) => d.grossDue > 0);
+
+  const totalGross = sortedRaw.reduce((sum, d) => sum + d.grossDue, 0);
+  const directPaymentsTotal = (payments || [])
+    .filter((p) => !p.isCreditorPayout)
+    .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+
+  const authoritativeRemaining = Math.max(0, Number(remainingDebt) || 0);
+  // Allocate all credits/payments FIFO against oldest days so day remainders sum accurately to remainingDebt
+  let toAllocate = sortedRaw.length > 0
+    ? Math.max(0, Number((totalGross - authoritativeRemaining).toFixed(2)))
+    : Math.max(0, directPaymentsTotal);
+
+  const days = sortedRaw.map((d) => {
+    const paidApplied = Number(Math.min(d.grossDue, toAllocate).toFixed(2));
+    toAllocate = Math.max(0, Number((toAllocate - paidApplied).toFixed(2)));
+    const remaining = Math.max(0, Number((d.grossDue - paidApplied).toFixed(2)));
+    return {
+      ...d,
+      paidApplied,
+      remaining,
+      isToday: d.dayKey === todayKey,
+      isPreviousDay: d.dayKey < todayKey
+    };
+  });
+
+  const unpaidDays = days.filter((d) => d.remaining > 0.009);
+  const previousUnpaidDays = unpaidDays.filter((d) => d.isPreviousDay);
+  const todayUnpaid = unpaidDays.find((d) => d.isToday) || null;
+  const futureUnpaidDays = unpaidDays.filter((d) => !d.isPreviousDay && !d.isToday);
+
+  return {
+    todayKey,
+    days,
+    unpaidDays,
+    previousUnpaidDays,
+    todayUnpaid,
+    futureUnpaidDays,
+    hasPreviousUnpaid: previousUnpaidDays.length > 0
+  };
+}
+
+/**
+ * Generates a polite, itemized Arabic WhatsApp statement for a client,
+ * clearly showing prior unpaid days ("كان عليك من يوم كذا مبلغ كذا") and today's charges
+ * whenever debt spans across days.
+ */
+export function buildClientWhatsAppStatement({
+  clientName = '',
+  walletsCount = 0,
+  timeRange = 'all',
+  baseAmount = 0,
+  commissionPercent = '0.995',
+  commissionAmount = 0,
+  effectiveMode = 'deduct',
+  hasExcessDebt = false,
+  finalAmount = 0,
+  paidAmount = 0,
+  remainingDebt = 0,
+  creditExcess = 0,
+  isSettled = false,
+  recharges = [],
+  payments = [],
+  excessDebt = 0,
+  excessDebtDate = null,
+  currentDayKey = null
+} = {}) {
+  const isAdd = effectiveMode === 'add';
+  const modeText = isAdd ? 'إضافة' : 'خصم';
+  const periodLabel = timeRange === 'today' ? 'اليوم' : timeRange === 'month' ? 'هذا الشهر' : 'الإجمالي';
+
+  if (remainingDebt > 0.009) {
+    const breakdown = computeClientMultiDayBreakdown({
+      recharges,
+      payments,
+      commissionMode: effectiveMode === 'none' ? 'deduct' : effectiveMode,
+      commissionPercent,
+      excessDebt: hasExcessDebt ? excessDebt : 0,
+      excessDebtDate,
+      remainingDebt,
+      currentDayKey
+    });
+
+    const showMultiDay =
+      breakdown.previousUnpaidDays.length > 0 &&
+      (breakdown.unpaidDays.length > 1 || Boolean(breakdown.todayUnpaid) || breakdown.previousUnpaidDays.length >= 1);
+
+    if (showMultiDay && breakdown.unpaidDays.length > 0) {
+      const lines = [];
+
+      for (const prev of breakdown.previousUnpaidDays) {
+        const dayText = prev.dayKey === '0000-01-01' ? 'رصيد سابق مرحّل' : `من يوم (${prev.dayLabel})`;
+        if (prev.paidApplied > 0.009) {
+          lines.push(
+            `• كان متبقي على حضرتكم ${dayText}: ${formatCurrency(prev.remaining)} (من أصل ${formatCurrency(prev.grossDue)} — تم سداد ${formatCurrency(prev.paidApplied)})`
+          );
+        } else {
+          const opsText = formatArabicOpCount(prev.txCount);
+          lines.push(
+            `• كان على حضرتكم ${dayText}: ${formatCurrency(prev.remaining)}${opsText ? ` (${opsText})` : ''}`
+          );
+        }
+      }
+
+      if (breakdown.todayUnpaid) {
+        const td = breakdown.todayUnpaid;
+        if (td.paidApplied > 0.009) {
+          lines.push(
+            `• وعليكم اليوم (${td.dayLabel}): ${formatCurrency(td.remaining)} (من أصل ${formatCurrency(td.grossDue)} — تم سداد ${formatCurrency(td.paidApplied)})`
+          );
+        } else {
+          const opsText = formatArabicOpCount(td.txCount);
+          lines.push(
+            `• وعليكم اليوم (${td.dayLabel}): ${formatCurrency(td.remaining)}${opsText ? ` (${opsText})` : ''}`
+          );
+        }
+      }
+
+      for (const fut of breakdown.futureUnpaidDays) {
+        const opsText = formatArabicOpCount(fut.txCount);
+        lines.push(
+          `• ومستحق بتاريخ (${fut.dayLabel}): ${formatCurrency(fut.remaining)}${opsText ? ` (${opsText})` : ''}`
+        );
+      }
+
+      return `السلام عليكم ورحمة الله وبركاته،
+تحية طيبة من محلات الأعصر
+بيان حساب العميل: ${clientName}
+-----------------------------
+${lines.join('\n')}
+-----------------------------
+إجمالي المبلغ المطلوب سداده الآن: ${formatCurrency(remainingDebt)}
+-----------------------------
+شاكرين لحضرتكم، ونسعد دائماً بخدمتكم.`;
+    }
+  }
+
+  let balanceLine = '';
+  if (creditExcess > 0.009) {
+    balanceLine = paidAmount > 0
+      ? `المبالغ المسددة: ${formatCurrency(paidAmount)}\nالرصيد الدائن المستحق لحضرتكم: ${formatCurrency(creditExcess)}`
+      : `الرصيد الدائن المستحق لحضرتكم: ${formatCurrency(creditExcess)}`;
+  } else if (isSettled || remainingDebt <= 0.009) {
+    balanceLine = paidAmount > 0
+      ? `المبالغ المسددة: ${formatCurrency(paidAmount)}\nالحساب خالص تماماً (0 ج.م)`
+      : `الحساب خالص تماماً (0 ج.م)`;
+  } else if (paidAmount > 0) {
+    balanceLine = `المبالغ المسددة: ${formatCurrency(paidAmount)}\nالمتبقي المطلوب سداده: ${formatCurrency(remainingDebt)}`;
+  } else {
+    balanceLine = `المطلوب سداده: ${formatCurrency(remainingDebt > 0 ? remainingDebt : finalAmount)}`;
+  }
+
+  return `السلام عليكم ورحمة الله وبركاته،
+كشف حساب (${periodLabel}) - محلات الأعصر:
+العميل: ${clientName}
+عدد الخطوط: ${walletsCount}
+-----------------------------
+المبلغ قبل العمولة: ${formatCurrency(baseAmount)}
+${hasExcessDebt ? 'العمولة: بدون عمولة (صافي نقدي مباشر)' : `معامل الحساب: × ${commissionPercent} (${modeText} ${formatCurrency(commissionAmount)})`}
+المبلغ الأساسي المطلوب (قبل السداد): ${formatCurrency(finalAmount)}
+-----------------------------
+${balanceLine}
+-----------------------------
+شاكرين لحضرتكم، ونسعد دائماً بخدمتكم.`;
+}
