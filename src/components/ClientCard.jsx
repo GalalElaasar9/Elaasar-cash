@@ -1137,7 +1137,14 @@ export default function ClientCard({ client }) {
             >
               <div className="min-w-0">
                 <div className={`font-mono font-black text-xs sm:text-sm ${tx.type === 'recharge' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                  {tx.type === 'recharge' ? '+' : '-'} {formatCurrency(tx.amount)}
+                  {tx.type === 'recharge'
+                    ? `+ ${formatCurrency(tx.rawAmount != null && Number(tx.rawAmount) > 0 ? tx.rawAmount : tx.amount)}`
+                    : `- ${formatCurrency(tx.amount)}`}
+                  {tx.type === 'recharge' && tx.rawAmount != null && Number(tx.rawAmount) > 0 && Math.abs(Number(tx.rawAmount) - (Number(tx.amount) || 0)) > 0.009 && (
+                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mr-1.5">
+                      (على الحساب: {formatCurrency(tx.amount)})
+                    </span>
+                  )}
                 </div>
                 <div className="text-[10px] text-slate-400 mt-0.5">
                   {tx.type === 'recharge' ? (
@@ -2193,7 +2200,12 @@ export default function ClientCard({ client }) {
                                       <div>
                                         {tx.type === 'recharge' ? (
                                           <div className="font-black text-emerald-600 dark:text-emerald-400 text-xs sm:text-sm font-mono">
-                                            + {formatCurrency(tx.amount)}
+                                            + {formatCurrency(tx.rawAmount != null && Number(tx.rawAmount) > 0 ? tx.rawAmount : tx.amount)}
+                                            {tx.rawAmount != null && Number(tx.rawAmount) > 0 && Math.abs(Number(tx.rawAmount) - (Number(tx.amount) || 0)) > 0.009 && (
+                                              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mr-1.5">
+                                                (على الحساب: {formatCurrency(tx.amount)})
+                                              </span>
+                                            )}
                                           </div>
                                         ) : (
                                           <div className="font-black text-rose-600 dark:text-rose-400 text-xs sm:text-sm font-mono">

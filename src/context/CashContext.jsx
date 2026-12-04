@@ -2186,8 +2186,9 @@ export function CashProvider({ children }) {
     let cleanUnregPhone = '';
     let unregInstapayFeeAmt = 0;
 
-    const physicalShopVodafoneOut = (!isShopWallet && client && rechargeSource === 'shop_balances' && sourceChannel === 'vodafone_cash' && rawAmount != null && Number(rawAmount) > 0)
-      ? Number(rawAmount)
+    const physicalSimAmount = rawAmount != null && Number(rawAmount) > 0 ? Number(rawAmount) : numAmount;
+    const physicalShopVodafoneOut = (!isShopWallet && client && rechargeSource === 'shop_balances' && sourceChannel === 'vodafone_cash')
+      ? physicalSimAmount
       : numAmount;
 
     if (!isShopWallet && client && rechargeSource === 'shop_balances') {
@@ -2358,7 +2359,7 @@ export function CashProvider({ children }) {
     const activeShiftMeta = !isShopWallet ? resolveActiveClientShiftMeta(client, date) : { shiftId: null, shiftBusinessDate: null };
     const dateOnly = activeShiftMeta.shiftBusinessDate || getLocalDateString(dateObj);
     // For shop lines, monthly limit is only an outgoing transfer counter (not increased by recharging liquidity)
-    const limitAfter = isShopWallet ? stats.remainingLimit : (stats.remainingLimit + numAmount);
+    const limitAfter = isShopWallet ? stats.remainingLimit : (stats.remainingLimit + physicalSimAmount);
 
     const newTx = {
       id: `tx-rc-${Date.now()}`,
@@ -2685,8 +2686,8 @@ export function CashProvider({ children }) {
         isClosedCycle: false
       });
 
-      const newDailyTotal = stats.todayRecharges + numAmount;
-      const newMonthTotal = stats.totalRecharges + numAmount;
+      const newDailyTotal = stats.todayRecharges + physicalSimAmount;
+      const newMonthTotal = stats.totalRecharges + physicalSimAmount;
       if (newDailyTotal > 60000 || newMonthTotal > (wallet.totalLimit || 200000) || isImmediateShopWalletOverCap) {
         const warnings = [];
         if (newDailyTotal > 60000) warnings.push(`تجاوز الحد اليومي (${formatCurrency(newDailyTotal)} من 60 ألف)`);
@@ -2955,8 +2956,8 @@ export function CashProvider({ children }) {
       }
 
       // Client Wallet Rules Check (60k daily, 200k monthly)
-      const newDailyTotal = stats.todayRecharges + numAmount;
-      const newMonthTotal = stats.totalRecharges + numAmount;
+      const newDailyTotal = stats.todayRecharges + physicalSimAmount;
+      const newMonthTotal = stats.totalRecharges + physicalSimAmount;
       const isOverDaily = newDailyTotal > 60000;
       const isOverMonth = newMonthTotal > (wallet.totalLimit || 200000);
 

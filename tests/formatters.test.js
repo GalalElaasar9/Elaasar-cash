@@ -291,6 +291,39 @@ describe('Wallet Stats & Daily / Monthly Limit Accounting', () => {
     expect(stats.todayTransfersOut).toBe(15000);
     expect(stats.todayRecharges).toBe(10000); // rawAmount used for incoming liquidity
   });
+
+  it('deducts physical rawAmount (e.g. 5,000) instead of discounted client accounting amount (e.g. 4,970) from client wallet daily and monthly limits', () => {
+    const todayKey = getLocalDateString(new Date());
+    const activeMonth = todayKey.slice(0, 7);
+    const clientWallet = {
+      id: 'client-w-1',
+      isShopWallet: false,
+      totalLimit: DEFAULT_WALLET_LIMIT
+    };
+    const txs = [
+      {
+        id: 'rc-sup-1',
+        walletId: 'client-w-1',
+        type: 'recharge',
+        isShopWallet: false,
+        amount: 4970, // Net client debt after 0.994 commission
+        rawAmount: 5000, // Actual amount sent into the SIM wallet
+        hasPresetClientCommission: true,
+        date: `${todayKey}T14:00:00`
+      }
+    ];
+
+    const stats = calculateWalletStats(clientWallet, txs, activeMonth);
+    expect(stats.todayRecharges).toBe(5000);
+    expect(stats.totalRecharges).toBe(5000);
+    expect(stats.remainingClientDaily).toBe(55000);
+    expect(stats.remainingClientMonthly).toBe(195000);
+
+    // Client billing still reflects net 4,970
+    const cycleTotals = calculateClientCycleTotals(txs);
+    expect(cycleTotals.baseAmount).toBe(5000);
+    expect(cycleTotals.finalAmount).toBe(4970);
+  });
 });
 
 describe('Instant Balance Providers & Currency Formatting', () => {
