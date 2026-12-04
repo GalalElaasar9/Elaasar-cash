@@ -6,6 +6,7 @@ import {
   formatCurrency,
   formatNumber,
   formatPhone,
+  formatPhoneLtr,
   formatTimeArabic,
   formatDateArabic,
   getTodayString,
@@ -2179,7 +2180,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
                                 const wStats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
                                 return (
                                   <option key={w.id} value={w.id}>
-                                    {w.label} ({formatPhone(w.phoneNumber)}) — رصيد: {formatCurrency(w.balance || 0)} | متاح اليوم: {formatCurrency(wStats.remainingDailyTransfer)}
+                                    {w.label} ({formatPhoneLtr(w.phoneNumber)}) — رصيد: {formatCurrency(w.balance || 0)} | متاح اليوم: {formatCurrency(wStats.remainingDailyTransfer)}
                                   </option>
                                 );
                               })}

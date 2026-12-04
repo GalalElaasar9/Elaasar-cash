@@ -256,6 +256,15 @@ export function formatPhone(phone) {
   return str;
 }
 
+/**
+ * Wraps a formatted phone string in Unicode Left-to-Right Isolate characters (`\u2066...\u2069`)
+ * so spaced digit groups never reverse visually inside RTL `<option>` elements.
+ */
+export function formatPhoneLtr(phone) {
+  const formatted = formatPhone(phone);
+  return formatted ? `\u2066${formatted}\u2069` : '';
+}
+
 export function getLocalDateString(dateInput = new Date()) {
   if (!dateInput) return getTodayString();
   const d = dateInput instanceof Date ? dateInput : new Date(dateInput);

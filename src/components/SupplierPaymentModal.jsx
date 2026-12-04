@@ -5,6 +5,7 @@ import {
   formatCurrency, 
   calculateWalletStats, 
   formatPhone,
+  formatPhoneLtr,
   calculateMultiplierCommission
 } from '../utils/formatters';
 import { 
@@ -397,7 +398,7 @@ export default function SupplierPaymentModal() {
                   const stats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
                   return (
                     <option key={w.id} value={w.id}>
-                      {w.label} ({formatPhone(w.phoneNumber)}) - رصيد السيولة: {formatCurrency(w.balance || 0)} | متاح تحويل اليوم: {formatCurrency(stats.availableToTransfer)}
+                      {w.label} ({formatPhoneLtr(w.phoneNumber)}) - رصيد السيولة: {formatCurrency(w.balance || 0)} | متاح تحويل اليوم: {formatCurrency(stats.availableToTransfer)}
                     </option>
                   );
                 })}

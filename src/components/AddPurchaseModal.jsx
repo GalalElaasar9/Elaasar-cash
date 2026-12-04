@@ -8,7 +8,7 @@ import {
   getEgyptianPhoneError,
   getEgyptianCarrier,
   calculateWalletStats,
-  formatPhone,
+  formatPhoneLtr,
   calculateMultiplierCommission
 } from '../utils/formatters';
 import { 
@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ClientCommissionControl, useClientCommission, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
+import SearchableSupplierSelect from './SearchableSupplierSelect';
 
 const GOODS_CATEGORIES = [
   { id: 'phones', label: 'أجهزة هواتف ذكية' },
@@ -810,13 +811,15 @@ export default function AddPurchaseModal() {
 
                 {liquiditySourceType === 'supplier' && suppliers.length > 0 && (
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1.5">
                       اختيار مورد مسجل من «حسابات الموردين» (اختياري):
                     </label>
-                    <select
-                      value={selectedSupplierId}
-                      onChange={(e) => {
-                        const sid = e.target.value;
+                    <SearchableSupplierSelect
+                      suppliers={suppliers}
+                      selectedSupplierId={selectedSupplierId}
+                      allowClear
+                      clearLabel="-- أو كتابة اسم مورد / موزع آخر يدوياً بالأسفل --"
+                      onSelectSupplier={(sid) => {
                         setSelectedSupplierId(sid);
                         const sup = suppliers.find((s) => s.id === sid);
                         if (sup) {
@@ -824,15 +827,7 @@ export default function AddPurchaseModal() {
                           setSupplierPhone(sup.phone || sup.whatsappPhone || '');
                         }
                       }}
-                      className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl focus:outline-none"
-                    >
-                      <option value="">-- أو كتابة اسم مورد / موزع آخر يدوياً بالأسفل --</option>
-                      {suppliers.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} {s.phone ? `(${formatPhone(s.phone)})` : ''}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
                 )}
               </div>
@@ -957,7 +952,7 @@ export default function AddPurchaseModal() {
                     const stats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
                     return (
                       <option key={w.id} value={w.id}>
-                        {w.label} - ({formatPhone(w.phoneNumber)}) [رصيد: {formatCurrency(w.balance || 0)} | متاح استقبال شهرياً: {formatCurrency(stats.remainingIncomingLimit)}]
+                        {w.label} - ({formatPhoneLtr(w.phoneNumber)}) [رصيد: {formatCurrency(w.balance || 0)} | متاح استقبال شهرياً: {formatCurrency(stats.remainingIncomingLimit)}]
                       </option>
                     );
                   })}
@@ -1732,7 +1727,7 @@ export default function AddPurchaseModal() {
                     const stats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
                     return (
                       <option key={w.id} value={w.id}>
-                        {w.label} - ({formatPhone(w.phoneNumber)}) [السيولة: {formatCurrency(w.balance || 0)} | متاح تحويل اليوم: {formatCurrency(stats.availableToTransfer)}]
+                        {w.label} - ({formatPhoneLtr(w.phoneNumber)}) [السيولة: {formatCurrency(w.balance || 0)} | متاح تحويل اليوم: {formatCurrency(stats.availableToTransfer)}]
                       </option>
                     );
                   })}

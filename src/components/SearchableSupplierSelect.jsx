@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Search, Truck, Check, X, Phone } from 'lucide-react';
-import { formatPhone, cleanEgyptianPhone, formatCommissionBadgeText, resolveEntityCommissionPreset } from '../utils/formatters';
+import { formatPhone, cleanEgyptianPhone, convertArabicDigits, formatCommissionBadgeText, resolveEntityCommissionPreset } from '../utils/formatters';
 
 /**
  * Searchable supplier selector showing supplier phone and saved default commission rate.
@@ -10,17 +10,24 @@ export default function SearchableSupplierSelect({
   selectedSupplierId = '',
   onSelectSupplier,
   placeholder = 'ابحث باسم المورد أو رقم هاتفه...',
-  accentColor = 'blue' // 'blue' | 'emerald'
+  accentColor = 'blue', // 'blue' | 'emerald'
+  allowClear = false,
+  clearLabel = '-- كتابة اسم مورد / موزع آخر يدوياً --'
 }) {
   const [searchTerm, setSearchTerm] = useState('');
 
   const filteredSuppliers = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     if (!q) return suppliers;
-    const cleanQ = cleanEgyptianPhone(q);
+    const normQ = convertArabicDigits(q);
+    const digitQ = normQ.replace(/\D/g, '');
+    const cleanQ = cleanEgyptianPhone(normQ);
     return suppliers.filter(s =>
       (s.name || '').toLowerCase().includes(q) ||
-      (s.phone || '').includes(q) ||
+      (s.phone || '').includes(normQ) ||
+      (s.whatsappPhone || '').includes(normQ) ||
+      (digitQ && (s.phone || '').replace(/\D/g, '').includes(digitQ)) ||
+      (digitQ && (s.whatsappPhone || '').replace(/\D/g, '').includes(digitQ)) ||
       (cleanQ && cleanEgyptianPhone(s.phone || '').includes(cleanQ)) ||
       (cleanQ && cleanEgyptianPhone(s.whatsappPhone || '').includes(cleanQ))
     );
@@ -89,16 +96,48 @@ export default function SearchableSupplierSelect({
             <Truck className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">المورد المختار: {selectedSupplier.name}</span>
           </div>
-          {selectedBadge && (
-            <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono border shrink-0 ${badgeCls}`} dir="ltr">
-              {selectedBadge}
-            </span>
-          )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {selectedBadge && (
+              <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono border shrink-0 ${badgeCls}`} dir="ltr">
+                {selectedBadge}
+              </span>
+            )}
+            {allowClear && (
+              <button
+                type="button"
+                onClick={() => onSelectSupplier?.('')}
+                className="p-0.5 rounded-md hover:bg-white/60 dark:hover:bg-slate-800 text-slate-500 hover:text-rose-600 transition-colors"
+                title="إلغاء اختيار المورد المسجل"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       )}
 
       {/* Searchable Supplier List */}
       <div className="max-h-36 overflow-y-auto space-y-1 p-1 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700">
+        {allowClear && (
+          <button
+            type="button"
+            onClick={() => onSelectSupplier?.('')}
+            className={`w-full px-2.5 py-1.5 rounded-lg text-right flex items-center justify-between gap-2 text-xs transition-all border ${
+              !selectedSupplierId
+                ? borderActive
+                : 'border-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className={`w-4 h-4 rounded-md flex items-center justify-center shrink-0 ${
+                !selectedSupplierId ? 'bg-blue-600 text-white' : 'bg-slate-200/80 dark:bg-slate-700 text-transparent'
+              }`}>
+                <Check className="w-3 h-3" />
+              </span>
+              <span className="font-bold truncate">{clearLabel}</span>
+            </div>
+          </button>
+        )}
         {filteredSuppliers.length === 0 ? (
           <div className="py-3 text-center text-[11px] text-slate-400 font-bold">
             لا يوجد مورد مطابق لـ «{searchTerm}»

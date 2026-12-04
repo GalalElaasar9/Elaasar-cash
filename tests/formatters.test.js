@@ -10,6 +10,7 @@ import {
   resolveWalletCarrier,
   buildWhatsAppUrl,
   formatPhone,
+  formatPhoneLtr,
   formatCurrency,
   getLocalDateString,
   calculateMultiplierCommission,
@@ -72,6 +73,8 @@ describe('Egyptian Phone Validation & Normalization', () => {
     expect(resolveWalletCarrier({ phoneNumber: '01122223333', carrier: 'vodafone' }).name).toBe('فودافون كاش');
     expect(resolveWalletCarrier({ phoneNumber: '01233334444' }).name).toBe('أورنج كاش');
     expect(formatPhone('01011119018')).toBe('010 1111 9018');
+    expect(formatPhoneLtr('01212121212')).toBe('\u2066012 1212 1212\u2069');
+    expect(formatPhoneLtr('')).toBe('');
     expect(formatPhone('88812345')).toBe('88812345');
     expect(formatPhone('12345678901234')).toBe('12345678901234');
     expect(cleanInstantAccountNumber('١٢٣٤٥٦')).toBe('123456');
