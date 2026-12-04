@@ -5,6 +5,8 @@ import {
   formatCurrency, 
   cleanEgyptianPhone, 
   isValidEgyptianPhone,
+  getEgyptianPhoneError,
+  getEgyptianCarrier,
   calculateWalletStats,
   formatPhone,
   calculateMultiplierCommission
@@ -33,7 +35,8 @@ import {
   Smartphone,
   Landmark,
   ShieldCheck,
-  Percent
+  Percent,
+  Edit2
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ClientCommissionControl, useClientCommission, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
@@ -75,6 +78,8 @@ export default function AddPurchaseModal() {
     transactions,
     suppliers = [],
     addPurchase, 
+    updateShopWallet,
+    hasPermission,
     uniqueSuppliers,
     askConfirm,
     showToast 
@@ -119,6 +124,9 @@ export default function AddPurchaseModal() {
   const [liquiditySourceType, setLiquiditySourceType] = useState('supplier'); // 'supplier' | 'walkin_client'
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
   const [targetWalletId, setTargetWalletId] = useState('');
+  const [isEditingShopLine, setIsEditingShopLine] = useState(false);
+  const [editShopPhone, setEditShopPhone] = useState('');
+  const [editShopLabel, setEditShopLabel] = useState('');
   const [purchasedCashAmount, setPurchasedCashAmount] = useState('');
   const [cashCostAmount, setCashCostAmount] = useState('');
   const [isCustomCost, setIsCustomCost] = useState(false);
@@ -912,12 +920,36 @@ export default function AddPurchaseModal() {
 
               {/* Target Shop Wallet Line */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                  خط ومحفظة المحل المراد شحنها وتغذية رصيدها *
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    خط ومحفظة المحل المراد شحنها وتغذية رصيدها *
+                  </label>
+                  {targetLiquidityWalletObj && (!hasPermission || hasPermission('allowManageWalletsAndTreasury')) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!isEditingShopLine) {
+                          setEditShopPhone(targetLiquidityWalletObj.phoneNumber || '');
+                          setEditShopLabel(targetLiquidityWalletObj.label || '');
+                          setIsEditingShopLine(true);
+                        } else {
+                          setIsEditingShopLine(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 transition-colors"
+                      title="تعديل رقم واسم خط المحل المختار"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                      <span>{isEditingShopLine ? 'إغلاق التعديل' : 'تعديل رقم الخط'}</span>
+                    </button>
+                  )}
+                </div>
                 <select
                   value={targetWalletId}
-                  onChange={(e) => setTargetWalletId(e.target.value)}
+                  onChange={(e) => {
+                    setTargetWalletId(e.target.value);
+                    setIsEditingShopLine(false);
+                  }}
                   className="w-full px-3 py-2 text-xs sm:text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-amber-500/20 focus:outline-none font-bold"
                   required
                 >
@@ -930,6 +962,62 @@ export default function AddPurchaseModal() {
                     );
                   })}
                 </select>
+                {isEditingShopLine && targetLiquidityWalletObj && (
+                  <div className="mt-2 p-3 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 space-y-2 animate-fadeIn">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="tel"
+                        maxLength={11}
+                        dir="ltr"
+                        value={editShopPhone}
+                        onChange={(e) => setEditShopPhone(cleanEgyptianPhone(e.target.value))}
+                        placeholder="010XXXXXXXX"
+                        className="px-3 py-1.5 text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-lg text-slate-900 dark:text-white"
+                      />
+                      <input
+                        type="text"
+                        value={editShopLabel}
+                        onChange={(e) => setEditShopLabel(e.target.value)}
+                        placeholder="مسمى الخط"
+                        className="px-3 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-lg text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingShopLine(false)}
+                        className="px-3 py-1 text-[11px] font-bold text-slate-500"
+                      >
+                        إلغاء
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const clean = cleanEgyptianPhone(editShopPhone);
+                          if (!isValidEgyptianPhone(clean)) {
+                            showToast(getEgyptianPhoneError(clean) || 'رقم الخط غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً', 'error');
+                            return;
+                          }
+                          const dup = shopWallets.find(w => w.id !== targetLiquidityWalletObj.id && cleanEgyptianPhone(w.phoneNumber) === clean);
+                          if (dup) {
+                            showToast(`هذا الرقم (${clean}) مسجل بالفعل للخط "${dup.label}"`, 'error');
+                            return;
+                          }
+                          const carrierObj = getEgyptianCarrier(clean, targetLiquidityWalletObj.carrier);
+                          const ok = updateShopWallet(targetLiquidityWalletObj.id, {
+                            phoneNumber: clean,
+                            carrier: carrierObj?.id || '',
+                            label: editShopLabel.trim() || targetLiquidityWalletObj.label
+                          });
+                          if (ok !== false) setIsEditingShopLine(false);
+                        }}
+                        className="btn-interactive px-3.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-black"
+                      >
+                        حفظ رقم الخط
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <p className="text-[11px] text-slate-500 mt-1">
                   💡 سيتم تسجيل حركة توريد لهذا الخط وتحديث رصيد فودافون كاش في الخزينة فورياً.
                 </p>

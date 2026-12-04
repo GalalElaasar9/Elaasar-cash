@@ -14,7 +14,7 @@ import CarrierSelector from './CarrierSelector';
 import { Edit2, X, RefreshCw, CheckCircle2, AlertCircle, Coins } from 'lucide-react';
 
 export default function EditLimitModal() {
-  const { activeModal, setActiveModal, modalData, setModalData, clients = [], transactions = [], updateWallet, updateShopWallet, showToast } = useCash();
+  const { activeModal, setActiveModal, modalData, setModalData, clients = [], shopWallets = [], transactions = [], updateWallet, updateShopWallet, showToast } = useCash();
   const dialogRef = useRef(null);
 
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -59,6 +59,9 @@ export default function EditLimitModal() {
   const duplicateOtherClient = isPhoneValid && !isDuplicateSameClient && !isShopWallet
     ? clients.find(c => c.id !== modalData?.clientId && (c.wallets || []).some(w => cleanEgyptianPhone(w.phoneNumber) === clean))
     : null;
+  const duplicateShopWallet = isPhoneValid && isShopWallet
+    ? shopWallets.find(w => w.id !== modalData?.wallet?.id && cleanEgyptianPhone(w.phoneNumber) === clean)
+    : null;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -70,13 +73,17 @@ export default function EditLimitModal() {
     }
 
     if (isShopWallet) {
-      updateShopWallet(modalData.wallet.id, {
+      if (duplicateShopWallet) {
+        showToast(`⚠️ تنبيه: هذا الرقم (${clean}) مسجل بالفعل في خط المحل "${duplicateShopWallet.label}"!`, 'error');
+        return;
+      }
+      const ok = updateShopWallet(modalData.wallet.id, {
         phoneNumber: clean,
         carrier: carrier?.id || '',
         label,
         totalLimit: Number(totalLimit) || 200000
       });
-      handleClose();
+      if (ok !== false) handleClose();
       return;
     }
 
@@ -175,18 +182,20 @@ export default function EditLimitModal() {
               <span>{phoneError}</span>
             </p>
           )}
-          {isPhoneValid && !isDuplicateSameClient && !duplicateOtherClient && (
+          {isPhoneValid && !isDuplicateSameClient && !duplicateOtherClient && !duplicateShopWallet && (
             <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold mt-1 flex items-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               <span>رقم مصري صحيح ({carrier?.name})</span>
             </p>
           )}
-          {(isDuplicateSameClient || duplicateOtherClient) && (
+          {(isDuplicateSameClient || duplicateOtherClient || duplicateShopWallet) && (
             <div className="mt-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] font-black flex items-start gap-2 animate-fadeIn">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
               <span>
                 {isDuplicateSameClient
                   ? `⚠️ تنبيه: هذا الرقم (${clean}) مكرر ومسجل بالفعل لنفس العميل!`
+                  : duplicateShopWallet
+                  ? `⚠️ تنبيه: هذا الرقم (${clean}) مسجل بالفعل في خط المحل "${duplicateShopWallet.label}"!`
                   : `⚠️ تنبيه: هذا الرقم (${clean}) مكرر ومسجل بالفعل للعميل "${duplicateOtherClient?.name}"!`}
               </span>
             </div>
