@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useCash } from '../context/CashContext';
 import { getPersistedNavValue, setPersistedNavValue } from '../utils/storage';
 import { computeSupplierAccounts, buildSupplierTransfersFeed } from '../utils/supplierAccounting';
-import { computeDailyProfitSummary, getInboundShiftsSnapshot } from '../utils/profitAnalytics';
+import { computePeriodProfitSummary, getInboundShiftsSnapshot } from '../utils/profitAnalytics';
 import { 
   formatCurrency, 
   formatDateArabic, 
@@ -77,7 +77,18 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
   const [supplierTabSearch, setSupplierTabSearch] = useState('');
   const [transferSupplierFilter, setTransferSupplierFilter] = useState('all');
   const [transferSearch, setTransferSearch] = useState('');
-  const [analyticsPeriod, setAnalyticsPeriod] = useState('all'); // 'all' | 'today' | 'week' | 'month'
+  const [analyticsPeriod, setAnalyticsPeriod] = useState('today'); // 'today' | 'week' | 'month' | 'all'
+  const [inboundRefreshKey, setInboundRefreshKey] = useState(0);
+
+  useEffect(() => {
+    const refreshInbound = () => setInboundRefreshKey(k => k + 1);
+    window.addEventListener('storage', refreshInbound);
+    window.addEventListener('focus', refreshInbound);
+    return () => {
+      window.removeEventListener('storage', refreshInbound);
+      window.removeEventListener('focus', refreshInbound);
+    };
+  }, []);
 
   useEffect(() => {
     setPersistedNavValue('elaasar_purchases_subtab', activeSubTab);
@@ -190,42 +201,20 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
 
   // Net Profit & Analytics Calculations (Unified across all 5 income streams minus operating expenses)
   const analyticsData = useMemo(() => {
-    const matchAnalyticsDate = (dateVal, fallbackDateOnly = '') => {
-      if (analyticsPeriod === 'all') return true;
-      const dk = dateVal ? getLocalDateString(dateVal) : fallbackDateOnly;
-      if (!dk) return false;
-      if (analyticsPeriod === 'today') return dk === todayStr;
-      if (analyticsPeriod === 'month') return dk.startsWith(todayStr.slice(0, 7));
-      if (analyticsPeriod === 'week') {
-        const tMs = new Date(dateVal || dk).getTime();
-        return tMs >= (Date.now() - 7 * 24 * 60 * 60 * 1000);
-      }
-      return true;
-    };
-
-    const periodTxs = (transactions || []).filter(t => matchAnalyticsDate(t.date, t.dateOnly));
-    const periodSalesTxs = periodTxs.filter(t => t.type === 'product_sale');
-    const periodPurchasesList = (purchases || []).filter(p => matchAnalyticsDate(p.date, p.dateOnly));
-    const periodSupTransfers = supplierTransfersFeed.filter(tr => !tr.purchaseId && matchAnalyticsDate(tr.date || tr.createdAt, tr.dateOnly));
-
     const { closedShifts, activeShift } = getInboundShiftsSnapshot();
-    const periodClosedShifts = closedShifts.filter(s => matchAnalyticsDate(s.closedAt || s.businessDate, s.businessDate));
-    const periodActiveShift = activeShift && matchAnalyticsDate(activeShift.startedAt || activeShift.businessDate, activeShift.businessDate)
-      ? activeShift
-      : null;
-
-    const profitSummary = computeDailyProfitSummary({
-      daySalesTxs: periodSalesTxs,
-      dayTransactions: periodTxs,
-      dayPurchases: periodPurchasesList,
-      daySupplierTransfers: periodSupTransfers,
-      dayInboundShifts: periodClosedShifts,
-      activeInboundShift: periodActiveShift,
-      inventory
+    const profitSummary = computePeriodProfitSummary({
+      transactions,
+      purchases,
+      suppliers,
+      inventory,
+      closedShifts,
+      activeShift,
+      period: analyticsPeriod,
+      targetDate: todayStr
     });
 
     const expenseByCategory = {};
-    periodPurchasesList
+    profitSummary.periodPurchases
       .filter(p => p.type === 'general_expense')
       .forEach(p => {
         const cat = p.expenseCategory || 'other';
@@ -245,7 +234,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
       netProfit: profitSummary.netDailyProfit,
       expenseByCategory
     };
-  }, [transactions, purchases, supplierTransfersFeed, inventory, analyticsPeriod, todayStr]);
+  }, [transactions, purchases, suppliers, inventory, analyticsPeriod, todayStr, inboundRefreshKey]);
 
   // Actions
   const handleOpenDetails = (purchase) => {
@@ -1322,7 +1311,9 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                 </div>
 
                 <div className="text-left sm:text-right">
-                  <span className="text-xs text-slate-400 block">صافي الربح الفعلي:</span>
+                  <span className="text-xs text-slate-400 block">
+                    صافي الربح الفعلي ({analyticsPeriod === 'today' ? 'اليوم' : analyticsPeriod === 'week' ? 'آخر 7 أيام' : analyticsPeriod === 'month' ? 'هذا الشهر' : 'كل الفترات'}):
+                  </span>
                   <span className={`text-xl sm:text-3xl font-black font-mono ${
                     analyticsData.netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
                   }`} dir="ltr">

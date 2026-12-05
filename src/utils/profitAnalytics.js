@@ -1,9 +1,32 @@
-import { formatCurrency, getLocalDateString, getSupplierTransferShopProfit } from './formatters.js';
+import { formatCurrency, getLocalDateString, getTodayString, getSupplierTransferShopProfit } from './formatters.js';
 
 const INBOUND_ARCHIVE_KEY = 'elaasar_cash_inbound_days_archive_v2';
 const INBOUND_ITEMS_KEY = 'elaasar_cash_inbound_items_v2';
 const INBOUND_CONFIG_KEY = 'elaasar_cash_inbound_config_v2';
 const INBOUND_SHIFT_KEY = 'elaasar_cash_inbound_shift_session_v2';
+
+/**
+ * Resolves a record's YYYY-MM-DD key, prioritizing explicit `dateOnly` over `date` parsing
+ * so backdated/midnight entries match identically across Daily Log and Profit Analytics.
+ */
+export function resolveRecordDateKey(dateOnly, dateVal) {
+  if (dateOnly && typeof dateOnly === 'string') return dateOnly.slice(0, 10);
+  if (dateVal) return getLocalDateString(dateVal);
+  return '';
+}
+
+/**
+ * Resolves an inbound shift's YYYY-MM-DD key using its locked `businessDate` first,
+ * falling back to `closedAt` or `startedAt` only when `businessDate` is absent.
+ */
+export function resolveInboundShiftDateKey(shift) {
+  if (!shift) return '';
+  if (shift.businessDate && typeof shift.businessDate === 'string') {
+    return shift.businessDate.slice(0, 10);
+  }
+  const fallback = shift.closedAt || shift.endedAt || shift.startedAt || '';
+  return fallback ? getLocalDateString(fallback) : '';
+}
 
 /**
  * Reads closed archive shifts and any live active shift from localStorage (when in browser).
@@ -66,7 +89,8 @@ export function computeDailyProfitSummary({
   dayInboundShifts = [],
   activeInboundShift = null,
   inventory = [],
-  selectedDate = ''
+  selectedDate = '',
+  validPurchaseIds = null
 } = {}) {
   const productRows = (daySalesTxs || []).map(t => {
     const qty = Number(t.quantity) || 1;
@@ -152,9 +176,9 @@ export function computeDailyProfitSummary({
       raw: s
     }));
 
-  // Exclude purchase-linked mirror transfers (tr.purchaseId) so cash_liquidity margins aren't counted twice
+  // Exclude purchase-linked mirror transfers (tr.purchaseId) when linked purchase exists so margins aren't counted twice
   const supplierTransferRows = (daySupplierTransfers || [])
-    .filter(tr => tr && !tr.purchaseId)
+    .filter(tr => tr && !(tr.purchaseId && (!validPurchaseIds || validPurchaseIds.has(tr.purchaseId))))
     .map(tr => {
       const profit = getSupplierTransferShopProfit(tr);
       const clientAmt = Number(tr.clientAmount ?? tr.rawAmount ?? tr.amount) || 0;
@@ -215,5 +239,80 @@ export function computeDailyProfitSummary({
     totalGeneralExpenses,
     grossDailyProfit,
     netDailyProfit
+  };
+}
+
+/**
+ * Unified period profit summary shared by PurchasesView ("تحليلات صافي الأرباح")
+ * and DailyLogView ("دفتر اليومية الشامل") so identical periods produce identical results.
+ */
+export function computePeriodProfitSummary({
+  transactions = [],
+  purchases = [],
+  suppliers = [],
+  inventory = [],
+  closedShifts = [],
+  activeShift = null,
+  period = 'today', // 'today' | 'week' | 'month' | 'all'
+  targetDate = getTodayString()
+} = {}) {
+  const refDate = targetDate || getTodayString();
+  const weekCutoffKey = (() => {
+    const [y, m, d] = refDate.split('-').map(Number);
+    if (!y || !m || !d) return refDate;
+    const dt = new Date(y, m - 1, d);
+    dt.setDate(dt.getDate() - 6);
+    return getLocalDateString(dt);
+  })();
+
+  const matchesPeriod = (dk) => {
+    if (period === 'all') return true;
+    if (!dk) return false;
+    if (period === 'today') return dk === refDate;
+    if (period === 'month') return dk.startsWith(refDate.slice(0, 7));
+    if (period === 'week') return dk >= weekCutoffKey && dk <= refDate;
+    return true;
+  };
+
+  const periodTxs = (transactions || []).filter(t => matchesPeriod(resolveRecordDateKey(t.dateOnly, t.date)));
+  const periodSalesTxs = periodTxs.filter(t => t.type === 'product_sale');
+  const periodPurchases = (purchases || []).filter(p => matchesPeriod(resolveRecordDateKey(p.dateOnly, p.date)));
+
+  const validPurchaseIds = new Set((purchases || []).map(p => p.id));
+  const periodSupplierTransfers = [];
+  (suppliers || []).forEach(sup => {
+    (sup.transfers || []).forEach(tr => {
+      if (tr.purchaseId && validPurchaseIds.has(tr.purchaseId)) return;
+      const dk = resolveRecordDateKey(tr.dateOnly, tr.date || tr.createdAt);
+      if (matchesPeriod(dk)) {
+        periodSupplierTransfers.push({
+          ...tr,
+          supplierId: tr.supplierId || sup.id,
+          supplierName: tr.supplierName || sup.name
+        });
+      }
+    });
+  });
+
+  const periodClosedShifts = (closedShifts || []).filter(s => matchesPeriod(resolveInboundShiftDateKey(s)));
+  const periodActiveShift = activeShift && matchesPeriod(resolveInboundShiftDateKey(activeShift))
+    ? activeShift
+    : null;
+
+  const summary = computeDailyProfitSummary({
+    daySalesTxs: periodSalesTxs,
+    dayTransactions: periodTxs,
+    dayPurchases: periodPurchases,
+    daySupplierTransfers: periodSupplierTransfers,
+    dayInboundShifts: periodClosedShifts,
+    activeInboundShift: periodActiveShift,
+    inventory,
+    selectedDate: refDate,
+    validPurchaseIds
+  });
+
+  return {
+    ...summary,
+    periodPurchases
   };
 }

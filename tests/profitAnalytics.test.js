@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeDailyProfitSummary } from '../src/utils/profitAnalytics.js';
+import { computeDailyProfitSummary, computePeriodProfitSummary } from '../src/utils/profitAnalytics.js';
 import { getShopWalletCostRate, calculateShopSaleProfit } from '../src/utils/formatters.js';
 
 describe('Daily Profit Analytics & Sale-Time Margin Computation', () => {
@@ -94,5 +94,49 @@ describe('Daily Profit Analytics & Sale-Time Margin Computation', () => {
     expect(empty.grossDailyProfit).toBe(0);
     expect(empty.netDailyProfit).toBe(0);
     expect(empty.allProfitItems).toHaveLength(0);
+  });
+
+  it('matches Daily Log exactly for today across midnight inbound shifts, custom dateOnly, and orphaned purchaseId transfers', () => {
+    const today = '2026-12-05';
+    const transactions = [
+      { id: 't-today', type: 'transfer_out', amount: 2000, fee: 20, dateOnly: today, date: '2026-12-04T22:30:00.000Z' },
+      { id: 't-yday', type: 'transfer_out', amount: 3000, fee: 30, dateOnly: '2026-12-04', date: '2026-12-05T00:05:00' }
+    ];
+    const purchases = [
+      { id: 'p-exp', type: 'general_expense', totalAmount: 50, dateOnly: today, date: '2026-12-05T01:00:00' }
+    ];
+    const suppliers = [
+      {
+        id: 'sup-1',
+        name: 'مورد',
+        transfers: [
+          // Linked to a deleted purchaseId (should still count once because purchase no longer exists)
+          { id: 'st-orphan', purchaseId: 'deleted-pur', amount: 9900, clientAmount: 9950, rawAmount: 10000, dateOnly: today },
+          // Different day
+          { id: 'st-old', amount: 9900, clientAmount: 9990, rawAmount: 10000, dateOnly: '2026-12-04' }
+        ]
+      }
+    ];
+    // Shift belongs to yesterday's businessDate even though closed after midnight on 2026-12-05
+    const closedShifts = [
+      { id: 'sh-1', businessDate: '2026-12-04', closedAt: '2026-12-05T01:15:00.000Z', totalAmount: 10000, commissionValue: 100 },
+      { id: 'sh-2', businessDate: today, closedAt: '2026-12-05T02:00:00.000Z', totalAmount: 5000, commissionValue: 40 }
+    ];
+
+    const periodResult = computePeriodProfitSummary({
+      transactions,
+      purchases,
+      suppliers,
+      closedShifts,
+      period: 'today',
+      targetDate: today
+    });
+
+    expect(periodResult.totalTransfersFees).toBe(20);
+    expect(periodResult.totalSupplierTransferProfit).toBe(50);
+    expect(periodResult.totalInboundProfit).toBe(40);
+    expect(periodResult.grossDailyProfit).toBe(110);
+    expect(periodResult.totalGeneralExpenses).toBe(50);
+    expect(periodResult.netDailyProfit).toBe(60);
   });
 });

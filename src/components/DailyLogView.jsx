@@ -10,7 +10,7 @@ import {
   getTodayString,
   getLocalDateString
 } from '../utils/formatters';
-import { computeDailyProfitSummary } from '../utils/profitAnalytics';
+import { computeDailyProfitSummary, resolveRecordDateKey, resolveInboundShiftDateKey } from '../utils/profitAnalytics';
 import { 
   Calendar as CalendarIcon, 
   Search, 
@@ -160,7 +160,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
 
   // 1. Transactions for the selected date
   const dayTransactions = useMemo(() => {
-    return transactions.filter(t => t.dateOnly === selectedDate);
+    return transactions.filter(t => resolveRecordDateKey(t.dateOnly, t.date) === selectedDate);
   }, [transactions, selectedDate]);
 
   // 2. Opening Balance for the selected date
@@ -585,12 +585,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
       if (!saved) return [];
       const all = JSON.parse(saved);
       if (!Array.isArray(all)) return [];
-      return all.filter(s => {
-        if (!s) return false;
-        if (s.businessDate === selectedDate) return true;
-        if (s.closedAt && typeof s.closedAt === 'string' && s.closedAt.startsWith(selectedDate)) return true;
-        return false;
-      });
+      return all.filter(s => resolveInboundShiftDateKey(s) === selectedDate);
     } catch {
       return [];
     }
@@ -602,7 +597,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
       const saved = localStorage.getItem(STORAGE_KEY_SHIFT);
       if (!saved) return null;
       const shift = JSON.parse(saved);
-      if (shift && shift.isActive && shift.businessDate === selectedDate) {
+      if (shift && shift.isActive && resolveInboundShiftDateKey(shift) === selectedDate) {
         const itemsSaved = localStorage.getItem(STORAGE_KEY_ITEMS);
         const items = itemsSaved ? JSON.parse(itemsSaved) : [];
         const configSaved = localStorage.getItem(STORAGE_KEY_CONFIG);
@@ -640,6 +635,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
   }, [selectedDate, inboundRefreshKey]);
 
   // Daily Profits Summary across all sales, transfer fees, inbound commissions, cash liquidity & expenses
+  const validPurchaseIds = useMemo(() => new Set((purchases || []).map(p => p.id)), [purchases]);
   const dailyProfitSummary = useMemo(
     () =>
       computeDailyProfitSummary({
@@ -650,9 +646,10 @@ export default function DailyLogView({ onNavigateToInbound }) {
         dayInboundShifts,
         activeInboundShift,
         inventory,
-        selectedDate
+        selectedDate,
+        validPurchaseIds
       }),
-    [daySalesTxs, dayTransactions, dayPurchases, daySupplierTransfers, dayInboundShifts, activeInboundShift, inventory, selectedDate]
+    [daySalesTxs, dayTransactions, dayPurchases, daySupplierTransfers, dayInboundShifts, activeInboundShift, inventory, selectedDate, validPurchaseIds]
   );
 
   const toggleShiftItems = (shiftId) => {
@@ -1189,6 +1186,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
         {canViewProfits && (
           <button
             onClick={() => setActiveDailyStream('profits')}
+            title="صافي الأرباح اليومية بعد خصم مصروفات المحل"
             className={`btn-interactive shrink-0 flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
               activeDailyStream === 'profits'
                 ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/30'
@@ -1196,15 +1194,15 @@ export default function DailyLogView({ onNavigateToInbound }) {
             }`}
           >
             <TrendingUp className="w-4 h-4 shrink-0" />
-            <span>الأرباح اليومية</span>
+            <span>صافي الأرباح</span>
             <span className={`px-1.5 py-0.5 rounded-full text-[11px] font-mono font-black shrink-0 ${
               activeDailyStream === 'profits'
                 ? 'bg-white/20 text-white'
-                : dailyProfitSummary.grossDailyProfit >= 0
+                : dailyProfitSummary.netDailyProfit >= 0
                 ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
                 : 'bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300'
             }`}>
-              {dailyProfitSummary.grossDailyProfit >= 0 ? '+' : ''}{dailyProfitSummary.grossDailyProfit.toLocaleString()}
+              {dailyProfitSummary.netDailyProfit >= 0 ? '+' : ''}{dailyProfitSummary.netDailyProfit.toLocaleString()}
             </span>
           </button>
         )}
