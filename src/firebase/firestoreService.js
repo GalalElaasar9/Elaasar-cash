@@ -7,7 +7,55 @@ import {
   onSnapshot,
   writeBatch
 } from 'firebase/firestore';
-import { sanitizeForFirestore } from '../utils/firestoreSanitizer';
+import {
+  sanitizeForFirestore,
+  buildStoreWritePlan,
+  reassembleStoreDocs,
+  isShardStoreDocId
+} from '../utils/firestoreSanitizer';
+
+// Per-user runtime caches so incremental updates only write modified shards
+const knownShardsByUserSlice = new Map(); // `${uid}:${docId}` -> Set<string>
+const lastDocPayloadByUserDoc = new Map(); // `${uid}:${docId}` -> string
+
+function makeBodyFromWriteItem(uid, writeItem, nowIso) {
+  return writeItem.kind === 'items'
+    ? { uid, items: writeItem.value, updatedAt: nowIso }
+    : { uid, data: writeItem.value, updatedAt: nowIso };
+}
+
+function stableWriteSignature(writeItem) {
+  return JSON.stringify({ kind: writeItem.kind, value: writeItem.value });
+}
+
+async function commitStoreOperations(dbInstance, uid, setOps, deleteIds) {
+  const MAX_BATCH_OPS = 400;
+  const nowIso = new Date().toISOString();
+
+  // Separate child shards from manifests so shards always land before manifest pointers
+  const childWrites = setOps.filter(op => isShardStoreDocId(op.docId));
+  const manifestWrites = setOps.filter(op => !isShardStoreDocId(op.docId));
+  const orderedOps = [
+    ...childWrites.map(op => ({ type: 'set', op })),
+    ...manifestWrites.map(op => ({ type: 'set', op })),
+    ...deleteIds.map(id => ({ type: 'delete', docId: id }))
+  ];
+
+  for (let i = 0; i < orderedOps.length; i += MAX_BATCH_OPS) {
+    const slice = orderedOps.slice(i, i + MAX_BATCH_OPS);
+    const batch = writeBatch(dbInstance);
+    for (const item of slice) {
+      if (item.type === 'set') {
+        const ref = doc(dbInstance, 'users', uid, 'store', String(item.op.docId));
+        batch.set(ref, makeBodyFromWriteItem(uid, item.op, nowIso));
+      } else {
+        const ref = doc(dbInstance, 'users', uid, 'store', String(item.docId));
+        batch.delete(ref);
+      }
+    }
+    await batch.commit();
+  }
+}
 
 /**
  * Sync User Profile Metadata under users/{uid}
@@ -37,8 +85,8 @@ export async function syncUserProfile(user) {
 }
 
 /**
- * Subscribe to ALL account-private data documents under users/{uid}/store
- * Each document holds either { uid, items: [...] } or { uid, data: {...} }.
+ * Subscribe to ALL account-private data documents under users/{uid}/store.
+ * Transparently reassembles both legacy single-doc slices and sharded multi-doc slices.
  */
 export function subscribeToUserStore(uid, onUpdate, onError) {
   if (!db || !uid) return () => {};
@@ -46,15 +94,39 @@ export function subscribeToUserStore(uid, onUpdate, onError) {
   return onSnapshot(
     colRef,
     (snapshot) => {
-      const storeMap = {};
+      const rawDocMap = {};
+      const observedShards = new Map();
+
       snapshot.docs.forEach((docSnap) => {
         const d = docSnap.data();
-        if (d && Array.isArray(d.items)) {
-          storeMap[docSnap.id] = d.items;
-        } else if (d && d.data !== undefined) {
-          storeMap[docSnap.id] = d.data;
+        if (!d) return;
+        rawDocMap[docSnap.id] = d;
+
+        if (Array.isArray(d.items)) {
+          lastDocPayloadByUserDoc.set(`${uid}:${docSnap.id}`, stableWriteSignature({ kind: 'items', value: d.items }));
+        } else if (d.data !== undefined) {
+          lastDocPayloadByUserDoc.set(`${uid}:${docSnap.id}`, stableWriteSignature({ kind: 'data', value: d.data }));
+        }
+
+        const shardMatch = docSnap.id.match(/^(.+?)__(?:s|h)\d+$/);
+        if (shardMatch) {
+          const sliceKey = shardMatch[1];
+          if (!observedShards.has(sliceKey)) observedShards.set(sliceKey, new Set());
+          observedShards.get(sliceKey).add(docSnap.id);
         }
       });
+
+      // Refresh shard membership caches for this user
+      for (const cacheKey of Array.from(knownShardsByUserSlice.keys())) {
+        if (cacheKey.startsWith(`${uid}:`)) {
+          knownShardsByUserSlice.delete(cacheKey);
+        }
+      }
+      observedShards.forEach((shardSet, sliceKey) => {
+        knownShardsByUserSlice.set(`${uid}:${sliceKey}`, shardSet);
+      });
+
+      const storeMap = reassembleStoreDocs(rawDocMap);
       onUpdate(storeMap, snapshot.metadata.hasPendingWrites);
     },
     (err) => {
@@ -65,38 +137,79 @@ export function subscribeToUserStore(uid, onUpdate, onError) {
 }
 
 /**
- * Write a single store slice under users/{uid}/store/{docId}
+ * Writes a store slice under users/{uid}/store/{docId}, automatically sharding
+ * large arrays or nested histories across multiple bounded docs and skipping unchanged shards.
  */
 export async function saveUserStoreDoc(uid, docId, payload) {
   if (!db || !uid || !docId) return;
-  const nowIso = new Date().toISOString();
-  const docRef = doc(db, 'users', uid, 'store', String(docId));
-  const sanitizedPayload = sanitizeForFirestore(payload);
-  const body = Array.isArray(sanitizedPayload)
-    ? { uid, items: sanitizedPayload, updatedAt: nowIso }
-    : { uid, data: sanitizedPayload, updatedAt: nowIso };
-  await setDoc(docRef, body, { merge: false });
+  const sliceKey = String(docId);
+  const cacheKey = `${uid}:${sliceKey}`;
+  const prevShards = knownShardsByUserSlice.get(cacheKey) || new Set();
+
+  const plan = buildStoreWritePlan(sliceKey, payload, {
+    keepSharded: prevShards.size > 0
+  });
+
+  const dirtyWrites = plan.writes.filter((w) => {
+    const sig = stableWriteSignature(w);
+    return lastDocPayloadByUserDoc.get(`${uid}:${w.docId}`) !== sig;
+  });
+  const activeSet = new Set(plan.activeShardIds);
+  const staleShardIds = Array.from(prevShards).filter(id => !activeSet.has(id));
+
+  if (dirtyWrites.length === 0 && staleShardIds.length === 0) return;
+
+  await commitStoreOperations(db, uid, dirtyWrites, staleShardIds);
+
+  knownShardsByUserSlice.set(cacheKey, activeSet);
+  for (const w of dirtyWrites) {
+    lastDocPayloadByUserDoc.set(`${uid}:${w.docId}`, stableWriteSignature(w));
+  }
+  for (const oldId of staleShardIds) {
+    lastDocPayloadByUserDoc.delete(`${uid}:${oldId}`);
+  }
 }
 
 /**
- * Atomically push all store slices for a user account to Cloud Firestore
+ * Atomically pushes all store slices for a user account to Cloud Firestore,
+ * using the same size-safe sharding plan so full manual uploads never exceed 1 MB per doc.
  */
 export async function uploadAllUserStoreData(uid, storeBundle) {
   if (!db || !uid) return;
-  const nowIso = new Date().toISOString();
-  const batch = writeBatch(db);
+  const allWrites = [];
+  const allStaleIds = [];
+  const nextShardMap = new Map();
 
-  Object.entries(storeBundle || {}).forEach(([docId, payload]) => {
-    if (payload === undefined) return;
-    const docRef = doc(db, 'users', uid, 'store', String(docId));
-    const sanitizedPayload = sanitizeForFirestore(payload);
-    const body = Array.isArray(sanitizedPayload)
-      ? { uid, items: sanitizedPayload, updatedAt: nowIso }
-      : { uid, data: sanitizedPayload, updatedAt: nowIso };
-    batch.set(docRef, body);
+  for (const [docId, payload] of Object.entries(storeBundle || {})) {
+    if (payload === undefined) continue;
+    const sliceKey = String(docId);
+    const cacheKey = `${uid}:${sliceKey}`;
+    const prevShards = knownShardsByUserSlice.get(cacheKey) || new Set();
+    const plan = buildStoreWritePlan(sliceKey, payload, {
+      keepSharded: prevShards.size > 0
+    });
+    const activeSet = new Set(plan.activeShardIds);
+    nextShardMap.set(cacheKey, activeSet);
+
+    allWrites.push(...plan.writes);
+    for (const oldId of prevShards) {
+      if (!activeSet.has(oldId)) allStaleIds.push(oldId);
+    }
+  }
+
+  if (allWrites.length === 0 && allStaleIds.length === 0) return;
+
+  await commitStoreOperations(db, uid, allWrites, allStaleIds);
+
+  nextShardMap.forEach((activeSet, cacheKey) => {
+    knownShardsByUserSlice.set(cacheKey, activeSet);
   });
-
-  await batch.commit();
+  for (const w of allWrites) {
+    lastDocPayloadByUserDoc.set(`${uid}:${w.docId}`, stableWriteSignature(w));
+  }
+  for (const oldId of allStaleIds) {
+    lastDocPayloadByUserDoc.delete(`${uid}:${oldId}`);
+  }
 }
 
 // =========================================================================
