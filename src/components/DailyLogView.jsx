@@ -10,7 +10,12 @@ import {
   getTodayString,
   getLocalDateString
 } from '../utils/formatters';
-import { computeDailyProfitSummary, resolveRecordDateKey, resolveInboundShiftDateKey } from '../utils/profitAnalytics';
+import {
+  computeDailyProfitSummary,
+  computeActiveInboundShiftFromSession,
+  resolveRecordDateKey,
+  resolveInboundShiftDateKey
+} from '../utils/profitAnalytics';
 import { 
   Calendar as CalendarIcon, 
   Search, 
@@ -59,11 +64,6 @@ import {
   Filter
 } from 'lucide-react';
 
-const STORAGE_KEY_ITEMS = 'elaasar_cash_inbound_items_v2';
-const STORAGE_KEY_CONFIG = 'elaasar_cash_inbound_config_v2';
-const STORAGE_KEY_SHIFT = 'elaasar_cash_inbound_shift_session_v2';
-const STORAGE_KEY_ARCHIVE = 'elaasar_cash_inbound_days_archive_v2';
-
 export default function DailyLogView({ onNavigateToInbound }) {
   const { 
     transactions, 
@@ -71,6 +71,8 @@ export default function DailyLogView({ onNavigateToInbound }) {
     inventory = [],
     suppliers = [],
     treasury = {},
+    inboundArchive = [],
+    inboundSession = null,
     selectedDate, 
     setSelectedDate, 
     deleteTransaction, 
@@ -120,21 +122,9 @@ export default function DailyLogView({ onNavigateToInbound }) {
   }, [activeDailyStream, canViewProfits, canViewCapital, canViewPurchasesTab]);
 
   // Inbound Shift Section States
-  const [inboundRefreshKey, setInboundRefreshKey] = useState(0);
   const [isInboundSectionOpen, setIsInboundSectionOpen] = useState(true);
   const [expandedShiftIds, setExpandedShiftIds] = useState({});
   const [inboundItemSearch, setInboundItemSearch] = useState({});
-
-  // Auto-refresh inbound data when changes occur in InboundCalculatorView
-  useEffect(() => {
-    const handleStorageChange = () => setInboundRefreshKey(k => k + 1);
-    window.addEventListener('storage', handleStorageChange);
-    window.addEventListener('focus', handleStorageChange);
-    return () => {
-      window.removeEventListener('storage', handleStorageChange);
-      window.removeEventListener('focus', handleStorageChange);
-    };
-  }, []);
 
   const todayStr = getTodayString();
   const isToday = selectedDate === todayStr;
@@ -580,59 +570,15 @@ export default function DailyLogView({ onNavigateToInbound }) {
 
   // Closed/Ended shifts matching the selected date
   const dayInboundShifts = useMemo(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_ARCHIVE);
-      if (!saved) return [];
-      const all = JSON.parse(saved);
-      if (!Array.isArray(all)) return [];
-      return all.filter(s => resolveInboundShiftDateKey(s) === selectedDate);
-    } catch {
-      return [];
-    }
-  }, [selectedDate, inboundRefreshKey]);
+    return (inboundArchive || []).filter(s => resolveInboundShiftDateKey(s) === selectedDate);
+  }, [inboundArchive, selectedDate]);
 
   // Active inbound shift
   const activeInboundShift = useMemo(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_SHIFT);
-      if (!saved) return null;
-      const shift = JSON.parse(saved);
-      if (shift && shift.isActive && resolveInboundShiftDateKey(shift) === selectedDate) {
-        const itemsSaved = localStorage.getItem(STORAGE_KEY_ITEMS);
-        const items = itemsSaved ? JSON.parse(itemsSaved) : [];
-        const configSaved = localStorage.getItem(STORAGE_KEY_CONFIG);
-        const config = configSaved ? JSON.parse(configSaved) : {};
-
-        const total = items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
-        const rate = Number(config.commissionRate) || 0;
-        let commVal = 0;
-        if (config.commissionType === 'percentage') {
-          commVal = (total * rate) / 100;
-        } else if (config.commissionType === 'perThousand') {
-          commVal = (total / 1000) * rate;
-        } else {
-          commVal = rate;
-        }
-        const net = config.commissionMode === 'add' ? total + commVal : total - commVal;
-        return {
-          ...shift,
-          items,
-          totalAmount: total,
-          commissionRate: rate,
-          commissionType: config.commissionType || 'percentage',
-          commissionMode: config.commissionMode || 'deduct',
-          commissionValue: commVal,
-          amountAfterCommission: net,
-          targetAmount: config.targetAmount || 0,
-          difference: config.targetAmount ? config.targetAmount - net : 0,
-          itemsCount: items.length
-        };
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  }, [selectedDate, inboundRefreshKey]);
+    const active = computeActiveInboundShiftFromSession(inboundSession);
+    if (!active || resolveInboundShiftDateKey(active) !== selectedDate) return null;
+    return active;
+  }, [inboundSession, selectedDate]);
 
   // Daily Profits Summary across all sales, transfer fees, inbound commissions, cash liquidity & expenses
   const validPurchaseIds = useMemo(() => new Set((purchases || []).map(p => p.id)), [purchases]);

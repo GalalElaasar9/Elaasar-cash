@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { computeDailyProfitSummary, computePeriodProfitSummary } from '../src/utils/profitAnalytics.js';
+import {
+  computeDailyProfitSummary,
+  computePeriodProfitSummary,
+  computeActiveInboundShiftFromSession
+} from '../src/utils/profitAnalytics.js';
 import { getShopWalletCostRate, calculateShopSaleProfit } from '../src/utils/formatters.js';
 
 describe('Daily Profit Analytics & Sale-Time Margin Computation', () => {
@@ -138,5 +142,43 @@ describe('Daily Profit Analytics & Sale-Time Margin Computation', () => {
     expect(periodResult.grossDailyProfit).toBe(110);
     expect(periodResult.totalGeneralExpenses).toBe(50);
     expect(periodResult.netDailyProfit).toBe(60);
+  });
+
+  it('includes unregistered_client recharge spread profit and live inbound session profit', () => {
+    const today = '2026-12-05';
+    const liveSession = {
+      items: [{ id: '1', amount: 20000 }],
+      config: { commissionType: 'percentage', commissionRate: 0.5, commissionMode: 'deduct', targetAmount: 0 },
+      shiftSession: { isActive: true, businessDate: today, startedAt: '2026-12-05T10:00:00Z' }
+    };
+    const activeShift = computeActiveInboundShiftFromSession(liveSession);
+    expect(activeShift?.commissionValue).toBe(100);
+
+    const txs = [
+      {
+        id: 'tx-unreg-1',
+        type: 'recharge',
+        rechargeSource: 'unregistered_client',
+        unregisteredPhone: '01099887766',
+        amount: 9950,
+        rawAmount: 10000,
+        unregisteredPayoutAmount: 9900,
+        unregisteredInstapayFeeAmount: 5,
+        dateOnly: today,
+        date: '2026-12-05T12:00:00Z'
+      }
+    ];
+
+    const periodResult = computePeriodProfitSummary({
+      transactions: txs,
+      activeShift,
+      period: 'today',
+      targetDate: today
+    });
+
+    expect(periodResult.totalLiquidityMargin).toBe(45);
+    expect(periodResult.totalInboundProfit).toBe(100);
+    expect(periodResult.grossDailyProfit).toBe(145);
+    expect(periodResult.netDailyProfit).toBe(145);
   });
 });

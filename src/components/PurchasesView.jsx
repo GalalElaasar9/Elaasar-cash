@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useCash } from '../context/CashContext';
 import { getPersistedNavValue, setPersistedNavValue } from '../utils/storage';
 import { computeSupplierAccounts, buildSupplierTransfersFeed } from '../utils/supplierAccounting';
-import { computePeriodProfitSummary, getInboundShiftsSnapshot } from '../utils/profitAnalytics';
+import { computePeriodProfitSummary, computeActiveInboundShiftFromSession } from '../utils/profitAnalytics';
 import { 
   formatCurrency, 
   formatDateArabic, 
@@ -55,6 +55,8 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
     suppliers = [],
     transactions,
     inventory,
+    inboundArchive = [],
+    inboundSession = null,
     setActiveModal, 
     setModalData, 
     deletePurchase,
@@ -78,17 +80,6 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
   const [transferSupplierFilter, setTransferSupplierFilter] = useState('all');
   const [transferSearch, setTransferSearch] = useState('');
   const [analyticsPeriod, setAnalyticsPeriod] = useState('today'); // 'today' | 'week' | 'month' | 'all'
-  const [inboundRefreshKey, setInboundRefreshKey] = useState(0);
-
-  useEffect(() => {
-    const refreshInbound = () => setInboundRefreshKey(k => k + 1);
-    window.addEventListener('storage', refreshInbound);
-    window.addEventListener('focus', refreshInbound);
-    return () => {
-      window.removeEventListener('storage', refreshInbound);
-      window.removeEventListener('focus', refreshInbound);
-    };
-  }, []);
 
   useEffect(() => {
     setPersistedNavValue('elaasar_purchases_subtab', activeSubTab);
@@ -201,13 +192,13 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
 
   // Net Profit & Analytics Calculations (Unified across all 5 income streams minus operating expenses)
   const analyticsData = useMemo(() => {
-    const { closedShifts, activeShift } = getInboundShiftsSnapshot();
+    const activeShift = computeActiveInboundShiftFromSession(inboundSession);
     const profitSummary = computePeriodProfitSummary({
       transactions,
       purchases,
       suppliers,
       inventory,
-      closedShifts,
+      closedShifts: inboundArchive,
       activeShift,
       period: analyticsPeriod,
       targetDate: todayStr
@@ -234,7 +225,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
       netProfit: profitSummary.netDailyProfit,
       expenseByCategory
     };
-  }, [transactions, purchases, suppliers, inventory, analyticsPeriod, todayStr, inboundRefreshKey]);
+  }, [transactions, purchases, suppliers, inventory, inboundArchive, inboundSession, analyticsPeriod, todayStr]);
 
   // Actions
   const handleOpenDetails = (purchase) => {

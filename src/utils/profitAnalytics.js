@@ -1,9 +1,5 @@
 import { formatCurrency, getLocalDateString, getTodayString, getSupplierTransferShopProfit } from './formatters.js';
-
-const INBOUND_ARCHIVE_KEY = 'elaasar_cash_inbound_days_archive_v2';
-const INBOUND_ITEMS_KEY = 'elaasar_cash_inbound_items_v2';
-const INBOUND_CONFIG_KEY = 'elaasar_cash_inbound_config_v2';
-const INBOUND_SHIFT_KEY = 'elaasar_cash_inbound_shift_session_v2';
+import { storage } from './storage.js';
 
 /**
  * Resolves a record's YYYY-MM-DD key, prioritizing explicit `dateOnly` over `date` parsing
@@ -29,50 +25,46 @@ export function resolveInboundShiftDateKey(shift) {
 }
 
 /**
- * Reads closed archive shifts and any live active shift from localStorage (when in browser).
+ * Computes a normalized live shift summary object from persisted `{ items, config, shiftSession }`.
+ */
+export function computeActiveInboundShiftFromSession(sessionState) {
+  const shift = sessionState?.shiftSession;
+  if (!shift?.isActive) return null;
+  const items = Array.isArray(sessionState.items) ? sessionState.items : [];
+  const cfg = sessionState.config || {};
+  const total = items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
+  const rate = Number(cfg.commissionRate) || 0;
+  let commVal = 0;
+  if (cfg.commissionType === 'percentage') commVal = (total * rate) / 100;
+  else if (cfg.commissionType === 'perThousand') commVal = (total / 1000) * rate;
+  else commVal = rate;
+
+  const afterComm = cfg.commissionMode === 'add' ? total + commVal : total - commVal;
+  return {
+    ...shift,
+    items,
+    commissionRate: rate,
+    commissionType: cfg.commissionType || 'percentage',
+    commissionMode: cfg.commissionMode || 'deduct',
+    amountAfterCommission: afterComm,
+    targetAmount: cfg.targetAmount || 0,
+    difference: cfg.targetAmount ? cfg.targetAmount - afterComm : 0,
+    itemsCount: items.length,
+    totalAmount: total,
+    commissionValue: commVal,
+    businessDate: shift.businessDate || getLocalDateString(shift.startedAt || new Date())
+  };
+}
+
+/**
+ * Reads closed archive shifts and any live active shift from user-scoped storage.
  */
 export function getInboundShiftsSnapshot() {
   if (typeof localStorage === 'undefined') {
     return { closedShifts: [], activeShift: null };
   }
-  let closedShifts = [];
-  let activeShift = null;
-  try {
-    const archiveRaw = localStorage.getItem(INBOUND_ARCHIVE_KEY);
-    if (archiveRaw) {
-      const parsed = JSON.parse(archiveRaw);
-      if (Array.isArray(parsed)) closedShifts = parsed.filter(Boolean);
-    }
-
-    const liveRaw = localStorage.getItem(INBOUND_SHIFT_KEY);
-    if (liveRaw) {
-      const shift = JSON.parse(liveRaw);
-      if (shift?.isActive) {
-        const itemsRaw = localStorage.getItem(INBOUND_ITEMS_KEY);
-        const items = itemsRaw ? JSON.parse(itemsRaw) : [];
-        const cfgRaw = localStorage.getItem(INBOUND_CONFIG_KEY);
-        const cfg = cfgRaw ? JSON.parse(cfgRaw) : {};
-        const total = Array.isArray(items)
-          ? items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0)
-          : 0;
-        const rate = Number(cfg.commissionRate) || 0;
-        let commVal = 0;
-        if (cfg.commissionType === 'percentage') commVal = (total * rate) / 100;
-        else if (cfg.commissionType === 'perThousand') commVal = (total / 1000) * rate;
-        else commVal = rate;
-
-        activeShift = {
-          ...shift,
-          itemsCount: Array.isArray(items) ? items.length : 0,
-          totalAmount: total,
-          commissionValue: commVal,
-          businessDate: shift.businessDate || getLocalDateString(shift.startedAt || new Date())
-        };
-      }
-    }
-  } catch {
-    // Ignore malformed inbound localStorage data
-  }
+  const closedShifts = storage.getInboundArchive();
+  const activeShift = computeActiveInboundShiftFromSession(storage.getInboundSession());
   return { closedShifts, activeShift };
 }
 
@@ -134,27 +126,55 @@ export function computeDailyProfitSummary({
       raw: t
     }));
 
-  // Realized profit or loss from selling/transferring shop cash liquidity at sale time
-  const liquidityRows = (dayTransactions || [])
-    .filter(t => t.saleProfit !== undefined && t.saleProfit !== null)
-    .map(t => {
-      const profit = Number(t.saleProfit) || 0;
-      const revenue = Number(t.saleAmount ?? t.amount) || 0;
-      const cost = Number(t.costBasis) || 0;
-      return {
-        id: `prof-liq-${t.id}`,
-        sourceType: 'cash_liquidity',
-        sourceLabel: profit < 0 ? 'خسارة بيع رصيد كاش' : 'ربح بيع رصيد كاش',
-        date: t.date,
-        title: `بيع رصيد ${formatCurrency(t.amount)} (${t.walletLabel || 'خط المحل'})${t.recipientPhone ? ` → ${t.recipientPhone}` : ''}`,
-        party: t.recipientClientName || t.customerName || t.walletLabel || 'عميل',
-        revenue,
-        cost,
-        profit,
-        hasCostData: true,
-        raw: t
-      };
-    });
+  // Realized profit or loss from selling/transferring shop cash liquidity AND unregistered-client recharge spreads
+  const liquidityRows = [
+    ...(dayTransactions || [])
+      .filter(t => t.saleProfit !== undefined && t.saleProfit !== null)
+      .map(t => {
+        const profit = Number(t.saleProfit) || 0;
+        const revenue = Number(t.saleAmount ?? t.amount) || 0;
+        const cost = Number(t.costBasis) || 0;
+        return {
+          id: `prof-liq-${t.id}`,
+          sourceType: 'cash_liquidity',
+          sourceLabel: profit < 0 ? 'خسارة بيع رصيد كاش' : 'ربح بيع رصيد كاش',
+          date: t.date,
+          title: `بيع رصيد ${formatCurrency(t.amount)} (${t.walletLabel || 'خط المحل'})${t.recipientPhone ? ` → ${t.recipientPhone}` : ''}`,
+          party: t.recipientClientName || t.customerName || t.walletLabel || 'عميل',
+          revenue,
+          cost,
+          profit,
+          hasCostData: true,
+          raw: t
+        };
+      }),
+    ...(dayTransactions || [])
+      .filter(t =>
+        (t.saleProfit === undefined || t.saleProfit === null) &&
+        t.rechargeSource === 'unregistered_client' &&
+        t.unregisteredPayoutAmount !== undefined &&
+        t.unregisteredPayoutAmount !== null
+      )
+      .map(t => {
+        const revenue = Number(t.amount) || 0;
+        const cost = Number(((Number(t.unregisteredPayoutAmount) || 0) + (Number(t.unregisteredInstapayFeeAmount) || 0)).toFixed(2));
+        const profit = Number((revenue - cost).toFixed(2));
+        return {
+          id: `prof-unreg-${t.id}`,
+          sourceType: 'unregistered_spread',
+          sourceLabel: profit < 0 ? 'خسارة شحن من غير مسجل' : 'ربح شحن من عميل غير مسجل',
+          date: t.date,
+          title: `شحن من غير مسجل (${t.unregisteredPhone || ''}) ← ${t.customerName || t.walletLabel || 'عميل'}`,
+          party: t.customerName || t.walletLabel || 'عميل',
+          revenue,
+          cost,
+          profit,
+          hasCostData: true,
+          raw: t
+        };
+      })
+      .filter(r => Math.abs(r.profit) >= 0.01)
+  ];
 
   const combinedShifts = [
     ...(activeInboundShift ? [{ ...activeInboundShift, isLive: true }] : []),
@@ -253,8 +273,9 @@ export function computePeriodProfitSummary({
   inventory = [],
   closedShifts = [],
   activeShift = null,
-  period = 'today', // 'today' | 'week' | 'month' | 'all'
-  targetDate = getTodayString()
+  period = 'today', // 'today' | 'week' | 'month' | 'all' | 'range'
+  targetDate = getTodayString(),
+  cutoffDate = ''
 } = {}) {
   const refDate = targetDate || getTodayString();
   const weekCutoffKey = (() => {
@@ -268,6 +289,7 @@ export function computePeriodProfitSummary({
   const matchesPeriod = (dk) => {
     if (period === 'all') return true;
     if (!dk) return false;
+    if (period === 'range' && cutoffDate) return dk >= cutoffDate && dk <= refDate;
     if (period === 'today') return dk === refDate;
     if (period === 'month') return dk.startsWith(refDate.slice(0, 7));
     if (period === 'week') return dk >= weekCutoffKey && dk <= refDate;

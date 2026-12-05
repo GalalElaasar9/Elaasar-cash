@@ -11,6 +11,12 @@ import {
   getSupplierTransferShopProfit
 } from '../utils/formatters';
 import {
+  computePeriodProfitSummary,
+  computeActiveInboundShiftFromSession,
+  resolveRecordDateKey,
+  resolveInboundShiftDateKey
+} from '../utils/profitAnalytics';
+import {
   InteractiveDonutChart,
   InteractiveTrendChart,
   HorizontalBarChart,
@@ -36,11 +42,6 @@ import {
   Activity
 } from 'lucide-react';
 
-const INBOUND_ARCHIVE_KEY = 'elaasar_cash_inbound_days_archive_v2';
-const INBOUND_ITEMS_KEY = 'elaasar_cash_inbound_items_v2';
-const INBOUND_CONFIG_KEY = 'elaasar_cash_inbound_config_v2';
-const INBOUND_SHIFT_KEY = 'elaasar_cash_inbound_shift_session_v2';
-
 export default function ReportsView() {
   const {
     clients = [],
@@ -51,6 +52,8 @@ export default function ReportsView() {
     purchases = [],
     suppliers = [],
     treasury = {},
+    inboundArchive = [],
+    inboundSession = null,
     totalLiquidCash = 0,
     clientsTotalReceivables = 0,
     totalInventoryCost = 0,
@@ -78,12 +81,8 @@ export default function ReportsView() {
 
   const todayStr = getTodayString();
 
-  // Helper to resolve transaction local YYYY-MM-DD date
-  const getTxDateKey = (t) => {
-    if (t?.date) return getLocalDateString(t.date);
-    if (t?.dateOnly) return t.dateOnly;
-    return '';
-  };
+  // Helper to resolve record YYYY-MM-DD date consistently with DailyLogView & PurchasesView
+  const getTxDateKey = (t) => resolveRecordDateKey(t?.dateOnly, t?.date || t?.createdAt);
 
   // Build sorted list of dates for the period window
   const periodCutoffStr = useMemo(() => {
@@ -93,8 +92,8 @@ export default function ReportsView() {
     return getLocalDateString(d);
   }, [periodDays]);
 
-  const inPeriod = (dateVal, fallbackDateOnly = '') => {
-    const dk = dateVal ? getLocalDateString(dateVal) : fallbackDateOnly;
+  const inPeriod = (dateOnlyVal, dateVal) => {
+    const dk = resolveRecordDateKey(dateOnlyVal, dateVal);
     if (!dk) return periodDays === 'all';
     if (!periodCutoffStr) return true;
     return dk >= periodCutoffStr && dk <= todayStr;
@@ -102,77 +101,75 @@ export default function ReportsView() {
 
   // Filtered Transactions & Purchases within period
   const periodTransactions = useMemo(
-    () => transactions.filter(t => inPeriod(t.date, t.dateOnly)),
+    () => transactions.filter(t => inPeriod(t.dateOnly, t.date)),
     [transactions, periodCutoffStr, todayStr]
   );
 
   const periodPurchases = useMemo(
-    () => purchases.filter(p => inPeriod(p.date, p.dateOnly)),
+    () => purchases.filter(p => inPeriod(p.dateOnly, p.date)),
     [purchases, periodCutoffStr, todayStr]
   );
+
+  const validPurchaseIds = useMemo(() => new Set((purchases || []).map(p => p.id)), [purchases]);
 
   const periodSupplierTransfers = useMemo(() => {
     const list = [];
     (suppliers || []).forEach(sup => {
       (sup.transfers || []).forEach(tr => {
-        if (tr.purchaseId) return;
-        if (inPeriod(tr.date || tr.createdAt, tr.dateOnly)) {
+        if (tr.purchaseId && validPurchaseIds.has(tr.purchaseId)) return;
+        if (inPeriod(tr.dateOnly, tr.date || tr.createdAt)) {
           list.push(tr);
         }
       });
     });
     return list;
-  }, [suppliers, periodCutoffStr, todayStr]);
+  }, [suppliers, validPurchaseIds, periodCutoffStr, todayStr]);
 
-  // Inbound Calculator Shifts & Commissions (live + archive)
+  // Unified Cloud-Synced Inbound Calculator Shifts & Commissions (live + archive)
+  const activeInboundShift = useMemo(
+    () => computeActiveInboundShiftFromSession(inboundSession),
+    [inboundSession]
+  );
+
   const inboundShifts = useMemo(() => {
     const list = [];
-    try {
-      const archiveRaw = localStorage.getItem(INBOUND_ARCHIVE_KEY);
-      if (archiveRaw) {
-        const parsed = JSON.parse(archiveRaw);
-        if (Array.isArray(parsed)) {
-          parsed.forEach(s => {
-            const dk = s.businessDate || (s.closedAt ? getLocalDateString(s.closedAt) : '');
-            if (!periodCutoffStr || (dk && dk >= periodCutoffStr && dk <= todayStr)) {
-              list.push({
-                dateKey: dk || todayStr,
-                totalAmount: Number(s.totalAmount) || 0,
-                commission: Number(s.commissionValue) || 0
-              });
-            }
-          });
-        }
+    (inboundArchive || []).forEach(s => {
+      const dk = resolveInboundShiftDateKey(s);
+      if (!periodCutoffStr || (dk && dk >= periodCutoffStr && dk <= todayStr)) {
+        list.push({
+          dateKey: dk || todayStr,
+          totalAmount: Number(s.totalAmount) || 0,
+          commission: Number(s.commissionValue) || 0
+        });
       }
-
-      const liveRaw = localStorage.getItem(INBOUND_SHIFT_KEY);
-      if (liveRaw) {
-        const shift = JSON.parse(liveRaw);
-        if (shift?.isActive) {
-          const dk = shift.businessDate || todayStr;
-          if (!periodCutoffStr || (dk >= periodCutoffStr && dk <= todayStr)) {
-            const itemsRaw = localStorage.getItem(INBOUND_ITEMS_KEY);
-            const items = itemsRaw ? JSON.parse(itemsRaw) : [];
-            const cfgRaw = localStorage.getItem(INBOUND_CONFIG_KEY);
-            const cfg = cfgRaw ? JSON.parse(cfgRaw) : {};
-            const total = items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
-            const rate = Number(cfg.commissionRate) || 0;
-            let commVal = 0;
-            if (cfg.commissionType === 'percentage') commVal = (total * rate) / 100;
-            else if (cfg.commissionType === 'perThousand') commVal = (total / 1000) * rate;
-            else commVal = rate;
-            list.push({ dateKey: dk, totalAmount: total, commission: commVal });
-          }
-        }
+    });
+    if (activeInboundShift) {
+      const dk = resolveInboundShiftDateKey(activeInboundShift) || todayStr;
+      if (!periodCutoffStr || (dk >= periodCutoffStr && dk <= todayStr)) {
+        list.push({
+          dateKey: dk,
+          totalAmount: Number(activeInboundShift.totalAmount) || 0,
+          commission: Number(activeInboundShift.commissionValue) || 0
+        });
       }
-    } catch {
-      // Ignore malformed inbound localStorage data
     }
     return list;
-  }, [periodCutoffStr, todayStr]);
+  }, [inboundArchive, activeInboundShift, periodCutoffStr, todayStr]);
 
-  // Core Aggregated Financial Breakdown for Period
+  // Core Aggregated Financial Breakdown for Period (unified with DailyLogView & PurchasesView)
   const summary = useMemo(() => {
+    const profitSummary = computePeriodProfitSummary({
+      transactions,
+      purchases,
+      suppliers,
+      inventory,
+      closedShifts: inboundArchive,
+      activeShift: activeInboundShift,
+      period: periodDays === 'all' ? 'all' : 'range',
+      targetDate: todayStr,
+      cutoffDate: periodCutoffStr || ''
+    });
+
     const transferTxs = periodTransactions.filter(t => t.type === 'transfer_out');
     const rechargeTxs = periodTransactions.filter(t => t.type === 'recharge' || t.type === 'limit_reset');
     const salesTxs = periodTransactions.filter(t => t.type === 'product_sale');
@@ -180,49 +177,19 @@ export default function ReportsView() {
     const payoutTxs = periodTransactions.filter(t => t.type === 'client_payment' && t.isCreditorPayout);
 
     const totalTransfers = transferTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0);
-    const totalFees = periodTransactions
-      .filter(t => t.saleProfit === undefined || t.saleProfit === null)
-      .reduce((s, t) => s + (Number(t.fee) || 0), 0);
     const totalRecharges = rechargeTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0);
-
-    let totalSalesRevenue = 0;
-    let totalSalesCost = 0;
-    let totalSalesProfit = 0;
-    let totalSoldUnits = 0;
-
-    salesTxs.forEach(t => {
-      const qty = Number(t.quantity) || 1;
-      const rev = Number(t.amount) || 0;
-      const matched = inventory.find(p => p.id === t.productId);
-      const unitCost = t.costPrice !== undefined ? (Number(t.costPrice) || 0) : (Number(matched?.costPrice) || 0);
-      const cost = unitCost * qty;
-      const prof = t.profit !== undefined ? (Number(t.profit) || 0) : (unitCost > 0 ? rev - cost : 0);
-      totalSalesRevenue += rev;
-      totalSalesCost += cost;
-      totalSalesProfit += prof;
-      totalSoldUnits += qty;
-    });
+    const totalSoldUnits = salesTxs.reduce((s, t) => s + (Number(t.quantity) || 1), 0);
 
     const totalCollections = collectionTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0);
     const totalPayouts = payoutTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0);
 
     const inventoryPurchases = periodPurchases.filter(p => !p.type || p.type === 'inventory_goods');
     const cashLiquidityPurchases = periodPurchases.filter(p => p.type === 'cash_liquidity');
-    const generalExpenses = periodPurchases.filter(p => p.type === 'general_expense');
 
     const totalInventoryPurchases = inventoryPurchases.reduce((s, p) => s + (Number(p.totalAmount) || 0), 0);
     const totalCashLiquidityCost = cashLiquidityPurchases.reduce((s, p) => s + (Number(p.totalAmount) || 0), 0);
-    const totalGeneralExpenses = generalExpenses.reduce((s, p) => s + (Number(p.totalAmount) || 0), 0);
-    const totalLiquidityMargin = periodTransactions
-      .filter(t => t.saleProfit !== undefined && t.saleProfit !== null)
-      .reduce((s, t) => s + (Number(t.saleProfit) || 0), 0);
 
     const totalInboundVolume = inboundShifts.reduce((s, sh) => s + sh.totalAmount, 0);
-    const totalInboundCommissions = inboundShifts.reduce((s, sh) => s + sh.commission, 0);
-    const totalSupplierTransferProfit = periodSupplierTransfers.reduce((s, tr) => s + getSupplierTransferShopProfit(tr), 0);
-
-    const grossProfit = totalSalesProfit + totalFees + totalInboundCommissions + totalLiquidityMargin + totalSupplierTransferProfit;
-    const netProfit = grossProfit - totalGeneralExpenses;
 
     const totalPurchasesPaid = periodPurchases.reduce((s, p) => s + (Number(p.paidAmount) || 0), 0);
     const totalPurchasesAll = periodPurchases.reduce((s, p) => s + (Number(p.totalAmount) || 0), 0);
@@ -243,29 +210,29 @@ export default function ReportsView() {
       salesCount: salesTxs.length,
       totalSoldUnits,
       totalTransfers,
-      totalFees,
+      totalFees: profitSummary.totalTransfersFees,
       totalRecharges,
-      totalSalesRevenue,
-      totalSalesCost,
-      totalSalesProfit,
+      totalSalesRevenue: profitSummary.totalSalesRevenue,
+      totalSalesCost: profitSummary.totalSalesCost,
+      totalSalesProfit: profitSummary.totalSalesProfit,
       totalCollections,
       totalPayouts,
       totalInventoryPurchases,
       totalCashLiquidityCost,
-      totalGeneralExpenses,
-      totalLiquidityMargin,
+      totalGeneralExpenses: profitSummary.totalGeneralExpenses,
+      totalLiquidityMargin: profitSummary.totalLiquidityMargin,
       totalInboundVolume,
-      totalInboundCommissions,
-      totalSupplierTransferProfit,
-      grossProfit,
-      netProfit,
+      totalInboundCommissions: profitSummary.totalInboundProfit,
+      totalSupplierTransferProfit: profitSummary.totalSupplierTransferProfit,
+      grossProfit: profitSummary.grossDailyProfit,
+      netProfit: profitSummary.netDailyProfit,
       totalPurchasesPaid,
       totalPurchasesAll,
       instapayTransfers,
       shopWalletTransfers,
       clientWalletTransfers
     };
-  }, [periodTransactions, periodPurchases, periodSupplierTransfers, inboundShifts, inventory]);
+  }, [transactions, purchases, suppliers, inventory, inboundArchive, activeInboundShift, periodDays, todayStr, periodCutoffStr, periodTransactions, periodPurchases, inboundShifts]);
 
   // Graph 1: Daily Multi-Metric Timeline
   const dailyTimeline = useMemo(() => {
@@ -326,6 +293,11 @@ export default function ReportsView() {
         dayMap[k].liqMargin += Number(t.saleProfit) || 0;
       } else {
         dayMap[k].fees += Number(t.fee) || 0;
+        if (t.rechargeSource === 'unregistered_client' && t.unregisteredPayoutAmount != null) {
+          const rev = Number(t.amount) || 0;
+          const cost = (Number(t.unregisteredPayoutAmount) || 0) + (Number(t.unregisteredInstapayFeeAmount) || 0);
+          dayMap[k].liqMargin += Number((rev - cost).toFixed(2));
+        }
       }
 
       if (t.type === 'transfer_out') {

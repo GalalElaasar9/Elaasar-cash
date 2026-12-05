@@ -139,6 +139,8 @@ export function CashProvider({ children }) {
   const [dailyAudits, setDailyAuditsRaw] = useState(() => storage.getDailyAudits());
   const [dailyOpeningBalances, setDailyOpeningBalances] = useState(() => storage.getDailyOpeningBalances());
   const [suppliers, setSuppliersRaw] = useState(() => storage.getSuppliers());
+  const [inboundArchive, setInboundArchive] = useState(() => storage.getInboundArchive());
+  const [inboundSession, setInboundSession] = useState(() => storage.getInboundSession());
 
   // Actor-aware setters: automatically stamp newly created live operations with active cashier or owner
   const setTransactions = (updater) => {
@@ -207,6 +209,8 @@ export function CashProvider({ children }) {
     setDailyAuditsRaw(storage.getDailyAudits());
     setDailyOpeningBalances(storage.getDailyOpeningBalances());
     setSuppliersRaw(storage.getSuppliers());
+    setInboundArchive(storage.getInboundArchive());
+    setInboundSession(storage.getInboundSession());
     setSecurityConfig(sanitizeSecurityConfig(storage.getSecurityConfig() || DEFAULT_SECURITY_CONFIG));
     setSecuritySession(storage.getSecuritySession());
     setIsRoleVerified(storage.getRoleGateVerified());
@@ -370,6 +374,21 @@ export function CashProvider({ children }) {
           ],
           ['trash', Boolean(storeMap.trash && typeof storeMap.trash === 'object'), storeMap.trash, setTrash],
           ['suppliers', Array.isArray(storeMap.suppliers), storeMap.suppliers, setSuppliersRaw],
+          ['inboundArchive', Array.isArray(storeMap.inboundArchive), storeMap.inboundArchive, setInboundArchive],
+          [
+            'inboundSession',
+            Boolean(storeMap.inboundSession && typeof storeMap.inboundSession === 'object'),
+            storeMap.inboundSession,
+            setInboundSession,
+            (val) => {
+              const def = storage.getDefaultInboundSession();
+              return {
+                items: Array.isArray(val?.items) ? val.items : [],
+                config: val?.config && typeof val.config === 'object' ? { ...def.config, ...val.config } : def.config,
+                shiftSession: val?.shiftSession && typeof val.shiftSession === 'object' ? val.shiftSession : def.shiftSession
+              };
+            }
+          ],
           [
             'securitySettings',
             Boolean(storeMap.securitySettings && typeof storeMap.securitySettings === 'object'),
@@ -418,6 +437,8 @@ export function CashProvider({ children }) {
       dismissedArchiveIds: Array.from(dismissedArchiveIds || []),
       trash,
       suppliers,
+      inboundArchive,
+      inboundSession,
       securitySettings: securityConfig,
       inboundLedger: storage.getLedger()
     });
@@ -777,6 +798,15 @@ export function CashProvider({ children }) {
     storage.saveSuppliers(suppliers);
   }, [suppliers]);
 
+  // Sync inbound calculator archive & active shift session to localStorage
+  useEffect(() => {
+    storage.saveInboundArchive(inboundArchive);
+  }, [inboundArchive]);
+
+  useEffect(() => {
+    storage.saveInboundSession(inboundSession);
+  }, [inboundSession]);
+
   // Sync security config & session to localStorage
   useEffect(() => {
     storage.saveSecurityConfig(securityConfig);
@@ -863,12 +893,19 @@ export function CashProvider({ children }) {
         dismissedArchiveIds: Array.from(dismissedArchiveIds || []),
         trash,
         suppliers,
+        inboundArchive,
+        inboundSession,
         securitySettings: securityConfig
       };
 
       const isNonEmpty = (key, val) => {
         if (lastSyncedJsonRef.current[key] !== undefined) return true; // already in cloud -> sync updates even if emptied
         if (Array.isArray(val)) return val.length > 0;
+        if (key === 'inboundSession') {
+          return (val?.items?.length || 0) > 0 ||
+            Boolean(val?.shiftSession?.isActive && Number(val?.config?.targetAmount) > 0) ||
+            Number(val?.config?.commissionRate) !== 0.5;
+        }
         if (key === 'securitySettings') {
           return Boolean(val?.ownerPinHash) || (val?.cashiers?.length || 0) > 1 || Number(val?.autoLockMinutes) > 0;
         }
@@ -936,6 +973,8 @@ export function CashProvider({ children }) {
     dismissedArchiveIds,
     trash,
     suppliers,
+    inboundArchive,
+    inboundSession,
     securityConfig
   ]);
 
@@ -5461,13 +5500,30 @@ export function CashProvider({ children }) {
     setDailyAuditsRaw([]);
     setDailyOpeningBalances([]);
     setSuppliersRaw([]);
+    setInboundArchive([]);
+    setInboundSession(storage.getDefaultInboundSession());
     showToast('تم مسح جميع البيانات بنجاح', 'info');
   };
 
   // Export data
   const handleExport = () => {
     if (!requirePermission('allowBackupAndCloud')) return false;
-    storage.exportFullBackup(clients, transactions, inventory, trash, shopWallets, clientArchives, purchases, treasury, instapayAccounts, dailyAudits, dailyOpeningBalances, suppliers, instantBalanceAccounts);
+    storage.exportFullBackup(
+      clients,
+      transactions,
+      inventory,
+      trash,
+      shopWallets,
+      clientArchives,
+      purchases,
+      treasury,
+      instapayAccounts,
+      dailyAudits,
+      dailyOpeningBalances,
+      suppliers,
+      instantBalanceAccounts,
+      { inboundArchive, inboundSession, securitySettings: securityConfig }
+    );
     showToast('تم تصدير النسخة الاحتياطية بنجاح');
   };
 
@@ -5512,6 +5568,15 @@ export function CashProvider({ children }) {
     }
     if (Array.isArray(backupData.suppliers)) {
       setSuppliersRaw(backupData.suppliers);
+    }
+    if (Array.isArray(backupData.inboundArchive)) {
+      setInboundArchive(backupData.inboundArchive);
+    }
+    if (backupData.inboundSession && typeof backupData.inboundSession === 'object') {
+      setInboundSession(backupData.inboundSession);
+    }
+    if (backupData.securitySettings && typeof backupData.securitySettings === 'object') {
+      setSecurityConfig(sanitizeSecurityConfig(backupData.securitySettings));
     }
     showToast('تم استيراد البيانات بنجاح');
     return true;
@@ -7156,6 +7221,14 @@ export function CashProvider({ children }) {
         handleClearAll,
         handleExport,
         handleImport,
+        hasOwnerPin: Boolean(securityConfig?.ownerPinHash),
+        verifyOwnerPin: (pin) => !securityConfig?.ownerPinHash || verifyPinHash(String(pin || '').trim(), securityConfig.ownerPinHash),
+
+        // Cloud-synced Inbound Calculator State
+        inboundArchive,
+        setInboundArchive,
+        inboundSession,
+        setInboundSession,
         
         // Stats
         totalClientsCount,

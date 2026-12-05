@@ -2098,9 +2098,106 @@ export const storage = {
     }
   },
 
-  exportFullBackup(clients, transactions, inventory, trash, shopWallets, clientArchives = [], purchases = [], treasury = null, instapayAccounts = [], dailyAudits = [], dailyOpeningBalances = [], suppliers = [], instantBalanceAccounts = []) {
+  getDefaultInboundConfig() {
+    return {
+      commissionType: 'percentage',
+      commissionRate: 0.5,
+      commissionMode: 'deduct',
+      targetAmount: 0
+    };
+  },
+
+  getDefaultInboundSession() {
+    const now = new Date();
+    const dateKey = getLocalDateOnly(now);
+    const formatArDate = (d) => d.toLocaleDateString('ar-EG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    const formatArTime = (d) => d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    return {
+      items: [],
+      config: this.getDefaultInboundConfig(),
+      shiftSession: {
+        isActive: true,
+        shiftId: `shift-${dateKey}-${now.getTime()}`,
+        businessDate: dateKey,
+        businessDateLabel: formatArDate(now),
+        startedAt: now.toISOString(),
+        startedAtTimeStr: formatArTime(now)
+      }
+    };
+  },
+
+  getInboundArchive() {
+    try {
+      const raw = this.getScopedMeta('elaasar_cash_inbound_days_archive_v2');
+      if (raw !== null) {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.filter(Boolean) : [];
+      }
+      if (activeUserId && localStorage.getItem('elaasar_legacy_migrated_uid') === activeUserId) {
+        const legacy = localStorage.getItem('elaasar_cash_inbound_days_archive_v2');
+        if (legacy) {
+          const parsed = JSON.parse(legacy);
+          if (Array.isArray(parsed)) return parsed.filter(Boolean);
+        }
+      }
+      return [];
+    } catch {
+      return [];
+    }
+  },
+
+  saveInboundArchive(archiveList) {
+    if (!activeUserId) return;
+    try {
+      this.setScopedMeta('elaasar_cash_inbound_days_archive_v2', JSON.stringify(Array.isArray(archiveList) ? archiveList : []));
+    } catch (e) {
+      console.error('Error saving inbound archive:', e);
+    }
+  },
+
+  getInboundSession() {
+    const defaults = this.getDefaultInboundSession();
+    try {
+      const readField = (key, fallbackVal) => {
+        const raw = this.getScopedMeta(key);
+        if (raw !== null) return JSON.parse(raw);
+        if (activeUserId && localStorage.getItem('elaasar_legacy_migrated_uid') === activeUserId) {
+          const legacy = localStorage.getItem(key);
+          if (legacy) return JSON.parse(legacy);
+        }
+        return fallbackVal;
+      };
+      const items = readField('elaasar_cash_inbound_items_v2', defaults.items);
+      const config = readField('elaasar_cash_inbound_config_v2', defaults.config);
+      const shiftSession = readField('elaasar_cash_inbound_shift_session_v2', defaults.shiftSession);
+      return {
+        items: Array.isArray(items) ? items : [],
+        config: config && typeof config === 'object' ? { ...defaults.config, ...config } : defaults.config,
+        shiftSession: shiftSession && typeof shiftSession === 'object' ? shiftSession : defaults.shiftSession
+      };
+    } catch {
+      return defaults;
+    }
+  },
+
+  saveInboundSession(sessionState) {
+    if (!activeUserId || !sessionState) return;
+    try {
+      this.setScopedMeta('elaasar_cash_inbound_items_v2', JSON.stringify(Array.isArray(sessionState.items) ? sessionState.items : []));
+      this.setScopedMeta('elaasar_cash_inbound_config_v2', JSON.stringify(sessionState.config || this.getDefaultInboundConfig()));
+      if (sessionState.shiftSession) {
+        this.setScopedMeta('elaasar_cash_inbound_shift_session_v2', JSON.stringify(sessionState.shiftSession));
+      } else {
+        this.removeScopedMeta('elaasar_cash_inbound_shift_session_v2');
+      }
+    } catch (e) {
+      console.error('Error saving inbound session:', e);
+    }
+  },
+
+  exportFullBackup(clients, transactions, inventory, trash, shopWallets, clientArchives = [], purchases = [], treasury = null, instapayAccounts = [], dailyAudits = [], dailyOpeningBalances = [], suppliers = [], instantBalanceAccounts = [], extra = {}) {
     const backup = {
-      version: '4.2',
+      version: '4.3',
       system: 'Elaasar Cash & Mobile Shop Management System',
       exportDate: new Date().toISOString(),
       clients,
@@ -2115,7 +2212,10 @@ export const storage = {
       instantBalanceAccounts: instantBalanceAccounts || [],
       dailyAudits: dailyAudits || [],
       dailyOpeningBalances: dailyOpeningBalances || [],
-      suppliers: suppliers || []
+      suppliers: suppliers || [],
+      ...(Array.isArray(extra?.inboundArchive) ? { inboundArchive: extra.inboundArchive } : {}),
+      ...(extra?.inboundSession && typeof extra.inboundSession === 'object' ? { inboundSession: extra.inboundSession } : {}),
+      ...(extra?.securitySettings && typeof extra.securitySettings === 'object' ? { securitySettings: extra.securitySettings } : {})
     };
     
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
@@ -2160,6 +2260,14 @@ export const storage = {
   clearAll() {
     SCOPED_DATA_KEYS.forEach((baseKey) => {
       localStorage.removeItem(getScopedStorageKey(baseKey));
+    });
+    [
+      'elaasar_cash_inbound_items_v2',
+      'elaasar_cash_inbound_config_v2',
+      'elaasar_cash_inbound_shift_session_v2',
+      'elaasar_cash_inbound_days_archive_v2'
+    ].forEach((k) => {
+      localStorage.removeItem(getScopedStorageKey(k));
     });
     return {
       clients: [],

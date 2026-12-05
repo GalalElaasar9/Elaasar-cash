@@ -39,11 +39,6 @@ import {
   ArrowRight
 } from 'lucide-react';
 
-const STORAGE_KEY_ITEMS = 'elaasar_cash_inbound_items_v2';
-const STORAGE_KEY_CONFIG = 'elaasar_cash_inbound_config_v2';
-const STORAGE_KEY_SHIFT = 'elaasar_cash_inbound_shift_session_v2';
-const STORAGE_KEY_ARCHIVE = 'elaasar_cash_inbound_days_archive_v2';
-
 // Helper to get today's date formatted as YYYY-MM-DD
 function getLocalDateKey(date = new Date()) {
   const y = date.getFullYear();
@@ -53,84 +48,47 @@ function getLocalDateKey(date = new Date()) {
 }
 
 export default function InboundCalculatorView() {
-  const { showToast, askConfirm, hasPermission, requirePermission } = useCash();
+  const {
+    showToast,
+    askConfirm,
+    hasPermission,
+    requirePermission,
+    inboundArchive: archivedDays = [],
+    setInboundArchive: setArchivedDays,
+    inboundSession,
+    setInboundSession
+  } = useCash();
   const canInbound = hasPermission ? hasPermission('allowInbound') : true;
   const canDelete = hasPermission ? hasPermission('allowDelete') : true;
   const canViewPastDays = hasPermission ? hasPermission('viewPastDays') : true;
 
-  // 1. Shift Session State (Active day vs Closed)
-  const [shiftSession, setShiftSession] = useState(() => {
-    try {
-      const saved = storage.getScopedMeta(STORAGE_KEY_SHIFT);
-      if (saved) return JSON.parse(saved);
+  const shiftSession = inboundSession?.shiftSession || storage.getDefaultInboundSession().shiftSession;
+  const items = Array.isArray(inboundSession?.items) ? inboundSession.items : [];
+  const config = inboundSession?.config || storage.getDefaultInboundConfig();
 
-      // Default initial shift for today so the user can immediately use it
-      const now = new Date();
-      const dateKey = getLocalDateKey(now);
-      return {
-        isActive: true,
-        shiftId: `shift-${dateKey}-${Date.now()}`,
-        businessDate: dateKey,
-        businessDateLabel: formatDateArabic(now),
-        startedAt: now.toISOString(),
-        startedAtTimeStr: formatTimeArabic(now)
-      };
-    } catch {
-      const now = new Date();
-      const dateKey = getLocalDateKey(now);
-      return {
-        isActive: true,
-        shiftId: `shift-${dateKey}-${Date.now()}`,
-        businessDate: dateKey,
-        businessDateLabel: formatDateArabic(now),
-        startedAt: now.toISOString(),
-        startedAtTimeStr: formatTimeArabic(now)
-      };
-    }
-  });
+  const setShiftSession = (updater) => {
+    setInboundSession(prev => {
+      const cur = prev?.shiftSession || storage.getDefaultInboundSession().shiftSession;
+      const nextVal = typeof updater === 'function' ? updater(cur) : updater;
+      return { ...(prev || {}), shiftSession: nextVal };
+    });
+  };
 
-  // 2. Archived Days (History of closed shifts)
-  const [archivedDays, setArchivedDays] = useState(() => {
-    try {
-      const saved = storage.getScopedMeta(STORAGE_KEY_ARCHIVE);
-      if (saved) return JSON.parse(saved);
-      return [];
-    } catch {
-      return [];
-    }
-  });
+  const setItems = (updater) => {
+    setInboundSession(prev => {
+      const cur = Array.isArray(prev?.items) ? prev.items : [];
+      const nextVal = typeof updater === 'function' ? updater(cur) : updater;
+      return { ...(prev || {}), items: Array.isArray(nextVal) ? nextVal : [] };
+    });
+  };
 
-  // 3. Inbound items list for the current active shift
-  const [items, setItems] = useState(() => {
-    try {
-      const saved = storage.getScopedMeta(STORAGE_KEY_ITEMS);
-      if (saved) return JSON.parse(saved);
-      return [];
-    } catch {
-      return [];
-    }
-  });
-
-  // 4. Commission & calculation config
-  const [config, setConfig] = useState(() => {
-    try {
-      const saved = storage.getScopedMeta(STORAGE_KEY_CONFIG);
-      if (saved) return JSON.parse(saved);
-      return {
-        commissionType: 'percentage', // 'percentage' | 'perThousand' | 'fixed'
-        commissionRate: 0.5,          // e.g. 0.5% or 5 EGP per 1000
-        commissionMode: 'deduct',     // 'deduct' (خصم من المبلغ) or 'add' (إضافة على المبلغ)
-        targetAmount: 0               // Optional target/expected amount for difference
-      };
-    } catch {
-      return {
-        commissionType: 'percentage',
-        commissionRate: 0.5,
-        commissionMode: 'deduct',
-        targetAmount: 0
-      };
-    }
-  });
+  const setConfig = (updater) => {
+    setInboundSession(prev => {
+      const cur = prev?.config || storage.getDefaultInboundConfig();
+      const nextVal = typeof updater === 'function' ? updater(cur) : updater;
+      return { ...(prev || {}), config: nextVal };
+    });
+  };
 
   // UI Modals & Views
   const [isEndDayModalOpen, setIsEndDayModalOpen] = useState(false);
@@ -155,45 +113,7 @@ export default function InboundCalculatorView() {
     return todayKey !== shiftSession.businessDate;
   }, [shiftSession]);
 
-  // Persist shift session
-  useEffect(() => {
-    try {
-      if (shiftSession) {
-        storage.setScopedMeta(STORAGE_KEY_SHIFT, JSON.stringify(shiftSession));
-      } else {
-        storage.removeScopedMeta(STORAGE_KEY_SHIFT);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  }, [shiftSession]);
-
-  // Persist archived days
-  useEffect(() => {
-    try {
-      storage.setScopedMeta(STORAGE_KEY_ARCHIVE, JSON.stringify(archivedDays));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [archivedDays]);
-
-  // Persist items to localStorage
-  useEffect(() => {
-    try {
-      storage.setScopedMeta(STORAGE_KEY_ITEMS, JSON.stringify(items));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [items]);
-
-  // Persist config to localStorage
-  useEffect(() => {
-    try {
-      storage.setScopedMeta(STORAGE_KEY_CONFIG, JSON.stringify(config));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [config]);
+  // Inbound session & archive persistence + cloud sync handled reactively in CashContext
 
   // Financial Calculations
   const totalAmount = useMemo(() => {
@@ -351,32 +271,16 @@ export default function InboundCalculatorView() {
         lastPastMidnight: !!endedPastMidnight
       };
 
-      // 1. Direct Synchronous LocalStorage Update to guarantee zero data loss & instant persistence
-      try {
-        let currentArchive = [];
-        try {
-          const raw = storage.getScopedMeta(STORAGE_KEY_ARCHIVE);
-          if (raw) currentArchive = JSON.parse(raw);
-          if (!Array.isArray(currentArchive)) currentArchive = [];
-        } catch {
-          currentArchive = [];
-        }
-        const updatedArchive = [closedShift, ...currentArchive];
-        storage.setScopedMeta(STORAGE_KEY_ARCHIVE, JSON.stringify(updatedArchive));
-        storage.setScopedMeta(STORAGE_KEY_ITEMS, JSON.stringify([]));
-        storage.setScopedMeta(STORAGE_KEY_SHIFT, JSON.stringify(nextShiftState));
-        window.dispatchEvent(new Event('storage'));
-      } catch (storageErr) {
-        console.error('LocalStorage write error in handleConfirmEndDay:', storageErr);
-      }
-
-      // 2. Update React States
+      // Update Cloud-Synced Context States (auto-persists to localStorage & Firestore)
       setArchivedDays(prev => {
         const arr = Array.isArray(prev) ? prev : [];
         return [closedShift, ...arr];
       });
-      setItems([]);
-      setShiftSession(nextShiftState);
+      setInboundSession(prev => ({
+        ...(prev || {}),
+        items: [],
+        shiftSession: nextShiftState
+      }));
 
       // 3. Close Modal Immediately
       setIsEndDayModalOpen(false);
