@@ -2315,8 +2315,8 @@ export function CashProvider({ children }) {
       }
     } else if (!isShopWallet && client && rechargeSource === 'unregistered_client') {
       cleanUnregPhone = cleanEgyptianPhone(unregisteredPhone || '');
-      if (!isValidEgyptianPhone(cleanUnregPhone)) {
-        showToast('يرجى إدخال رقم هاتف صحيح للعميل غير المسجل (11 رقماً يبدأ بـ 010/011/012/015)', 'error');
+      if (cleanUnregPhone && !isValidEgyptianPhone(cleanUnregPhone)) {
+        showToast('يرجى إدخال رقم هاتف صحيح للعميل غير المسجل (11 رقماً يبدأ بـ 010/011/012/015) أو تركه فارغاً', 'error');
         return null;
       }
       const unregBasePayout = (unregisteredPayoutAmount != null && Number(unregisteredPayoutAmount) > 0)
@@ -2469,7 +2469,7 @@ export function CashProvider({ children }) {
         !isShopWallet && (supplierName || rechargeSource === 'supplier')
           ? `محوّل من ${supplierName || 'المورد'}${supplierTransactionCode ? ` - كود ${supplierTransactionCode}` : ''}`
           : !isShopWallet && rechargeSource === 'unregistered_client'
-          ? `شحن من عميل غير مسجل (${cleanUnregPhone}) وسداد ${unregisteredPayMethod === 'instapay' ? 'إنستاباي' : 'نقدي من الدرج'} — مقيد كدين على العميل`
+          ? `شحن من عميل غير مسجل${cleanUnregPhone ? ` (${cleanUnregPhone})` : ''} وسداد ${unregisteredPayMethod === 'instapay' ? 'إنستاباي' : 'نقدي من الدرج'} — مقيد كدين على العميل`
           : !isShopWallet && rechargeSource === 'shop_balances'
           ? `شحن من أرصدة المحل (${srcInstantObj ? `${getInstantProvider(srcInstantObj.provider)?.label || srcInstantObj.provider} ${srcInstantObj.label || srcInstantObj.phoneNumber}` : srcInstapayObj ? `إنستاباي ${srcInstapayObj.accountName}` : srcShopWalletObj ? `فودافون كاش ${srcShopWalletObj.label || srcShopWalletObj.phoneNumber}` : sourceChannel || ''})`
           : isImmediateClientPayment
@@ -2568,7 +2568,7 @@ export function CashProvider({ children }) {
             next[srcTreasuryDeductChannel] = Math.max(0, (Number(next[srcTreasuryDeductChannel]) || 0) - srcTreasuryDeductAmount);
           }
           const srcHistNote = rechargeSource === 'unregistered_client'
-            ? `سداد لعميل غير مسجل (${cleanUnregPhone}) لشحن العميل (${client.name})${unregInstapayFeeAmt > 0 ? ` — شامل رسوم إنستاباي +${formatCurrency(unregInstapayFeeAmt)}` : ''}`
+            ? `سداد لعميل غير مسجل${cleanUnregPhone ? ` (${cleanUnregPhone})` : ''} لشحن العميل (${client.name})${unregInstapayFeeAmt > 0 ? ` — شامل رسوم إنستاباي +${formatCurrency(unregInstapayFeeAmt)}` : ''}`
             : `خصم شحن العميل (${client.name}) من أرصدة المحل (${sourceChannel === 'vodafone_cash' ? `فودافون كاش ${srcShopWalletObj?.label || ''}` : sourceChannel === 'instapay' ? `إنستاباي ${srcInstapayObj?.accountName || ''}` : `${getInstantProvider(srcInstantObj?.provider)?.label || sourceChannel} ${srcInstantObj?.label || srcInstantObj?.phoneNumber || ''}`})`;
           return {
             ...next,

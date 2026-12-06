@@ -164,7 +164,7 @@ export function computeDailyProfitSummary({
           sourceType: 'unregistered_spread',
           sourceLabel: profit < 0 ? 'خسارة شحن من غير مسجل' : 'ربح شحن من عميل غير مسجل',
           date: t.date,
-          title: `شحن من غير مسجل (${t.unregisteredPhone || ''}) ← ${t.customerName || t.walletLabel || 'عميل'}`,
+          title: `شحن من غير مسجل${t.unregisteredPhone ? ` (${t.unregisteredPhone})` : ''} ← ${t.customerName || t.walletLabel || 'عميل'}`,
           party: t.customerName || t.walletLabel || 'عميل',
           revenue,
           cost,
