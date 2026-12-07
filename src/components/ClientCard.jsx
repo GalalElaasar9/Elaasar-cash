@@ -915,7 +915,7 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
     remainingDebt = overallNet > 0 ? overallNet : 0;
     creditExcess = overallNet < 0 ? Math.abs(overallNet) : 0;
     isSettled = overallNet === 0 && (overallFinalAmount > 0 || allPaidAmount !== 0);
-    effectiveClientType = creditExcess > 0 ? 'دائن' : (remainingDebt > 0 ? 'مدين' : (clientType || 'مدين'));
+    effectiveClientType = creditExcess > 0 ? 'دائن' : (remainingDebt > 0 ? 'مدين' : 'عادي');
     if (timeRange !== 'all' && baseAmount === 0 && overallAllRecharges > 0) {
       finalAmount = overallFinalAmount;
     }

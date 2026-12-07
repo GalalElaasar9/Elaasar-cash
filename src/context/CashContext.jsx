@@ -7590,6 +7590,48 @@ export function CashProvider({ children }) {
     setTransactions(prev => prev.filter(t => !txIdsToRemove.has(t.id)));
     setClientArchives(prev => removeRechargeFromClientArchives(prev, tx));
 
+    // If the client now has zero remaining unsettled debt/credit after cancellation, revert status to 'عادي'
+    if (resolvedClient) {
+      const walletIdsSet = new Set((resolvedClient.wallets || []).map(w => w.id));
+      const settledTs = resolvedClient.settledAt ? new Date(resolvedClient.settledAt).getTime() : 0;
+      const exDebt = Number(resolvedClient.excessDebt) || 0;
+      const exCredit = Number(resolvedClient.excessCredit) || 0;
+      let cutoff = settledTs;
+      if (exCredit > 0 && resolvedClient.excessCreditDate) cutoff = new Date(resolvedClient.excessCreditDate).getTime();
+      else if (exDebt > 0 && resolvedClient.excessDebtDate) cutoff = new Date(resolvedClient.excessDebtDate).getTime();
+
+      const remainingClientTxs = transactions.filter(t => {
+        if (!t || txIdsToRemove.has(t.id) || t.isSettled || t.isShopWallet) return false;
+        const belongs =
+          walletIdsSet.has(t.walletId) ||
+          t.clientId === resolvedClient.id ||
+          t.customerId === resolvedClient.id;
+        if (!belongs) return false;
+        if (cutoff === 0) return true;
+        return new Date(t.date).getTime() > cutoff;
+      });
+
+      const remRecharges = remainingClientTxs.filter(t => t.type === 'recharge' || t.type === 'limit_reset');
+      const remPayments = remainingClientTxs.filter(t => t.type === 'client_payment');
+      const remAssigned = remainingClientTxs.filter(t => t.type === 'assigned_debt');
+
+      const cMode = resolvedClient.commissionMode || storage.getScopedMeta(`elaasar_client_commission_mode_${resolvedClient.id}`) || 'deduct';
+      const cFactor = resolvedClient.commissionPercent || storage.getScopedMeta(`elaasar_client_commission_${resolvedClient.id}`) || '0.995';
+      const remTot = calculateClientCycleTotals(remRecharges, cMode, cFactor);
+      const remPaid = remPayments.reduce((s, p) => s + (p.isCreditorPayout ? -(Number(p.amount) || 0) : (Number(p.amount) || 0)), 0);
+      const remAssignAmt = remAssigned.reduce((s, a) => s + (Number(a.amount) || 0), 0);
+      const remNet = exDebt > 0
+        ? Math.max(0, exDebt + remRecharges.reduce((s, r) => s + (Number(r.amount) || 0), 0) - remPaid)
+        : exCredit > 0
+        ? (exCredit - remRecharges.reduce((s, r) => s + (Number(r.amount) || 0), 0) - remPayments.filter(p => p.isCreditorPayout).reduce((s, p) => s + (Number(p.amount) || 0), 0))
+        : (remTot.finalAmount + remAssignAmt - remPaid);
+
+      if (Math.abs(remNet) <= 0.009) {
+        updateClient(resolvedClient.id, { clientType: 'عادي' }, { internal: true, silentToast: true });
+        storage.setScopedMeta(`elaasar_client_type_${resolvedClient.id}`, 'عادي');
+      }
+    }
+
     showToast('تم إلغاء العملية واسترداد رصيدها بالكامل كأن شيئاً لم يكن!', 'success');
     return true;
   };

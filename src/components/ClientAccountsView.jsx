@@ -553,7 +553,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
         remainingDebt = overallNetBalance > 0 ? overallNetBalance : 0;
         creditAmount = overallNetBalance < 0 ? Math.abs(overallNetBalance) : 0;
         isSettled = overallNetBalance === 0 && (overallFinalAmount > 0 || clientAllPayments !== 0);
-        effectiveClientType = creditAmount > 0 ? 'دائن' : (remainingDebt > 0 ? 'مدين' : (clientType || 'مدين'));
+        effectiveClientType = creditAmount > 0 ? 'دائن' : (remainingDebt > 0 ? 'مدين' : 'عادي');
         activeFinalAmount = timeRange === 'all' ? overallFinalAmount : (finalAmount > 0 ? finalAmount : overallFinalAmount);
         if (timeRange !== 'all' && baseAmount === 0 && clientAllRecharges > 0) {
           effectiveBaseAmount = overallAllRawBase;
