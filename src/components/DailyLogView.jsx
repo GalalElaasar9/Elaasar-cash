@@ -61,7 +61,8 @@ import {
   ArrowDownLeft,
   UserCheck,
   ShieldCheck,
-  Filter
+  Filter,
+  ArrowLeftRight
 } from 'lucide-react';
 
 export default function DailyLogView({ onNavigateToInbound }) {
@@ -95,6 +96,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
   const canViewCapital = hasPermission ? hasPermission('viewCapitalTotals') : true;
   const canViewPastDays = hasPermission ? hasPermission('viewPastDays') : true;
   const canDelete = hasPermission ? hasPermission('allowDelete') : true;
+  const canEdit = hasPermission ? hasPermission('allowEdit') : true;
   const canDailyAudit = hasPermission ? hasPermission('allowDailyAudit') : true;
   const canManageTreasury = hasPermission ? hasPermission('allowManageWalletsAndTreasury') : true;
   const canViewPurchasesTab = hasTabAccess ? hasTabAccess('purchases') : true;
@@ -1387,13 +1389,29 @@ export default function DailyLogView({ onNavigateToInbound }) {
                     </div>
 
                     {item.raw && item.stream === 'transfers' && (
-                      <button
-                        onClick={() => handlePrintReceipt(item.raw)}
-                        className="p-2 text-slate-400 hover:text-red-600 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
-                        title="عرض الإيصال"
-                      >
-                        <Receipt className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        {item.raw.type === 'recharge' && !item.raw.isShopWallet && canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setModalData({ tx: item.raw });
+                              setActiveModal('rerouteRecharge');
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors"
+                            title="تعديل مسار ومصدر الشحن"
+                          >
+                            <ArrowLeftRight className="w-3.5 h-3.5" />
+                            <span>تعديل المسار</span>
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handlePrintReceipt(item.raw)}
+                          className="p-2 text-slate-400 hover:text-red-600 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
+                          title="عرض الإيصال"
+                        >
+                          <Receipt className="w-4 h-4" />
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>

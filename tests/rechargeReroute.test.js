@@ -1,0 +1,169 @@
+import { describe, it, expect } from 'vitest';
+import {
+  findLinkedShopOutgoingTx,
+  findLinkedSupplierPayWalletTx,
+  resolveRechargeCurrentSource
+} from '../src/utils/rechargeReroute.js';
+
+describe('Recharge Source Detection & Reroute Safety', () => {
+  it('resolves shop_balances (vodafone_cash) recharge with linked outgoing tx and refund wallet', () => {
+    const shopWallets = [
+      { id: 'sw-1', label: 'خط 1', phoneNumber: '01011111111', balance: 40000 },
+      { id: 'sw-2', label: 'خط 2', phoneNumber: '01022222222', balance: 20000 }
+    ];
+    const rechargeTx = {
+      id: 'tx-rc-1',
+      type: 'recharge',
+      isShopWallet: false,
+      clientId: 'c-1',
+      walletId: 'cw-1',
+      amount: 10000,
+      rawAmount: 10000,
+      rechargeSource: 'shop_balances',
+      sourceChannel: 'vodafone_cash',
+      sourceShopWalletId: 'sw-1',
+      linkedShopOutgoingTxId: 'tx-out-1',
+      date: '2026-12-07T01:00:00.000Z'
+    };
+    const outTx = {
+      id: 'tx-out-1',
+      type: 'transfer_out',
+      isShopWallet: true,
+      walletId: 'sw-1',
+      recipientClientId: 'c-1',
+      recipientWalletId: 'cw-1',
+      amount: 10000,
+      costBasis: 9900,
+      costRate: 0.99,
+      date: '2026-12-07T00:59:59.950Z'
+    };
+
+    const info = resolveRechargeCurrentSource(rechargeTx, {
+      transactions: [rechargeTx, outTx],
+      shopWallets
+    });
+
+    expect(info.sourceType).toBe('shop_balances');
+    expect(info.sourceChannel).toBe('vodafone_cash');
+    expect(info.refundAmount).toBe(10000);
+    expect(info.detectedAccountKind).toBe('shopWallet');
+    expect(info.detectedAccountId).toBe('sw-1');
+    expect(info.linkedShopOutgoingTx?.id).toBe('tx-out-1');
+    expect(info.needsRefundAccountPicker).toBe(false);
+  });
+
+  it('falls back to timestamp/client/wallet matching for legacy shop_balances vodafone recharges without linked IDs', () => {
+    const shopWallets = [
+      { id: 'sw-1', label: 'خط المحل', phoneNumber: '01011111111', balance: 15000 }
+    ];
+    const legacyRc = {
+      id: 'tx-rc-old',
+      type: 'recharge',
+      isShopWallet: false,
+      clientId: 'c-1',
+      walletId: 'cw-1',
+      amount: 5000,
+      rawAmount: 5000,
+      rechargeSource: 'shop_balances',
+      sourceChannel: 'vodafone_cash',
+      date: '2026-12-06T12:00:00.000Z'
+    };
+    const legacyOut = {
+      id: 'tx-out-old',
+      type: 'transfer_out',
+      isShopWallet: true,
+      walletId: 'sw-1',
+      recipientClientId: 'c-1',
+      recipientWalletId: 'cw-1',
+      amount: 5000,
+      date: '2026-12-06T11:59:59.950Z'
+    };
+
+    expect(findLinkedShopOutgoingTx(legacyRc, [legacyRc, legacyOut])?.id).toBe('tx-out-old');
+    const info = resolveRechargeCurrentSource(legacyRc, {
+      transactions: [legacyRc, legacyOut],
+      shopWallets
+    });
+    expect(info.detectedAccountId).toBe('sw-1');
+    expect(info.needsRefundAccountPicker).toBe(false);
+  });
+
+  it('resolves paid supplier transfer refund details and matching shop wallet purchase_payment tx', () => {
+    const tr = {
+      id: 'str-1',
+      supplierId: 'sup-1',
+      amount: 9900,
+      rawAmount: 10000,
+      paymentStatus: 'paid',
+      supplierPayRawAmount: 9900,
+      supplierPayMethod: 'vodafone_cash',
+      supplierPayWalletId: 'sw-1',
+      date: '2026-12-06T10:00:00.000Z'
+    };
+    const payTx = {
+      id: 'tx-pay-1',
+      type: 'purchase_payment',
+      walletId: 'sw-1',
+      amount: 9900,
+      date: '2026-12-06T10:00:00.000Z'
+    };
+    const suppliers = [{ id: 'sup-1', name: 'شركة المورد', transfers: [tr] }];
+    const rc = {
+      id: 'tx-rc-sup',
+      type: 'recharge',
+      isShopWallet: false,
+      rechargeSource: 'supplier',
+      supplierId: 'sup-1',
+      supplierName: 'شركة المورد',
+      supplierTransferId: 'str-1',
+      amount: 9950,
+      rawAmount: 10000
+    };
+
+    expect(findLinkedSupplierPayWalletTx(tr, [rc, payTx])?.id).toBe('tx-pay-1');
+    const info = resolveRechargeCurrentSource(rc, { suppliers, transactions: [rc, payTx] });
+    expect(info.sourceType).toBe('supplier');
+    expect(info.refundAmount).toBe(9900);
+    expect(info.detectedAccountKind).toBe('shopWallet');
+    expect(info.detectedAccountId).toBe('sw-1');
+  });
+
+  it('resolves unregistered_client payout + instapay fee refund and flags picker when multiple instapay accounts exist without saved ID', () => {
+    const instapayAccounts = [
+      { id: 'ins-1', accountName: 'إنستا 1', isDefault: true },
+      { id: 'ins-2', accountName: 'إنستا 2', isDefault: false }
+    ];
+    const rc = {
+      id: 'tx-rc-unreg',
+      type: 'recharge',
+      isShopWallet: false,
+      rechargeSource: 'unregistered_client',
+      unregisteredPhone: '01099998888',
+      unregisteredPayMethod: 'instapay',
+      unregisteredPayoutAmount: 9900,
+      unregisteredInstapayFeeAmount: 49.5,
+      amount: 10000,
+      rawAmount: 10000
+    };
+
+    const info = resolveRechargeCurrentSource(rc, { instapayAccounts });
+    expect(info.sourceType).toBe('unregistered_client');
+    expect(info.refundAmount).toBe(9949.5);
+    expect(info.detectedAccountKind).toBe('instapay');
+    expect(info.detectedAccountId).toBe('ins-1');
+    expect(info.needsRefundAccountPicker).toBe(true);
+  });
+
+  it('treats plain unsourced client recharges as zero-refund without fabricating balances', () => {
+    const rc = {
+      id: 'tx-rc-plain',
+      type: 'recharge',
+      isShopWallet: false,
+      rechargeSource: 'client',
+      amount: 2000
+    };
+    const info = resolveRechargeCurrentSource(rc, {});
+    expect(info.sourceType).toBe('legacy_client');
+    expect(info.refundAmount).toBe(0);
+  });
+});

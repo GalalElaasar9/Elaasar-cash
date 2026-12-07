@@ -1,0 +1,260 @@
+import { extractSupplierAttribution, formatCurrency, getPaymentMethodLabel } from './formatters.js';
+
+/**
+ * Finds the auto-generated outgoing shop Vodafone Cash `transfer_out` transaction linked
+ * to a client `recharge` funded from `shop_balances -> vodafone_cash`.
+ */
+export function findLinkedShopOutgoingTx(tx, transactions = []) {
+  if (!tx || !Array.isArray(transactions)) return null;
+  if (tx.linkedShopOutgoingTxId) {
+    const direct = transactions.find(t => t.id === tx.linkedShopOutgoingTxId);
+    if (direct) return direct;
+  }
+
+  const rawAmt = Number(tx.rawAmount) > 0 ? Number(tx.rawAmount) : Number(tx.amount) || 0;
+  const txTime = new Date(tx.date || 0).getTime();
+
+  return (
+    transactions.find((t) => {
+      if (!t || t.id === tx.id) return false;
+      if (t.type !== 'transfer_out' || !t.isShopWallet) return false;
+      if (tx.clientId && t.recipientClientId && t.recipientClientId !== tx.clientId) return false;
+      if (tx.walletId && t.recipientWalletId && t.recipientWalletId !== tx.walletId) return false;
+      if (Math.abs((Number(t.amount) || 0) - rawAmt) > 0.01) return false;
+      const dt = Math.abs(new Date(t.date || 0).getTime() - txTime);
+      return dt <= 10000;
+    }) || null
+  );
+}
+
+/**
+ * Finds an immediate `purchase_payment` transaction recorded on a shop wallet when paying a supplier immediately.
+ */
+export function findLinkedSupplierPayWalletTx(tr, transactions = []) {
+  if (!tr || !tr.supplierPayWalletId || !Array.isArray(transactions)) return null;
+  const refundAmt =
+    tr.supplierPayRawAmount != null
+      ? Number(tr.supplierPayRawAmount)
+      : tr.supplierPaidAmount != null
+      ? Number(tr.supplierPaidAmount)
+      : (tr.paymentStatus === 'paid' ? (Number(tr.amount) || 0) : 0);
+
+  return (
+    transactions.find(
+      (t) =>
+        t.type === 'purchase_payment' &&
+        t.walletId === tr.supplierPayWalletId &&
+        Math.abs((Number(t.amount) || 0) - refundAmt) < 0.01 &&
+        t.date === tr.date
+    ) || null
+  );
+}
+
+/**
+ * Resolves the exact current funding source and refund target for an existing client `recharge`
+ * transaction, handling both explicitly linked modern records and legacy records safely.
+ */
+export function resolveRechargeCurrentSource(
+  tx,
+  {
+    transactions = [],
+    suppliers = [],
+    shopWallets = [],
+    instapayAccounts = [],
+    instantBalanceAccounts = []
+  } = {}
+) {
+  if (!tx) {
+    return {
+      sourceType: 'legacy_client',
+      label: 'غير محدد',
+      refundAmount: 0,
+      linkedShopOutgoingTx: null,
+      supplierTransferRecord: null,
+      supplierObj: null,
+      detectedAccountKind: null,
+      detectedAccountId: null,
+      needsRefundAccountPicker: false,
+      refundSummary: 'لا يوجد رصيد مخصوم للاسترداد'
+    };
+  }
+
+  const rawAmt = Number(tx.rawAmount) > 0 ? Number(tx.rawAmount) : Number(tx.amount) || 0;
+  const supAttr = extractSupplierAttribution(tx);
+
+  // 1. Supplier source
+  if (tx.supplierTransferId || tx.supplierId || tx.rechargeSource === 'supplier' || supAttr) {
+    let supplierObj =
+      (tx.supplierId ? suppliers.find(s => s.id === tx.supplierId) : null) ||
+      (tx.supplierTransferId
+        ? suppliers.find(s => (s.transfers || []).some(tr => tr.id === tx.supplierTransferId))
+        : null) ||
+      (supAttr?.supplierName
+        ? suppliers.find(s => (s.name || '').trim() === supAttr.supplierName.trim())
+        : null);
+
+    const supplierTransferRecord =
+      supplierObj?.transfers?.find(tr => tr.id === tx.supplierTransferId) || null;
+
+    let refundAmount = 0;
+    let detectedAccountKind = null;
+    let detectedAccountId = null;
+    let refundSummary = `سيتم حذف القيد من حساب المورد «${supplierObj?.name || supAttr?.supplierName || 'المورد'}»`;
+
+    if (supplierTransferRecord && !supplierTransferRecord.purchaseId && (supplierTransferRecord.paymentStatus === 'paid' || supplierTransferRecord.paymentStatus === 'partial')) {
+      refundAmount =
+        supplierTransferRecord.supplierPayRawAmount != null
+          ? Number(supplierTransferRecord.supplierPayRawAmount)
+          : supplierTransferRecord.supplierPaidAmount != null
+          ? Number(supplierTransferRecord.supplierPaidAmount)
+          : (supplierTransferRecord.paymentStatus === 'paid' ? (Number(supplierTransferRecord.amount) || 0) : 0);
+
+      if (refundAmount > 0) {
+        const m = supplierTransferRecord.supplierPayMethod || 'cash';
+        if (m === 'vodafone_cash' || m === 'wallet') {
+          detectedAccountKind = 'shopWallet';
+          detectedAccountId = supplierTransferRecord.supplierPayWalletId || null;
+        } else if (m === 'instapay') {
+          detectedAccountKind = 'instapay';
+          detectedAccountId = supplierTransferRecord.supplierPayInstapayAccountId || null;
+        } else if (['fawry', 'obay', 'opay', 'masary'].includes(m)) {
+          detectedAccountKind = 'instantBalance';
+          detectedAccountId = supplierTransferRecord.supplierPayInstantBalanceAccountId || null;
+        } else {
+          detectedAccountKind = 'drawerCash';
+        }
+        refundSummary = `سيتم حذف قيد المورد واسترداد ${formatCurrency(refundAmount)} المدفوعة فوراً إلى (${getPaymentMethodLabel(m)})`;
+      }
+    }
+
+    return {
+      sourceType: 'supplier',
+      label: `مورد: ${supplierObj?.name || supAttr?.supplierName || tx.supplierName || 'غير محدد'}`,
+      refundAmount,
+      linkedShopOutgoingTx: null,
+      supplierTransferRecord,
+      supplierObj,
+      detectedAccountKind,
+      detectedAccountId,
+      needsRefundAccountPicker: false,
+      refundSummary
+    };
+  }
+
+  // 2. Unregistered client source
+  if (tx.rechargeSource === 'unregistered_client') {
+    const basePayout = tx.unregisteredPayoutAmount != null ? Number(tx.unregisteredPayoutAmount) : rawAmt;
+    const instaFee = Number(tx.unregisteredInstapayFeeAmount) || 0;
+    const refundAmount = Number((basePayout + instaFee).toFixed(2));
+    const isInsta = tx.unregisteredPayMethod === 'instapay';
+    const explicitId = tx.unregisteredInstapayAccountId || null;
+    const fallbackInstaId = instapayAccounts.find(a => a.isDefault)?.id || instapayAccounts[0]?.id || null;
+
+    return {
+      sourceType: 'unregistered_client',
+      label: `عميل غير مسجل${tx.unregisteredPhone ? ` (${tx.unregisteredPhone})` : ''}`,
+      refundAmount,
+      linkedShopOutgoingTx: null,
+      supplierTransferRecord: null,
+      supplierObj: null,
+      detectedAccountKind: isInsta ? 'instapay' : 'drawerCash',
+      detectedAccountId: isInsta ? (explicitId || fallbackInstaId) : null,
+      needsRefundAccountPicker: Boolean(isInsta && !explicitId && instapayAccounts.length > 1),
+      refundSummary: isInsta
+        ? `سيتم استرداد ${formatCurrency(refundAmount)} إلى حساب إنستاباي`
+        : `سيتم استرداد ${formatCurrency(refundAmount)} إلى كاش الدرج`
+    };
+  }
+
+  // 3. Shop balances source (or legacy outgoing-matched shop vodafone transfer)
+  const linkedOut = findLinkedShopOutgoingTx(tx, transactions);
+  if (tx.rechargeSource === 'shop_balances' || linkedOut) {
+    const ch = tx.sourceChannel || (linkedOut ? 'vodafone_cash' : 'vodafone_cash');
+    const notesStr = String(tx.notes || '');
+
+    if (ch === 'vodafone_cash') {
+      const explicitId = tx.sourceShopWalletId || linkedOut?.walletId || null;
+      const noteMatched = !explicitId
+        ? shopWallets.find(w => w.label && notesStr.includes(w.label))?.id || null
+        : null;
+      const chosenId = explicitId || noteMatched || shopWallets[0]?.id || null;
+      const matchedWallet = shopWallets.find(w => w.id === chosenId);
+
+      return {
+        sourceType: 'shop_balances',
+        sourceChannel: 'vodafone_cash',
+        label: `أرصدة المحل • فودافون كاش${matchedWallet ? ` (${matchedWallet.label || matchedWallet.phoneNumber})` : ''}`,
+        refundAmount: rawAmt,
+        linkedShopOutgoingTx: linkedOut,
+        supplierTransferRecord: null,
+        supplierObj: null,
+        detectedAccountKind: 'shopWallet',
+        detectedAccountId: chosenId,
+        needsRefundAccountPicker: Boolean(!explicitId && !noteMatched && shopWallets.length > 1),
+        refundSummary: `سيتم إرجاع ${formatCurrency(rawAmt)} إلى خط المحل${matchedWallet ? ` (${matchedWallet.label || matchedWallet.phoneNumber})` : ''} وحذف قيد الخروج المرتبط`
+      };
+    }
+
+    if (ch === 'instapay') {
+      const explicitId = tx.sourceInstapayAccountId || null;
+      const noteMatched = !explicitId
+        ? instapayAccounts.find(a => a.accountName && notesStr.includes(a.accountName))?.id || null
+        : null;
+      const chosenId = explicitId || noteMatched || instapayAccounts.find(a => a.isDefault)?.id || instapayAccounts[0]?.id || null;
+      const matchedAcc = instapayAccounts.find(a => a.id === chosenId);
+
+      return {
+        sourceType: 'shop_balances',
+        sourceChannel: 'instapay',
+        label: `أرصدة المحل • إنستاباي${matchedAcc ? ` (${matchedAcc.accountName})` : ''}`,
+        refundAmount: rawAmt,
+        linkedShopOutgoingTx: null,
+        supplierTransferRecord: null,
+        supplierObj: null,
+        detectedAccountKind: 'instapay',
+        detectedAccountId: chosenId,
+        needsRefundAccountPicker: Boolean(!explicitId && !noteMatched && instapayAccounts.length > 1),
+        refundSummary: `سيتم إرجاع ${formatCurrency(rawAmt)} إلى حساب إنستاباي${matchedAcc ? ` (${matchedAcc.accountName})` : ''}`
+      };
+    }
+
+    // fawry / obay / opay / masary
+    const providerCandidates = instantBalanceAccounts.filter(
+      a => a.numberType === 'master' && (a.provider === ch || (ch === 'obay' && a.provider === 'opay') || (ch === 'opay' && a.provider === 'obay'))
+    );
+    const explicitId = tx.sourceInstantBalanceAccountId || null;
+    const noteMatched = !explicitId
+      ? providerCandidates.find(a => (a.label && notesStr.includes(a.label)) || (a.phoneNumber && notesStr.includes(a.phoneNumber)))?.id || null
+      : null;
+    const chosenId = explicitId || noteMatched || providerCandidates[0]?.id || null;
+    const matchedAcc = instantBalanceAccounts.find(a => a.id === chosenId);
+
+    return {
+      sourceType: 'shop_balances',
+      sourceChannel: ch,
+      label: `أرصدة المحل • ${getPaymentMethodLabel(ch)}${matchedAcc ? ` (${matchedAcc.label || matchedAcc.phoneNumber})` : ''}`,
+      refundAmount: rawAmt,
+      linkedShopOutgoingTx: null,
+      supplierTransferRecord: null,
+      supplierObj: null,
+      detectedAccountKind: 'instantBalance',
+      detectedAccountId: chosenId,
+      needsRefundAccountPicker: Boolean(!explicitId && !noteMatched && providerCandidates.length > 1),
+      refundSummary: `سيتم إرجاع ${formatCurrency(rawAmt)} إلى حساب ${getPaymentMethodLabel(ch)}${matchedAcc ? ` (${matchedAcc.label || matchedAcc.phoneNumber})` : ''}`
+    };
+  }
+
+  // 4. Plain / legacy client recharge without source balance deduction
+  return {
+    sourceType: 'legacy_client',
+    label: 'شحن مباشر للعميل (غير مخصوم من مصدر)',
+    refundAmount: 0,
+    linkedShopOutgoingTx: null,
+    supplierTransferRecord: null,
+    supplierObj: null,
+    detectedAccountKind: null,
+    detectedAccountId: null,
+    needsRefundAccountPicker: false,
+    refundSummary: 'لم يُخصم هذا الشحن من رصيد المحل أو المورد سابقاً — سيتم ربطه مباشرة بالمسار الجديد'
+  };
+}

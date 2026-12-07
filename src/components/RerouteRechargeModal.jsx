@@ -1,0 +1,880 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
+import {
+  formatCurrency,
+  formatPhoneLtr,
+  calculateWalletStats,
+  cleanEgyptianPhone,
+  isValidEgyptianPhone,
+  getEgyptianPhoneError,
+  getEgyptianNetworkName,
+  calculateMultiplierCommission,
+  getShopWalletCostRate,
+  calculateShopSaleProfit,
+  resolveEntityCommissionPreset
+} from '../utils/formatters';
+import { INSTANT_PROVIDERS } from '../utils/instantBalance';
+import { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
+import { ClientCommissionControl, SupplierClientCommissionPanel, useClientCommission, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
+import SearchableSupplierSelect from './SearchableSupplierSelect';
+import { resolveRechargeCurrentSource } from '../utils/rechargeReroute';
+import {
+  ArrowLeftRight,
+  X,
+  AlertCircle,
+  AlertTriangle,
+  Store,
+  Truck,
+  Phone,
+  Zap,
+  CheckCircle2,
+  RotateCcw
+} from 'lucide-react';
+
+export default function RerouteRechargeModal() {
+  const {
+    activeModal,
+    setActiveModal,
+    modalData,
+    setModalData,
+    transactions = [],
+    clients = [],
+    suppliers = [],
+    shopWallets = [],
+    instapayAccounts = [],
+    instantBalanceAccounts = [],
+    treasury = {},
+    rerouteClientRecharge,
+    showToast,
+    hasPermission
+  } = useCash();
+
+  const canViewCostAndProfit = hasPermission
+    ? (hasPermission('viewCostPrices') && hasPermission('viewProfits'))
+    : true;
+  const canUseSupplierRecharge = hasPermission ? hasPermission('allowSuppliers') : true;
+
+  const dialogRef = useRef(null);
+  const tx = activeModal === 'rerouteRecharge' ? modalData?.tx || null : null;
+
+  const client = useMemo(
+    () => (tx ? clients.find(c => c.id === (tx.clientId || tx.customerId)) || null : null),
+    [clients, tx]
+  );
+
+  const currentInfo = useMemo(
+    () =>
+      resolveRechargeCurrentSource(tx, {
+        transactions,
+        suppliers,
+        shopWallets,
+        instapayAccounts,
+        instantBalanceAccounts
+      }),
+    [tx, transactions, suppliers, shopWallets, instapayAccounts, instantBalanceAccounts]
+  );
+
+  const [refundAccountId, setRefundAccountId] = useState('');
+  const [nextSource, setNextSource] = useState('supplier'); // 'supplier' | 'shop_balances' | 'unregistered_client'
+
+  // Supplier options
+  const [selectedSupplierId, setSelectedSupplierId] = useState('');
+  const [supplierPayStatus, setSupplierPayStatus] = useState('deferred');
+  const [supplierPayMethod, setSupplierPayMethod] = useState('cash');
+  const [supplierPayWalletId, setSupplierPayWalletId] = useState('');
+  const [supplierPayInstapayId, setSupplierPayInstapayId] = useState('');
+  const [supplierPayInstantId, setSupplierPayInstantId] = useState('');
+  const [supplierCode, setSupplierCode] = useState('');
+  const supplierCommission = useClientCommission('none', '0.99');
+  const supplierClientCommission = useClientCommission('none', '0.995');
+
+  // Shop balance options
+  const [srcShopChannel, setSrcShopChannel] = useState('vodafone_cash');
+  const [srcShopWalletId, setSrcShopWalletId] = useState('');
+  const [srcInstapayId, setSrcInstapayId] = useState('');
+  const [srcInstantAccountId, setSrcInstantAccountId] = useState('');
+  const shopBalanceCommission = useClientCommission('none', '0.995');
+
+  // Unregistered client options
+  const [unregisteredPhone, setUnregisteredPhone] = useState('');
+  const [unregisteredPayMethod, setUnregisteredPayMethod] = useState('cash');
+  const [unregisteredInstapayId, setUnregisteredInstapayId] = useState('');
+  const [unregisteredInstapayFeeRate, setUnregisteredInstapayFeeRate] = useState('5');
+  const unregSourceCommission = useClientCommission('deduct', '0.99');
+  const unregClientCommission = useClientCommission('none', '0.995');
+
+  const [notes, setNotes] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleClose = () => {
+    setActiveModal(null);
+    setModalData(null);
+  };
+
+  const shouldRender = useDialogPresence(activeModal === 'rerouteRecharge', dialogRef, {
+    onRequestClose: handleClose
+  });
+
+  // Reset form defaults cleanly whenever opening for a transaction
+  useEffect(() => {
+    if (activeModal !== 'rerouteRecharge' || !tx) return;
+
+    const info = resolveRechargeCurrentSource(tx, {
+      transactions,
+      suppliers,
+      shopWallets,
+      instapayAccounts,
+      instantBalanceAccounts
+    });
+    setRefundAccountId(info.detectedAccountId || '');
+
+    // Smart initial tab: if currently from shop/unregistered, default to 'supplier'; if from supplier, default to 'shop_balances'
+    const defaultNext =
+      info.sourceType === 'supplier'
+        ? 'shop_balances'
+        : canUseSupplierRecharge && suppliers.length > 0
+        ? 'supplier'
+        : 'unregistered_client';
+    setNextSource(defaultNext);
+
+    const defSup =
+      (info.supplierObj && suppliers.find(s => s.id !== info.supplierObj.id)) ||
+      suppliers[0] ||
+      null;
+    setSelectedSupplierId(defSup?.id || '');
+    const supPreset = resolveEntityCommissionPreset(defSup);
+    const clientPreset = resolveEntityCommissionPreset(client);
+    supplierCommission.reset(supPreset.mode, supPreset.factor);
+
+    // Keep transaction's existing client commission preset by default so client balance doesn't shift unintentionally
+    if (tx.hasPresetClientCommission && tx.clientCommissionMode && tx.clientCommissionMode !== 'none') {
+      supplierClientCommission.reset(tx.clientCommissionMode, String(tx.clientCommissionFactor || clientPreset.factor || '0.995'));
+      shopBalanceCommission.reset(tx.clientCommissionMode, String(tx.clientCommissionFactor || clientPreset.factor || '0.995'));
+      unregClientCommission.reset(tx.clientCommissionMode, String(tx.clientCommissionFactor || clientPreset.factor || '0.995'));
+    } else {
+      supplierClientCommission.reset(clientPreset.mode, clientPreset.factor);
+      shopBalanceCommission.reset(clientPreset.mode, clientPreset.factor);
+      unregClientCommission.reset(clientPreset.mode, clientPreset.factor);
+    }
+
+    setSupplierPayStatus('deferred');
+    setSupplierPayMethod('cash');
+    setSupplierPayWalletId(shopWallets[0]?.id || '');
+    setSupplierPayInstapayId(instapayAccounts.find(a => a.isDefault)?.id || instapayAccounts[0]?.id || '');
+    setSupplierPayInstantId('');
+    setSupplierCode('');
+
+    setSrcShopChannel('vodafone_cash');
+    setSrcShopWalletId(shopWallets[0]?.id || '');
+    setSrcInstapayId(instapayAccounts.find(a => a.isDefault)?.id || instapayAccounts[0]?.id || '');
+    setSrcInstantAccountId('');
+
+    setUnregisteredPhone(tx.unregisteredPhone || '');
+    setUnregisteredPayMethod(tx.unregisteredPayMethod || 'cash');
+    setUnregisteredInstapayId(instapayAccounts.find(a => a.isDefault)?.id || instapayAccounts[0]?.id || '');
+    setUnregisteredInstapayFeeRate('5');
+    unregSourceCommission.reset('deduct', '0.99');
+
+    setNotes('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeModal, tx?.id]);
+
+  if (!shouldRender || !tx) return null;
+
+  const rawAmt = Number(tx.rawAmount) > 0 ? Number(tx.rawAmount) : Number(tx.amount) || 0;
+
+  // Helpers accounting for refund returning to the same account when re-routing within same channel
+  const refundShopId = currentInfo.detectedAccountKind === 'shopWallet' ? (refundAccountId || currentInfo.detectedAccountId) : null;
+  const refundInstaId = currentInfo.detectedAccountKind === 'instapay' ? (refundAccountId || currentInfo.detectedAccountId) : null;
+  const refundInstantId = currentInfo.detectedAccountKind === 'instantBalance' ? (refundAccountId || currentInfo.detectedAccountId) : null;
+
+  const getEffShopBal = (w) => (Number(w?.balance) || 0) + (w?.id === refundShopId ? currentInfo.refundAmount : 0);
+  const getEffInstaBal = (acc) =>
+    (acc ? (Number(acc.balance) || 0) : (Number(treasury?.instapay) || 0)) +
+    (acc?.id === refundInstaId ? currentInfo.refundAmount : 0);
+  const getEffInstantBal = (acc) => (Number(acc?.balance) || 0) + (acc?.id === refundInstantId ? currentInfo.refundAmount : 0);
+  const effDrawerCash = (Number(treasury?.drawerCash) || 0) + (currentInfo.detectedAccountKind === 'drawerCash' ? currentInfo.refundAmount : 0);
+
+  // Shop balances state
+  const srcShopWalletObj = shopWallets.find(w => w.id === srcShopWalletId) || shopWallets[0] || null;
+  const srcInstapayObj = instapayAccounts.find(a => a.id === srcInstapayId) || instapayAccounts.find(a => a.isDefault) || instapayAccounts[0] || null;
+  const isSrcInstant = isInstantMethodKey(srcShopChannel);
+  const resolvedSrcInstantAcc = isSrcInstant
+    ? (getMasterAccountsForProvider(instantBalanceAccounts, srcShopChannel).find(a => a.id === srcInstantAccountId) ||
+       getMasterAccountsForProvider(instantBalanceAccounts, srcShopChannel)[0] ||
+       null)
+    : null;
+  const srcShopCostInfo = srcShopWalletObj ? getShopWalletCostRate(srcShopWalletObj) : { costRate: 1, hasCostBasis: false };
+  const shopBalCommCalc = calculateMultiplierCommission(rawAmt, shopBalanceCommission.mode, shopBalanceCommission.factor);
+  const effectiveShopVodafoneClientAmt = shopBalanceCommission.mode !== 'none' ? shopBalCommCalc.finalAmount : rawAmt;
+  const srcShopSaleEval = srcShopWalletObj
+    ? calculateShopSaleProfit({
+        faceAmount: rawAmt,
+        saleAmount: effectiveShopVodafoneClientAmt,
+        costRate: srcShopCostInfo.costRate
+      })
+    : null;
+
+  let shopSourceInsufficient = false;
+  let shopSourceErrorMsg = '';
+  if (nextSource === 'shop_balances' && rawAmt > 0) {
+    if (srcShopChannel === 'vodafone_cash') {
+      if (!srcShopWalletObj) {
+        shopSourceInsufficient = true;
+        shopSourceErrorMsg = 'لا توجد خطوط محل مسجلة.';
+      } else if (rawAmt > getEffShopBal(srcShopWalletObj)) {
+        shopSourceInsufficient = true;
+        shopSourceErrorMsg = `رصيد خط المحل المتاح (${formatCurrency(getEffShopBal(srcShopWalletObj))}) أقل من المبلغ (${formatCurrency(rawAmt)}).`;
+      }
+    } else if (srcShopChannel === 'instapay') {
+      const avail = getEffInstaBal(srcInstapayObj);
+      if (rawAmt > avail) {
+        shopSourceInsufficient = true;
+        shopSourceErrorMsg = `رصيد إنستاباي المتاح (${formatCurrency(avail)}) أقل من المبلغ.`;
+      }
+    } else if (isSrcInstant) {
+      if (!resolvedSrcInstantAcc) {
+        shopSourceInsufficient = true;
+        shopSourceErrorMsg = 'لا يوجد رقم ماستر مسجل لهذه الخدمة.';
+      } else if (rawAmt > getEffInstantBal(resolvedSrcInstantAcc)) {
+        shopSourceInsufficient = true;
+        shopSourceErrorMsg = `رصيد الماستر (${formatCurrency(getEffInstantBal(resolvedSrcInstantAcc))}) أقل من المبلغ.`;
+      }
+    }
+  }
+
+  // Supplier state
+  const selectedSupplierObj = suppliers.find(s => s.id === selectedSupplierId) || null;
+  const handleSelectSupplier = (sid) => {
+    setSelectedSupplierId(sid);
+    const sup = suppliers.find(s => s.id === sid);
+    const preset = resolveEntityCommissionPreset(sup);
+    supplierCommission.reset(preset.mode, preset.factor);
+  };
+  const supplierCommCalc = calculateMultiplierCommission(rawAmt, supplierCommission.mode, supplierCommission.factor);
+  const supplierClientCommCalc = calculateMultiplierCommission(rawAmt, supplierClientCommission.mode, supplierClientCommission.factor);
+  const effectiveSupplierAmt = supplierCommission.mode === 'none' ? rawAmt : supplierCommCalc.finalAmount;
+  const effectiveSupplierClientAmt = supplierClientCommission.mode === 'none' ? rawAmt : supplierClientCommCalc.finalAmount;
+  const supplierImmediateInstant = supplierPayStatus === 'paid' && isInstantMethodKey(supplierPayMethod);
+  const resolvedSupplierInstantAcc = supplierImmediateInstant
+    ? (getMasterAccountsForProvider(instantBalanceAccounts, supplierPayMethod).find(a => a.id === supplierPayInstantId) ||
+       getMasterAccountsForProvider(instantBalanceAccounts, supplierPayMethod)[0] ||
+       null)
+    : null;
+
+  // Unregistered client state
+  const cleanUnregPhone = cleanEgyptianPhone(unregisteredPhone);
+  const hasUnregPhoneInput = cleanUnregPhone.length > 0;
+  const unregPhoneError = cleanUnregPhone.length >= 3 ? getEgyptianPhoneError(cleanUnregPhone) : null;
+  const unregPhoneCarrier = hasUnregPhoneInput ? getEgyptianNetworkName(cleanUnregPhone) : null;
+  const isUnregPhoneValid = !hasUnregPhoneInput || isValidEgyptianPhone(cleanUnregPhone);
+  const unregSourceCommCalc = calculateMultiplierCommission(rawAmt, unregSourceCommission.mode, unregSourceCommission.factor);
+  const effectiveUnregPayoutAmt = unregSourceCommission.mode !== 'none' ? unregSourceCommCalc.finalAmount : rawAmt;
+  const unregClientCommCalc = calculateMultiplierCommission(rawAmt, unregClientCommission.mode, unregClientCommission.factor);
+  const effectiveUnregClientAmt = unregClientCommission.mode !== 'none' ? unregClientCommCalc.finalAmount : rawAmt;
+  const unregInstapayObj = instapayAccounts.find(a => a.id === unregisteredInstapayId) || instapayAccounts.find(a => a.isDefault) || instapayAccounts[0] || null;
+  const unregInstapayCalc = calculateInstapayFee(effectiveUnregPayoutAmt, unregisteredInstapayFeeRate);
+  const unregTotalToDeduct = unregisteredPayMethod === 'instapay' ? unregInstapayCalc.totalWithFee : effectiveUnregPayoutAmt;
+  const unregSourceInsufficient =
+    nextSource === 'unregistered_client' &&
+    (unregisteredPayMethod === 'cash'
+      ? unregTotalToDeduct > effDrawerCash
+      : unregTotalToDeduct > getEffInstaBal(unregInstapayObj));
+
+  const isFormBlocked =
+    (nextSource === 'supplier' && (!selectedSupplierObj || (supplierImmediateInstant && !resolvedSupplierInstantAcc))) ||
+    (nextSource === 'shop_balances' && shopSourceInsufficient) ||
+    (nextSource === 'unregistered_client' && (!isUnregPhoneValid || unregSourceInsufficient));
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (isFormBlocked || isSubmitting) return;
+
+    setIsSubmitting(true);
+    try {
+      let payload = {
+        nextSource,
+        refundAccountId: refundAccountId || null,
+        notes: notes.trim()
+      };
+
+      if (nextSource === 'supplier') {
+        payload = {
+          ...payload,
+          supplierId: selectedSupplierObj.id,
+          supplierAmount: effectiveSupplierAmt,
+          supplierCommissionMode: supplierCommCalc.effectiveMode,
+          supplierCommissionAmt: supplierCommCalc.commissionAmount,
+          supplierPayStatus,
+          supplierPayMethod,
+          supplierPayWalletId: supplierPayMethod === 'vodafone_cash' ? supplierPayWalletId : null,
+          supplierPayInstapayAccountId: supplierPayMethod === 'instapay' ? supplierPayInstapayId : null,
+          supplierPayInstantBalanceAccountId: supplierImmediateInstant ? (resolvedSupplierInstantAcc?.id || null) : null,
+          supplierCode,
+          clientAmount: effectiveSupplierClientAmt,
+          hasPresetClientCommission: true,
+          clientCommissionMode: supplierClientCommission.mode !== 'none' ? supplierClientCommCalc.effectiveMode : 'none',
+          clientCommissionFactor: supplierClientCommission.mode !== 'none' ? supplierClientCommission.factor : null,
+          clientCommissionAmt: supplierClientCommission.mode !== 'none' ? supplierClientCommCalc.commissionAmount : 0
+        };
+      } else if (nextSource === 'shop_balances') {
+        const isVf = srcShopChannel === 'vodafone_cash';
+        payload = {
+          ...payload,
+          sourceChannel: srcShopChannel,
+          sourceShopWalletId: isVf ? (srcShopWalletObj?.id || null) : null,
+          sourceInstapayAccountId: srcShopChannel === 'instapay' ? (srcInstapayObj?.id || null) : null,
+          sourceInstantBalanceAccountId: isSrcInstant ? (resolvedSrcInstantAcc?.id || null) : null,
+          clientAmount: isVf ? effectiveShopVodafoneClientAmt : rawAmt,
+          hasPresetClientCommission: Boolean(isVf && shopBalanceCommission.mode !== 'none'),
+          clientCommissionMode: isVf && shopBalanceCommission.mode !== 'none' ? shopBalCommCalc.effectiveMode : 'none',
+          clientCommissionFactor: isVf && shopBalanceCommission.mode !== 'none' ? shopBalanceCommission.factor : null,
+          clientCommissionAmt: isVf && shopBalanceCommission.mode !== 'none' ? shopBalCommCalc.commissionAmount : 0,
+          shopSaleCostRate: isVf && srcShopSaleEval ? srcShopCostInfo.costRate : null,
+          shopSaleCostBasis: isVf && srcShopSaleEval ? srcShopSaleEval.costBasis : null,
+          shopSaleAmount: isVf && srcShopSaleEval ? srcShopSaleEval.saleAmount : null,
+          shopSaleProfit: isVf && srcShopSaleEval ? srcShopSaleEval.profit : null
+        };
+      } else {
+        payload = {
+          ...payload,
+          unregisteredPhone: cleanUnregPhone,
+          unregisteredPayMethod,
+          unregisteredInstapayAccountId: unregisteredPayMethod === 'instapay' ? (unregInstapayObj?.id || null) : null,
+          unregisteredInstapayFeeRate: unregisteredPayMethod === 'instapay' ? (Number(unregisteredInstapayFeeRate) || 0) : 0,
+          unregisteredInstapayFeeAmount: unregisteredPayMethod === 'instapay' ? unregInstapayCalc.feeAmount : 0,
+          unregisteredPayoutAmount: effectiveUnregPayoutAmt,
+          unregisteredCommissionMode: unregSourceCommission.mode !== 'none' ? unregSourceCommCalc.effectiveMode : 'none',
+          unregisteredCommissionFactor: unregSourceCommission.mode !== 'none' ? unregSourceCommission.factor : null,
+          unregisteredCommissionAmt: unregSourceCommission.mode !== 'none' ? unregSourceCommCalc.commissionAmount : 0,
+          clientAmount: effectiveUnregClientAmt,
+          hasPresetClientCommission: true,
+          clientCommissionMode: unregClientCommission.mode !== 'none' ? unregClientCommCalc.effectiveMode : 'none',
+          clientCommissionFactor: unregClientCommission.mode !== 'none' ? unregClientCommission.factor : null,
+          clientCommissionAmt: unregClientCommission.mode !== 'none' ? unregClientCommCalc.commissionAmount : 0
+        };
+      }
+
+      const result = rerouteClientRecharge(tx.id, payload);
+      if (result) {
+        handleClose();
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <dialog
+      ref={dialogRef}
+      onClick={(e) => e.target === dialogRef.current && handleClose()}
+      aria-labelledby="reroute-recharge-title"
+      className="fixed inset-0 m-auto z-50 w-full max-w-xl bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
+    >
+      <div className="p-4 sm:p-5 bg-gradient-to-l from-indigo-900 via-slate-900 to-slate-950 text-white flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="p-2 rounded-xl bg-indigo-500/25 text-indigo-300 shrink-0">
+            <ArrowLeftRight className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <h2 id="reroute-recharge-title" className="text-sm sm:text-base font-black truncate">
+              تعديل مسار ومصدر الشحن
+            </h2>
+            <p className="text-[11px] text-slate-300 truncate">
+              {client?.name || tx.customerName || 'العميل'} • {tx.walletPhone || tx.walletLabel} • مبلغ الشحن:{' '}
+              <strong className="font-mono text-emerald-300">{formatCurrency(rawAmt)}</strong>
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={handleClose}
+          className="p-1.5 text-slate-300 hover:text-white rounded-lg shrink-0"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4 max-h-[80vh] overflow-y-auto">
+        {/* Current Source & Automatic Reversal Summary */}
+        <div className="p-3.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/80 space-y-2">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-bold text-indigo-900 dark:text-indigo-200">المسار المسجّل حالياً:</span>
+            <span className="px-2.5 py-0.5 rounded-lg bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-black">
+              {currentInfo.label}
+            </span>
+          </div>
+          <div className="flex items-start gap-2 text-[11px] font-bold text-indigo-800 dark:text-indigo-300">
+            <RotateCcw className="w-3.5 h-3.5 shrink-0 mt-0.5 text-indigo-600 dark:text-indigo-400" />
+            <span>{currentInfo.refundSummary}</span>
+          </div>
+
+          {currentInfo.needsRefundAccountPicker && (
+            <div className="pt-1 space-y-1">
+              <label className="block text-[11px] font-black text-indigo-900 dark:text-indigo-200">
+                اختر الحساب الذي سيُردّ إليه الرصيد السابق ({formatCurrency(currentInfo.refundAmount)}):
+              </label>
+              {currentInfo.detectedAccountKind === 'shopWallet' && (
+                <select
+                  value={refundAccountId}
+                  onChange={(e) => setRefundAccountId(e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 rounded-xl"
+                >
+                  {shopWallets.map(w => (
+                    <option key={w.id} value={w.id}>
+                      {w.label} ({formatPhoneLtr(w.phoneNumber)}) — {formatCurrency(w.balance || 0)}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {currentInfo.detectedAccountKind === 'instapay' && (
+                <select
+                  value={refundAccountId}
+                  onChange={(e) => setRefundAccountId(e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 rounded-xl"
+                >
+                  {instapayAccounts.map(acc => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.accountName} ({acc.handle}) — {formatCurrency(acc.balance || 0)}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {currentInfo.detectedAccountKind === 'instantBalance' && (
+                <select
+                  value={refundAccountId}
+                  onChange={(e) => setRefundAccountId(e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 rounded-xl"
+                >
+                  {getMasterAccountsForProvider(instantBalanceAccounts, currentInfo.sourceChannel).map(acc => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.label?.trim() || acc.phoneNumber} — {formatCurrency(acc.balance || 0)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Target New Source Picker */}
+        <div className="space-y-3">
+          <label className="block text-xs font-black text-slate-800 dark:text-slate-100">
+            اختر المسار والمصدر الجديد للعملية:
+          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {canUseSupplierRecharge && (
+              <button
+                type="button"
+                onClick={() => setNextSource('supplier')}
+                className={`p-2.5 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                  nextSource === 'supplier'
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Truck className="w-4 h-4 shrink-0" />
+                <span>تحويل إلى مورد</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setNextSource('shop_balances')}
+              className={`p-2.5 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                nextSource === 'shop_balances'
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Store className="w-4 h-4 shrink-0" />
+              <span>تحويل إلى المحل</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setNextSource('unregistered_client')}
+              className={`p-2.5 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                nextSource === 'unregistered_client'
+                  ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Phone className="w-4 h-4 shrink-0" />
+              <span>عميل غير مسجل</span>
+            </button>
+          </div>
+
+          {/* TARGET 1: SUPPLIER */}
+          {nextSource === 'supplier' && (
+            <div className="space-y-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 animate-fadeIn">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  اختر المورد المطلوب تحويل العملية لحسابه *:
+                </label>
+                <SearchableSupplierSelect
+                  suppliers={suppliers}
+                  selectedSupplierId={selectedSupplierId}
+                  onSelectSupplier={handleSelectSupplier}
+                />
+              </div>
+
+              {suppliers.length > 0 && (
+                <>
+                  <SupplierClientCommissionPanel
+                    baseAmount={rawAmt}
+                    supplierCommission={supplierCommission}
+                    clientCommission={supplierClientCommission}
+                  />
+
+                  <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-2">
+                    <label className="block text-[11px] font-black text-slate-700 dark:text-slate-300">
+                      حالة السداد للمورد:
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSupplierPayStatus('deferred')}
+                        className={`py-1.5 px-2.5 rounded-lg text-[11px] font-black border transition-all ${
+                          supplierPayStatus === 'deferred'
+                            ? 'bg-amber-500 text-white border-amber-500'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        آجل في حساب المورد
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSupplierPayStatus('paid')}
+                        className={`py-1.5 px-2.5 rounded-lg text-[11px] font-black border transition-all ${
+                          supplierPayStatus === 'paid'
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        سداد فوري للمورد الآن
+                      </button>
+                    </div>
+
+                    {supplierPayStatus === 'paid' && (
+                      <div className="space-y-2 pt-1">
+                        <select
+                          value={supplierPayMethod}
+                          onChange={(e) => {
+                            const m = e.target.value;
+                            setSupplierPayMethod(m);
+                            if (isInstantMethodKey(m)) {
+                              const first = getMasterAccountsForProvider(instantBalanceAccounts, m)[0];
+                              setSupplierPayInstantId(first?.id || '');
+                            }
+                          }}
+                          className="w-full px-3 py-1.5 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                        >
+                          <option value="cash">كاش الدرج ({formatCurrency(effDrawerCash)})</option>
+                          <option value="vodafone_cash">فودافون كاش ({formatCurrency(treasury?.vodafoneCash || 0)})</option>
+                          <option value="instapay">إنستاباي ({formatCurrency(treasury?.instapay || 0)})</option>
+                          <option value="bank">حساب بنكي ({formatCurrency(treasury?.bankAccounts || 0)})</option>
+                          <option value="fawry">فوري (ماستر)</option>
+                          <option value="obay">أوباي (ماستر)</option>
+                          <option value="masary">مصاري (ماستر)</option>
+                        </select>
+
+                        {supplierPayMethod === 'vodafone_cash' && shopWallets.length > 0 && (
+                          <select
+                            value={supplierPayWalletId}
+                            onChange={(e) => setSupplierPayWalletId(e.target.value)}
+                            className="w-full px-3 py-1.5 text-xs font-bold font-mono bg-slate-50 dark:bg-slate-800 border border-rose-200 dark:border-rose-800 rounded-lg"
+                          >
+                            {shopWallets.map((w) => (
+                              <option key={w.id} value={w.id}>
+                                {w.label} ({formatPhoneLtr(w.phoneNumber)}) — {formatCurrency(getEffShopBal(w))}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+
+                        {supplierPayMethod === 'instapay' && instapayAccounts.length > 0 && (
+                          <select
+                            value={supplierPayInstapayId}
+                            onChange={(e) => setSupplierPayInstapayId(e.target.value)}
+                            className="w-full px-3 py-1.5 text-xs font-bold font-mono bg-slate-50 dark:bg-slate-800 border border-blue-200 dark:border-blue-800 rounded-lg"
+                          >
+                            {instapayAccounts.map((acc) => (
+                              <option key={acc.id} value={acc.id}>
+                                {acc.accountName} ({acc.handle}) — {formatCurrency(getEffInstaBal(acc))}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+
+                        {supplierImmediateInstant && (
+                          <select
+                            value={resolvedSupplierInstantAcc?.id || ''}
+                            onChange={(e) => setSupplierPayInstantId(e.target.value)}
+                            className="w-full px-3 py-1.5 text-xs font-bold font-mono bg-slate-50 dark:bg-slate-800 border border-amber-200 dark:border-amber-800 rounded-lg"
+                          >
+                            {getMasterAccountsForProvider(instantBalanceAccounts, supplierPayMethod).map((acc) => (
+                              <option key={acc.id} value={acc.id}>
+                                {acc.label?.trim() || acc.phoneNumber} — {formatCurrency(getEffInstantBal(acc))}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <input
+                    type="text"
+                    value={supplierCode}
+                    onChange={(e) => setSupplierCode(e.target.value)}
+                    placeholder="كود عملية المورد (اختياري)"
+                    className="w-full px-3 py-2 text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl"
+                  />
+                </>
+              )}
+            </div>
+          )}
+
+          {/* TARGET 2: SHOP BALANCES */}
+          {nextSource === 'shop_balances' && (
+            <div className="space-y-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 animate-fadeIn">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                {[
+                  { key: 'vodafone_cash', label: 'فودافون كاش', active: 'bg-rose-600 text-white border-rose-600' },
+                  { key: 'instapay', label: 'إنستاباي', active: 'bg-blue-600 text-white border-blue-600' },
+                  { key: 'fawry', label: 'فوري', active: 'bg-amber-600 text-white border-amber-600' },
+                  { key: 'obay', label: 'أوباي', active: 'bg-blue-600 text-white border-blue-600' },
+                  { key: 'masary', label: 'مصاري', active: 'bg-emerald-600 text-white border-emerald-600' },
+                ].map((ch) => (
+                  <button
+                    key={ch.key}
+                    type="button"
+                    onClick={() => {
+                      setSrcShopChannel(ch.key);
+                      if (isInstantMethodKey(ch.key)) {
+                        const first = getMasterAccountsForProvider(instantBalanceAccounts, ch.key)[0];
+                        setSrcInstantAccountId(first?.id || '');
+                      }
+                    }}
+                    className={`py-2 px-2 rounded-xl border text-[11px] font-black transition-all ${
+                      srcShopChannel === ch.key
+                        ? `${ch.active} shadow-xs`
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {ch.label}
+                  </button>
+                ))}
+              </div>
+
+              {srcShopChannel === 'vodafone_cash' && (
+                <div className="space-y-2.5">
+                  <select
+                    value={srcShopWalletObj?.id || ''}
+                    onChange={(e) => setSrcShopWalletId(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 rounded-xl"
+                  >
+                    {shopWallets.map((w) => {
+                      const wSt = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
+                      return (
+                        <option key={w.id} value={w.id}>
+                          {w.label || 'خط المحل'} ({formatPhoneLtr(w.phoneNumber)}) — متاح: {formatCurrency(getEffShopBal(w))} | حد اليوم: {formatCurrency(wSt.remainingDailyTransfer)}
+                        </option>
+                      );
+                    })}
+                  </select>
+
+                  <ClientCommissionControl
+                    compact={false}
+                    allowNone
+                    title="عمولة البيع:"
+                    baseAmount={rawAmt}
+                    commission={shopBalanceCommission}
+                    summaryLabel="على العميل"
+                  />
+
+                  {canViewCostAndProfit && srcShopSaleEval && (
+                    <div className={`p-2.5 rounded-xl border text-[11px] font-bold flex items-center justify-between gap-2 ${
+                      srcShopSaleEval.isLoss
+                        ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 text-rose-700 dark:text-rose-200'
+                        : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 text-emerald-800 dark:text-emerald-200'
+                    }`}>
+                      <span>التكلفة: <strong className="font-mono">{formatCurrency(srcShopSaleEval.costBasis)}</strong></span>
+                      <span className="font-mono font-black" dir="ltr">
+                        {srcShopSaleEval.profit >= 0 ? `ربح: +${formatCurrency(srcShopSaleEval.profit)}` : `خسارة: ${formatCurrency(srcShopSaleEval.profit)}`}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {srcShopChannel === 'instapay' && (
+                <select
+                  value={srcInstapayObj?.id || ''}
+                  onChange={(e) => setSrcInstapayId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl"
+                >
+                  {instapayAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.accountName} ({acc.handle}) — المتاح: {formatCurrency(getEffInstaBal(acc))}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {isSrcInstant && (
+                <select
+                  value={resolvedSrcInstantAcc?.id || ''}
+                  onChange={(e) => setSrcInstantAccountId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 rounded-xl"
+                >
+                  {getMasterAccountsForProvider(instantBalanceAccounts, srcShopChannel).map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.label?.trim() || acc.phoneNumber} ({acc.phoneNumber}) — المتاح: {formatCurrency(getEffInstantBal(acc))}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {shopSourceInsufficient && (
+                <p className="text-[11px] font-black text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 px-3 py-2 rounded-xl flex items-center gap-1.5">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{shopSourceErrorMsg}</span>
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* TARGET 3: UNREGISTERED CLIENT */}
+          {nextSource === 'unregistered_client' && (
+            <div className="space-y-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 animate-fadeIn">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    رقم هاتف العميل غير المسجل (اختياري)
+                  </label>
+                  {unregPhoneCarrier?.name && hasUnregPhoneInput && isUnregPhoneValid && (
+                    <span className="text-[10px] font-black text-emerald-600 dark:text-emerald-400">
+                      ✓ {unregPhoneCarrier.name}
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={11}
+                  dir="ltr"
+                  value={unregisteredPhone}
+                  onChange={(e) => setUnregisteredPhone(cleanEgyptianPhone(e.target.value))}
+                  placeholder="01XXXXXXXXX (اختياري)"
+                  className="w-full px-3.5 py-2 text-sm font-black font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
+                />
+                {unregPhoneError && (
+                  <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">{unregPhoneError}</p>
+                )}
+              </div>
+
+              <SupplierClientCommissionPanel
+                baseAmount={rawAmt}
+                supplierCommission={unregSourceCommission}
+                clientCommission={unregClientCommission}
+                sourceTitle="نسبة المحاسبة للعميل غير المسجل:"
+                sourceSummaryLabel="صرف للعميل"
+                sourceTotalLabel="الصرف لغير المسجل"
+                clientTitle="نسبة العميل المسجل (اختياري):"
+              />
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setUnregisteredPayMethod('cash')}
+                  className={`p-2.5 rounded-xl border text-xs font-black flex flex-col items-center justify-center gap-0.5 ${
+                    unregisteredPayMethod === 'cash'
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <span>نقدي (كاش الدرج)</span>
+                  <span className="text-[10px] font-mono">{formatCurrency(effDrawerCash)}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUnregisteredPayMethod('instapay')}
+                  className={`p-2.5 rounded-xl border text-xs font-black flex flex-col items-center justify-center gap-0.5 ${
+                    unregisteredPayMethod === 'instapay'
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <span>إنستاباي</span>
+                  <span className="text-[10px] font-mono">{formatCurrency(getEffInstaBal(unregInstapayObj))}</span>
+                </button>
+              </div>
+
+              {unregisteredPayMethod === 'instapay' && (
+                <div className="space-y-2">
+                  {instapayAccounts.length > 0 && (
+                    <select
+                      value={unregInstapayObj?.id || ''}
+                      onChange={(e) => setUnregisteredInstapayId(e.target.value)}
+                      className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl"
+                    >
+                      {instapayAccounts.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.accountName} ({acc.handle}) — المتاح: {formatCurrency(getEffInstaBal(acc))}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <InstapayFeeControl
+                    amount={effectiveUnregPayoutAmt}
+                    feeRate={unregisteredInstapayFeeRate}
+                    setFeeRate={setUnregisteredInstapayFeeRate}
+                  />
+                </div>
+              )}
+
+              {unregSourceInsufficient && (
+                <p className="text-[11px] font-black text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 px-3 py-2 rounded-xl flex items-center gap-1.5">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>الرصيد المتاح لا يكفي لسداد العميل غير المسجل ({formatCurrency(unregTotalToDeduct)}).</span>
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Optional notes override */}
+          <div>
+            <input
+              type="text"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="ملاحظات إضافية (اختياري — اتركه فارغاً لتحديث البيان تلقائياً)"
+              className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={handleClose}
+            className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            إلغاء
+          </button>
+          <button
+            type="submit"
+            disabled={isFormBlocked || isSubmitting}
+            className="btn-interactive inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-black shadow-sm"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>تأكيد تعديل المسار والأرصدة</span>
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}

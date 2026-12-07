@@ -38,6 +38,7 @@ import RestockModal from './components/RestockModal';
 import ProductDetailsModal from './components/ProductDetailsModal';
 import CloudSyncModal from './components/CloudSyncModal';
 import RechargeWalletModal from './components/RechargeWalletModal';
+import RerouteRechargeModal from './components/RerouteRechargeModal';
 import ClientPaymentModal from './components/ClientPaymentModal';
 import AddPurchaseModal from './components/AddPurchaseModal';
 import SupplierPaymentModal from './components/SupplierPaymentModal';
@@ -586,6 +587,7 @@ function MainApp() {
       <ProductDetailsModal />
       <CloudSyncModal />
       <RechargeWalletModal />
+      <RerouteRechargeModal />
       <ClientPaymentModal />
       <AddPurchaseModal />
       <SupplierPaymentModal />

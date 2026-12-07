@@ -61,7 +61,8 @@ import {
   ExternalLink,
   Truck,
   Play,
-  Square
+  Square,
+  ArrowLeftRight
 } from 'lucide-react';
 
 export default function ClientCard({ client, searchQuery = '' }) {
@@ -1191,9 +1192,27 @@ export default function ClientCard({ client, searchQuery = '' }) {
                   )}
                 </div>
               </div>
-              <div className="text-left text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
-                <div className="font-semibold text-slate-700 dark:text-slate-300">{formatTimeArabic(tx.date)}</div>
-                <div className="text-[10px] text-slate-400">{tx.dateOnly}</div>
+              <div className="text-left text-[11px] text-slate-500 dark:text-slate-400 shrink-0 flex flex-col items-end gap-1">
+                <div>
+                  <div className="font-semibold text-slate-700 dark:text-slate-300">{formatTimeArabic(tx.date)}</div>
+                  <div className="text-[10px] text-slate-400">{tx.dateOnly}</div>
+                </div>
+                {tx.type === 'recharge' && !tx.isShopWallet && canEdit && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveHistoryWalletId(null);
+                      setModalData({ tx });
+                      setActiveModal('rerouteRecharge');
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors"
+                    title="تعديل مسار ومصدر الشحن"
+                  >
+                    <ArrowLeftRight className="w-2.5 h-2.5" />
+                    <span>تعديل المسار</span>
+                  </button>
+                )}
               </div>
             </div>
           ))
@@ -2261,15 +2280,44 @@ export default function ClientCard({ client, searchQuery = '' }) {
                                         
                                         <div className="text-[10px] text-slate-400 mt-0.5">
                                           {tx.type === 'recharge' ? (
-                                            <span className="text-emerald-600 dark:text-emerald-400 font-bold">شحن وإيداع رصيد</span>
+                                            <div className="flex flex-wrap items-center gap-1">
+                                              <span className="text-emerald-600 dark:text-emerald-400 font-bold">شحن وإيداع رصيد</span>
+                                              {(() => {
+                                                const supAttr = extractSupplierAttribution(tx);
+                                                return supAttr ? (
+                                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-black">
+                                                    <Truck className="w-2.5 h-2.5" />
+                                                    <span>محوّل من {supAttr.supplierName}</span>
+                                                  </span>
+                                                ) : null;
+                                              })()}
+                                            </div>
                                           ) : (
                                             <span>إلى: <span className="font-mono text-slate-600 dark:text-slate-300" dir="ltr">{formatPhone(tx.recipientPhone) || 'غير محدد'}</span></span>
                                           )}
                                         </div>
                                       </div>
-                                      <div className="text-left text-[11px] text-slate-500 dark:text-slate-400">
-                                        <div className="font-semibold text-slate-700 dark:text-slate-300">{formatTimeArabic(tx.date)}</div>
-                                        <div className="text-[10px] text-slate-400">{tx.dateOnly}</div>
+                                      <div className="text-left text-[11px] text-slate-500 dark:text-slate-400 flex flex-col items-end gap-1 shrink-0">
+                                        <div>
+                                          <div className="font-semibold text-slate-700 dark:text-slate-300">{formatTimeArabic(tx.date)}</div>
+                                          <div className="text-[10px] text-slate-400">{tx.dateOnly}</div>
+                                        </div>
+                                        {tx.type === 'recharge' && !tx.isShopWallet && canEdit && (
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              setActiveHistoryWalletId(null);
+                                              setModalData({ tx });
+                                              setActiveModal('rerouteRecharge');
+                                            }}
+                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors"
+                                            title="تعديل مسار ومصدر الشحن"
+                                          >
+                                            <ArrowLeftRight className="w-2.5 h-2.5" />
+                                            <span>تعديل المسار</span>
+                                          </button>
+                                        )}
                                       </div>
                                     </div>
                                   ))

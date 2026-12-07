@@ -60,7 +60,8 @@ import {
   Receipt,
   MessageCircle,
   Truck,
-  Edit2
+  Edit2,
+  ArrowLeftRight
 } from 'lucide-react';
 
 export default function ClientAccountsView({ onNavigateToClients }) {
@@ -3368,6 +3369,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                           <th className="py-2.5 px-3 min-w-[130px] text-blue-700 dark:text-blue-300">مبلغ الشحن (+)</th>
                           <th className="py-2.5 px-3 min-w-[110px]">حالة الدورة</th>
                           <th className="py-2.5 px-3 min-w-[180px]">البيان / الملاحظات</th>
+                          <th className="py-2.5 px-3 w-28 text-center">إجراء</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -3420,6 +3422,26 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                               </td>
                               <td className="py-2.5 px-3 text-slate-500 text-[11px] max-w-xs truncate" title={tx.notes}>
                                 {tx.notes || 'شحن رصيد للخط'}
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                {(() => {
+                                  const liveTx = transactions.find(t => t.id === tx.id && t.type === 'recharge' && !t.isShopWallet);
+                                  if (!liveTx || !canEdit) return <span className="text-[10px] text-slate-300">—</span>;
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setModalData({ tx: liveTx });
+                                        setActiveModal('rerouteRecharge');
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors"
+                                      title="تعديل مسار ومصدر الشحن"
+                                    >
+                                      <ArrowLeftRight className="w-3 h-3" />
+                                      <span>تعديل المسار</span>
+                                    </button>
+                                  );
+                                })()}
                               </td>
                             </tr>
                           );
