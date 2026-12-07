@@ -27,7 +27,11 @@ import {
   getTxRawRechargeAmount,
   filterClientWalletsForQuery
 } from '../utils/formatters';
-import { getRerouteAuditText, formatCompactRerouteText } from '../utils/rechargeReroute';
+import {
+  getRerouteAuditText,
+  formatCompactRerouteText,
+  enrichArchiveRechargeRecord
+} from '../utils/rechargeReroute';
 import ClientCommissionControl from './CommissionControl';
 import {
   Phone,
@@ -144,17 +148,17 @@ export default function ClientCard({ client, searchQuery = '' }) {
       .map(a => {
         const isRec = a.operationCategory === 'recharge' || a.cycleType?.includes('شحن');
         if (!isRec) return { ...a };
-        const linkedTx = a.transactionId ? txById.get(a.transactionId) : null;
-        const resolvedAudit = getRerouteAuditText(a, {
-          linkedTx,
+        const enriched = enrichArchiveRechargeRecord(a, {
+          transactions,
+          transactionsById: txById,
+          suppliers,
           treasuryHistory: treasury?.history,
           clientName: client.name
         });
-        const { rawRechargeAmt } = resolveArchiveRechargeAmounts(a, txById);
+        const { rawRechargeAmt } = resolveArchiveRechargeAmounts(enriched, txById);
         return {
-          ...a,
-          ...(rawRechargeAmt > 0 ? { rawRechargeAmount: rawRechargeAmt } : {}),
-          ...(resolvedAudit && !a.rerouteNote ? { rerouteNote: resolvedAudit } : {})
+          ...enriched,
+          ...(rawRechargeAmt > 0 ? { rawRechargeAmount: rawRechargeAmt } : {})
         };
       });
 
@@ -2786,7 +2790,9 @@ export default function ClientCard({ client, searchQuery = '' }) {
                                       {(() => {
                                         const supAttr = extractSupplierAttribution(arch);
                                         const rerouteAudit = getRerouteAuditText(arch, {
+                                          transactions,
                                           transactionsById,
+                                          suppliers,
                                           treasuryHistory: treasury?.history,
                                           clientName: client.name
                                         });
@@ -2969,7 +2975,9 @@ export default function ClientCard({ client, searchQuery = '' }) {
                                   {(() => {
                                     const supAttr = extractSupplierAttribution(rc);
                                     const rerouteAudit = getRerouteAuditText(rc, {
+                                      transactions,
                                       transactionsById,
+                                      suppliers,
                                       treasuryHistory: treasury?.history,
                                       clientName: client.name
                                     });
