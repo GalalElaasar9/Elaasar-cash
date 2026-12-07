@@ -289,12 +289,11 @@ export default function RechargeWalletModal() {
     }
   }
 
-  // Source 3 (Unregistered Client) helpers & validation (phone is optional)
+  // Source 3 (Unregistered Client) helpers & validation
   const cleanUnregPhone = cleanEgyptianPhone(unregisteredPhone);
-  const hasUnregPhoneInput = cleanUnregPhone.length > 0;
-  const unregPhoneError = cleanUnregPhone.length >= 3 ? getEgyptianPhoneError(cleanUnregPhone) : null;
-  const unregPhoneCarrier = hasUnregPhoneInput ? getEgyptianNetworkName(cleanUnregPhone) : null;
-  const isUnregPhoneValid = !hasUnregPhoneInput || isValidEgyptianPhone(cleanUnregPhone);
+  const unregPhoneError = unregisteredPhone.length >= 3 ? getEgyptianPhoneError(unregisteredPhone) : null;
+  const unregPhoneCarrier = getEgyptianNetworkName(unregisteredPhone);
+  const isUnregPhoneValid = isValidEgyptianPhone(unregisteredPhone);
   const unregSourceCommCalc = calculateMultiplierCommission(numAmount, unregSourceCommission.mode, unregSourceCommission.factor);
   const effectiveUnregPayoutAmt = unregSourceCommission.mode !== 'none' ? unregSourceCommCalc.finalAmount : numAmount;
   const unregClientCommCalc = calculateMultiplierCommission(numAmount, unregClientCommission.mode, unregClientCommission.factor);
@@ -439,7 +438,7 @@ export default function RechargeWalletModal() {
 
     if (isClientWallet && rechargeSource === 'unregistered_client') {
       if (!isUnregPhoneValid) {
-        showToast(unregPhoneError || 'يرجى إدخال رقم هاتف صحيح للعميل غير المسجل أو تركه فارغاً', 'error');
+        showToast(unregPhoneError || 'يرجى إدخال رقم هاتف صحيح للعميل غير المسجل', 'error');
         return;
       }
       if (unregSourceInsufficient) {
@@ -1085,9 +1084,9 @@ export default function RechargeWalletModal() {
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                      رقم هاتف العميل غير المسجل (اختياري)
+                      رقم هاتف العميل غير المسجل *
                     </label>
-                    {unregPhoneCarrier?.name && hasUnregPhoneInput && isUnregPhoneValid && (
+                    {unregPhoneCarrier?.name && isUnregPhoneValid && (
                       <span className="text-[10px] font-black text-emerald-600 dark:text-emerald-400">
                         ✓ {unregPhoneCarrier.name}
                       </span>
@@ -1100,8 +1099,9 @@ export default function RechargeWalletModal() {
                     dir="ltr"
                     value={unregisteredPhone}
                     onChange={(e) => setUnregisteredPhone(cleanEgyptianPhone(e.target.value))}
-                    placeholder="01XXXXXXXXX (اختياري)"
+                    placeholder="01XXXXXXXXX"
                     className="w-full px-3.5 py-2 text-sm font-black font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                    required
                   />
                   {unregPhoneError && (
                     <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">

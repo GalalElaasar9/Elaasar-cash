@@ -5,7 +5,6 @@ import {
   resolveRechargeCurrentSource,
   applyRerouteToClientArchives,
   removeRechargeFromClientArchives,
-  enrichArchiveRechargeRecord,
   getRerouteAuditText,
   formatCompactRerouteText
 } from '../src/utils/rechargeReroute.js';
@@ -345,59 +344,5 @@ describe('Recharge Source Detection & Reroute Safety', () => {
     const remaining = removeRechargeFromClientArchives(archives, cancelledTx);
     expect(remaining).toHaveLength(1);
     expect(remaining[0].id).toBe('a2');
-  });
-
-  it('completes legacy archive reroute destination from matching live transaction and suppliers', () => {
-    const legacyArch = {
-      id: 'arch-old-no-txid',
-      clientId: 'c-test',
-      clientName: 'test',
-      walletPhone: '01023234598',
-      operationCategory: 'recharge',
-      cycleType: 'شحن رصيد للخط',
-      rechargeAmount: 1000,
-      amountPaid: 0,
-      finalBalance: 1000,
-      date: '2026-12-07T00:29:00.000Z'
-    };
-    const liveTx = {
-      id: 'tx-live-1',
-      type: 'recharge',
-      isShopWallet: false,
-      clientId: 'c-test',
-      customerName: 'test',
-      walletPhone: '01023234598',
-      amount: 994,
-      rawAmount: 1000,
-      rechargeSource: 'supplier',
-      supplierId: 'sup-galal',
-      supplierName: 'جلال المنزلاوى',
-      supplierTransferId: 'str-1796603340000',
-      date: '2026-12-07T00:29:01.000Z'
-    };
-    const treasuryHistory = [
-      {
-        id: 'mov-1796603340005-reroute-revshop',
-        type: 'shop_recharge_reversal',
-        amount: 1000,
-        date: '2026-12-07T00:35:00.000Z',
-        notes: 'تعديل مسار شحن (test) — استرداد إلى (أرصدة المحل • فودافون كاش (خط مبيعات المحل))'
-      }
-    ];
-
-    const enriched = enrichArchiveRechargeRecord(legacyArch, {
-      transactions: [liveTx],
-      treasuryHistory,
-      clientName: 'test'
-    });
-    expect(enriched.supplierName).toBe('جلال المنزلاوى');
-    expect(enriched.rechargeAmount).toBe(994);
-    expect(enriched.cycleType).toBe('شحن وتحويل من المورد (جلال المنزلاوى)');
-    expect(enriched.rerouteNote).toBe(
-      'تم تحويل مسار الشحنة من (أرصدة المحل • فودافون كاش (خط مبيعات المحل)) إلى (مورد: جلال المنزلاوى)'
-    );
-    expect(formatCompactRerouteText(enriched.rerouteNote)).toBe(
-      'تحويل مسار: من المحل إلى المورد جلال المنزلاوى'
-    );
   });
 });

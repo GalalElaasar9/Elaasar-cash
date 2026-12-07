@@ -24,11 +24,7 @@ import {
   matchesClientSearch,
   filterClientWalletsForQuery
 } from '../utils/formatters';
-import {
-  getRerouteAuditText,
-  formatCompactRerouteText,
-  enrichArchiveRechargeRecord
-} from '../utils/rechargeReroute';
+import { getRerouteAuditText, formatCompactRerouteText } from '../utils/rechargeReroute';
 import ClientCommissionControl from './CommissionControl';
 import {
   Users,
@@ -687,17 +683,17 @@ export default function ClientAccountsView({ onNavigateToClients }) {
       .map(a => {
         const isRec = a.operationCategory === 'recharge' || a.cycleType?.includes('شحن');
         if (!isRec) return a;
-        const enriched = enrichArchiveRechargeRecord(a, {
-          transactions,
-          transactionsById: txById,
-          suppliers,
+        const linkedTx = a.transactionId ? txById.get(a.transactionId) : null;
+        const resolvedAudit = getRerouteAuditText(a, {
+          linkedTx,
           treasuryHistory: treasury?.history,
           clientName: a.clientName
         });
-        const { rawRechargeAmt } = resolveArchiveRechargeAmounts(enriched, txById);
+        const { rawRechargeAmt } = resolveArchiveRechargeAmounts(a, txById);
         return {
-          ...enriched,
-          ...(rawRechargeAmt > 0 ? { rawRechargeAmount: rawRechargeAmt } : {})
+          ...a,
+          ...(rawRechargeAmt > 0 ? { rawRechargeAmount: rawRechargeAmt } : {}),
+          ...(resolvedAudit && !a.rerouteNote ? { rerouteNote: resolvedAudit } : {})
         };
       });
     const archivedTxIds = new Set(list.map(a => a.transactionId || a.id).filter(Boolean));
@@ -3931,8 +3927,6 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                 {(() => {
                                   const supAttr = extractSupplierAttribution(arch);
                                   const rerouteAudit = getRerouteAuditText(arch, {
-                                    transactions,
-                                    suppliers,
                                     treasuryHistory: treasury?.history,
                                     clientName: arch.clientName || selectedArchiveClient?.clientName
                                   });
@@ -4125,8 +4119,6 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                 {(() => {
                                   const supAttr = extractSupplierAttribution(rec);
                                   const rerouteAudit = getRerouteAuditText(rec, {
-                                    transactions,
-                                    suppliers,
                                     treasuryHistory: treasury?.history,
                                     clientName: rec.clientName || selectedArchiveClient?.clientName
                                   });
