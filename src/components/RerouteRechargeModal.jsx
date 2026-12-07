@@ -6,6 +6,7 @@ import {
   formatPhoneLtr,
   calculateWalletStats,
   cleanEgyptianPhone,
+  convertArabicDigits,
   isValidEgyptianPhone,
   getEgyptianPhoneError,
   getEgyptianNetworkName,
@@ -27,6 +28,7 @@ import {
   Store,
   Truck,
   Phone,
+  Search,
   Zap,
   CheckCircle2,
   RotateCcw
@@ -79,6 +81,7 @@ export default function RerouteRechargeModal() {
   const [nextSource, setNextSource] = useState('supplier'); // 'supplier' | 'shop_balances' | 'unregistered_client'
   const [targetPhone, setTargetPhone] = useState('');
   const [targetWalletId, setTargetWalletId] = useState('');
+  const [walletSearch, setWalletSearch] = useState('');
 
   // Supplier options
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
@@ -133,6 +136,7 @@ export default function RerouteRechargeModal() {
     const initialWallet = client?.wallets?.find(w => w.id === tx.walletId) || null;
     setTargetWalletId(initialWallet?.id || tx.walletId || '');
     setTargetPhone(tx.walletPhone || initialWallet?.phoneNumber || '');
+    setWalletSearch('');
 
     // Smart initial tab: if currently from shop/unregistered, default to 'supplier'; if from supplier, default to 'shop_balances'
     const defaultNext =
@@ -499,32 +503,82 @@ export default function RerouteRechargeModal() {
             )}
           </div>
 
-          {client?.wallets?.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {client.wallets.map((w) => {
-                const wClean = cleanEgyptianPhone(w.phoneNumber);
-                const isSelected = wClean && wClean === cleanTargetPhone;
-                return (
-                  <button
-                    key={w.id}
-                    type="button"
-                    onClick={() => {
-                      setTargetWalletId(w.id);
-                      setTargetPhone(w.phoneNumber || '');
-                    }}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all flex items-center gap-1 ${
-                      isSelected
-                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-300'
-                    }`}
-                  >
-                    <span className="font-mono" dir="ltr">{formatPhoneLtr(w.phoneNumber)}</span>
-                    {w.label && <span className="opacity-75 text-[10px]">({w.label})</span>}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          {client?.wallets?.length > 0 && (() => {
+            const rawQ = walletSearch.trim().toLowerCase();
+            const normQ = convertArabicDigits(rawQ);
+            const digitQ = normQ.replace(/\D/g, '');
+            const cleanQ = cleanEgyptianPhone(normQ);
+            const filteredWallets = rawQ
+              ? client.wallets.filter(w => {
+                  const phoneClean = cleanEgyptianPhone(w.phoneNumber || '');
+                  const phoneDigits = String(w.phoneNumber || '').replace(/\D/g, '');
+                  const label = (w.label || '').toLowerCase();
+                  return (
+                    label.includes(rawQ) ||
+                    (w.phoneNumber || '').toLowerCase().includes(normQ) ||
+                    (digitQ && phoneDigits.includes(digitQ)) ||
+                    (cleanQ && phoneClean.includes(cleanQ))
+                  );
+                })
+              : client.wallets;
+            const selectedOptionValue = matchedOwnWallet?.id || '__custom__';
+
+            return (
+              <div className="space-y-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={walletSearch}
+                    onChange={(e) => setWalletSearch(e.target.value)}
+                    placeholder="ابحث في أرقام العميل المسجلة أو الاسم..."
+                    className="w-full pr-8 pl-8 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+                  />
+                  {walletSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setWalletSearch('')}
+                      className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 absolute left-2 top-1/2 -translate-y-1/2"
+                      title="مسح البحث"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <select
+                  value={selectedOptionValue}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '__custom__') {
+                      setTargetWalletId('');
+                      return;
+                    }
+                    const picked = client.wallets.find(w => w.id === val);
+                    if (picked) {
+                      setTargetWalletId(picked.id);
+                      setTargetPhone(picked.phoneNumber || '');
+                    }
+                  }}
+                  className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+                >
+                  <option value="__custom__">
+                    -- إدخال / تعديل رقم آخر جديد يدوياً --
+                  </option>
+                  {filteredWallets.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {formatPhoneLtr(w.phoneNumber)}{w.label ? ` — ${w.label}` : ''}
+                    </option>
+                  ))}
+                </select>
+                {rawQ && filteredWallets.length === 0 && (
+                  <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                    لا توجد أرقام مطابقة للبحث داخل محافظ العميل — يمكنك كتابة الرقم الجديد مباشرة بالأسفل.
+                  </p>
+                )}
+              </div>
+            );
+          })()}
 
           <div className="space-y-1">
             <input
