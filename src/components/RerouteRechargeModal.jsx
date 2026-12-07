@@ -29,6 +29,8 @@ import {
   Truck,
   Phone,
   Search,
+  Check,
+  ChevronDown,
   Zap,
   CheckCircle2,
   RotateCcw
@@ -82,6 +84,7 @@ export default function RerouteRechargeModal() {
   const [targetPhone, setTargetPhone] = useState('');
   const [targetWalletId, setTargetWalletId] = useState('');
   const [walletSearch, setWalletSearch] = useState('');
+  const [isWalletDropdownOpen, setIsWalletDropdownOpen] = useState(false);
 
   // Supplier options
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
@@ -137,6 +140,7 @@ export default function RerouteRechargeModal() {
     setTargetWalletId(initialWallet?.id || tx.walletId || '');
     setTargetPhone(tx.walletPhone || initialWallet?.phoneNumber || '');
     setWalletSearch('');
+    setIsWalletDropdownOpen(false);
 
     // Smart initial tab: if currently from shop/unregistered, default to 'supplier'; if from supplier, default to 'shop_balances'
     const defaultNext =
@@ -521,17 +525,40 @@ export default function RerouteRechargeModal() {
                   );
                 })
               : client.wallets;
-            const selectedOptionValue = matchedOwnWallet?.id || '__custom__';
+            const exactWalletMatch = digitQ
+              ? client.wallets.some(w => String(w.phoneNumber || '').replace(/\D/g, '') === digitQ)
+              : false;
+            const showOptionsList = isWalletDropdownOpen || rawQ.length > 0;
 
             return (
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={walletSearch}
-                    onChange={(e) => setWalletSearch(e.target.value)}
-                    placeholder="ابحث في أرقام العميل المسجلة أو الاسم..."
+                    onFocus={() => setIsWalletDropdownOpen(true)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setWalletSearch(val);
+                      setIsWalletDropdownOpen(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (filteredWallets.length > 0) {
+                          const picked = filteredWallets[0];
+                          setTargetWalletId(picked.id);
+                          setTargetPhone(picked.phoneNumber || '');
+                          setIsWalletDropdownOpen(false);
+                        } else if (digitQ.length >= 3) {
+                          setTargetWalletId('');
+                          setTargetPhone(digitQ);
+                          setIsWalletDropdownOpen(false);
+                        }
+                      }
+                    }}
+                    placeholder="ابحث في أرقام العميل المسجلة أو اكتب رقماً..."
                     className="w-full pr-8 pl-8 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
                   />
                   {walletSearch && (
@@ -546,35 +573,101 @@ export default function RerouteRechargeModal() {
                   )}
                 </div>
 
-                <select
-                  value={selectedOptionValue}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val === '__custom__') {
-                      setTargetWalletId('');
-                      return;
-                    }
-                    const picked = client.wallets.find(w => w.id === val);
-                    if (picked) {
-                      setTargetWalletId(picked.id);
-                      setTargetPhone(picked.phoneNumber || '');
-                    }
-                  }}
-                  className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
+                {/* Custom Select Trigger */}
+                <button
+                  type="button"
+                  onClick={() => setIsWalletDropdownOpen(prev => !prev)}
+                  className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 rounded-xl text-slate-900 dark:text-white flex items-center justify-between gap-2 hover:border-indigo-400 transition-colors"
                 >
-                  <option value="__custom__">
-                    -- إدخال / تعديل رقم آخر جديد يدوياً --
-                  </option>
-                  {filteredWallets.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {formatPhoneLtr(w.phoneNumber)}{w.label ? ` — ${w.label}` : ''}
-                    </option>
-                  ))}
-                </select>
-                {rawQ && filteredWallets.length === 0 && (
-                  <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
-                    لا توجد أرقام مطابقة للبحث داخل محافظ العميل — يمكنك كتابة الرقم الجديد مباشرة بالأسفل.
-                  </p>
+                  <div className="flex items-center gap-1.5 min-w-0 truncate">
+                    {matchedOwnWallet ? (
+                      <>
+                        <span className="font-mono font-black text-indigo-700 dark:text-indigo-300" dir="ltr">
+                          {formatPhoneLtr(matchedOwnWallet.phoneNumber)}
+                        </span>
+                        {matchedOwnWallet.label && (
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            — {matchedOwnWallet.label}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span className="text-slate-600 dark:text-slate-300 truncate">
+                        -- اختيار رقم من محافظ العميل ({client.wallets.length}) --
+                      </span>
+                    )}
+                  </div>
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${showOptionsList ? 'rotate-180' : ''}`}
+                  />
+                </button>
+
+                {/* Scrollable Select Options with max-height */}
+                {showOptionsList && (
+                  <div className="max-h-40 overflow-y-auto space-y-1 p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 shadow-sm">
+                    {filteredWallets.map((w) => {
+                      const isSelected = matchedOwnWallet?.id === w.id;
+                      const wCarrier = getEgyptianNetworkName(w.phoneNumber);
+                      return (
+                        <button
+                          key={w.id}
+                          type="button"
+                          onClick={() => {
+                            setTargetWalletId(w.id);
+                            setTargetPhone(w.phoneNumber || '');
+                            setIsWalletDropdownOpen(false);
+                          }}
+                          className={`w-full px-2.5 py-1.5 rounded-lg text-right flex items-center justify-between gap-2 text-xs transition-all border ${
+                            isSelected
+                              ? 'border-indigo-500 bg-indigo-50/90 dark:bg-indigo-950/60 text-indigo-900 dark:text-indigo-100'
+                              : 'border-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className={`w-4 h-4 rounded-md flex items-center justify-center shrink-0 ${
+                              isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-200/80 dark:bg-slate-700 text-transparent'
+                            }`}>
+                              <Check className="w-3 h-3" />
+                            </span>
+                            <span className="font-mono font-bold shrink-0" dir="ltr">
+                              {formatPhoneLtr(w.phoneNumber)}
+                            </span>
+                            {w.label && (
+                              <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                                ({w.label})
+                              </span>
+                            )}
+                          </div>
+                          {wCarrier?.name && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300 shrink-0">
+                              {wCarrier.name}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+
+                    {digitQ.length >= 3 && !exactWalletMatch && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTargetWalletId('');
+                          setTargetPhone(digitQ);
+                          setIsWalletDropdownOpen(false);
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-lg text-right flex items-center justify-between gap-2 text-xs bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition-colors"
+                      >
+                        <span className="font-bold">استخدام الرقم المكتوب كرقم جديد:</span>
+                        <span className="font-mono font-black" dir="ltr">{digitQ}</span>
+                      </button>
+                    )}
+
+                    {filteredWallets.length === 0 && digitQ.length < 3 && (
+                      <p className="py-2.5 text-center text-[11px] font-bold text-slate-400">
+                        لا توجد أرقام مطابقة للبحث — يمكنك كتابة الرقم الجديد في الخانة أدناه.
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
             );
