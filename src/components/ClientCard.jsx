@@ -27,7 +27,7 @@ import {
   getTxRawRechargeAmount,
   filterClientWalletsForQuery
 } from '../utils/formatters';
-import { getRerouteAuditText, formatCompactRerouteText } from '../utils/rechargeReroute';
+import { getRerouteAuditText, formatCompactRerouteText, formatRerouteNotesText } from '../utils/rechargeReroute';
 import ClientCommissionControl from './CommissionControl';
 import {
   Phone,
@@ -2904,7 +2904,7 @@ export default function ClientCard({ client, searchQuery = '' }) {
                                 </td>
 
                                 <td className="py-2.5 px-3 text-slate-500 dark:text-slate-400 max-w-xs truncate" title={arch.notes}>
-                                  {arch.notes || (isRecharge ? 'شحن رصيد للخط' : 'تسوية وتصفير دورة الحساب')}
+                                  {formatRerouteNotesText(arch.notes) || (isRecharge ? 'شحن رصيد للخط' : 'تسوية وتصفير دورة الحساب')}
                                 </td>
 
                                 <td className="py-2.5 px-3 text-center">
@@ -3003,7 +3003,7 @@ export default function ClientCard({ client, searchQuery = '' }) {
                                   {formatCurrency(rc.balanceAfter || netRechargeAmt)}
                                 </td>
                                 <td className="py-2.5 px-3 text-slate-500 text-[11px] max-w-xs truncate" title={rc.notes}>
-                                  {rc.notes || 'شحن رصيد للخط'}
+                                  {formatRerouteNotesText(rc.notes) || 'شحن رصيد للخط'}
                                 </td>
                                 <td className="py-2.5 px-3 text-center">
                                   <button

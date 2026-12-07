@@ -419,6 +419,21 @@ export function formatCompactRerouteText(fullText) {
   return str;
 }
 
+/**
+ * Formats notes/description cells inside Archive & Statement sheets so any verbose
+ * reroute notice uses the same concise "تحويل مسار: من ... إلى ..." phrasing.
+ */
+export function formatRerouteNotesText(notes, fallbackAudit = null) {
+  const raw = String(notes || '').trim();
+  if (!raw) {
+    return fallbackAudit ? formatCompactRerouteText(fallbackAudit) : '';
+  }
+  return raw.replace(
+    /تم تحويل مسار الشحنة\s+من\s+\([^()]*(?:\([^()]*\)[^()]*)*\)(?:\s+إلى\s+\([^()]*(?:\([^()]*\)[^()]*)*\))?|تم تحويل مسار الشحنة\s+إلى\s+\([^()]*(?:\([^()]*\)[^()]*)*\)/g,
+    (match) => formatCompactRerouteText(match)
+  );
+}
+
 function doesArchiveMatchTx(arch, targetTx) {
   if (!arch || !targetTx) return false;
   const isDirectMatch =

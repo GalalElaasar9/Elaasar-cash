@@ -6,7 +6,8 @@ import {
   applyRerouteToClientArchives,
   removeRechargeFromClientArchives,
   getRerouteAuditText,
-  formatCompactRerouteText
+  formatCompactRerouteText,
+  formatRerouteNotesText
 } from '../src/utils/rechargeReroute.js';
 
 describe('Recharge Source Detection & Reroute Safety', () => {
@@ -326,6 +327,11 @@ describe('Recharge Source Detection & Reroute Safety', () => {
         'تم تحويل مسار الشحنة من (أرصدة المحل • فودافون كاش (خط مبيعات المحل)) إلى (مورد: جلال المنزلاوى)'
       )
     ).toBe('تحويل مسار: من المحل إلى المورد جلال المنزلاوى');
+    expect(
+      formatRerouteNotesText(
+        'ملاحظة يدوية — تم تحويل مسار الشحنة من (أرصدة المحل • فودافون كاش (خط مبيعات المحل)) إلى (مورد: جلال المنزلاوى)'
+      )
+    ).toBe('ملاحظة يدوية — تحويل مسار: من المحل إلى المورد جلال المنزلاوى');
   });
 
   it('removes cancelled recharge records from clientArchives while leaving unrelated archives untouched', () => {

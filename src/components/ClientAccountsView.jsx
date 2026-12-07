@@ -24,7 +24,7 @@ import {
   matchesClientSearch,
   filterClientWalletsForQuery
 } from '../utils/formatters';
-import { getRerouteAuditText, formatCompactRerouteText } from '../utils/rechargeReroute';
+import { getRerouteAuditText, formatCompactRerouteText, formatRerouteNotesText } from '../utils/rechargeReroute';
 import ClientCommissionControl from './CommissionControl';
 import {
   Users,
@@ -996,13 +996,26 @@ export default function ClientAccountsView({ onNavigateToClients }) {
         group.latestRecord = group.records[group.records.length - 1];
         group.latestDate = group.latestRecord.date;
       }
+
+      group.rerouteAttributions = Array.from(
+        new Set(
+          group.records
+            .map(r =>
+              getRerouteAuditText(r, {
+                treasuryHistory: treasury?.history,
+                clientName: group.clientName
+              })
+            )
+            .filter(Boolean)
+        )
+      );
     }
 
     // Sort client groups by latest operation date descending
     return Array.from(map.values()).sort(
       (a, b) => new Date(b.latestDate).getTime() - new Date(a.latestDate).getTime()
     );
-  }, [filteredArchives]);
+  }, [filteredArchives, treasury?.history]);
 
   // Keep selected archive group in sync if an entry gets deleted
   const activeSelectedArchiveGroup = useMemo(() => {
@@ -2085,6 +2098,19 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                               <span>•</span>
                               <span>{formatDateArabic(group.latestDate)}</span>
                             </div>
+                            {group.rerouteAttributions?.length > 0 && (
+                              <div className="flex flex-wrap gap-1 mt-1">
+                                {group.rerouteAttributions.map((auditText, rIdx) => (
+                                  <span
+                                    key={`arch-rr-m-${rIdx}`}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black"
+                                  >
+                                    <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                                    <span title={auditText}>{formatCompactRerouteText(auditText)}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
                           {isNormal ? (
                             <span className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 shrink-0">
@@ -2191,9 +2217,22 @@ export default function ClientAccountsView({ onNavigateToClients }) {
 
                           {/* Client Name */}
                           <td className="py-3.5 px-4">
-                            <span className="font-black text-slate-900 dark:text-white text-sm group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                            <span className="font-black text-slate-900 dark:text-white text-sm group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors block">
                               {group.clientName}
                             </span>
+                            {group.rerouteAttributions?.length > 0 && (
+                              <div className="flex flex-wrap gap-1 mt-1">
+                                {group.rerouteAttributions.map((auditText, rIdx) => (
+                                  <span
+                                    key={`arch-rr-d-${rIdx}`}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black"
+                                  >
+                                    <ArrowLeftRight className="w-3 h-3 shrink-0" />
+                                    <span title={auditText}>{formatCompactRerouteText(auditText)}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </td>
 
                           {/* Operations Count */}
@@ -3403,7 +3442,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                 )}
                               </td>
                               <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300 text-[11px] max-w-xs truncate" title={step.notes}>
-                                {step.notes || (step.walletPhone ? `شحن لرقم ${formatPhone(step.walletPhone)}` : (step.paymentMethod ? `دفع: ${getPaymentMethodLabel(step.paymentMethod)}` : '-'))}
+                                {formatRerouteNotesText(step.notes) || (step.walletPhone ? `شحن لرقم ${formatPhone(step.walletPhone)}` : (step.paymentMethod ? `دفع: ${getPaymentMethodLabel(step.paymentMethod)}` : '-'))}
                               </td>
                             </tr>
                           );
@@ -3497,7 +3536,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                 </span>
                               </td>
                               <td className="py-2.5 px-3 text-slate-500 text-[11px] max-w-xs truncate" title={tx.notes}>
-                                {tx.notes || 'شحن رصيد للخط'}
+                                {formatRerouteNotesText(tx.notes) || 'شحن رصيد للخط'}
                               </td>
                               <td className="py-2.5 px-3 text-center">
                                 {(() => {
@@ -4053,7 +4092,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                           </td>
 
                           <td className="py-2.5 px-3 text-slate-500 dark:text-slate-400 max-w-xs truncate" title={arch.notes}>
-                            {arch.notes || (isRecharge ? 'شحن رصيد للخط' : 'تسوية وتصفير دورة الحساب')}
+                            {formatRerouteNotesText(arch.notes) || (isRecharge ? 'شحن رصيد للخط' : 'تسوية وتصفير دورة الحساب')}
                           </td>
 
                           <td className="py-2.5 px-3 text-center">
@@ -4149,7 +4188,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                 )}
                               </td>
                               <td className="py-2.5 px-3 text-slate-500 text-[11px] max-w-xs truncate" title={rec.notes}>
-                                {rec.notes || 'شحن رصيد للخط'}
+                                {formatRerouteNotesText(rec.notes) || 'شحن رصيد للخط'}
                               </td>
                               <td className="py-2.5 px-3 text-center">
                                 {canDelete && (
