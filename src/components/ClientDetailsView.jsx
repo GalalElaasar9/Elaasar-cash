@@ -382,27 +382,27 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
   }
 
   return (
-    <section className="space-y-4 sm:space-y-5 animate-view-fade">
+    <section className="w-full max-w-full overflow-x-hidden space-y-4 sm:space-y-5 animate-view-fade">
       {/* Top Bar: Back + Client Switcher */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-5 border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={onBack}
-              className="btn-interactive inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-white text-xs font-black border border-slate-200 dark:border-slate-700"
+              className="btn-interactive inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-white text-xs font-black border border-slate-200 dark:border-slate-700 shrink-0"
             >
               <ArrowRight className="w-4 h-4" />
               <span>العودة لدليل العملاء</span>
             </button>
 
-            <div className="flex items-center gap-2">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-red-600 to-rose-600 text-white font-black flex items-center justify-center shadow-sm">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-red-600 to-rose-600 text-white font-black flex items-center justify-center shadow-sm shrink-0">
                 {client.name?.charAt(0) || 'ع'}
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-base sm:text-xl font-black text-slate-900 dark:text-white">
+                  <h2 className="text-sm sm:text-xl font-black text-slate-900 dark:text-white break-words">
                     تفاصيل العميل: {client.name}
                   </h2>
                   <span
@@ -479,14 +479,14 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="w-full lg:w-auto flex flex-wrap items-center gap-2 shrink-0">
             {clients.length > 1 && (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-1 sm:flex-initial min-w-[160px]">
                 <Users className="w-4 h-4 text-slate-400 shrink-0" />
                 <select
                   value={client.id}
                   onChange={(e) => onSelectClient?.(e.target.value)}
-                  className="px-3 py-2 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none"
+                  className="w-full sm:w-auto px-3 py-2 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none"
                 >
                   {clients.map(c => (
                     <option key={c.id} value={c.id}>
@@ -512,7 +512,7 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                   });
                   setActiveModal('clientPayment');
                 }}
-                className="btn-interactive inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs"
+                className="btn-interactive flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs whitespace-nowrap"
               >
                 <Wallet className="w-3.5 h-3.5" />
                 <span>تسجيل سداد</span>
@@ -526,7 +526,7 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                   setModalData({ client, wallet: clientStatus.wallets[0] });
                   setActiveModal('rechargeWallet');
                 }}
-                className="btn-interactive inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-xs"
+                className="btn-interactive flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-xs whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>شحن رصيد</span>
@@ -536,42 +536,42 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
         </div>
 
         {/* Live Status KPI Summary */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-          <div className="p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60">
-            <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300 block">شحن الدورة الحالية</span>
-            <span className="font-mono font-black text-base sm:text-lg text-blue-900 dark:text-white" dir="ltr">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+          <div className="min-w-0 p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60">
+            <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300 block truncate">شحن الدورة الحالية</span>
+            <span className="font-mono font-black text-sm sm:text-lg text-blue-900 dark:text-white block truncate" dir="ltr">
               {formatCurrency(clientStatus.baseAmount)}
             </span>
-            <span className="block text-[10px] text-blue-600 dark:text-blue-400 font-bold" dir="ltr">
+            <span className="block text-[10px] text-blue-600 dark:text-blue-400 font-bold truncate" dir="ltr">
               بعد العمولة: {formatCurrency(clientStatus.finalAmount)}
             </span>
           </div>
 
-          <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60">
-            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 block">المسدد في الدورة</span>
-            <span className="font-mono font-black text-base sm:text-lg text-emerald-700 dark:text-emerald-300" dir="ltr">
+          <div className="min-w-0 p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60">
+            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 block truncate">المسدد في الدورة</span>
+            <span className="font-mono font-black text-sm sm:text-lg text-emerald-700 dark:text-emerald-300 block truncate" dir="ltr">
               {formatCurrency(clientStatus.paidAmount)}
             </span>
           </div>
 
-          <div className="p-3 rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-800/60">
-            <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300 block">
+          <div className="min-w-0 p-3 rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-800/60">
+            <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300 block truncate">
               {clientStatus.creditAmount > 0 ? 'رصيد دائن للعميل' : 'المتبقي المطلوب (الآجل)'}
             </span>
-            <span className="font-mono font-black text-base sm:text-lg text-rose-700 dark:text-rose-300" dir="ltr">
+            <span className="font-mono font-black text-sm sm:text-lg text-rose-700 dark:text-rose-300 block truncate" dir="ltr">
               {clientStatus.creditAmount > 0
                 ? `+${formatCurrency(clientStatus.creditAmount)}`
                 : formatCurrency(clientStatus.remainingDebt)}
             </span>
           </div>
 
-          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
-            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">اليوميات المحفوظة</span>
-            <span className="font-mono font-black text-base sm:text-lg text-slate-900 dark:text-white">
+          <div className="min-w-0 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
+            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block truncate">اليوميات المحفوظة</span>
+            <span className="font-mono font-black text-sm sm:text-lg text-slate-900 dark:text-white block truncate">
               {(client.dailyClosings || []).length} يومية مغلقة
             </span>
             {activeDailyShift && (
-              <span className="block text-[10px] font-black text-emerald-600 dark:text-emerald-400">
+              <span className="block text-[10px] font-black text-emerald-600 dark:text-emerald-400 truncate">
                 + يومية مفتوحة حالياً
               </span>
             )}
@@ -582,9 +582,9 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
       {/* Day Controller & Full-Day WhatsApp Bar */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="inline-flex items-center gap-1.5 text-xs font-black text-slate-800 dark:text-white">
-              <Calendar className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              <Calendar className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
               <span>التحكم في العرض حسب اليوم:</span>
             </span>
 
@@ -592,13 +592,13 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
               type="date"
               value={selectedDayKey === 'all' ? '' : selectedDayKey}
               onChange={(e) => setSelectedDayKey(e.target.value || 'all')}
-              className="px-2.5 py-1.5 text-xs font-mono font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+              className="w-full sm:w-auto px-2.5 py-1.5 text-xs font-mono font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
             />
 
             <button
               type="button"
               onClick={() => setSelectedDayKey(todayKey)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all ${
+              className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-xl text-xs font-black transition-all whitespace-nowrap ${
                 selectedDayKey === todayKey
                   ? 'bg-indigo-600 text-white shadow-xs'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
@@ -610,7 +610,7 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
             <button
               type="button"
               onClick={() => setSelectedDayKey('all')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all ${
+              className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-xl text-xs font-black transition-all whitespace-nowrap ${
                 selectedDayKey === 'all'
                   ? 'bg-indigo-600 text-white shadow-xs'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
@@ -620,19 +620,19 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="w-full lg:w-auto flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleSendFullDayWhatsApp}
-              className="btn-interactive inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-sm"
+              className="btn-interactive flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-sm"
             >
-              <MessageCircle className="w-4 h-4" />
+              <MessageCircle className="w-4 h-4 shrink-0" />
               <span>إرسال تفاصيل اليوم بالكامل واتساب ({shiftCards.length} يومية)</span>
             </button>
             <button
               type="button"
               onClick={handleCopyFullDay}
-              className="btn-interactive inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-black"
+              className="btn-interactive flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-black whitespace-nowrap"
             >
               {copiedDay ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
               <span>نسخ التقرير الكامل</span>
@@ -716,32 +716,32 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
               عمليات إضافية في نفس الفترة (خارج اليوميات المغلقة/المفتوحة) — {unshiftedItems.length} عملية
             </h4>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-right border-collapse text-xs">
-              <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 font-black border-b border-slate-200 dark:border-slate-800">
+          <div className="overflow-auto max-h-[420px] w-full">
+            <table className="w-full min-w-[640px] text-right border-collapse text-xs">
+              <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-black border-b border-slate-200 dark:border-slate-800">
                 <tr>
-                  <th className="py-2 px-3 w-10 text-center">#</th>
-                  <th className="py-2 px-3">التاريخ / الوقت</th>
-                  <th className="py-2 px-3">النوع</th>
-                  <th className="py-2 px-3">الرقم</th>
-                  <th className="py-2 px-3">المبلغ</th>
+                  <th className="py-2 px-3 w-10 text-center whitespace-nowrap">#</th>
+                  <th className="py-2 px-3 whitespace-nowrap">التاريخ / الوقت</th>
+                  <th className="py-2 px-3 whitespace-nowrap">النوع</th>
+                  <th className="py-2 px-3 whitespace-nowrap">الرقم</th>
+                  <th className="py-2 px-3 whitespace-nowrap">المبلغ</th>
                   <th className="py-2 px-3">الملاحظات</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {unshiftedItems.map((it, idx) => (
                   <tr key={it.id || idx} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                    <td className="py-2 px-3 text-center font-mono text-slate-400">{idx + 1}</td>
-                    <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
+                    <td className="py-2 px-3 text-center font-mono text-slate-400 whitespace-nowrap">{idx + 1}</td>
+                    <td className="py-2 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">
                       {formatDateArabic(it.date)} • {it.time}
                     </td>
-                    <td className="py-2 px-3 font-bold">
+                    <td className="py-2 px-3 font-bold whitespace-nowrap">
                       {it.kind === 'recharge' ? 'شحن رصيد' : it.kind === 'payout' ? 'صرف دائن' : 'سداد'}
                     </td>
-                    <td className="py-2 px-3 font-mono font-bold" dir="ltr">
+                    <td className="py-2 px-3 font-mono font-bold whitespace-nowrap" dir="ltr">
                       {it.phone ? formatPhone(it.phone) : '—'}
                     </td>
-                    <td className="py-2 px-3 font-mono font-black text-blue-600 dark:text-blue-400" dir="ltr">
+                    <td className="py-2 px-3 font-mono font-black text-blue-600 dark:text-blue-400 whitespace-nowrap" dir="ltr">
                       {formatCurrency(it.rawAmount ?? it.amount)}
                     </td>
                     <td className="py-2 px-3 text-slate-500 max-w-xs break-words">
@@ -814,188 +814,116 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
 
           {filteredWallets.length === 0 ? (
             <div className="py-8 text-center text-xs font-bold text-slate-400 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
-              لا توجد محافظ مطابقة لنتيجة البحث "{walletSearchQuery}".
+              لا توجد محافظ مطابقة لنتيجة البحث &quot;{walletSearchQuery}&quot;.
             </div>
           ) : walletsViewMode === 'table' ? (
-            <>
-              {/* Mobile Compact Rows */}
-              <div className="md:hidden space-y-2">
-                {paginatedWallets.map((w, idx) => {
-                  const st = calculateWalletStats(w, transactions);
-                  const carrier = resolveWalletCarrier(w) || getEgyptianCarrier(w.phoneNumber);
-                  const rowNum = (safeWalletPage - 1) * walletsPerPage + idx + 1;
-                  const monthlyPct = Math.min(100, (st.totalRecharges / st.clientMonthlyLimit) * 100);
-                  return (
-                    <div
-                      key={w.id}
-                      className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 space-y-2 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-6 h-6 rounded-lg bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[11px] font-mono font-bold flex items-center justify-center shrink-0">
-                            {rowNum}
-                          </span>
-                          <span className="font-mono font-black text-slate-900 dark:text-white truncate" dir="ltr">
-                            {formatPhone(w.phoneNumber)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyWalletPhone(w.phoneNumber)}
-                            className="p-1 rounded text-slate-400 hover:text-emerald-600 transition-colors shrink-0"
-                            title="نسخ الرقم"
-                          >
-                            {copiedWalletPhone === w.phoneNumber ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-600" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                        </div>
-                        {carrier && (
-                          <span className="px-2 py-0.5 text-[10px] font-bold rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/40 shrink-0">
-                            {carrier.name}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                        <span className="font-bold text-slate-700 dark:text-slate-300">{w.label || 'محفظة العميل'}</span>
-                        <span>
-                          اليوم: <strong className="font-mono text-slate-900 dark:text-white">{formatCurrency(st.todayRecharges)}</strong>
-                        </span>
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="text-slate-500">
-                            الشهر: <strong className="font-mono text-slate-800 dark:text-slate-200">{formatCurrency(st.totalRecharges)}</strong>
-                          </span>
-                          <span className={`font-black ${st.isClientMonthlyOver ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                            {st.isClientMonthlyOver
-                              ? `تجاوز: +${formatCurrency(st.clientMonthlyOverAmount)}`
-                              : `متبقي: ${formatCurrency(st.remainingClientMonthly)}`}
-                          </span>
-                        </div>
-                        <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${st.isClientMonthlyOver ? 'bg-amber-500' : 'bg-emerald-500'}`}
-                            style={{ width: `${monthlyPct}%` }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Tablet & Desktop Table */}
-              <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200/90 dark:border-slate-700/80">
-                <table className="w-full text-right border-collapse min-w-[680px]">
-                  <thead>
-                    <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-[11px] font-black border-b border-slate-200/80 dark:border-slate-700">
-                      <th className="py-2.5 px-3 text-center w-12">#</th>
-                      <th className="py-2.5 px-3">رقم المحفظة والشبكة</th>
-                      <th className="py-2.5 px-3">المسمى</th>
-                      <th className="py-2.5 px-3">شحن اليوم (حد 60,000 ج.م)</th>
-                      <th className="py-2.5 px-3">الشهر / متبقي الليميت الشهري</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-                    {paginatedWallets.map((w, idx) => {
-                      const st = calculateWalletStats(w, transactions);
-                      const carrier = resolveWalletCarrier(w) || getEgyptianCarrier(w.phoneNumber);
-                      const rowNum = (safeWalletPage - 1) * walletsPerPage + idx + 1;
-                      const monthlyPct = Math.min(100, (st.totalRecharges / st.clientMonthlyLimit) * 100);
-                      return (
-                        <tr key={w.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
-                          <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-400">
-                            {rowNum}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono font-black text-sm text-slate-900 dark:text-white" dir="ltr">
-                                {formatPhone(w.phoneNumber)}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleCopyWalletPhone(w.phoneNumber)}
-                                className="p-1 rounded text-slate-400 hover:text-emerald-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                                title="نسخ الرقم"
-                              >
-                                {copiedWalletPhone === w.phoneNumber ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                ) : (
-                                  <Copy className="w-3.5 h-3.5" />
-                                )}
-                              </button>
-                              {carrier && (
-                                <span className="px-2 py-0.5 text-[10px] font-bold rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/40">
-                                  {carrier.name}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-2.5 px-3 font-bold text-slate-700 dark:text-slate-200">
-                            {w.label || 'محفظة العميل'}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <div className="font-mono font-black text-slate-800 dark:text-slate-200">
-                              {formatCurrency(st.todayRecharges)}
-                              <span className="text-[10px] text-slate-400 font-normal mr-1">/ 60,000 ج.م</span>
-                            </div>
-                            <div
-                              className={`text-[10px] font-mono ${
-                                st.isClientDailyOver
-                                  ? 'text-amber-600 dark:text-amber-400 font-bold'
-                                  : 'text-emerald-600 dark:text-emerald-400'
-                              }`}
+            /* Responsive Overflow-Auto Table View */
+            <div className="overflow-auto max-h-[420px] w-full rounded-xl border border-slate-200/90 dark:border-slate-700/80">
+              <table className="w-full min-w-[680px] text-right border-collapse">
+                <thead className="sticky top-0 z-10">
+                  <tr className="bg-slate-100/95 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px] font-black border-b border-slate-200/80 dark:border-slate-700">
+                    <th className="py-2.5 px-3 text-center w-12 whitespace-nowrap">#</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">رقم المحفظة والشبكة</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">المسمى</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">شحن اليوم (حد 60,000 ج.م)</th>
+                    <th className="py-2.5 px-3 whitespace-nowrap">الشهر / متبقي الليميت الشهري</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                  {paginatedWallets.map((w, idx) => {
+                    const st = calculateWalletStats(w, transactions);
+                    const carrier = resolveWalletCarrier(w) || getEgyptianCarrier(w.phoneNumber);
+                    const rowNum = (safeWalletPage - 1) * walletsPerPage + idx + 1;
+                    const monthlyPct = Math.min(100, (st.totalRecharges / st.clientMonthlyLimit) * 100);
+                    return (
+                      <tr key={w.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                        <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-400 whitespace-nowrap">
+                          {rowNum}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-black text-sm text-slate-900 dark:text-white" dir="ltr">
+                              {formatPhone(w.phoneNumber)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyWalletPhone(w.phoneNumber)}
+                              className="p-1 rounded text-slate-400 hover:text-emerald-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                              title="نسخ الرقم"
                             >
-                              {st.isClientDailyOver
-                                ? `تجاوز (+${formatCurrency(st.clientDailyOverAmount)})`
-                                : `باقي اليوم: ${formatCurrency(st.remainingClientDaily)}`}
+                              {copiedWalletPhone === w.phoneNumber ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                            {carrier && (
+                              <span className="px-2 py-0.5 text-[10px] font-bold rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/40">
+                                {carrier.name}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                          {w.label || 'محفظة العميل'}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <div className="font-mono font-black text-slate-800 dark:text-slate-200">
+                            {formatCurrency(st.todayRecharges)}
+                            <span className="text-[10px] text-slate-400 font-normal mr-1">/ 60,000 ج.م</span>
+                          </div>
+                          <div
+                            className={`text-[10px] font-mono ${
+                              st.isClientDailyOver
+                                ? 'text-amber-600 dark:text-amber-400 font-bold'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                            }`}
+                          >
+                            {st.isClientDailyOver
+                              ? `تجاوز (+${formatCurrency(st.clientDailyOverAmount)})`
+                              : `باقي اليوم: ${formatCurrency(st.remainingClientDaily)}`}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 min-w-[200px]">
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="font-mono font-black text-slate-800 dark:text-slate-200">
+                                {formatCurrency(st.totalRecharges)}
+                              </span>
+                              <span className="text-[10px] text-slate-400 font-mono">
+                                {monthlyPct.toFixed(0)}%
+                              </span>
                             </div>
-                          </td>
-                          <td className="py-2.5 px-3 min-w-[200px]">
-                            <div className="space-y-1">
-                              <div className="flex items-center justify-between text-[11px]">
-                                <span className="font-mono font-black text-slate-800 dark:text-slate-200">
-                                  {formatCurrency(st.totalRecharges)}
-                                </span>
-                                <span className="text-[10px] text-slate-400 font-mono">
-                                  {monthlyPct.toFixed(0)}%
-                                </span>
-                              </div>
-                              <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
-                                <div
-                                  className={`h-full rounded-full transition-all duration-300 ${
-                                    st.isClientMonthlyOver ? 'bg-amber-500' : 'bg-emerald-500'
-                                  }`}
-                                  style={{ width: `${monthlyPct}%` }}
-                                />
-                              </div>
-                              <div className="flex items-center justify-between text-[10px]">
-                                <span className="text-slate-400">الليميت: {formatCurrency(st.clientMonthlyLimit)}</span>
-                                <span
-                                  className={`font-black ${
-                                    st.isClientMonthlyOver
-                                      ? 'text-amber-600 dark:text-amber-400'
-                                      : 'text-emerald-600 dark:text-emerald-400'
-                                  }`}
-                                >
-                                  {st.isClientMonthlyOver
-                                    ? `تجاوز: +${formatCurrency(st.clientMonthlyOverAmount)}`
-                                    : `متبقي: ${formatCurrency(st.remainingClientMonthly)}`}
-                                </span>
-                              </div>
+                            <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all duration-300 ${
+                                  st.isClientMonthlyOver ? 'bg-amber-500' : 'bg-emerald-500'
+                                }`}
+                                style={{ width: `${monthlyPct}%` }}
+                              />
                             </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </>
+                            <div className="flex items-center justify-between text-[10px] gap-2 whitespace-nowrap">
+                              <span className="text-slate-400">الليميت: {formatCurrency(st.clientMonthlyLimit)}</span>
+                              <span
+                                className={`font-black ${
+                                  st.isClientMonthlyOver
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-emerald-600 dark:text-emerald-400'
+                                }`}
+                              >
+                                {st.isClientMonthlyOver
+                                  ? `تجاوز: +${formatCurrency(st.clientMonthlyOverAmount)}`
+                                  : `متبقي: ${formatCurrency(st.remainingClientMonthly)}`}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           ) : (
             /* Cards View */
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">

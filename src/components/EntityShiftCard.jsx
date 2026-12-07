@@ -166,12 +166,12 @@ export default function EntityShiftCard({
         </div>
 
         {/* Action Buttons */}
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div className="w-full lg:w-auto flex flex-wrap items-center justify-end gap-1.5 shrink-0">
           {shiftCard.isOpen && onCloseOpenShift && (
             <button
               type="button"
               onClick={onCloseOpenShift}
-              className="btn-interactive inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs"
+              className="btn-interactive flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs whitespace-nowrap"
             >
               <Square className="w-3 h-3 fill-current" />
               <span>تقفيل اليومية وحفظها</span>
@@ -182,7 +182,7 @@ export default function EntityShiftCard({
             <button
               type="button"
               onClick={() => onSendWhatsApp(shiftCard)}
-              className="btn-interactive inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs"
+              className="btn-interactive flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs whitespace-nowrap"
               title={`إرسال تفاصيل ${shiftCard.title} عبر واتساب`}
             >
               <MessageCircle className="w-3.5 h-3.5" />
@@ -290,20 +290,20 @@ export default function EntityShiftCard({
 
       {/* Itemized Operations Table */}
       {isExpanded && (
-        <div className="overflow-x-auto">
+        <div className="overflow-auto max-h-[440px] w-full">
           {!shiftCard.items || shiftCard.items.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-400 font-bold">
               لا توجد عمليات مسجلة داخل هذه اليومية.
             </div>
           ) : (
-            <table className="w-full text-right border-collapse text-xs">
-              <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 font-black border-b border-slate-200 dark:border-slate-800">
+            <table className="w-full min-w-[680px] text-right border-collapse text-xs">
+              <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-black border-b border-slate-200 dark:border-slate-800">
                 <tr>
-                  <th className="py-2 px-3 w-10 text-center">#</th>
-                  <th className="py-2 px-3 min-w-[90px]">الوقت</th>
-                  <th className="py-2 px-3 min-w-[140px]">النوع / التفاصيل</th>
-                  <th className="py-2 px-3 min-w-[130px]">{kind === 'client' ? 'رقم الخط' : 'المستفيد / الرقم'}</th>
-                  <th className="py-2 px-3 min-w-[110px]">المبلغ</th>
+                  <th className="py-2 px-3 w-10 text-center whitespace-nowrap">#</th>
+                  <th className="py-2 px-3 min-w-[90px] whitespace-nowrap">الوقت</th>
+                  <th className="py-2 px-3 min-w-[140px] whitespace-nowrap">النوع / التفاصيل</th>
+                  <th className="py-2 px-3 min-w-[130px] whitespace-nowrap">{kind === 'client' ? 'رقم الخط' : 'المستفيد / الرقم'}</th>
+                  <th className="py-2 px-3 min-w-[110px] whitespace-nowrap">المبلغ</th>
                   <th className="py-2 px-3 min-w-[160px]">البيان / الملاحظات</th>
                 </tr>
               </thead>

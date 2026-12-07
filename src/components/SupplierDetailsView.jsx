@@ -185,27 +185,27 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
   const rateBadge = formatCommissionBadgeText(supplier.defaultCommissionMode, supplier.defaultCommissionFactor);
 
   return (
-    <section className="space-y-4 sm:space-y-5 animate-view-fade">
+    <section className="w-full max-w-full overflow-x-hidden space-y-4 sm:space-y-5 animate-view-fade">
       {/* Top Bar: Back + Supplier Switcher */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-5 border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={onBack}
-              className="btn-interactive inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-white text-xs font-black border border-slate-200 dark:border-slate-700"
+              className="btn-interactive inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-white text-xs font-black border border-slate-200 dark:border-slate-700 shrink-0"
             >
               <ArrowRight className="w-4 h-4" />
               <span>العودة لدليل الموردين</span>
             </button>
 
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-blue-600 text-white font-black flex items-center justify-center shadow-sm">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-blue-600 text-white font-black flex items-center justify-center shadow-sm shrink-0">
                 {supplier.name?.charAt(0) || 'م'}
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-base sm:text-xl font-black text-slate-900 dark:text-white">
+                  <h2 className="text-sm sm:text-xl font-black text-slate-900 dark:text-white break-words">
                     تفاصيل المورد: {supplier.name}
                   </h2>
                   <span
@@ -244,14 +244,14 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="w-full lg:w-auto flex flex-wrap items-center gap-2 shrink-0">
             {suppliers.length > 1 && (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-1 sm:flex-initial min-w-[160px]">
                 <Truck className="w-4 h-4 text-slate-400 shrink-0" />
                 <select
                   value={supplier.id}
                   onChange={(e) => onSelectSupplier?.(e.target.value)}
-                  className="px-3 py-2 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none"
+                  className="w-full sm:w-auto px-3 py-2 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none"
                 >
                   {suppliers.map(s => (
                     <option key={s.id} value={s.id}>
@@ -268,7 +268,7 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
                 setModalData({ supplier });
                 setActiveModal('supplierPayment');
               }}
-              className="btn-interactive inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs"
+              className="btn-interactive flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs whitespace-nowrap"
             >
               <Wallet className="w-3.5 h-3.5" />
               <span>{netBal < 0 ? 'تحصيل من المورد' : 'سداد للمورد'}</span>
@@ -277,40 +277,40 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
         </div>
 
         {/* Supplier Live Status KPI Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-          <div className="p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60">
-            <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300 block">إجمالي التوريدات/التحويلات</span>
-            <span className="font-mono font-black text-base sm:text-lg text-blue-900 dark:text-white" dir="ltr">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+          <div className="min-w-0 p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60">
+            <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300 block truncate">إجمالي التوريدات/التحويلات</span>
+            <span className="font-mono font-black text-sm sm:text-lg text-blue-900 dark:text-white block truncate" dir="ltr">
               {formatCurrency(accountItem.allOwed || 0)}
             </span>
-            <span className="block text-[10px] text-blue-600 dark:text-blue-400 font-bold">
+            <span className="block text-[10px] text-blue-600 dark:text-blue-400 font-bold truncate">
               {(accountItem.operations || []).length} عملية مسجلة
             </span>
           </div>
 
-          <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60">
-            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 block">إجمالي المدفوعات</span>
-            <span className="font-mono font-black text-base sm:text-lg text-emerald-700 dark:text-emerald-300" dir="ltr">
+          <div className="min-w-0 p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60">
+            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 block truncate">إجمالي المدفوعات</span>
+            <span className="font-mono font-black text-sm sm:text-lg text-emerald-700 dark:text-emerald-300 block truncate" dir="ltr">
               {formatCurrency(accountItem.allPaid || 0)}
             </span>
           </div>
 
-          <div className="p-3 rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-800/60">
-            <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300 block">
+          <div className="min-w-0 p-3 rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-800/60">
+            <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300 block truncate">
               {netBal > 0 ? 'المتبقي للمورد (دائن)' : netBal < 0 ? 'المتبقي على المورد (مدين)' : 'صافي الحساب'}
             </span>
-            <span className="font-mono font-black text-base sm:text-lg text-rose-700 dark:text-rose-300" dir="ltr">
+            <span className="font-mono font-black text-sm sm:text-lg text-rose-700 dark:text-rose-300 block truncate" dir="ltr">
               {formatCurrency(Math.abs(netBal))}
             </span>
           </div>
 
-          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
-            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">اليوميات المحفوظة</span>
-            <span className="font-mono font-black text-base sm:text-lg text-slate-900 dark:text-white">
+          <div className="min-w-0 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
+            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block truncate">اليوميات المحفوظة</span>
+            <span className="font-mono font-black text-sm sm:text-lg text-slate-900 dark:text-white block truncate">
               {(supplier.dailyClosings || []).length} يومية مغلقة
             </span>
             {activeDailyShift && (
-              <span className="block text-[10px] font-black text-emerald-600 dark:text-emerald-400">
+              <span className="block text-[10px] font-black text-emerald-600 dark:text-emerald-400 truncate">
                 + يومية مفتوحة حالياً
               </span>
             )}
@@ -321,9 +321,9 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
       {/* Day Controller & Full-Day WhatsApp Bar */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="inline-flex items-center gap-1.5 text-xs font-black text-slate-800 dark:text-white">
-              <Calendar className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              <Calendar className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
               <span>التحكم في العرض حسب اليوم:</span>
             </span>
 
@@ -331,13 +331,13 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
               type="date"
               value={selectedDayKey === 'all' ? '' : selectedDayKey}
               onChange={(e) => setSelectedDayKey(e.target.value || 'all')}
-              className="px-2.5 py-1.5 text-xs font-mono font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+              className="w-full sm:w-auto px-2.5 py-1.5 text-xs font-mono font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
             />
 
             <button
               type="button"
               onClick={() => setSelectedDayKey(todayKey)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all ${
+              className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-xl text-xs font-black transition-all whitespace-nowrap ${
                 selectedDayKey === todayKey
                   ? 'bg-blue-600 text-white shadow-xs'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
@@ -349,7 +349,7 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
             <button
               type="button"
               onClick={() => setSelectedDayKey('all')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all ${
+              className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-xl text-xs font-black transition-all whitespace-nowrap ${
                 selectedDayKey === 'all'
                   ? 'bg-blue-600 text-white shadow-xs'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
@@ -359,19 +359,19 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="w-full lg:w-auto flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleSendFullDayWhatsApp}
-              className="btn-interactive inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-sm"
+              className="btn-interactive flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-sm"
             >
-              <MessageCircle className="w-4 h-4" />
+              <MessageCircle className="w-4 h-4 shrink-0" />
               <span>إرسال تفاصيل اليوم بالكامل واتساب ({shiftCards.length} يومية)</span>
             </button>
             <button
               type="button"
               onClick={handleCopyFullDay}
-              className="btn-interactive inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-black"
+              className="btn-interactive flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-black whitespace-nowrap"
             >
               {copiedDay ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
               <span>نسخ التقرير الكامل</span>
@@ -454,15 +454,15 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
               عمليات إضافية في نفس الفترة (خارج اليوميات المغلقة/المفتوحة) — {unshiftedItems.length} عملية
             </h4>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-right border-collapse text-xs">
-              <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 font-black border-b border-slate-200 dark:border-slate-800">
+          <div className="overflow-auto max-h-[420px] w-full">
+            <table className="w-full min-w-[640px] text-right border-collapse text-xs">
+              <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-black border-b border-slate-200 dark:border-slate-800">
                 <tr>
-                  <th className="py-2 px-3 w-10 text-center">#</th>
-                  <th className="py-2 px-3">التاريخ / الوقت</th>
-                  <th className="py-2 px-3">النوع</th>
-                  <th className="py-2 px-3">المستفيد / الرقم</th>
-                  <th className="py-2 px-3">المبلغ</th>
+                  <th className="py-2 px-3 w-10 text-center whitespace-nowrap">#</th>
+                  <th className="py-2 px-3 whitespace-nowrap">التاريخ / الوقت</th>
+                  <th className="py-2 px-3 whitespace-nowrap">النوع</th>
+                  <th className="py-2 px-3 whitespace-nowrap">المستفيد / الرقم</th>
+                  <th className="py-2 px-3 whitespace-nowrap">المبلغ</th>
                   <th className="py-2 px-3">الملاحظات</th>
                 </tr>
               </thead>
