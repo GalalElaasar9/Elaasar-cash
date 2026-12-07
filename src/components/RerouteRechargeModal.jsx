@@ -77,6 +77,8 @@ export default function RerouteRechargeModal() {
 
   const [refundAccountId, setRefundAccountId] = useState('');
   const [nextSource, setNextSource] = useState('supplier'); // 'supplier' | 'shop_balances' | 'unregistered_client'
+  const [targetPhone, setTargetPhone] = useState('');
+  const [targetWalletId, setTargetWalletId] = useState('');
 
   // Supplier options
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
@@ -128,6 +130,9 @@ export default function RerouteRechargeModal() {
       instantBalanceAccounts
     });
     setRefundAccountId(info.detectedAccountId || '');
+    const initialWallet = client?.wallets?.find(w => w.id === tx.walletId) || null;
+    setTargetWalletId(initialWallet?.id || tx.walletId || '');
+    setTargetPhone(tx.walletPhone || initialWallet?.phoneNumber || '');
 
     // Smart initial tab: if currently from shop/unregistered, default to 'supplier'; if from supplier, default to 'shop_balances'
     const defaultNext =
@@ -282,7 +287,27 @@ export default function RerouteRechargeModal() {
       ? unregTotalToDeduct > effDrawerCash
       : unregTotalToDeduct > getEffInstaBal(unregInstapayObj));
 
+  const cleanTargetPhone = cleanEgyptianPhone(targetPhone);
+  const origWalletPhoneClean = cleanEgyptianPhone(tx.walletPhone || client?.wallets?.find(w => w.id === tx.walletId)?.phoneNumber || '');
+  const hasTargetPhoneInput = cleanTargetPhone.length > 0;
+  const targetPhoneError = hasTargetPhoneInput
+    ? (cleanTargetPhone.length >= 3 ? getEgyptianPhoneError(cleanTargetPhone) : getEgyptianPhoneError(cleanTargetPhone))
+    : (origWalletPhoneClean ? 'يرجى إدخال رقم الخط الجديد (11 رقماً)' : null);
+  const targetPhoneCarrier = hasTargetPhoneInput ? getEgyptianNetworkName(cleanTargetPhone) : null;
+  const matchedOwnWallet = cleanTargetPhone
+    ? (client?.wallets || []).find(w => cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone) || null
+    : null;
+  const conflictOtherClient = cleanTargetPhone
+    ? clients.find(
+        c => c.id !== client?.id && (c.wallets || []).some(w => cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone)
+      ) || null
+    : null;
+  const targetPhoneValid =
+    (!origWalletPhoneClean && !hasTargetPhoneInput) ||
+    (isValidEgyptianPhone(cleanTargetPhone) && !conflictOtherClient);
+
   const isFormBlocked =
+    !targetPhoneValid ||
     (nextSource === 'supplier' && (!selectedSupplierObj || (supplierImmediateInstant && !resolvedSupplierInstantAcc))) ||
     (nextSource === 'shop_balances' && shopSourceInsufficient) ||
     (nextSource === 'unregistered_client' && (!isUnregPhoneValid || unregSourceInsufficient));
@@ -296,6 +321,8 @@ export default function RerouteRechargeModal() {
       let payload = {
         nextSource,
         refundAccountId: refundAccountId || null,
+        targetWalletPhone: cleanTargetPhone,
+        targetWalletId: matchedOwnWallet?.id || (cleanTargetPhone === origWalletPhoneClean ? targetWalletId : null),
         notes: notes.trim()
       };
 
@@ -456,6 +483,83 @@ export default function RerouteRechargeModal() {
               )}
             </div>
           )}
+        </div>
+
+        {/* Target Client Wallet / Phone Number Editor */}
+        <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-xs font-black text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+              <Phone className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span>رقم خط العميل المستلم للشحنة</span>
+            </label>
+            {targetPhoneCarrier && (
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                {targetPhoneCarrier}
+              </span>
+            )}
+          </div>
+
+          {client?.wallets?.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {client.wallets.map((w) => {
+                const wClean = cleanEgyptianPhone(w.phoneNumber);
+                const isSelected = wClean && wClean === cleanTargetPhone;
+                return (
+                  <button
+                    key={w.id}
+                    type="button"
+                    onClick={() => {
+                      setTargetWalletId(w.id);
+                      setTargetPhone(w.phoneNumber || '');
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all flex items-center gap-1 ${
+                      isSelected
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-300'
+                    }`}
+                  >
+                    <span className="font-mono" dir="ltr">{formatPhoneLtr(w.phoneNumber)}</span>
+                    {w.label && <span className="opacity-75 text-[10px]">({w.label})</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="space-y-1">
+            <input
+              type="tel"
+              dir="ltr"
+              value={targetPhone}
+              onChange={(e) => {
+                setTargetPhone(e.target.value);
+                setTargetWalletId('');
+              }}
+              placeholder="01XXXXXXXXX"
+              className={`w-full px-3 py-2 text-xs sm:text-sm font-mono font-bold bg-white dark:bg-slate-900 border rounded-xl focus:outline-none ${
+                (targetPhoneError || conflictOtherClient)
+                  ? 'border-rose-400 focus:border-rose-500 text-rose-700 dark:text-rose-300'
+                  : 'border-slate-200 dark:border-slate-700 focus:border-indigo-500 text-slate-900 dark:text-white'
+              }`}
+            />
+            {conflictOtherClient ? (
+              <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>هذا الرقم مسجل بالفعل للعميل الآخر &quot;{conflictOtherClient.name}&quot;.</span>
+              </p>
+            ) : targetPhoneError ? (
+              <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{targetPhoneError}</span>
+              </p>
+            ) : cleanTargetPhone && cleanTargetPhone !== origWalletPhoneClean ? (
+              <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                {matchedOwnWallet
+                  ? `سيتم نقل العملية إلى محفظة العميل (${matchedOwnWallet.label || formatPhoneLtr(matchedOwnWallet.phoneNumber)}).`
+                  : 'رقم جديد — سيتم حفظه كمحفظة جديدة لهذا العميل وربط العملية به فوراً.'}
+              </p>
+            ) : null}
+          </div>
         </div>
 
         {/* Target New Source Picker */}

@@ -6572,6 +6572,10 @@ export function CashProvider({ children }) {
       unregisteredCommissionMode = 'none',
       unregisteredCommissionFactor = null,
       unregisteredCommissionAmt = 0,
+      // Optional target client wallet/phone override
+      targetWalletPhone = undefined,
+      targetWalletId = undefined,
+      targetWalletLabel = undefined,
       notes = ''
     } = rerouteConfig;
 
@@ -6583,12 +6587,69 @@ export function CashProvider({ children }) {
       instantBalanceAccounts
     });
 
+    const nowIso = new Date().toISOString();
     const resolvedClient = clients.find(c => c.id === (tx.clientId || tx.customerId));
-    const resolvedWallet = resolvedClient?.wallets?.find(w => w.id === tx.walletId) || {
+    const origWallet = resolvedClient?.wallets?.find(w => w.id === tx.walletId) || {
       id: tx.walletId,
       phoneNumber: tx.walletPhone || '',
       label: tx.walletLabel || ''
     };
+
+    let resolvedWallet = origWallet;
+    let createdClientWallet = null;
+    const origPhoneClean = cleanEgyptianPhone(origWallet.phoneNumber || tx.walletPhone || '');
+    const rawTargetPhone =
+      targetWalletPhone !== undefined ? targetWalletPhone : (origWallet.phoneNumber || tx.walletPhone || '');
+    const cleanTargetPhone = cleanEgyptianPhone(rawTargetPhone);
+
+    if (targetWalletPhone !== undefined || targetWalletId !== undefined) {
+      if (cleanTargetPhone) {
+        if (!isValidEgyptianPhone(cleanTargetPhone)) {
+          showToast(getEgyptianPhoneError(cleanTargetPhone) || 'رقم الخط المستهدف غير صحيح', 'error');
+          return null;
+        }
+        if (resolvedClient) {
+          const otherOwner = clients.find(
+            c => c.id !== resolvedClient.id && (c.wallets || []).some(w => cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone)
+          );
+          if (otherOwner) {
+            showToast(`⚠️ الرقم (${cleanTargetPhone}) مسجل بالفعل للعميل الآخر "${otherOwner.name}"!`, 'error');
+            return null;
+          }
+          const matchedWallet =
+            (targetWalletId && resolvedClient.wallets?.find(w => w.id === targetWalletId && cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone)) ||
+            resolvedClient.wallets?.find(w => cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone) ||
+            null;
+          if (matchedWallet) {
+            resolvedWallet = matchedWallet;
+          } else {
+            const carrierObj = getEgyptianCarrier(cleanTargetPhone);
+            createdClientWallet = {
+              id: `wallet-${Date.now()}`,
+              phoneNumber: cleanTargetPhone,
+              carrier: carrierObj?.id || '',
+              label: (targetWalletLabel || '').trim() || carrierObj?.name || 'محفظة جديدة',
+              totalLimit: 200000,
+              createdAt: nowIso
+            };
+            resolvedWallet = createdClientWallet;
+          }
+        } else {
+          const carrierObj = getEgyptianCarrier(cleanTargetPhone);
+          resolvedWallet = {
+            id: tx.walletId || null,
+            phoneNumber: cleanTargetPhone,
+            label: (targetWalletLabel || '').trim() || carrierObj?.name || tx.walletLabel || ''
+          };
+        }
+      } else if (origPhoneClean) {
+        showToast('يرجى إدخال رقم خط العميل (11 رقماً) أو إبقاء الرقم الحالي', 'error');
+        return null;
+      }
+    }
+
+    const phoneChanged = Boolean(cleanTargetPhone && cleanTargetPhone !== origPhoneClean);
+    const phoneChangeNote = phoneChanged ? `تغيير الرقم من (${origPhoneClean}) إلى (${cleanTargetPhone})` : '';
     const rawAmt = Number(tx.rawAmount) > 0 ? Number(tx.rawAmount) : Number(tx.amount) || 0;
     const finalClientAmt =
       nextClientAmountInput !== null && nextClientAmountInput !== undefined && Number(nextClientAmountInput) > 0
@@ -6796,10 +6857,24 @@ export function CashProvider({ children }) {
     }
 
     // 3. Apply atomic deltas to shopWallets, instapayAccounts, instantBalanceAccounts, treasury, suppliers & transactions
-    const nowIso = new Date().toISOString();
     const txTime = new Date(tx.date || nowIso).getTime() || Date.now();
     const txDateIso = new Date(txTime).toISOString();
     const txDateOnly = tx.dateOnly || getLocalDateString(txDateIso);
+
+    const buildAuditUpdate = (newSourceLabel) => {
+      const sourceChanged = Boolean(currentInfo.label && currentInfo.label !== newSourceLabel);
+      const rerouteNoteLine = sourceChanged
+        ? `تم تحويل مسار الشحنة من (${currentInfo.label}) إلى (${newSourceLabel})`
+        : tx.rerouteNote || null;
+      const autoNote = [rerouteNoteLine, phoneChangeNote].filter(Boolean).join(' • ');
+      return {
+        reroutedFromLabel: sourceChanged ? currentInfo.label : (tx.reroutedFromLabel || null),
+        reroutedToLabel: sourceChanged ? newSourceLabel : (tx.reroutedToLabel || null),
+        reroutedAt: sourceChanged ? nowIso : (tx.reroutedAt || null),
+        rerouteNote: rerouteNoteLine,
+        notes: (notes || '').trim() ? `${notes.trim()}${autoNote ? ` — ${autoNote}` : ''}` : (autoNote || tx.notes || '')
+      };
+    };
 
     const shopWalletDeltas = {}; // walletId -> { balDelta, costDelta }
     const addShopDelta = (wId, balD, costD) => {
@@ -6907,6 +6982,9 @@ export function CashProvider({ children }) {
 
     // 3b. New source forward deltas + supplier transfer + updated tx fields
     let updatedTxFields = {
+      walletId: resolvedWallet?.id ?? tx.walletId ?? null,
+      walletPhone: resolvedWallet?.phoneNumber ?? tx.walletPhone ?? '',
+      walletLabel: resolvedWallet?.label ?? tx.walletLabel ?? '',
       amount: finalClientAmt,
       rawAmount: rawAmt,
       hasPresetClientCommission: Boolean(nextHasPresetClientComm),
@@ -7006,7 +7084,6 @@ export function CashProvider({ children }) {
       }
 
       const newSourceLabel = `مورد: ${targetSupplierObj.name}`;
-      const rerouteNoteLine = `تم تحويل مسار الشحنة من (${currentInfo.label}) إلى (${newSourceLabel})`;
 
       updatedTxFields = {
         ...updatedTxFields,
@@ -7028,11 +7105,7 @@ export function CashProvider({ children }) {
         unregisteredCommissionMode: 'none',
         unregisteredCommissionFactor: null,
         unregisteredCommissionAmt: 0,
-        reroutedFromLabel: currentInfo.label,
-        reroutedToLabel: newSourceLabel,
-        reroutedAt: nowIso,
-        rerouteNote: rerouteNoteLine,
-        notes: (notes || '').trim() ? `${notes.trim()} — ${rerouteNoteLine}` : rerouteNoteLine
+        ...buildAuditUpdate(newSourceLabel)
       };
     } else if (nextSource === 'shop_balances') {
       let newOutgoingTx = null;
@@ -7110,7 +7183,6 @@ export function CashProvider({ children }) {
       });
 
       const newSourceLabel = `أرصدة المحل • ${srcDesc}`;
-      const rerouteNoteLine = `تم تحويل مسار الشحنة من (${currentInfo.label}) إلى (${newSourceLabel})`;
 
       updatedTxFields = {
         ...updatedTxFields,
@@ -7132,11 +7204,7 @@ export function CashProvider({ children }) {
         unregisteredCommissionMode: 'none',
         unregisteredCommissionFactor: null,
         unregisteredCommissionAmt: 0,
-        reroutedFromLabel: currentInfo.label,
-        reroutedToLabel: newSourceLabel,
-        reroutedAt: nowIso,
-        rerouteNote: rerouteNoteLine,
-        notes: (notes || '').trim() ? `${notes.trim()} — ${rerouteNoteLine}` : rerouteNoteLine
+        ...buildAuditUpdate(newSourceLabel)
       };
     } else if (nextSource === 'unregistered_client') {
       const ch = unregisteredPayMethod === 'instapay' ? 'instapay' : 'drawerCash';
@@ -7155,7 +7223,6 @@ export function CashProvider({ children }) {
       });
 
       const newSourceLabel = `عميل غير مسجل${cleanUnregPhone ? ` (${cleanUnregPhone})` : ''}`;
-      const rerouteNoteLine = `تم تحويل مسار الشحنة من (${currentInfo.label}) إلى (${newSourceLabel})`;
 
       updatedTxFields = {
         ...updatedTxFields,
@@ -7177,11 +7244,7 @@ export function CashProvider({ children }) {
         sourceInstapayAccountId: null,
         sourceInstantBalanceAccountId: null,
         linkedShopOutgoingTxId: null,
-        reroutedFromLabel: currentInfo.label,
-        reroutedToLabel: newSourceLabel,
-        reroutedAt: nowIso,
-        rerouteNote: rerouteNoteLine,
-        notes: (notes || '').trim() ? `${notes.trim()} — ${rerouteNoteLine}` : rerouteNoteLine
+        ...buildAuditUpdate(newSourceLabel)
       };
     }
 
@@ -7243,6 +7306,19 @@ export function CashProvider({ children }) {
       }));
     }
 
+    if (createdClientWallet && resolvedClient) {
+      setClients(prev => {
+        const next = prev.map(c =>
+          c.id === resolvedClient.id
+            ? { ...c, wallets: [...(c.wallets || []), createdClientWallet] }
+            : c
+        );
+        const updated = next.find(c => c.id === resolvedClient.id);
+        if (updated) realtime.saveClient(updated);
+        return next;
+      });
+    }
+
     const updatedTx = { ...tx, ...updatedTxFields };
     txIdsToRemove.forEach(id => realtime.deleteTransaction(id));
     setTransactions(prev => {
@@ -7253,7 +7329,7 @@ export function CashProvider({ children }) {
     newExtraTxs.forEach(extraTx => realtime.addTransaction(extraTx));
     setClientArchives(prev => applyRerouteToClientArchives(prev, tx, updatedTx));
 
-    showToast(updatedTxFields.rerouteNote || 'تم تعديل مسار الشحن وتحديث الأرشيف والأرصدة بالكامل بنجاح!', 'success');
+    showToast(updatedTxFields.rerouteNote || phoneChangeNote || 'تم تعديل مسار الشحن وتحديث الأرشيف والأرصدة بالكامل بنجاح!', 'success');
     return updatedTx;
   };
 

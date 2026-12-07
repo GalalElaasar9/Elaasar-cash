@@ -480,6 +480,9 @@ export function applyRerouteToClientArchives(clientArchives = [], originalTx, up
     return {
       ...arch,
       transactionId: updatedTx.id,
+      walletId: updatedTx.walletId ?? arch.walletId ?? null,
+      walletPhone: updatedTx.walletPhone ?? arch.walletPhone ?? '',
+      walletLabel: updatedTx.walletLabel ?? arch.walletLabel ?? '',
       cycleType: newCycleType,
       rechargeAmount: nextClientAmt,
       rawRechargeAmount: nextRawAmt,

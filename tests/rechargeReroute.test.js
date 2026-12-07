@@ -190,6 +190,9 @@ describe('Recharge Source Detection & Reroute Safety', () => {
       supplierName: 'المورد السريع',
       supplierTransferId: 'str-99',
       supplierTransactionCode: 'TR-123456',
+      walletId: 'w-new',
+      walletPhone: '01099998888',
+      walletLabel: 'فودافون كاش',
       reroutedFromLabel: 'أرصدة المحل • فودافون كاش (خط 1)',
       reroutedToLabel: 'مورد: المورد السريع',
       rerouteNote: 'تم تحويل مسار الشحنة من (أرصدة المحل • فودافون كاش (خط 1)) إلى (مورد: المورد السريع)',
@@ -200,6 +203,8 @@ describe('Recharge Source Detection & Reroute Safety', () => {
         id: 'arch-1',
         transactionId: 'tx-rc-10',
         clientId: 'c-1',
+        walletId: 'w-old',
+        walletPhone: '01011112222',
         operationCategory: 'recharge',
         cycleType: 'شحن رصيد للخط',
         rechargeAmount: 10000,
@@ -224,6 +229,9 @@ describe('Recharge Source Detection & Reroute Safety', () => {
     const updatedArchives = applyRerouteToClientArchives(initialArchives, originalTx, updatedTx);
     expect(updatedArchives[0]).toMatchObject({
       transactionId: 'tx-rc-10',
+      walletId: 'w-new',
+      walletPhone: '01099998888',
+      walletLabel: 'فودافون كاش',
       cycleType: 'شحن وتحويل من المورد (المورد السريع)',
       rechargeAmount: 9950,
       rawRechargeAmount: 10000,
