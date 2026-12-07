@@ -403,7 +403,9 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                   ) : (
                     <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-mono font-bold">
                       <MessageCircle className="w-3 h-3" />
-                      <span>{targetWhatsAppPhone ? formatPhone(targetWhatsAppPhone) : 'بدون رقم واتساب'}</span>
+                      <span dir={targetWhatsAppPhone ? 'ltr' : undefined}>
+                        {targetWhatsAppPhone ? formatPhone(targetWhatsAppPhone) : 'بدون رقم واتساب'}
+                      </span>
                       {canEdit && (
                         <button
                           type="button"

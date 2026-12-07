@@ -148,6 +148,7 @@ describe('Entity Details & Multiple Daily Shifts', () => {
       currentRemainingDebt: 1500
     });
     expect(singleMsg).toContain('يومية 2 - المساء');
+    expect(singleMsg).toContain('\u2066010 1234 5678\u2069');
     expect(singleMsg).toContain('2,000');
     expect(singleMsg).not.toContain('يومية 1');
 
@@ -161,6 +162,7 @@ describe('Entity Details & Multiple Daily Shifts', () => {
     });
     expect(fullDayMsg).toContain('يومية 1');
     expect(fullDayMsg).toContain('يومية 2 - المساء');
+    expect(fullDayMsg).toContain('\u2066010 1234 5678\u2069');
     expect(fullDayMsg).toContain('عدد اليوميات: 2');
     expect(fullDayMsg).toContain('3,000');
   });
@@ -212,6 +214,7 @@ describe('Entity Details & Multiple Daily Shifts', () => {
       netBalance: 5000
     });
     expect(supSingle).toContain('يومية الصباح');
+    expect(supSingle).toContain('\u2066010 9999 8888\u2069');
     expect(supSingle).toContain('5,000');
 
     const supDay = buildSupplierFullDayWhatsApp({
@@ -221,6 +224,7 @@ describe('Entity Details & Multiple Daily Shifts', () => {
       netBalance: 5000
     });
     expect(supDay).toContain('عدد اليوميات: 1');
+    expect(supDay).toContain('\u2066010 9999 8888\u2069');
 
     expect(canAccessTab('clientDetails', true, { cashierTabs: { clients: true, suppliers: false } })).toBe(true);
     expect(canAccessTab('supplierDetails', true, { cashierTabs: { clients: true, suppliers: false } })).toBe(false);

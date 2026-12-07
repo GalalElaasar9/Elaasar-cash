@@ -2,7 +2,7 @@ import {
   formatCurrency,
   formatDateArabic,
   formatTimeArabic,
-  formatPhone,
+  formatPhoneLtr,
   formatBusinessDayArabic,
   getLocalDateString,
   getPaymentMethodLabel,
@@ -517,7 +517,7 @@ export function buildEntityDayShiftsAndUnshifted({
 function formatClientOperationLine(item, idx) {
   const timeTxt = item.time ? ` (${item.time})` : '';
   if (item.kind === 'recharge') {
-    const phoneTxt = item.phone ? formatPhone(item.phone) : 'خط العميل';
+    const phoneTxt = item.phone ? formatPhoneLtr(item.phone) : 'خط العميل';
     const raw = Number(item.rawAmount ?? item.amount) || 0;
     const net = Number(item.amount) || 0;
     const netNote = Math.abs(raw - net) > 0.01 ? ` [صافي: ${formatCurrency(net)}]` : '';
@@ -543,7 +543,7 @@ function formatSupplierOperationLine(item, idx) {
   if (item.kind === 'purchase') {
     return `${idx + 1}. ${item.recipientName}: ${formatCurrency(item.amount)}${timeTxt}`;
   }
-  const phoneTxt = item.recipientPhone ? ` (${formatPhone(item.recipientPhone)})` : '';
+  const phoneTxt = item.recipientPhone ? ` (${formatPhoneLtr(item.recipientPhone)})` : '';
   const immTxt = item.immediatePaid > 0 ? ` [مدفوع فوراً: ${formatCurrency(item.immediatePaid)}]` : '';
   return `${idx + 1}. تحويل إلى ${item.recipientName}${phoneTxt}: ${formatCurrency(item.amount)}${immTxt}${timeTxt}`;
 }
