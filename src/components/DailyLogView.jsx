@@ -1388,9 +1388,9 @@ export default function DailyLogView({ onNavigateToInbound }) {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-3 self-end sm:self-auto">
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3 w-full sm:w-auto">
                     <div className="text-right">
-                      <div className={`text-base sm:text-lg font-black font-mono ${
+                      <div className={`text-base sm:text-lg font-black font-mono whitespace-nowrap ${
                         item.isInflow ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
                       }`}>
                         {item.isInflow ? '+' : '-'} {formatCurrency(item.amount)}
@@ -1403,7 +1403,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
                     </div>
 
                     {item.raw && item.stream === 'transfers' && (
-                      <div className="flex items-center gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
                         {item.raw.type === 'recharge' && !item.raw.isShopWallet && canEdit && (
                           <button
                             type="button"
@@ -1411,7 +1411,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
                               setModalData({ tx: item.raw });
                               setActiveModal('rerouteRecharge');
                             }}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors whitespace-nowrap"
                             title="تعديل مسار ومصدر الشحن"
                           >
                             <ArrowLeftRight className="w-3.5 h-3.5" />
@@ -1422,7 +1422,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
                           <button
                             type="button"
                             onClick={() => promptCancelClientRecharge?.(item.raw)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-black bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 transition-colors"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-black bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 transition-colors whitespace-nowrap"
                             title="إلغاء العملية بالكامل واسترداد رصيدها"
                           >
                             <Trash2 className="w-3.5 h-3.5" />

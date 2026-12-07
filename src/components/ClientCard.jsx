@@ -1163,6 +1163,114 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
     }
   };
 
+  const renderWalletHistoryTxCard = (tx) => {
+    const isRecharge = tx.type === 'recharge';
+    const rawAmt = isRecharge && tx.rawAmount != null && Number(tx.rawAmount) > 0 ? tx.rawAmount : tx.amount;
+    const hasNetDiff = isRecharge && tx.rawAmount != null && Number(tx.rawAmount) > 0 && Math.abs(Number(tx.rawAmount) - (Number(tx.amount) || 0)) > 0.009;
+    const supAttr = isRecharge ? extractSupplierAttribution(tx) : null;
+    const rerouteAudit = isRecharge
+      ? getRerouteAuditText(tx, {
+          treasuryHistory: treasury?.history,
+          clientName: client.name
+        })
+      : '';
+    const showActions = isRecharge && !tx.isShopWallet && (canEdit || canDelete);
+
+    return (
+      <div
+        key={tx.id}
+        className={`flex flex-col gap-1.5 p-2.5 sm:p-3 rounded-xl text-xs border transition-colors ${
+          isRecharge
+            ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60'
+            : 'bg-slate-50/90 dark:bg-slate-800/60 border-slate-200/70 dark:border-slate-700/60 hover:border-red-200 dark:hover:border-red-900/50'
+        }`}
+      >
+        <div className="flex items-start justify-between gap-2 min-w-0">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+              <span
+                className={`font-mono font-black text-xs sm:text-sm whitespace-nowrap ${
+                  isRecharge ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                {isRecharge ? `+ ${formatCurrency(rawAmt)}` : `- ${formatCurrency(tx.amount)}`}
+              </span>
+              {hasNetDiff && (
+                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                  (على الحساب: {formatCurrency(tx.amount)})
+                </span>
+              )}
+            </div>
+
+            <div className="text-[10px] text-slate-400">
+              {isRecharge ? (
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-emerald-600 dark:text-emerald-400 font-bold whitespace-nowrap">شحن وإيداع رصيد</span>
+                  {supAttr && (
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-black">
+                      <Truck className="w-2.5 h-2.5 shrink-0" />
+                      <span>محوّل من {supAttr.supplierName}</span>
+                    </span>
+                  )}
+                  {rerouteAudit && (
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold">
+                      <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                      <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <span>
+                  إلى: <span className="font-mono text-slate-600 dark:text-slate-300" dir="ltr">{formatPhone(tx.recipientPhone) || 'غير محدد'}</span>
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="text-left text-[11px] text-slate-500 dark:text-slate-400 shrink-0 whitespace-nowrap">
+            <div className="font-semibold text-slate-700 dark:text-slate-300">{formatTimeArabic(tx.date)}</div>
+            <div className="text-[10px] text-slate-400 font-mono">{tx.dateOnly}</div>
+          </div>
+        </div>
+
+        {showActions && (
+          <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1.5 border-t border-emerald-200/70 dark:border-emerald-800/50">
+            {canEdit && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActiveHistoryWalletId(null);
+                  setModalData({ tx });
+                  setActiveModal('rerouteRecharge');
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors whitespace-nowrap"
+                title="تعديل مسار ومصدر الشحن"
+              >
+                <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                <span>تعديل المسار</span>
+              </button>
+            )}
+            {canDelete && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  promptCancelClientRecharge?.(tx);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-black bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 transition-colors whitespace-nowrap"
+                title="إلغاء العملية بالكامل واسترداد رصيدها"
+              >
+                <X className="w-2.5 h-2.5 shrink-0" />
+                <span>إلغاء العملية</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const renderWalletHistoryPanel = (wallet, walletTxList, stats, compact = false) => (
     <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200 dark:border-slate-700/80 shadow-md space-y-3">
       <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
@@ -1189,108 +1297,14 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
       </div>
 
       {/* Transactions List */}
-      <div className={`${compact ? 'max-h-48' : 'max-h-56'} overflow-y-auto space-y-2 pr-1`}>
+      <div className={`${compact ? 'max-h-56' : 'max-h-64'} overflow-y-auto space-y-2 pr-1`}>
         {walletTxList.length === 0 ? (
           <div className="text-center py-6 text-slate-400 text-xs">
             <History className="w-7 h-7 mx-auto text-slate-300 dark:text-slate-600 mb-1" />
             <p>لا توجد عمليات تحويل أو شحن مسجلة لهذا الرقم حتى الآن.</p>
           </div>
         ) : (
-          walletTxList.map(tx => (
-            <div
-              key={tx.id}
-              className={`flex items-center justify-between gap-2 p-2.5 rounded-xl text-xs border ${
-                tx.type === 'recharge'
-                  ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60'
-                  : 'bg-slate-50/90 dark:bg-slate-800/60 border-slate-200/70 dark:border-slate-700/60'
-              }`}
-            >
-              <div className="min-w-0">
-                <div className={`font-mono font-black text-xs sm:text-sm ${tx.type === 'recharge' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                  {tx.type === 'recharge'
-                    ? `+ ${formatCurrency(tx.rawAmount != null && Number(tx.rawAmount) > 0 ? tx.rawAmount : tx.amount)}`
-                    : `- ${formatCurrency(tx.amount)}`}
-                  {tx.type === 'recharge' && tx.rawAmount != null && Number(tx.rawAmount) > 0 && Math.abs(Number(tx.rawAmount) - (Number(tx.amount) || 0)) > 0.009 && (
-                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mr-1.5">
-                      (على الحساب: {formatCurrency(tx.amount)})
-                    </span>
-                  )}
-                </div>
-                <div className="text-[10px] text-slate-400 mt-0.5">
-                  {tx.type === 'recharge' ? (
-                    <div className="flex flex-wrap items-center gap-1">
-                      <span className="text-emerald-600 dark:text-emerald-400 font-bold">شحن وإيداع رصيد</span>
-                      {(() => {
-                        const supAttr = extractSupplierAttribution(tx);
-                        const rerouteAudit = getRerouteAuditText(tx, {
-                          treasuryHistory: treasury?.history,
-                          clientName: client.name
-                        });
-                        return (
-                          <>
-                            {supAttr && (
-                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-black">
-                                <Truck className="w-2.5 h-2.5" />
-                                <span>محوّل من {supAttr.supplierName}</span>
-                              </span>
-                            )}
-                            {rerouteAudit && (
-                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold">
-                                <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
-                                <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
-                              </span>
-                            )}
-                          </>
-                        );
-                      })()}
-                    </div>
-                  ) : (
-                    <span>إلى: <span className="font-mono text-slate-600 dark:text-slate-300" dir="ltr">{formatPhone(tx.recipientPhone) || 'غير محدد'}</span></span>
-                  )}
-                </div>
-              </div>
-              <div className="text-left text-[11px] text-slate-500 dark:text-slate-400 shrink-0 flex flex-col items-end gap-1">
-                <div>
-                  <div className="font-semibold text-slate-700 dark:text-slate-300">{formatTimeArabic(tx.date)}</div>
-                  <div className="text-[10px] text-slate-400">{tx.dateOnly}</div>
-                </div>
-                {tx.type === 'recharge' && !tx.isShopWallet && (canEdit || canDelete) && (
-                  <div className="flex items-center gap-1">
-                    {canEdit && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setActiveHistoryWalletId(null);
-                          setModalData({ tx });
-                          setActiveModal('rerouteRecharge');
-                        }}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors"
-                        title="تعديل مسار ومصدر الشحن"
-                      >
-                        <ArrowLeftRight className="w-2.5 h-2.5" />
-                        <span>تعديل المسار</span>
-                      </button>
-                    )}
-                    {canDelete && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          promptCancelClientRecharge?.(tx);
-                        }}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 transition-colors"
-                        title="إلغاء العملية بالكامل واسترداد رصيدها"
-                      >
-                        <X className="w-2.5 h-2.5" />
-                        <span>إلغاء العملية</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          ))
+          walletTxList.map((tx) => renderWalletHistoryTxCard(tx))
         )}
       </div>
 
@@ -2342,114 +2356,15 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
                                 </div>
                               </div>
 
-                              {/* Popover Transactions List (Scrollable with max-height) */}
-                              <div className="overflow-y-auto flex-1 pr-1.5 pl-0.5 space-y-2 max-h-48 sm:max-h-52 overscroll-contain">
+                                {/* Popover Transactions List (Scrollable with max-height) */}
+                              <div className="overflow-y-auto flex-1 pr-1.5 pl-0.5 space-y-2 max-h-56 sm:max-h-60 overscroll-contain">
                                 {walletTxList.length === 0 ? (
                                   <div className="text-center py-6 px-3">
                                     <History className="w-7 h-7 mx-auto text-slate-300 dark:text-slate-600 mb-1.5" />
                                     <p className="text-xs text-slate-400">لا توجد عمليات تحويل أو شحن مسجلة لهذا الرقم حتى الآن.</p>
                                   </div>
                                 ) : (
-                                  walletTxList.map((tx) => (
-                                    <div
-                                      key={tx.id}
-                                      className={`flex items-center justify-between p-2.5 rounded-xl border transition-colors ${
-                                        tx.type === 'recharge'
-                                          ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60'
-                                          : 'bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 hover:border-red-200 dark:hover:border-red-900/50'
-                                      }`}
-                                    >
-                                      <div>
-                                        {tx.type === 'recharge' ? (
-                                          <div className="font-black text-emerald-600 dark:text-emerald-400 text-xs sm:text-sm font-mono">
-                                            + {formatCurrency(tx.rawAmount != null && Number(tx.rawAmount) > 0 ? tx.rawAmount : tx.amount)}
-                                            {tx.rawAmount != null && Number(tx.rawAmount) > 0 && Math.abs(Number(tx.rawAmount) - (Number(tx.amount) || 0)) > 0.009 && (
-                                              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mr-1.5">
-                                                (على الحساب: {formatCurrency(tx.amount)})
-                                              </span>
-                                            )}
-                                          </div>
-                                        ) : (
-                                          <div className="font-black text-rose-600 dark:text-rose-400 text-xs sm:text-sm font-mono">
-                                            - {formatCurrency(tx.amount)}
-                                          </div>
-                                        )}
-                                        
-                                        <div className="text-[10px] text-slate-400 mt-0.5">
-                                          {tx.type === 'recharge' ? (
-                                            <div className="flex flex-wrap items-center gap-1">
-                                              <span className="text-emerald-600 dark:text-emerald-400 font-bold">شحن وإيداع رصيد</span>
-                                              {(() => {
-                                                const supAttr = extractSupplierAttribution(tx);
-                                                const rerouteAudit = getRerouteAuditText(tx, {
-                                                  treasuryHistory: treasury?.history,
-                                                  clientName: client.name
-                                                });
-                                                return (
-                                                  <>
-                                                    {supAttr && (
-                                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-black">
-                                                        <Truck className="w-2.5 h-2.5" />
-                                                        <span>محوّل من {supAttr.supplierName}</span>
-                                                      </span>
-                                                    )}
-                                                    {rerouteAudit && (
-                                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold">
-                                                        <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
-                                                        <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
-                                                      </span>
-                                                    )}
-                                                  </>
-                                                );
-                                              })()}
-                                            </div>
-                                          ) : (
-                                            <span>إلى: <span className="font-mono text-slate-600 dark:text-slate-300" dir="ltr">{formatPhone(tx.recipientPhone) || 'غير محدد'}</span></span>
-                                          )}
-                                        </div>
-                                      </div>
-                                      <div className="text-left text-[11px] text-slate-500 dark:text-slate-400 flex flex-col items-end gap-1 shrink-0">
-                                        <div>
-                                          <div className="font-semibold text-slate-700 dark:text-slate-300">{formatTimeArabic(tx.date)}</div>
-                                          <div className="text-[10px] text-slate-400">{tx.dateOnly}</div>
-                                        </div>
-                                        {tx.type === 'recharge' && !tx.isShopWallet && (canEdit || canDelete) && (
-                                          <div className="flex items-center gap-1">
-                                            {canEdit && (
-                                              <button
-                                                type="button"
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  setActiveHistoryWalletId(null);
-                                                  setModalData({ tx });
-                                                  setActiveModal('rerouteRecharge');
-                                                }}
-                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors"
-                                                title="تعديل مسار ومصدر الشحن"
-                                              >
-                                                <ArrowLeftRight className="w-2.5 h-2.5" />
-                                                <span>تعديل المسار</span>
-                                              </button>
-                                            )}
-                                            {canDelete && (
-                                              <button
-                                                type="button"
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  promptCancelClientRecharge?.(tx);
-                                                }}
-                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 transition-colors"
-                                                title="إلغاء العملية بالكامل واسترداد رصيدها"
-                                              >
-                                                <X className="w-2.5 h-2.5" />
-                                                <span>إلغاء العملية</span>
-                                              </button>
-                                            )}
-                                          </div>
-                                        )}
-                                      </div>
-                                    </div>
-                                  ))
+                                  walletTxList.map((tx) => renderWalletHistoryTxCard(tx))
                                 )}
                               </div>
                               {/* Popover Footer */}
