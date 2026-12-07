@@ -82,6 +82,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
     archiveClientCycle,
     suppliers = [],
     treasury = {},
+    promptCancelClientRecharge,
     recordExistingSupplierTransferOnClient,
     hasPermission
   } = useCash();
@@ -3501,20 +3502,35 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                               <td className="py-2.5 px-3 text-center">
                                 {(() => {
                                   const liveTx = transactions.find(t => t.id === tx.id && t.type === 'recharge' && !t.isShopWallet);
-                                  if (!liveTx || !canEdit) return <span className="text-[10px] text-slate-300">—</span>;
+                                  if (!liveTx || (!canEdit && !canDelete)) return <span className="text-[10px] text-slate-300">—</span>;
                                   return (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setModalData({ tx: liveTx });
-                                        setActiveModal('rerouteRecharge');
-                                      }}
-                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors"
-                                      title="تعديل مسار ومصدر الشحن"
-                                    >
-                                      <ArrowLeftRight className="w-3 h-3" />
-                                      <span>تعديل المسار</span>
-                                    </button>
+                                    <div className="flex items-center justify-center gap-1">
+                                      {canEdit && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setModalData({ tx: liveTx });
+                                            setActiveModal('rerouteRecharge');
+                                          }}
+                                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors"
+                                          title="تعديل مسار ومصدر الشحن"
+                                        >
+                                          <ArrowLeftRight className="w-3 h-3" />
+                                          <span>تعديل المسار</span>
+                                        </button>
+                                      )}
+                                      {canDelete && (
+                                        <button
+                                          type="button"
+                                          onClick={() => promptCancelClientRecharge?.(liveTx)}
+                                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 transition-colors"
+                                          title="إلغاء العملية بالكامل واسترداد رصيدها"
+                                        >
+                                          <Trash2 className="w-3 h-3" />
+                                          <span>إلغاء العملية</span>
+                                        </button>
+                                      )}
+                                    </div>
                                   );
                                 })()}
                               </td>

@@ -419,6 +419,45 @@ export function formatCompactRerouteText(fullText) {
   return str;
 }
 
+function doesArchiveMatchTx(arch, targetTx) {
+  if (!arch || !targetTx) return false;
+  const isDirectMatch =
+    arch.transactionId === targetTx.id ||
+    arch.id === targetTx.id ||
+    arch.id === `tx_${targetTx.id}`;
+  if (isDirectMatch) return true;
+
+  const isSameClientRecharge =
+    !arch.transactionId &&
+    arch.clientId === (targetTx.clientId || targetTx.customerId) &&
+    (arch.operationCategory === 'recharge' || arch.cycleType?.includes('شحن'));
+  if (!isSameClientRecharge) return false;
+  if (arch.date === targetTx.date) return true;
+
+  const origClientAmt = Number(targetTx.amount) || 0;
+  const origRawAmt =
+    targetTx.rawAmount != null && Number(targetTx.rawAmount) > 0
+      ? Number(targetTx.rawAmount)
+      : origClientAmt;
+  const origTime = targetTx.date ? new Date(targetTx.date).getTime() : NaN;
+  const archTime = arch.date ? new Date(arch.date).getTime() : NaN;
+  const origWalletPhone = String(targetTx.walletPhone || '').trim();
+  const archWalletPhone = String(arch.walletPhone || '').trim();
+  const walletMatches =
+    !origWalletPhone || !archWalletPhone || origWalletPhone === archWalletPhone;
+  const amountMatches =
+    Number(arch.rechargeAmount) === origClientAmt ||
+    (Number(arch.rawRechargeAmount) > 0 && Number(arch.rawRechargeAmount) === origRawAmt);
+
+  return (
+    !Number.isNaN(origTime) &&
+    !Number.isNaN(archTime) &&
+    Math.abs(archTime - origTime) <= 10000 &&
+    walletMatches &&
+    amountMatches
+  );
+}
+
 /**
  * Updates matching records inside `clientArchives` whenever a client recharge is rerouted
  * so archived statements, supplier badges, notes, and amounts reflect the new funding path immediately.
@@ -438,44 +477,9 @@ export function applyRerouteToClientArchives(clientArchives = [], originalTx, up
     updatedTx.rawAmount != null && Number(updatedTx.rawAmount) > 0
       ? Number(updatedTx.rawAmount)
       : nextClientAmt;
-  const origClientAmt = Number(originalTx.amount) || 0;
-  const origRawAmt =
-    originalTx.rawAmount != null && Number(originalTx.rawAmount) > 0
-      ? Number(originalTx.rawAmount)
-      : origClientAmt;
-  const origTime = originalTx.date ? new Date(originalTx.date).getTime() : NaN;
-  const origWalletPhone = String(originalTx.walletPhone || '').trim();
 
   return clientArchives.map((arch) => {
-    if (!arch) return arch;
-    const isDirectMatch =
-      arch.transactionId === originalTx.id ||
-      arch.id === originalTx.id ||
-      arch.id === `tx_${originalTx.id}`;
-
-    const isSameClientRecharge =
-      !arch.transactionId &&
-      arch.clientId === (originalTx.clientId || originalTx.customerId) &&
-      (arch.operationCategory === 'recharge' || arch.cycleType?.includes('شحن'));
-
-    const archTime = arch.date ? new Date(arch.date).getTime() : NaN;
-    const archWalletPhone = String(arch.walletPhone || '').trim();
-    const walletMatches =
-      !origWalletPhone || !archWalletPhone || origWalletPhone === archWalletPhone;
-    const amountMatches =
-      Number(arch.rechargeAmount) === origClientAmt ||
-      (Number(arch.rawRechargeAmount) > 0 && Number(arch.rawRechargeAmount) === origRawAmt);
-    const isCloseTimestampMatch =
-      !Number.isNaN(origTime) &&
-      !Number.isNaN(archTime) &&
-      Math.abs(archTime - origTime) <= 10000 &&
-      walletMatches &&
-      amountMatches;
-
-    const isLegacyFallbackMatch =
-      isSameClientRecharge && (arch.date === originalTx.date || isCloseTimestampMatch);
-
-    if (!isDirectMatch && !isLegacyFallbackMatch) return arch;
+    if (!doesArchiveMatchTx(arch, originalTx)) return arch;
 
     return {
       ...arch,
@@ -504,4 +508,12 @@ export function applyRerouteToClientArchives(clientArchives = [], originalTx, up
       notes: updatedTx.notes || arch.notes
     };
   });
+}
+
+/**
+ * Removes matching records inside `clientArchives` when a client recharge operation is cancelled.
+ */
+export function removeRechargeFromClientArchives(clientArchives = [], targetTx) {
+  if (!Array.isArray(clientArchives) || !targetTx) return clientArchives;
+  return clientArchives.filter((arch) => !doesArchiveMatchTx(arch, targetTx));
 }

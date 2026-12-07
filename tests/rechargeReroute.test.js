@@ -4,6 +4,7 @@ import {
   findLinkedSupplierPayWalletTx,
   resolveRechargeCurrentSource,
   applyRerouteToClientArchives,
+  removeRechargeFromClientArchives,
   getRerouteAuditText,
   formatCompactRerouteText
 } from '../src/utils/rechargeReroute.js';
@@ -325,5 +326,23 @@ describe('Recharge Source Detection & Reroute Safety', () => {
         'تم تحويل مسار الشحنة من (أرصدة المحل • فودافون كاش (خط مبيعات المحل)) إلى (مورد: جلال المنزلاوى)'
       )
     ).toBe('تحويل مسار: من المحل إلى المورد جلال المنزلاوى');
+  });
+
+  it('removes cancelled recharge records from clientArchives while leaving unrelated archives untouched', () => {
+    const cancelledTx = {
+      id: 'tx-rc-cancel',
+      clientId: 'c-1',
+      walletPhone: '01023234598',
+      amount: 1000,
+      rawAmount: 1000,
+      date: '2026-12-07T02:00:00.000Z'
+    };
+    const archives = [
+      { id: 'a1', transactionId: 'tx-rc-cancel', clientId: 'c-1', operationCategory: 'recharge', rechargeAmount: 1000 },
+      { id: 'a2', transactionId: 'tx-rc-keep', clientId: 'c-1', operationCategory: 'recharge', rechargeAmount: 500 }
+    ];
+    const remaining = removeRechargeFromClientArchives(archives, cancelledTx);
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].id).toBe('a2');
   });
 });

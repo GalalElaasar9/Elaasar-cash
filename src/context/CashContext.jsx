@@ -32,7 +32,12 @@ import {
 import { isValidInstantType, getInstantProvider, getDefaultInstantType } from '../utils/instantBalance';
 import { computeTotalSupplierDebt } from '../utils/supplierAccounting';
 import { sanitizeForFirestore, shouldApplyRemoteSlice } from '../utils/firestoreSanitizer';
-import { resolveRechargeCurrentSource, findLinkedSupplierPayWalletTx, applyRerouteToClientArchives } from '../utils/rechargeReroute';
+import {
+  resolveRechargeCurrentSource,
+  findLinkedSupplierPayWalletTx,
+  applyRerouteToClientArchives,
+  removeRechargeFromClientArchives
+} from '../utils/rechargeReroute';
 import {
   DEFAULT_SECURITY_CONFIG,
   sanitizeSecurityConfig,
@@ -6520,6 +6525,186 @@ export function CashProvider({ children }) {
     showToast('تم حذف سجل التحويل وعكس تأثيراته المالية بنجاح', 'info');
   };
 
+  const methodToTreasuryKeyMap = {
+    cash: 'drawerCash',
+    vodafone_cash: 'vodafoneCash',
+    wallet: 'vodafoneCash',
+    fawry: 'instantBalance',
+    obay: 'instantBalance',
+    opay: 'instantBalance',
+    masary: 'instantBalance',
+    instapay: 'instapay',
+    bank: 'bankAccounts'
+  };
+
+  const resolveRechargeRefundRouting = (currentInfo, refundAccountId = null) => {
+    const refundShopWalletId =
+      currentInfo.detectedAccountKind === 'shopWallet'
+        ? (refundAccountId || currentInfo.detectedAccountId || shopWallets[0]?.id || null)
+        : null;
+    const refundInstapayId =
+      currentInfo.detectedAccountKind === 'instapay'
+        ? (refundAccountId || currentInfo.detectedAccountId || instapayAccounts[0]?.id || null)
+        : null;
+    const refundInstantId =
+      currentInfo.detectedAccountKind === 'instantBalance'
+        ? (refundAccountId || currentInfo.detectedAccountId || null)
+        : null;
+
+    let refundTreasuryKey = null;
+    if (currentInfo.refundAmount > 0) {
+      if (currentInfo.detectedAccountKind === 'shopWallet') refundTreasuryKey = 'vodafoneCash';
+      else if (currentInfo.detectedAccountKind === 'instapay') refundTreasuryKey = 'instapay';
+      else if (currentInfo.detectedAccountKind === 'drawerCash') refundTreasuryKey = 'drawerCash';
+      else if (currentInfo.detectedAccountKind === 'instantBalance') refundTreasuryKey = 'instantBalance';
+      else if (currentInfo.supplierTransferRecord?.supplierPayMethod) {
+        refundTreasuryKey = methodToTreasuryKeyMap[currentInfo.supplierTransferRecord.supplierPayMethod] || 'drawerCash';
+      }
+    }
+    return { refundShopWalletId, refundInstapayId, refundInstantId, refundTreasuryKey };
+  };
+
+  const appendSourceReversalMutations = ({
+    currentInfo,
+    tx,
+    rawAmt,
+    clientLabel,
+    nowIso,
+    actionLabel,
+    refundShopWalletId,
+    refundInstapayId,
+    refundInstantId,
+    refundTreasuryKey,
+    addShopDelta,
+    addInstapayDelta,
+    addInstantDelta,
+    addTreasuryDelta,
+    txIdsToRemove,
+    newTreasuryHistory
+  }) => {
+    if (currentInfo.sourceType === 'supplier' && currentInfo.supplierTransferRecord) {
+      const oldTr = currentInfo.supplierTransferRecord;
+      if (currentInfo.refundAmount > 0 && refundTreasuryKey) {
+        if (currentInfo.detectedAccountKind === 'shopWallet' && refundShopWalletId) {
+          addShopDelta(refundShopWalletId, currentInfo.refundAmount, 0);
+          const matchPayTx = findLinkedSupplierPayWalletTx(oldTr, transactions);
+          if (matchPayTx) txIdsToRemove.add(matchPayTx.id);
+        } else if (currentInfo.detectedAccountKind === 'instapay' && refundInstapayId) {
+          addInstapayDelta(refundInstapayId, currentInfo.refundAmount);
+        } else if (currentInfo.detectedAccountKind === 'instantBalance' && refundInstantId) {
+          addInstantDelta(refundInstantId, currentInfo.refundAmount);
+        }
+        addTreasuryDelta(refundTreasuryKey, currentInfo.refundAmount);
+        newTreasuryHistory.push({
+          id: `mov-${Date.now()}-revsup`,
+          date: nowIso,
+          type: 'supplier_payment_reversal',
+          channel: refundTreasuryKey,
+          amount: currentInfo.refundAmount,
+          isIncrease: true,
+          notes: `${actionLabel} (${clientLabel}) — استرداد سداد المورد (${currentInfo.supplierObj?.name || ''})`
+        });
+      }
+    } else if (currentInfo.sourceType === 'shop_balances') {
+      if (currentInfo.linkedShopOutgoingTx) {
+        txIdsToRemove.add(currentInfo.linkedShopOutgoingTx.id);
+      }
+      if (currentInfo.sourceChannel === 'vodafone_cash' && refundShopWalletId) {
+        const w = shopWallets.find(x => x.id === refundShopWalletId);
+        const curB = Math.max(0, Number(w?.balance) || 0);
+        const curCB = w?.costBalance !== undefined && w?.costBalance !== null ? Math.max(0, Number(w.costBalance) || 0) : curB;
+        const revRate = Number(currentInfo.linkedShopOutgoingTx?.costRate) > 0
+          ? Number(currentInfo.linkedShopOutgoingTx.costRate)
+          : (curB > 0 ? curCB / curB : (Number(w?.lastCostRate) || 1));
+        const revCost = currentInfo.linkedShopOutgoingTx?.costBasis != null
+          ? Number(currentInfo.linkedShopOutgoingTx.costBasis)
+          : Number((rawAmt * revRate).toFixed(2));
+        addShopDelta(refundShopWalletId, rawAmt, revCost);
+        addTreasuryDelta('vodafoneCash', rawAmt);
+      } else if (currentInfo.sourceChannel === 'instapay') {
+        addInstapayDelta(refundInstapayId, rawAmt);
+        addTreasuryDelta('instapay', rawAmt);
+      } else if (currentInfo.detectedAccountKind === 'instantBalance') {
+        addInstantDelta(refundInstantId, rawAmt);
+      }
+      if (currentInfo.refundAmount > 0) {
+        newTreasuryHistory.push({
+          id: `mov-${Date.now()}-revshop`,
+          date: nowIso,
+          type: 'shop_recharge_reversal',
+          channel: refundTreasuryKey || 'vodafoneCash',
+          amount: currentInfo.refundAmount,
+          isIncrease: true,
+          notes: `${actionLabel} (${clientLabel}) — استرداد إلى (${currentInfo.label})`
+        });
+      }
+    } else if (currentInfo.sourceType === 'unregistered_client' && currentInfo.refundAmount > 0) {
+      if (currentInfo.detectedAccountKind === 'instapay') {
+        addInstapayDelta(refundInstapayId, currentInfo.refundAmount);
+        addTreasuryDelta('instapay', currentInfo.refundAmount);
+      } else {
+        addTreasuryDelta('drawerCash', currentInfo.refundAmount);
+      }
+      newTreasuryHistory.push({
+        id: `mov-${Date.now()}-revunreg`,
+        date: nowIso,
+        type: 'unregistered_client_reversal',
+        channel: refundTreasuryKey || 'drawerCash',
+        amount: currentInfo.refundAmount,
+        isIncrease: true,
+        notes: `${actionLabel} (${clientLabel}) — استرداد صرف عميل غير مسجل`
+      });
+    }
+  };
+
+  const commitRechargeBalanceDeltas = ({
+    shopWalletDeltas,
+    instapayDeltas,
+    instantDeltas,
+    treasuryDeltas,
+    newTreasuryHistory,
+    nowIso
+  }) => {
+    if (Object.keys(shopWalletDeltas).length > 0) {
+      setShopWallets(prev => prev.map(w => {
+        const d = shopWalletDeltas[w.id];
+        if (!d) return w;
+        const curB = Math.max(0, Number(w.balance) || 0);
+        const curCB = w.costBalance !== undefined && w.costBalance !== null ? Math.max(0, Number(w.costBalance) || 0) : curB;
+        const nextB = Math.max(0, curB + d.balDelta);
+        const nextCB = nextB <= 0 ? 0 : Math.max(0, Number((curCB + d.costDelta).toFixed(2)));
+        return { ...w, balance: nextB, costBalance: nextCB };
+      }));
+    }
+
+    if (Object.keys(instapayDeltas).length > 0) {
+      setInstapayAccounts(prev => prev.map(acc => {
+        const d = instapayDeltas[acc.id];
+        if (!d) return acc;
+        return { ...acc, balance: Math.max(0, Number(((Number(acc.balance) || 0) + d).toFixed(2))) };
+      }));
+    }
+
+    if (Object.keys(instantDeltas).length > 0) {
+      setInstantBalanceAccounts(prev => prev.map(acc => {
+        const d = instantDeltas[acc.id];
+        if (!d) return acc;
+        return { ...acc, balance: Math.max(0, Number(((Number(acc.balance) || 0) + d).toFixed(2))) };
+      }));
+    }
+
+    if (Object.keys(treasuryDeltas).length > 0 || newTreasuryHistory.length > 0) {
+      setTreasury(prev => {
+        const next = { ...prev, lastUpdated: nowIso };
+        for (const [ch, d] of Object.entries(treasuryDeltas)) {
+          next[ch] = Math.max(0, Number(((Number(next[ch]) || 0) + d).toFixed(2)));
+        }
+        next.history = [...newTreasuryHistory, ...(prev.history || [])];
+        return next;
+      });
+    }
+  };
+
   /**
    * Reroutes an existing client recharge transaction to a new funding source
    * (`supplier` | `shop_balances` | `unregistered_client`), cleanly reversing all prior
@@ -6657,41 +6842,13 @@ export function CashProvider({ children }) {
         : Number(tx.amount) || rawAmt;
 
     // 1. Compute exact refund deltas per account/channel so balance checks for the NEW source account for refunds returning to the same channel
-    const methodToTreasuryKey = {
-      cash: 'drawerCash',
-      vodafone_cash: 'vodafoneCash',
-      wallet: 'vodafoneCash',
-      fawry: 'instantBalance',
-      obay: 'instantBalance',
-      opay: 'instantBalance',
-      masary: 'instantBalance',
-      instapay: 'instapay',
-      bank: 'bankAccounts'
-    };
-
-    const refundShopWalletId =
-      currentInfo.detectedAccountKind === 'shopWallet'
-        ? (refundAccountId || currentInfo.detectedAccountId || shopWallets[0]?.id || null)
-        : null;
-    const refundInstapayId =
-      currentInfo.detectedAccountKind === 'instapay'
-        ? (refundAccountId || currentInfo.detectedAccountId || instapayAccounts[0]?.id || null)
-        : null;
-    const refundInstantId =
-      currentInfo.detectedAccountKind === 'instantBalance'
-        ? (refundAccountId || currentInfo.detectedAccountId || null)
-        : null;
-
-    let refundTreasuryKey = null;
-    if (currentInfo.refundAmount > 0) {
-      if (currentInfo.detectedAccountKind === 'shopWallet') refundTreasuryKey = 'vodafoneCash';
-      else if (currentInfo.detectedAccountKind === 'instapay') refundTreasuryKey = 'instapay';
-      else if (currentInfo.detectedAccountKind === 'drawerCash') refundTreasuryKey = 'drawerCash';
-      else if (currentInfo.detectedAccountKind === 'instantBalance') refundTreasuryKey = 'instantBalance';
-      else if (currentInfo.supplierTransferRecord?.supplierPayMethod) {
-        refundTreasuryKey = methodToTreasuryKey[currentInfo.supplierTransferRecord.supplierPayMethod] || 'drawerCash';
-      }
-    }
+    const methodToTreasuryKey = methodToTreasuryKeyMap;
+    const {
+      refundShopWalletId,
+      refundInstapayId,
+      refundInstantId,
+      refundTreasuryKey
+    } = resolveRechargeRefundRouting(currentInfo, refundAccountId);
 
     const effDrawer = (Number(treasury?.drawerCash) || 0) + (refundTreasuryKey === 'drawerCash' ? currentInfo.refundAmount : 0);
     const effBank = (Number(treasury?.bankAccounts) || 0) + (refundTreasuryKey === 'bankAccounts' ? currentInfo.refundAmount : 0);
@@ -6906,79 +7063,24 @@ export function CashProvider({ children }) {
     const newExtraTxs = [];
 
     // 3a. Old source reversal deltas
-    if (currentInfo.sourceType === 'supplier' && currentInfo.supplierTransferRecord) {
-      const oldTr = currentInfo.supplierTransferRecord;
-      if (currentInfo.refundAmount > 0 && refundTreasuryKey) {
-        if (currentInfo.detectedAccountKind === 'shopWallet' && refundShopWalletId) {
-          addShopDelta(refundShopWalletId, currentInfo.refundAmount, 0);
-          const matchPayTx = findLinkedSupplierPayWalletTx(oldTr, transactions);
-          if (matchPayTx) txIdsToRemove.add(matchPayTx.id);
-        } else if (currentInfo.detectedAccountKind === 'instapay' && refundInstapayId) {
-          addInstapayDelta(refundInstapayId, currentInfo.refundAmount);
-        } else if (currentInfo.detectedAccountKind === 'instantBalance' && refundInstantId) {
-          addInstantDelta(refundInstantId, currentInfo.refundAmount);
-        }
-        addTreasuryDelta(refundTreasuryKey, currentInfo.refundAmount);
-        newTreasuryHistory.push({
-          id: `mov-${Date.now()}-reroute-revsup`,
-          date: nowIso,
-          type: 'supplier_payment_reversal',
-          channel: refundTreasuryKey,
-          amount: currentInfo.refundAmount,
-          isIncrease: true,
-          notes: `تعديل مسار شحن (${resolvedClient?.name || tx.customerName || ''}) — استرداد سداد المورد (${currentInfo.supplierObj?.name || ''})`
-        });
-      }
-    } else if (currentInfo.sourceType === 'shop_balances') {
-      if (currentInfo.linkedShopOutgoingTx) {
-        txIdsToRemove.add(currentInfo.linkedShopOutgoingTx.id);
-      }
-      if (currentInfo.sourceChannel === 'vodafone_cash' && refundShopWalletId) {
-        const w = shopWallets.find(x => x.id === refundShopWalletId);
-        const curB = Math.max(0, Number(w?.balance) || 0);
-        const curCB = w?.costBalance !== undefined && w?.costBalance !== null ? Math.max(0, Number(w.costBalance) || 0) : curB;
-        const revRate = Number(currentInfo.linkedShopOutgoingTx?.costRate) > 0
-          ? Number(currentInfo.linkedShopOutgoingTx.costRate)
-          : (curB > 0 ? curCB / curB : (Number(w?.lastCostRate) || 1));
-        const revCost = currentInfo.linkedShopOutgoingTx?.costBasis != null
-          ? Number(currentInfo.linkedShopOutgoingTx.costBasis)
-          : Number((rawAmt * revRate).toFixed(2));
-        addShopDelta(refundShopWalletId, rawAmt, revCost);
-        addTreasuryDelta('vodafoneCash', rawAmt);
-      } else if (currentInfo.sourceChannel === 'instapay') {
-        addInstapayDelta(refundInstapayId, rawAmt);
-        addTreasuryDelta('instapay', rawAmt);
-      } else if (currentInfo.detectedAccountKind === 'instantBalance') {
-        addInstantDelta(refundInstantId, rawAmt);
-      }
-      if (currentInfo.refundAmount > 0) {
-        newTreasuryHistory.push({
-          id: `mov-${Date.now()}-reroute-revshop`,
-          date: nowIso,
-          type: 'shop_recharge_reversal',
-          channel: refundTreasuryKey || 'vodafoneCash',
-          amount: currentInfo.refundAmount,
-          isIncrease: true,
-          notes: `تعديل مسار شحن (${resolvedClient?.name || tx.customerName || ''}) — استرداد إلى (${currentInfo.label})`
-        });
-      }
-    } else if (currentInfo.sourceType === 'unregistered_client' && currentInfo.refundAmount > 0) {
-      if (currentInfo.detectedAccountKind === 'instapay') {
-        addInstapayDelta(refundInstapayId, currentInfo.refundAmount);
-        addTreasuryDelta('instapay', currentInfo.refundAmount);
-      } else {
-        addTreasuryDelta('drawerCash', currentInfo.refundAmount);
-      }
-      newTreasuryHistory.push({
-        id: `mov-${Date.now()}-reroute-revunreg`,
-        date: nowIso,
-        type: 'unregistered_client_reversal',
-        channel: refundTreasuryKey || 'drawerCash',
-        amount: currentInfo.refundAmount,
-        isIncrease: true,
-        notes: `تعديل مسار شحن (${resolvedClient?.name || tx.customerName || ''}) — استرداد صرف عميل غير مسجل`
-      });
-    }
+    appendSourceReversalMutations({
+      currentInfo,
+      tx,
+      rawAmt,
+      clientLabel: resolvedClient?.name || tx.customerName || '',
+      nowIso,
+      actionLabel: 'تعديل مسار شحن',
+      refundShopWalletId,
+      refundInstapayId,
+      refundInstantId,
+      refundTreasuryKey,
+      addShopDelta,
+      addInstapayDelta,
+      addInstantDelta,
+      addTreasuryDelta,
+      txIdsToRemove,
+      newTreasuryHistory
+    });
 
     // 3b. New source forward deltas + supplier transfer + updated tx fields
     let updatedTxFields = {
@@ -7249,44 +7351,14 @@ export function CashProvider({ children }) {
     }
 
     // 4. Commit all state mutations cleanly
-    if (Object.keys(shopWalletDeltas).length > 0) {
-      setShopWallets(prev => prev.map(w => {
-        const d = shopWalletDeltas[w.id];
-        if (!d) return w;
-        const curB = Math.max(0, Number(w.balance) || 0);
-        const curCB = w.costBalance !== undefined && w.costBalance !== null ? Math.max(0, Number(w.costBalance) || 0) : curB;
-        const nextB = Math.max(0, curB + d.balDelta);
-        const nextCB = nextB <= 0 ? 0 : Math.max(0, Number((curCB + d.costDelta).toFixed(2)));
-        return { ...w, balance: nextB, costBalance: nextCB };
-      }));
-    }
-
-    if (Object.keys(instapayDeltas).length > 0) {
-      setInstapayAccounts(prev => prev.map(acc => {
-        const d = instapayDeltas[acc.id];
-        if (!d) return acc;
-        return { ...acc, balance: Math.max(0, Number(((Number(acc.balance) || 0) + d).toFixed(2))) };
-      }));
-    }
-
-    if (Object.keys(instantDeltas).length > 0) {
-      setInstantBalanceAccounts(prev => prev.map(acc => {
-        const d = instantDeltas[acc.id];
-        if (!d) return acc;
-        return { ...acc, balance: Math.max(0, Number(((Number(acc.balance) || 0) + d).toFixed(2))) };
-      }));
-    }
-
-    if (Object.keys(treasuryDeltas).length > 0 || newTreasuryHistory.length > 0) {
-      setTreasury(prev => {
-        const next = { ...prev, lastUpdated: nowIso };
-        for (const [ch, d] of Object.entries(treasuryDeltas)) {
-          next[ch] = Math.max(0, Number(((Number(next[ch]) || 0) + d).toFixed(2)));
-        }
-        next.history = [...newTreasuryHistory, ...(prev.history || [])];
-        return next;
-      });
-    }
+    commitRechargeBalanceDeltas({
+      shopWalletDeltas,
+      instapayDeltas,
+      instantDeltas,
+      treasuryDeltas,
+      newTreasuryHistory,
+      nowIso
+    });
 
     if (currentInfo.supplierTransferRecord || createdSupTransfer) {
       const oldSupId = currentInfo.supplierObj?.id || tx.supplierId || null;
@@ -7331,6 +7403,150 @@ export function CashProvider({ children }) {
 
     showToast(updatedTxFields.rerouteNote || phoneChangeNote || 'تم تعديل مسار الشحن وتحديث الأرشيف والأرصدة بالكامل بنجاح!', 'success');
     return updatedTx;
+  };
+
+  /**
+   * Completely cancels a client recharge operation as if it never happened:
+   * refunds the funding balance (shop wallet/instapay/master/drawer or removes supplier debt),
+   * deletes linked outgoing/supplier-pay transactions, and removes matching archive records.
+   */
+  const cancelClientRecharge = (txId, refundAccountId = null) => {
+    if (!requirePermission('allowDelete', 'إلغاء عملية الشحن')) return false;
+    const tx = transactions.find(t => t.id === txId);
+    if (!tx || tx.type !== 'recharge' || tx.isShopWallet) {
+      showToast('لم يتم العثور على عملية الشحن المطلوب إلغاؤها', 'error');
+      return false;
+    }
+
+    const currentInfo = resolveRechargeCurrentSource(tx, {
+      transactions,
+      suppliers,
+      shopWallets,
+      instapayAccounts,
+      instantBalanceAccounts
+    });
+    const resolvedClient = clients.find(c => c.id === (tx.clientId || tx.customerId));
+    const rawAmt = Number(tx.rawAmount) > 0 ? Number(tx.rawAmount) : Number(tx.amount) || 0;
+    const nowIso = new Date().toISOString();
+
+    const {
+      refundShopWalletId,
+      refundInstapayId,
+      refundInstantId,
+      refundTreasuryKey
+    } = resolveRechargeRefundRouting(currentInfo, refundAccountId);
+
+    const shopWalletDeltas = {};
+    const addShopDelta = (wId, balD, costD) => {
+      if (!wId) return;
+      if (!shopWalletDeltas[wId]) shopWalletDeltas[wId] = { balDelta: 0, costDelta: 0 };
+      shopWalletDeltas[wId].balDelta += balD;
+      shopWalletDeltas[wId].costDelta += costD;
+    };
+    const instapayDeltas = {};
+    const addInstapayDelta = (accId, d) => {
+      if (!accId) return;
+      instapayDeltas[accId] = (instapayDeltas[accId] || 0) + d;
+    };
+    const instantDeltas = {};
+    const addInstantDelta = (accId, d) => {
+      if (!accId) return;
+      instantDeltas[accId] = (instantDeltas[accId] || 0) + d;
+    };
+    const treasuryDeltas = {};
+    const addTreasuryDelta = (ch, d) => {
+      if (!ch || ch === 'instantBalance') return;
+      treasuryDeltas[ch] = (treasuryDeltas[ch] || 0) + d;
+    };
+    const newTreasuryHistory = [];
+    const txIdsToRemove = new Set([tx.id]);
+
+    appendSourceReversalMutations({
+      currentInfo,
+      tx,
+      rawAmt,
+      clientLabel: resolvedClient?.name || tx.customerName || '',
+      nowIso,
+      actionLabel: 'إلغاء عملية شحن',
+      refundShopWalletId,
+      refundInstapayId,
+      refundInstantId,
+      refundTreasuryKey,
+      addShopDelta,
+      addInstapayDelta,
+      addInstantDelta,
+      addTreasuryDelta,
+      txIdsToRemove,
+      newTreasuryHistory
+    });
+
+    commitRechargeBalanceDeltas({
+      shopWalletDeltas,
+      instapayDeltas,
+      instantDeltas,
+      treasuryDeltas,
+      newTreasuryHistory,
+      nowIso
+    });
+
+    if (currentInfo.supplierTransferRecord || tx.supplierTransferId) {
+      const oldSupId = currentInfo.supplierObj?.id || tx.supplierId || null;
+      const oldTransferId = currentInfo.supplierTransferRecord?.id || tx.supplierTransferId || null;
+      if (oldTransferId) {
+        autoLinkedSupplierTransfersRef.current.add(oldTransferId);
+      }
+      setSuppliers(prev => prev.map(s => {
+        if (!oldTransferId || (s.id !== oldSupId && !(s.transfers || []).some(t => t.id === oldTransferId))) {
+          return s;
+        }
+        return {
+          ...s,
+          transfers: (s.transfers || []).filter(t => t.id !== oldTransferId)
+        };
+      }));
+    }
+
+    txIdsToRemove.forEach(id => realtime.deleteTransaction(id));
+    setTransactions(prev => prev.filter(t => !txIdsToRemove.has(t.id)));
+    setClientArchives(prev => removeRechargeFromClientArchives(prev, tx));
+
+    showToast('تم إلغاء العملية واسترداد رصيدها بالكامل كأن شيئاً لم يكن!', 'success');
+    return true;
+  };
+
+  /**
+   * Opens a confirmation popup before completely cancelling and reversing a client recharge.
+   */
+  const promptCancelClientRecharge = async (txOrId) => {
+    if (!requirePermission('allowDelete', 'إلغاء عملية الشحن')) return false;
+    const txId = typeof txOrId === 'string' ? txOrId : txOrId?.id;
+    const liveTx = transactions.find(t => t.id === txId && t.type === 'recharge' && !t.isShopWallet);
+    if (!liveTx) {
+      showToast('لم يتم العثور على عملية الشحن', 'error');
+      return false;
+    }
+
+    const currentInfo = resolveRechargeCurrentSource(liveTx, {
+      transactions,
+      suppliers,
+      shopWallets,
+      instapayAccounts,
+      instantBalanceAccounts
+    });
+    const rawAmt = Number(liveTx.rawAmount) > 0 ? Number(liveTx.rawAmount) : Number(liveTx.amount) || 0;
+    const targetLabel = liveTx.walletPhone || liveTx.customerName || 'العميل';
+
+    const confirmed = await askConfirm({
+      title: 'إلغاء العملية واسترداد الرصيد',
+      message: `هل أنت متأكد من إلغاء هذه العملية (${targetLabel} بقيمة ${formatCurrency(rawAmt)})؟`,
+      details: `${currentInfo.refundSummary} — سيتم حذف العملية وإرجاع الرصيد والأرصدة كأن شيئاً لم يكن.`,
+      type: 'danger',
+      confirmText: 'نعم، إلغاء العملية',
+      cancelText: 'تراجع'
+    });
+
+    if (!confirmed) return false;
+    return cancelClientRecharge(liveTx.id);
   };
 
   /**
@@ -8097,6 +8313,8 @@ export function CashProvider({ children }) {
         addSupplierTransfer,
         deleteSupplierTransfer,
         rerouteClientRecharge,
+        cancelClientRecharge,
+        promptCancelClientRecharge,
         recordExistingSupplierTransferOnClient,
         addSupplierPayment,
         deleteSupplierPayment,

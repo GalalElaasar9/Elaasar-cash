@@ -79,6 +79,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
     setSelectedDate, 
     deleteTransaction, 
     deletePurchase,
+    promptCancelClientRecharge,
     setActiveModal, 
     setModalData,
     showToast,
@@ -1415,6 +1416,17 @@ export default function DailyLogView({ onNavigateToInbound }) {
                           >
                             <ArrowLeftRight className="w-3.5 h-3.5" />
                             <span>تعديل المسار</span>
+                          </button>
+                        )}
+                        {item.raw.type === 'recharge' && !item.raw.isShopWallet && canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => promptCancelClientRecharge?.(item.raw)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-black bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 transition-colors"
+                            title="إلغاء العملية بالكامل واسترداد رصيدها"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>إلغاء العملية</span>
                           </button>
                         )}
                         <button

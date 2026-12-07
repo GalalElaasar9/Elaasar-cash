@@ -82,6 +82,7 @@ export default function ClientCard({ client, searchQuery = '' }) {
     archiveClientCycle,
     suppliers = [],
     treasury = {},
+    promptCancelClientRecharge,
     recordExistingSupplierTransferOnClient,
     startClientDailyShift,
     closeClientDailyShift,
@@ -1251,21 +1252,39 @@ export default function ClientCard({ client, searchQuery = '' }) {
                   <div className="font-semibold text-slate-700 dark:text-slate-300">{formatTimeArabic(tx.date)}</div>
                   <div className="text-[10px] text-slate-400">{tx.dateOnly}</div>
                 </div>
-                {tx.type === 'recharge' && !tx.isShopWallet && canEdit && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setActiveHistoryWalletId(null);
-                      setModalData({ tx });
-                      setActiveModal('rerouteRecharge');
-                    }}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors"
-                    title="تعديل مسار ومصدر الشحن"
-                  >
-                    <ArrowLeftRight className="w-2.5 h-2.5" />
-                    <span>تعديل المسار</span>
-                  </button>
+                {tx.type === 'recharge' && !tx.isShopWallet && (canEdit || canDelete) && (
+                  <div className="flex items-center gap-1">
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveHistoryWalletId(null);
+                          setModalData({ tx });
+                          setActiveModal('rerouteRecharge');
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors"
+                        title="تعديل مسار ومصدر الشحن"
+                      >
+                        <ArrowLeftRight className="w-2.5 h-2.5" />
+                        <span>تعديل المسار</span>
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          promptCancelClientRecharge?.(tx);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 transition-colors"
+                        title="إلغاء العملية بالكامل واسترداد رصيدها"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                        <span>إلغاء العملية</span>
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
@@ -2379,21 +2398,39 @@ export default function ClientCard({ client, searchQuery = '' }) {
                                           <div className="font-semibold text-slate-700 dark:text-slate-300">{formatTimeArabic(tx.date)}</div>
                                           <div className="text-[10px] text-slate-400">{tx.dateOnly}</div>
                                         </div>
-                                        {tx.type === 'recharge' && !tx.isShopWallet && canEdit && (
-                                          <button
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              setActiveHistoryWalletId(null);
-                                              setModalData({ tx });
-                                              setActiveModal('rerouteRecharge');
-                                            }}
-                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors"
-                                            title="تعديل مسار ومصدر الشحن"
-                                          >
-                                            <ArrowLeftRight className="w-2.5 h-2.5" />
-                                            <span>تعديل المسار</span>
-                                          </button>
+                                        {tx.type === 'recharge' && !tx.isShopWallet && (canEdit || canDelete) && (
+                                          <div className="flex items-center gap-1">
+                                            {canEdit && (
+                                              <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  setActiveHistoryWalletId(null);
+                                                  setModalData({ tx });
+                                                  setActiveModal('rerouteRecharge');
+                                                }}
+                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors"
+                                                title="تعديل مسار ومصدر الشحن"
+                                              >
+                                                <ArrowLeftRight className="w-2.5 h-2.5" />
+                                                <span>تعديل المسار</span>
+                                              </button>
+                                            )}
+                                            {canDelete && (
+                                              <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  promptCancelClientRecharge?.(tx);
+                                                }}
+                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 transition-colors"
+                                                title="إلغاء العملية بالكامل واسترداد رصيدها"
+                                              >
+                                                <X className="w-2.5 h-2.5" />
+                                                <span>إلغاء العملية</span>
+                                              </button>
+                                            )}
+                                          </div>
                                         )}
                                       </div>
                                     </div>
