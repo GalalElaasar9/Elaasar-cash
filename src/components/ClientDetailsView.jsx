@@ -37,7 +37,8 @@ import {
   Smartphone,
   Percent,
   Layers,
-  AlertCircle
+  AlertCircle,
+  X
 } from 'lucide-react';
 
 export default function ClientDetailsView({ clientId, onSelectClient, onBack }) {

@@ -301,7 +301,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
     return items;
   }, [activeArchiveSupplier, archiveModalTab, archiveSortOrder]);
 
-  const handleToggleSupplierDailyShift = (sup, activeShift) => {
+  const handleToggleSupplierDailyShift = async (sup, activeShift) => {
     if (!sup?.id) return;
     if (!activeShift) {
       startSupplierDailyShift?.(sup.id);
@@ -309,16 +309,16 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
     }
     const closePayload = buildSupplierDailyShiftCloseSummary(sup);
     if (!closePayload) return;
-    askConfirm({
+    const confirmed = await askConfirm({
       title: 'تقفيل يومية المورد',
       message: closePayload.confirmMessage,
       confirmText: 'تأكيد تقفيل اليوم',
       cancelText: 'إلغاء',
-      type: 'info',
-      onConfirm: () => {
-        closeSupplierDailyShift?.(sup.id, closePayload.summary);
-      }
+      type: 'info'
     });
+    if (confirmed) {
+      closeSupplierDailyShift?.(sup.id, closePayload.summary);
+    }
   };
 
   // WhatsApp Statement Text Builder
