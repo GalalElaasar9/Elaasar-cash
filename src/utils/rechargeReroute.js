@@ -258,3 +258,59 @@ export function resolveRechargeCurrentSource(
     refundSummary: 'لم يُخصم هذا الشحن من رصيد المحل أو المورد سابقاً — سيتم ربطه مباشرة بالمسار الجديد'
   };
 }
+
+/**
+ * Updates matching records inside `clientArchives` whenever a client recharge is rerouted
+ * so archived statements, supplier badges, notes, and amounts reflect the new funding path immediately.
+ */
+export function applyRerouteToClientArchives(clientArchives = [], originalTx, updatedTx) {
+  if (!Array.isArray(clientArchives) || !originalTx || !updatedTx) return clientArchives;
+
+  const newCycleType =
+    updatedTx.rechargeSource === 'supplier'
+      ? `شحن وتحويل من المورد (${updatedTx.supplierName || 'مورد'})`
+      : updatedTx.rechargeSource === 'unregistered_client'
+      ? 'شحن رصيد من عميل غير مسجل'
+      : 'شحن رصيد للخط (من أرصدة المحل)';
+
+  const nextClientAmt = Number(updatedTx.amount) || 0;
+  const nextRawAmt =
+    updatedTx.rawAmount != null && Number(updatedTx.rawAmount) > 0
+      ? Number(updatedTx.rawAmount)
+      : nextClientAmt;
+
+  return clientArchives.map((arch) => {
+    if (!arch) return arch;
+    const isDirectMatch =
+      arch.transactionId === originalTx.id ||
+      arch.id === originalTx.id ||
+      arch.id === `tx_${originalTx.id}`;
+    const isLegacyFallbackMatch =
+      !arch.transactionId &&
+      arch.clientId === (originalTx.clientId || originalTx.customerId) &&
+      arch.date === originalTx.date &&
+      (arch.operationCategory === 'recharge' || arch.cycleType?.includes('شحن'));
+
+    if (!isDirectMatch && !isLegacyFallbackMatch) return arch;
+
+    return {
+      ...arch,
+      transactionId: updatedTx.id,
+      cycleType: newCycleType,
+      rechargeAmount: nextClientAmt,
+      rawRechargeAmount: nextRawAmt,
+      finalBalance:
+        !arch.isClosedCycle && arch.operationCategory === 'recharge' && (Number(arch.amountPaid) || 0) === 0
+          ? nextClientAmt
+          : arch.finalBalance,
+      supplierId: updatedTx.supplierId || null,
+      supplierName: updatedTx.supplierName || null,
+      supplierTransferId: updatedTx.supplierTransferId || null,
+      supplierTransactionCode: updatedTx.supplierTransactionCode || null,
+      rechargeSource: updatedTx.rechargeSource || null,
+      sourceChannel: updatedTx.sourceChannel || null,
+      unregisteredPhone: updatedTx.unregisteredPhone || null,
+      notes: updatedTx.notes || arch.notes
+    };
+  });
+}

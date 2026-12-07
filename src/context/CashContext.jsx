@@ -32,7 +32,7 @@ import {
 import { isValidInstantType, getInstantProvider, getDefaultInstantType } from '../utils/instantBalance';
 import { computeTotalSupplierDebt } from '../utils/supplierAccounting';
 import { sanitizeForFirestore, shouldApplyRemoteSlice } from '../utils/firestoreSanitizer';
-import { resolveRechargeCurrentSource, findLinkedSupplierPayWalletTx } from '../utils/rechargeReroute';
+import { resolveRechargeCurrentSource, findLinkedSupplierPayWalletTx, applyRerouteToClientArchives } from '../utils/rechargeReroute';
 import {
   DEFAULT_SECURITY_CONFIG,
   sanitizeSecurityConfig,
@@ -7230,8 +7230,9 @@ export function CashProvider({ children }) {
       return newExtraTxs.length > 0 ? [...newExtraTxs, ...mapped] : mapped;
     });
     newExtraTxs.forEach(extraTx => realtime.addTransaction(extraTx));
+    setClientArchives(prev => applyRerouteToClientArchives(prev, tx, updatedTx));
 
-    showToast('تم تعديل مسار الشحن وعكس/تحديث الأرصدة والحسابات بنجاح!', 'success');
+    showToast('تم تعديل مسار الشحن وتحديث الأرشيف والأرصدة بالكامل بنجاح!', 'success');
     return updatedTx;
   };
 

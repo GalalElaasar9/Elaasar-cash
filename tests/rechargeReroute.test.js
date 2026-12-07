@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   findLinkedShopOutgoingTx,
   findLinkedSupplierPayWalletTx,
-  resolveRechargeCurrentSource
+  resolveRechargeCurrentSource,
+  applyRerouteToClientArchives
 } from '../src/utils/rechargeReroute.js';
 
 describe('Recharge Source Detection & Reroute Safety', () => {
@@ -165,5 +166,70 @@ describe('Recharge Source Detection & Reroute Safety', () => {
     const info = resolveRechargeCurrentSource(rc, {});
     expect(info.sourceType).toBe('legacy_client');
     expect(info.refundAmount).toBe(0);
+  });
+
+  it('propagates rerouted supplier attribution, cycleType, notes, and updated amounts into clientArchives', () => {
+    const originalTx = {
+      id: 'tx-rc-10',
+      clientId: 'c-1',
+      amount: 10000,
+      rawAmount: 10000,
+      rechargeSource: 'shop_balances',
+      sourceChannel: 'vodafone_cash',
+      date: '2026-12-07T02:00:00.000Z'
+    };
+    const updatedTx = {
+      ...originalTx,
+      amount: 9950,
+      rawAmount: 10000,
+      rechargeSource: 'supplier',
+      sourceChannel: null,
+      supplierId: 'sup-7',
+      supplierName: 'المورد السريع',
+      supplierTransferId: 'str-99',
+      supplierTransactionCode: 'TR-123456',
+      notes: 'محوّل من المورد السريع - كود TR-123456'
+    };
+    const initialArchives = [
+      {
+        id: 'arch-1',
+        transactionId: 'tx-rc-10',
+        clientId: 'c-1',
+        operationCategory: 'recharge',
+        cycleType: 'شحن رصيد للخط',
+        rechargeAmount: 10000,
+        rawRechargeAmount: 10000,
+        amountPaid: 0,
+        finalBalance: 10000,
+        supplierId: null,
+        supplierName: null,
+        notes: 'شحن من أرصدة المحل',
+        isClosedCycle: false
+      },
+      {
+        id: 'arch-other',
+        transactionId: 'tx-rc-other',
+        clientId: 'c-2',
+        operationCategory: 'recharge',
+        cycleType: 'شحن رصيد للخط',
+        rechargeAmount: 5000
+      }
+    ];
+
+    const updatedArchives = applyRerouteToClientArchives(initialArchives, originalTx, updatedTx);
+    expect(updatedArchives[0]).toMatchObject({
+      transactionId: 'tx-rc-10',
+      cycleType: 'شحن وتحويل من المورد (المورد السريع)',
+      rechargeAmount: 9950,
+      rawRechargeAmount: 10000,
+      finalBalance: 9950,
+      supplierId: 'sup-7',
+      supplierName: 'المورد السريع',
+      supplierTransferId: 'str-99',
+      supplierTransactionCode: 'TR-123456',
+      rechargeSource: 'supplier',
+      notes: 'محوّل من المورد السريع - كود TR-123456'
+    });
+    expect(updatedArchives[1]).toEqual(initialArchives[1]);
   });
 });

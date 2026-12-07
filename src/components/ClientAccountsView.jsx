@@ -724,7 +724,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
           transactionId: t.id,
           clientId: client.id,
           clientName: client.name,
-          cycleType: 'شحن رصيد للخط',
+          cycleType: t.supplierName ? `شحن وتحويل من المورد (${t.supplierName})` : 'شحن رصيد للخط',
           operationCategory: 'recharge',
           rechargeAmount: numAmt,
           rawRechargeAmount: t.rawAmount != null && Number(t.rawAmount) > 0 ? Number(t.rawAmount) : numAmt,
@@ -734,6 +734,9 @@ export default function ClientAccountsView({ onNavigateToClients }) {
           finalBalance: numAmt,
           resultingType: 'مدين',
           paymentMethod: 'recharge',
+          supplierId: t.supplierId || null,
+          supplierName: t.supplierName || null,
+          rechargeSource: t.rechargeSource || null,
           walletPhone: t.walletPhone || wallet?.phoneNumber || '',
           walletLabel: t.walletLabel || wallet?.label || '',
           notes: t.notes || (t.walletPhone ? `شحن رصيد لرقم ${formatPhone(t.walletPhone)}` : 'شحن رصيد للخط'),
@@ -3828,10 +3831,21 @@ export default function ClientAccountsView({ onNavigateToClients }) {
 
                           <td className="py-2.5 px-3">
                             {isRecharge ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-blue-300 dark:border-blue-800">
-                                <ArrowDownToLine className="w-3 h-3 shrink-0" />
-                                <span>شحن رصيد للخط</span>
-                              </span>
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-blue-300 dark:border-blue-800">
+                                  <ArrowDownToLine className="w-3 h-3 shrink-0" />
+                                  <span>{arch.cycleType || 'شحن رصيد للخط'}</span>
+                                </span>
+                                {(() => {
+                                  const supAttr = extractSupplierAttribution(arch);
+                                  return supAttr ? (
+                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
+                                      <Truck className="w-2.5 h-2.5" />
+                                      <span>محوّل من {supAttr.supplierName}</span>
+                                    </span>
+                                  ) : null;
+                                })()}
+                              </div>
                             ) : arch.cycleType?.includes('فائض') ? (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
                                 <CheckCircle2 className="w-3 h-3 shrink-0" />
@@ -4000,6 +4014,15 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                 {rec.walletLabel && (
                                   <span className="text-[10px] text-slate-400 block mt-0.5">{rec.walletLabel}</span>
                                 )}
+                                {(() => {
+                                  const supAttr = extractSupplierAttribution(rec);
+                                  return supAttr ? (
+                                    <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
+                                      <Truck className="w-2.5 h-2.5" />
+                                      <span>محوّل من {supAttr.supplierName}</span>
+                                    </span>
+                                  ) : null;
+                                })()}
                               </td>
                               <td className="py-2.5 px-3 font-mono font-black text-blue-700 dark:text-blue-300 text-sm" dir="ltr">
                                 <div>+{formatCurrency(rawRechargeAmt)}</div>
@@ -4013,16 +4036,36 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                 {rec.notes || 'شحن رصيد للخط'}
                               </td>
                               <td className="py-2.5 px-3 text-center">
-                                {canDelete && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteArchive(rec)}
-                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                                    title="حذف حركة الشحن"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
+                                <div className="flex items-center justify-center gap-1">
+                                  {(() => {
+                                    const liveId = rec.transactionId || (typeof rec.id === 'string' && rec.id.startsWith('tx_') ? rec.id.slice(3) : rec.id);
+                                    const liveTx = transactions.find(t => t.id === liveId && t.type === 'recharge' && !t.isShopWallet);
+                                    if (!liveTx || !canEdit) return null;
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setModalData({ tx: liveTx });
+                                          setActiveModal('rerouteRecharge');
+                                        }}
+                                        className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors"
+                                        title="تعديل مسار ومصدر الشحن"
+                                      >
+                                        <ArrowLeftRight className="w-3.5 h-3.5" />
+                                      </button>
+                                    );
+                                  })()}
+                                  {canDelete && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteArchive(rec)}
+                                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                      title="حذف حركة الشحن"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );
