@@ -7005,6 +7005,9 @@ export function CashProvider({ children }) {
         });
       }
 
+      const newSourceLabel = `مورد: ${targetSupplierObj.name}`;
+      const rerouteNoteLine = `تم تحويل مسار الشحنة من (${currentInfo.label}) إلى (${newSourceLabel})`;
+
       updatedTxFields = {
         ...updatedTxFields,
         rechargeSource: 'supplier',
@@ -7025,7 +7028,11 @@ export function CashProvider({ children }) {
         unregisteredCommissionMode: 'none',
         unregisteredCommissionFactor: null,
         unregisteredCommissionAmt: 0,
-        notes: (notes || '').trim() || `محوّل من ${targetSupplierObj.name}${cleanCode ? ` - كود ${cleanCode}` : ''}`
+        reroutedFromLabel: currentInfo.label,
+        reroutedToLabel: newSourceLabel,
+        reroutedAt: nowIso,
+        rerouteNote: rerouteNoteLine,
+        notes: (notes || '').trim() ? `${notes.trim()} — ${rerouteNoteLine}` : rerouteNoteLine
       };
     } else if (nextSource === 'shop_balances') {
       let newOutgoingTx = null;
@@ -7102,6 +7109,9 @@ export function CashProvider({ children }) {
         notes: `تعديل مسار شحن (${resolvedClient?.name || tx.customerName || ''}) ← من أرصدة المحل (${srcDesc})`
       });
 
+      const newSourceLabel = `أرصدة المحل • ${srcDesc}`;
+      const rerouteNoteLine = `تم تحويل مسار الشحنة من (${currentInfo.label}) إلى (${newSourceLabel})`;
+
       updatedTxFields = {
         ...updatedTxFields,
         rechargeSource: 'shop_balances',
@@ -7122,7 +7132,11 @@ export function CashProvider({ children }) {
         unregisteredCommissionMode: 'none',
         unregisteredCommissionFactor: null,
         unregisteredCommissionAmt: 0,
-        notes: (notes || '').trim() || `شحن من أرصدة المحل (${srcDesc})`
+        reroutedFromLabel: currentInfo.label,
+        reroutedToLabel: newSourceLabel,
+        reroutedAt: nowIso,
+        rerouteNote: rerouteNoteLine,
+        notes: (notes || '').trim() ? `${notes.trim()} — ${rerouteNoteLine}` : rerouteNoteLine
       };
     } else if (nextSource === 'unregistered_client') {
       const ch = unregisteredPayMethod === 'instapay' ? 'instapay' : 'drawerCash';
@@ -7139,6 +7153,9 @@ export function CashProvider({ children }) {
         isIncrease: false,
         notes: `تعديل مسار شحن (${resolvedClient?.name || tx.customerName || ''}) ← من عميل غير مسجل${cleanUnregPhone ? ` (${cleanUnregPhone})` : ''}`
       });
+
+      const newSourceLabel = `عميل غير مسجل${cleanUnregPhone ? ` (${cleanUnregPhone})` : ''}`;
+      const rerouteNoteLine = `تم تحويل مسار الشحنة من (${currentInfo.label}) إلى (${newSourceLabel})`;
 
       updatedTxFields = {
         ...updatedTxFields,
@@ -7160,7 +7177,11 @@ export function CashProvider({ children }) {
         sourceInstapayAccountId: null,
         sourceInstantBalanceAccountId: null,
         linkedShopOutgoingTxId: null,
-        notes: (notes || '').trim() || `شحن من عميل غير مسجل${cleanUnregPhone ? ` (${cleanUnregPhone})` : ''} وسداد ${unregisteredPayMethod === 'instapay' ? 'إنستاباي' : 'نقدي من الدرج'} — مقيد كدين على العميل`
+        reroutedFromLabel: currentInfo.label,
+        reroutedToLabel: newSourceLabel,
+        reroutedAt: nowIso,
+        rerouteNote: rerouteNoteLine,
+        notes: (notes || '').trim() ? `${notes.trim()} — ${rerouteNoteLine}` : rerouteNoteLine
       };
     }
 
@@ -7232,7 +7253,7 @@ export function CashProvider({ children }) {
     newExtraTxs.forEach(extraTx => realtime.addTransaction(extraTx));
     setClientArchives(prev => applyRerouteToClientArchives(prev, tx, updatedTx));
 
-    showToast('تم تعديل مسار الشحن وتحديث الأرشيف والأرصدة بالكامل بنجاح!', 'success');
+    showToast(updatedTxFields.rerouteNote || 'تم تعديل مسار الشحن وتحديث الأرشيف والأرصدة بالكامل بنجاح!', 'success');
     return updatedTx;
   };
 

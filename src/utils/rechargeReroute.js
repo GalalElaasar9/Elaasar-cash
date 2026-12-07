@@ -310,6 +310,10 @@ export function applyRerouteToClientArchives(clientArchives = [], originalTx, up
       rechargeSource: updatedTx.rechargeSource || null,
       sourceChannel: updatedTx.sourceChannel || null,
       unregisteredPhone: updatedTx.unregisteredPhone || null,
+      reroutedFromLabel: updatedTx.reroutedFromLabel || arch.reroutedFromLabel || null,
+      reroutedToLabel: updatedTx.reroutedToLabel || arch.reroutedToLabel || null,
+      reroutedAt: updatedTx.reroutedAt || arch.reroutedAt || null,
+      rerouteNote: updatedTx.rerouteNote || arch.rerouteNote || null,
       notes: updatedTx.notes || arch.notes
     };
   });

@@ -188,7 +188,10 @@ describe('Recharge Source Detection & Reroute Safety', () => {
       supplierName: 'المورد السريع',
       supplierTransferId: 'str-99',
       supplierTransactionCode: 'TR-123456',
-      notes: 'محوّل من المورد السريع - كود TR-123456'
+      reroutedFromLabel: 'أرصدة المحل • فودافون كاش (خط 1)',
+      reroutedToLabel: 'مورد: المورد السريع',
+      rerouteNote: 'تم تحويل مسار الشحنة من (أرصدة المحل • فودافون كاش (خط 1)) إلى (مورد: المورد السريع)',
+      notes: 'تم تحويل مسار الشحنة من (أرصدة المحل • فودافون كاش (خط 1)) إلى (مورد: المورد السريع)'
     };
     const initialArchives = [
       {
@@ -228,7 +231,10 @@ describe('Recharge Source Detection & Reroute Safety', () => {
       supplierTransferId: 'str-99',
       supplierTransactionCode: 'TR-123456',
       rechargeSource: 'supplier',
-      notes: 'محوّل من المورد السريع - كود TR-123456'
+      reroutedFromLabel: 'أرصدة المحل • فودافون كاش (خط 1)',
+      reroutedToLabel: 'مورد: المورد السريع',
+      rerouteNote: 'تم تحويل مسار الشحنة من (أرصدة المحل • فودافون كاش (خط 1)) إلى (مورد: المورد السريع)',
+      notes: 'تم تحويل مسار الشحنة من (أرصدة المحل • فودافون كاش (خط 1)) إلى (مورد: المورد السريع)'
     });
     expect(updatedArchives[1]).toEqual(initialArchives[1]);
   });

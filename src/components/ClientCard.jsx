@@ -179,6 +179,9 @@ export default function ClientCard({ client, searchQuery = '' }) {
           supplierId: t.supplierId || null,
           supplierName: t.supplierName || null,
           rechargeSource: t.rechargeSource || null,
+          reroutedFromLabel: t.reroutedFromLabel || null,
+          reroutedToLabel: t.reroutedToLabel || null,
+          rerouteNote: t.rerouteNote || null,
           walletPhone: t.walletPhone || wallet?.phoneNumber || '',
           walletLabel: t.walletLabel || wallet?.label || '',
           notes: t.notes || (t.walletPhone ? `شحن رصيد لرقم ${formatPhone(t.walletPhone)}` : 'شحن رصيد للخط'),
@@ -1189,6 +1192,12 @@ export default function ClientCard({ client, searchQuery = '' }) {
                           </span>
                         ) : null;
                       })()}
+                      {tx.rerouteNote && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold">
+                          <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                          <span>{tx.rerouteNote}</span>
+                        </span>
+                      )}
                     </div>
                   ) : (
                     <span>إلى: <span className="font-mono text-slate-600 dark:text-slate-300" dir="ltr">{formatPhone(tx.recipientPhone) || 'غير محدد'}</span></span>
@@ -2294,6 +2303,12 @@ export default function ClientCard({ client, searchQuery = '' }) {
                                                   </span>
                                                 ) : null;
                                               })()}
+                                              {tx.rerouteNote && (
+                                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold">
+                                                  <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                                                  <span>{tx.rerouteNote}</span>
+                                                </span>
+                                              )}
                                             </div>
                                           ) : (
                                             <span>إلى: <span className="font-mono text-slate-600 dark:text-slate-300" dir="ltr">{formatPhone(tx.recipientPhone) || 'غير محدد'}</span></span>
