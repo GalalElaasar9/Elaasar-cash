@@ -279,6 +279,9 @@ export function getRerouteAuditText(record, context = {}) {
   const linkedTx =
     context.linkedTx ||
     (record.transactionId && context.transactionsById?.get(record.transactionId)) ||
+    (Array.isArray(context.transactions)
+      ? context.transactions.find((t) => t.type === 'recharge' && !t.isShopWallet && doesArchiveMatchTx(record, t))
+      : null) ||
     null;
   if (linkedTx) {
     if (linkedTx.rerouteNote) return linkedTx.rerouteNote;
@@ -357,17 +360,35 @@ export function getRerouteAuditText(record, context = {}) {
   }
 
   let toLabel = '';
-  if (record.supplierName || record.rechargeSource === 'supplier') {
-    toLabel = `مورد: ${record.supplierName || 'مورد'}`;
-  } else if (record.rechargeSource === 'shop_balances' || fwdMov?.type === 'shop_recharge_out') {
+  const effSupplierName = record.supplierName || linkedTx?.supplierName || '';
+  const effRechargeSource = record.rechargeSource || linkedTx?.rechargeSource || '';
+  if (effSupplierName || effRechargeSource === 'supplier') {
+    toLabel = `مورد: ${effSupplierName || 'مورد'}`;
+  } else if (effRechargeSource === 'shop_balances' || fwdMov?.type === 'shop_recharge_out') {
     const fwdShopMatch = fwdMov?.notes?.match(/← من أرصدة المحل \((.+)\)$/);
     toLabel = fwdShopMatch ? `أرصدة المحل • ${fwdShopMatch[1]}` : 'أرصدة المحل';
   } else if (
-    record.rechargeSource === 'unregistered_client' ||
+    effRechargeSource === 'unregistered_client' ||
     fwdMov?.type === 'unregistered_client_payout'
   ) {
     const phone = record.unregisteredPhone || linkedTx?.unregisteredPhone;
     toLabel = `عميل غير مسجل${phone ? ` (${phone})` : ''}`;
+  } else if (revMov && Array.isArray(context.suppliers) && context.suppliers.length > 0) {
+    const revMs = revMov.date ? new Date(revMov.date).getTime() : NaN;
+    if (!Number.isNaN(revMs)) {
+      for (const sup of context.suppliers) {
+        const matchedTr = (sup.transfers || []).find((tr) => {
+          const trMs = parseTransferTimestamp(tr.id);
+          if (Number.isNaN(trMs) || Math.abs(trMs - revMs) > 60000) return false;
+          if (cName && tr.clientName && String(tr.clientName).trim() !== cName) return false;
+          return true;
+        });
+        if (matchedTr) {
+          toLabel = `مورد: ${sup.name || 'مورد'}`;
+          break;
+        }
+      }
+    }
   }
 
   if (fromLabel && toLabel) {
@@ -447,6 +468,7 @@ function doesArchiveMatchTx(arch, targetTx) {
     !origWalletPhone || !archWalletPhone || origWalletPhone === archWalletPhone;
   const amountMatches =
     Number(arch.rechargeAmount) === origClientAmt ||
+    Number(arch.rechargeAmount) === origRawAmt ||
     (Number(arch.rawRechargeAmount) > 0 && Number(arch.rawRechargeAmount) === origRawAmt);
 
   return (
@@ -508,6 +530,60 @@ export function applyRerouteToClientArchives(clientArchives = [], originalTx, up
       notes: updatedTx.notes || arch.notes
     };
   });
+}
+
+/**
+ * Enriches an archived recharge row with linked live transaction attributes (supplier, reroute audit,
+ * and close-matched transactionId) so archived rows stay consistent with reroutes.
+ */
+export function enrichArchiveRechargeRecord(
+  arch,
+  { transactions = [], transactionsById = null, suppliers = [], treasuryHistory = [], clientName = '' } = {}
+) {
+  if (!arch) return arch;
+  const linkedTx =
+    (arch.transactionId && transactionsById?.get(arch.transactionId)) ||
+    transactions.find((t) => t.type === 'recharge' && !t.isShopWallet && doesArchiveMatchTx(arch, t)) ||
+    null;
+
+  const resolvedAudit = getRerouteAuditText(arch, {
+    linkedTx,
+    transactions,
+    transactionsById,
+    suppliers,
+    treasuryHistory,
+    clientName: arch.clientName || clientName
+  });
+
+  const nextSupplierName = arch.supplierName || linkedTx?.supplierName || null;
+  const nextSupplierId = arch.supplierId || linkedTx?.supplierId || null;
+  const nextRechargeSource = arch.rechargeSource || linkedTx?.rechargeSource || null;
+  const nextClientAmt = linkedTx ? Number(linkedTx.amount) || 0 : Number(arch.rechargeAmount) || 0;
+  const nextRawAmt = linkedTx
+    ? (linkedTx.rawAmount != null && Number(linkedTx.rawAmount) > 0 ? Number(linkedTx.rawAmount) : nextClientAmt)
+    : Number(arch.rawRechargeAmount) || 0;
+  const nextCycleType = linkedTx
+    ? (linkedTx.supplierName
+        ? `شحن وتحويل من المورد (${linkedTx.supplierName})`
+        : linkedTx.rechargeSource === 'unregistered_client'
+        ? 'شحن رصيد من عميل غير مسجل'
+        : arch.cycleType)
+    : arch.cycleType;
+
+  return {
+    ...arch,
+    ...(linkedTx?.id && !arch.transactionId ? { transactionId: linkedTx.id } : {}),
+    ...(nextCycleType ? { cycleType: nextCycleType } : {}),
+    ...(linkedTx && nextClientAmt > 0 ? { rechargeAmount: nextClientAmt } : {}),
+    ...(linkedTx && nextRawAmt > 0 ? { rawRechargeAmount: nextRawAmt } : {}),
+    ...(linkedTx && !arch.isClosedCycle && arch.operationCategory === 'recharge' && (Number(arch.amountPaid) || 0) === 0 && nextClientAmt > 0
+      ? { finalBalance: nextClientAmt }
+      : {}),
+    ...(nextSupplierId ? { supplierId: nextSupplierId } : {}),
+    ...(nextSupplierName ? { supplierName: nextSupplierName } : {}),
+    ...(nextRechargeSource ? { rechargeSource: nextRechargeSource } : {}),
+    ...(resolvedAudit && !arch.rerouteNote ? { rerouteNote: resolvedAudit } : {})
+  };
 }
 
 /**
