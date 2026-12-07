@@ -260,6 +260,18 @@ export function resolveRechargeCurrentSource(
 }
 
 /**
+ * Resolves a human-readable reroute audit label if a recharge or archive record has been rerouted.
+ */
+export function getRerouteAuditText(record) {
+  if (!record) return null;
+  if (record.rerouteNote) return record.rerouteNote;
+  if (record.reroutedFromLabel && record.reroutedToLabel) {
+    return `تم تحويل مسار الشحنة من (${record.reroutedFromLabel}) إلى (${record.reroutedToLabel})`;
+  }
+  return null;
+}
+
+/**
  * Updates matching records inside `clientArchives` whenever a client recharge is rerouted
  * so archived statements, supplier badges, notes, and amounts reflect the new funding path immediately.
  */
@@ -278,6 +290,13 @@ export function applyRerouteToClientArchives(clientArchives = [], originalTx, up
     updatedTx.rawAmount != null && Number(updatedTx.rawAmount) > 0
       ? Number(updatedTx.rawAmount)
       : nextClientAmt;
+  const origClientAmt = Number(originalTx.amount) || 0;
+  const origRawAmt =
+    originalTx.rawAmount != null && Number(originalTx.rawAmount) > 0
+      ? Number(originalTx.rawAmount)
+      : origClientAmt;
+  const origTime = originalTx.date ? new Date(originalTx.date).getTime() : NaN;
+  const origWalletPhone = String(originalTx.walletPhone || '').trim();
 
   return clientArchives.map((arch) => {
     if (!arch) return arch;
@@ -285,11 +304,28 @@ export function applyRerouteToClientArchives(clientArchives = [], originalTx, up
       arch.transactionId === originalTx.id ||
       arch.id === originalTx.id ||
       arch.id === `tx_${originalTx.id}`;
-    const isLegacyFallbackMatch =
+
+    const isSameClientRecharge =
       !arch.transactionId &&
       arch.clientId === (originalTx.clientId || originalTx.customerId) &&
-      arch.date === originalTx.date &&
       (arch.operationCategory === 'recharge' || arch.cycleType?.includes('شحن'));
+
+    const archTime = arch.date ? new Date(arch.date).getTime() : NaN;
+    const archWalletPhone = String(arch.walletPhone || '').trim();
+    const walletMatches =
+      !origWalletPhone || !archWalletPhone || origWalletPhone === archWalletPhone;
+    const amountMatches =
+      Number(arch.rechargeAmount) === origClientAmt ||
+      (Number(arch.rawRechargeAmount) > 0 && Number(arch.rawRechargeAmount) === origRawAmt);
+    const isCloseTimestampMatch =
+      !Number.isNaN(origTime) &&
+      !Number.isNaN(archTime) &&
+      Math.abs(archTime - origTime) <= 10000 &&
+      walletMatches &&
+      amountMatches;
+
+    const isLegacyFallbackMatch =
+      isSameClientRecharge && (arch.date === originalTx.date || isCloseTimestampMatch);
 
     if (!isDirectMatch && !isLegacyFallbackMatch) return arch;
 

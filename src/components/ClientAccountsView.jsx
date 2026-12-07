@@ -24,6 +24,7 @@ import {
   matchesClientSearch,
   filterClientWalletsForQuery
 } from '../utils/formatters';
+import { getRerouteAuditText } from '../utils/rechargeReroute';
 import ClientCommissionControl from './CommissionControl';
 import {
   Users,
@@ -441,6 +442,14 @@ export default function ClientAccountsView({ onNavigateToClients }) {
         dismissedArchiveIds
       });
 
+      const rerouteAttributions = Array.from(
+        new Set(
+          clientAllActiveRechargesTx
+            .map(t => getRerouteAuditText(t))
+            .filter(Boolean)
+        )
+      );
+
       const overallFinalAmount = overallCycleTotals.finalAmount;
       const overallAllRawBase = overallCycleTotals.baseAmount;
       const overallPostRecharges = clientAllActiveRechargesTx.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
@@ -582,6 +591,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
         transactionsCount: clientTxList.length,
         transactions: clientTxList,
         supplierAttributions,
+        rerouteAttributions,
         unlinkedSupplierTransfers
       };
     });
@@ -2410,12 +2420,18 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                           <span className="text-[11px] text-slate-400 block mt-0.5">
                             {wallets.length} {wallets.length === 1 ? 'رقم مسجل' : 'أرقام مسجلة'}
                           </span>
-                          {item.supplierAttributions?.length > 0 && (
+                          {(item.supplierAttributions?.length > 0 || item.rerouteAttributions?.length > 0) && (
                             <div className="flex flex-wrap gap-1 mt-1">
-                              {item.supplierAttributions.map((sa, idx) => (
-                                <span key={idx} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                              {item.supplierAttributions?.map((sa, idx) => (
+                                <span key={`sup-${idx}`} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
                                   <Truck className="w-2.5 h-2.5 shrink-0" />
                                   <span>محوّل من {sa.supplierName}</span>
+                                </span>
+                              ))}
+                              {item.rerouteAttributions?.map((auditText, idx) => (
+                                <span key={`rr-${idx}`} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                                  <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                                  <span>{auditText}</span>
                                 </span>
                               ))}
                             </div>
@@ -2707,15 +2723,24 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                               {wallets.length} {wallets.length === 1 ? 'رقم مسجل' : 'أرقام مسجلة'}
                             </div>
 
-                            {item.supplierAttributions?.length > 0 && (
+                            {(item.supplierAttributions?.length > 0 || item.rerouteAttributions?.length > 0) && (
                               <div className="flex flex-wrap items-center gap-1 mt-1">
-                                {item.supplierAttributions.map((sa, idx) => (
+                                {item.supplierAttributions?.map((sa, idx) => (
                                   <span
-                                    key={idx}
+                                    key={`sup-${idx}`}
                                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
                                   >
                                     <Truck className="w-3 h-3 shrink-0" />
                                     <span>محوّل من {sa.supplierName}</span>
+                                  </span>
+                                ))}
+                                {item.rerouteAttributions?.map((auditText, idx) => (
+                                  <span
+                                    key={`rr-${idx}`}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"
+                                  >
+                                    <ArrowLeftRight className="w-3 h-3 shrink-0" />
+                                    <span>{auditText}</span>
                                   </span>
                                 ))}
                               </div>
@@ -3841,12 +3866,23 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                 </span>
                                 {(() => {
                                   const supAttr = extractSupplierAttribution(arch);
-                                  return supAttr ? (
-                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
-                                      <Truck className="w-2.5 h-2.5" />
-                                      <span>محوّل من {supAttr.supplierName}</span>
-                                    </span>
-                                  ) : null;
+                                  const rerouteAudit = getRerouteAuditText(arch);
+                                  return (
+                                    <>
+                                      {supAttr && (
+                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
+                                          <Truck className="w-2.5 h-2.5" />
+                                          <span>محوّل من {supAttr.supplierName}</span>
+                                        </span>
+                                      )}
+                                      {rerouteAudit && (
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black">
+                                          <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                                          <span>{rerouteAudit}</span>
+                                        </span>
+                                      )}
+                                    </>
+                                  );
                                 })()}
                               </div>
                             ) : arch.cycleType?.includes('فائض') ? (
@@ -4019,12 +4055,23 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                 )}
                                 {(() => {
                                   const supAttr = extractSupplierAttribution(rec);
-                                  return supAttr ? (
-                                    <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
-                                      <Truck className="w-2.5 h-2.5" />
-                                      <span>محوّل من {supAttr.supplierName}</span>
-                                    </span>
-                                  ) : null;
+                                  const rerouteAudit = getRerouteAuditText(rec);
+                                  return (
+                                    <div className="flex flex-wrap items-center gap-1 mt-1">
+                                      {supAttr && (
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
+                                          <Truck className="w-2.5 h-2.5" />
+                                          <span>محوّل من {supAttr.supplierName}</span>
+                                        </span>
+                                      )}
+                                      {rerouteAudit && (
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black">
+                                          <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                                          <span>{rerouteAudit}</span>
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
                                 })()}
                               </td>
                               <td className="py-2.5 px-3 font-mono font-black text-blue-700 dark:text-blue-300 text-sm" dir="ltr">
@@ -4039,36 +4086,16 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                 {rec.notes || 'شحن رصيد للخط'}
                               </td>
                               <td className="py-2.5 px-3 text-center">
-                                <div className="flex items-center justify-center gap-1">
-                                  {(() => {
-                                    const liveId = rec.transactionId || (typeof rec.id === 'string' && rec.id.startsWith('tx_') ? rec.id.slice(3) : rec.id);
-                                    const liveTx = transactions.find(t => t.id === liveId && t.type === 'recharge' && !t.isShopWallet);
-                                    if (!liveTx || !canEdit) return null;
-                                    return (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setModalData({ tx: liveTx });
-                                          setActiveModal('rerouteRecharge');
-                                        }}
-                                        className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors"
-                                        title="تعديل مسار ومصدر الشحن"
-                                      >
-                                        <ArrowLeftRight className="w-3.5 h-3.5" />
-                                      </button>
-                                    );
-                                  })()}
-                                  {canDelete && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteArchive(rec)}
-                                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                                      title="حذف حركة الشحن"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                </div>
+                                {canDelete && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteArchive(rec)}
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                    title="حذف حركة الشحن"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </td>
                             </tr>
                           );

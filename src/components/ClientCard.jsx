@@ -27,6 +27,7 @@ import {
   getTxRawRechargeAmount,
   filterClientWalletsForQuery
 } from '../utils/formatters';
+import { getRerouteAuditText } from '../utils/rechargeReroute';
 import ClientCommissionControl from './CommissionControl';
 import {
   Phone,
@@ -2689,12 +2690,23 @@ export default function ClientCard({ client, searchQuery = '' }) {
                                       </span>
                                       {(() => {
                                         const supAttr = extractSupplierAttribution(arch);
-                                        return supAttr ? (
-                                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
-                                            <Truck className="w-2.5 h-2.5" />
-                                            <span>محوّل من {supAttr.supplierName}</span>
-                                          </span>
-                                        ) : null;
+                                        const rerouteAudit = getRerouteAuditText(arch);
+                                        return (
+                                          <>
+                                            {supAttr && (
+                                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
+                                                <Truck className="w-2.5 h-2.5" />
+                                                <span>محوّل من {supAttr.supplierName}</span>
+                                              </span>
+                                            )}
+                                            {rerouteAudit && (
+                                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black">
+                                                <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                                                <span>{rerouteAudit}</span>
+                                              </span>
+                                            )}
+                                          </>
+                                        );
                                       })()}
                                     </div>
                                   ) : isPayout ? (
@@ -2797,34 +2809,14 @@ export default function ClientCard({ client, searchQuery = '' }) {
                                 </td>
 
                                 <td className="py-2.5 px-3 text-center">
-                                  <div className="flex items-center justify-center gap-1">
-                                    {(() => {
-                                      const liveId = arch.transactionId || (typeof arch.id === 'string' && arch.id.startsWith('tx_') ? arch.id.slice(3) : arch.id);
-                                      const liveTx = isRecharge ? transactions.find(t => t.id === liveId && t.type === 'recharge' && !t.isShopWallet) : null;
-                                      if (!liveTx || !canEdit) return null;
-                                      return (
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setModalData({ tx: liveTx });
-                                            setActiveModal('rerouteRecharge');
-                                          }}
-                                          className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors"
-                                          title="تعديل مسار ومصدر الشحن"
-                                        >
-                                          <ArrowLeftRight className="w-3.5 h-3.5" />
-                                        </button>
-                                      );
-                                    })()}
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteArchive(arch)}
-                                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                                      title="حذف هذه العملية من الأرشيف"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteArchive(arch)}
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                    title="حذف هذه العملية من الأرشيف"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
                                 </td>
                               </tr>
                             );
@@ -2877,12 +2869,23 @@ export default function ClientCard({ client, searchQuery = '' }) {
                                   )}
                                   {(() => {
                                     const supAttr = extractSupplierAttribution(rc);
-                                    return supAttr ? (
-                                      <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
-                                        <Truck className="w-2.5 h-2.5" />
-                                        <span>محوّل من {supAttr.supplierName}</span>
-                                      </span>
-                                    ) : null;
+                                    const rerouteAudit = getRerouteAuditText(rc);
+                                    return (
+                                      <div className="flex flex-wrap items-center gap-1 mt-1">
+                                        {supAttr && (
+                                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
+                                            <Truck className="w-2.5 h-2.5" />
+                                            <span>محوّل من {supAttr.supplierName}</span>
+                                          </span>
+                                        )}
+                                        {rerouteAudit && (
+                                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black">
+                                            <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                                            <span>{rerouteAudit}</span>
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
                                   })()}
                                 </td>
                                 <td className="py-2.5 px-3 font-mono font-black text-blue-700 dark:text-blue-300 text-sm" dir="ltr">
@@ -2900,34 +2903,14 @@ export default function ClientCard({ client, searchQuery = '' }) {
                                   {rc.notes || 'شحن رصيد للخط'}
                                 </td>
                                 <td className="py-2.5 px-3 text-center">
-                                  <div className="flex items-center justify-center gap-1">
-                                    {(() => {
-                                      const liveId = rc.transactionId || (typeof rc.id === 'string' && rc.id.startsWith('tx_') ? rc.id.slice(3) : rc.id);
-                                      const liveTx = transactions.find(t => t.id === liveId && t.type === 'recharge' && !t.isShopWallet);
-                                      if (!liveTx || !canEdit) return null;
-                                      return (
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setModalData({ tx: liveTx });
-                                            setActiveModal('rerouteRecharge');
-                                          }}
-                                          className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors"
-                                          title="تعديل مسار ومصدر الشحن"
-                                        >
-                                          <ArrowLeftRight className="w-3.5 h-3.5" />
-                                        </button>
-                                      );
-                                    })()}
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteArchive(rc)}
-                                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                                      title="حذف حركة الشحن"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteArchive(rc)}
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                    title="حذف حركة الشحن"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
                                 </td>
                               </tr>
                             );

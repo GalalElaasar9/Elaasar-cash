@@ -3,7 +3,8 @@ import {
   findLinkedShopOutgoingTx,
   findLinkedSupplierPayWalletTx,
   resolveRechargeCurrentSource,
-  applyRerouteToClientArchives
+  applyRerouteToClientArchives,
+  getRerouteAuditText
 } from '../src/utils/rechargeReroute.js';
 
 describe('Recharge Source Detection & Reroute Safety', () => {
@@ -237,5 +238,50 @@ describe('Recharge Source Detection & Reroute Safety', () => {
       notes: 'تم تحويل مسار الشحنة من (أرصدة المحل • فودافون كاش (خط 1)) إلى (مورد: المورد السريع)'
     });
     expect(updatedArchives[1]).toEqual(initialArchives[1]);
+  });
+
+  it('matches legacy archive entries without transactionId via close timestamp, wallet, and amount and formats audit text', () => {
+    const originalTx = {
+      id: 'tx-rc-legacy',
+      clientId: 'c-1',
+      walletPhone: '01023234598',
+      amount: 1000,
+      rawAmount: 1000,
+      date: '2026-12-07T02:00:00.000Z'
+    };
+    const updatedTx = {
+      ...originalTx,
+      amount: 994,
+      rawAmount: 1000,
+      rechargeSource: 'supplier',
+      supplierId: 'sup-1',
+      supplierName: 'جلال المازلاوى',
+      reroutedFromLabel: 'أرصدة المحل • فودافون كاش',
+      reroutedToLabel: 'مورد: جلال المازلاوى',
+      rerouteNote: 'تم تحويل مسار الشحنة من (أرصدة المحل • فودافون كاش) إلى (مورد: جلال المازلاوى)',
+      notes: 'تم تحويل مسار الشحنة من (أرصدة المحل • فودافون كاش) إلى (مورد: جلال المازلاوى)'
+    };
+    const legacyArchives = [
+      {
+        id: 'arch-legacy-1',
+        clientId: 'c-1',
+        walletPhone: '01023234598',
+        operationCategory: 'recharge',
+        cycleType: 'شحن رصيد للخط',
+        rechargeAmount: 1000,
+        rawRechargeAmount: 1000,
+        date: '2026-12-07T02:00:02.500Z'
+      }
+    ];
+
+    const updated = applyRerouteToClientArchives(legacyArchives, originalTx, updatedTx);
+    expect(updated[0].supplierName).toBe('جلال المازلاوى');
+    expect(updated[0].rechargeAmount).toBe(994);
+    expect(getRerouteAuditText(updated[0])).toBe(
+      'تم تحويل مسار الشحنة من (أرصدة المحل • فودافون كاش) إلى (مورد: جلال المازلاوى)'
+    );
+    expect(
+      getRerouteAuditText({ reroutedFromLabel: 'أرصدة المحل', reroutedToLabel: 'مورد: أحمد' })
+    ).toBe('تم تحويل مسار الشحنة من (أرصدة المحل) إلى (مورد: أحمد)');
   });
 });
