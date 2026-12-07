@@ -721,13 +721,27 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                       {formatPhone(w.phoneNumber)}
                     </div>
                     <div className="text-[10px] text-slate-400 font-bold mt-0.5">
-                      {w.label || carrier?.name || 'محفظة'} • اليوم: {formatCurrency(st.todayTransfersOut)}
+                      {w.label || carrier?.name || 'محفظة'} • اليوم: {formatCurrency(st.todayRecharges)} • الشهر: {formatCurrency(st.totalRecharges)}
                     </div>
                   </div>
                   <div className="text-left">
-                    <span className="text-[10px] text-slate-400 block">متبقي الليميت</span>
-                    <span className="font-mono font-black text-emerald-600 dark:text-emerald-400" dir="ltr">
-                      {formatCurrency(st.remainingLimit)}
+                    <span className="text-[10px] text-slate-400 block">
+                      {st.isClientMonthlyOver ? 'تجاوز الليميت الشهري' : 'متبقي الليميت الشهري'}
+                    </span>
+                    <span
+                      className={`font-mono font-black ${
+                        st.isClientMonthlyOver
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                      dir="ltr"
+                    >
+                      {st.isClientMonthlyOver
+                        ? `+${formatCurrency(st.clientMonthlyOverAmount)}`
+                        : formatCurrency(st.remainingClientMonthly)}
+                    </span>
+                    <span className="text-[10px] text-slate-400 block mt-0.5">
+                      باقي اليوم: {formatCurrency(st.remainingClientDaily)}
                     </span>
                   </div>
                 </div>
