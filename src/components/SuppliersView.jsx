@@ -70,7 +70,7 @@ import {
   buildSupplierDailyShiftCloseSummary
 } from '../utils/supplierAccounting';
 
-export default function SuppliersView({ embedded = false, onNavigateToAccounts }) {
+export default function SuppliersView({ embedded = false, onNavigateToAccounts, onOpenSupplierDetails = null }) {
   const {
     suppliers = [],
     purchases = [],
@@ -1061,9 +1061,14 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
                 </div>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <h3 className="text-base font-black text-slate-900 dark:text-white truncate">
+                    <button
+                      type="button"
+                      onClick={() => onOpenSupplierDetails?.(sup.id)}
+                      className="text-base font-black text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 truncate text-right transition-colors"
+                      title="عرض صفحة تفاصيل المورد واليوميات"
+                    >
                       {sup.name}
-                    </h3>
+                    </button>
                     <DailyShiftButton
                       entity={sup}
                       labelPrefix="يومية المورد"
@@ -1195,6 +1200,16 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
                 </button>
 
                 {/* WhatsApp Statement Button */}
+                {onOpenSupplierDetails && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenSupplierDetails(sup.id)}
+                    className="btn-interactive p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 transition-colors shrink-0"
+                    title={`صفحة تفاصيل المورد واليوميات (${sup.name})`}
+                  >
+                    <FileText className="w-4 h-4" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleOpenWhatsApp(sup)}
@@ -1277,9 +1292,14 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
                             </div>
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-black text-slate-900 dark:text-white text-sm truncate">
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenSupplierDetails?.(sup.id)}
+                                  className="font-black text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 text-sm truncate text-right transition-colors"
+                                  title="عرض صفحة تفاصيل المورد واليوميات"
+                                >
                                   {sup.name}
-                                </span>
+                                </button>
                                 <DailyShiftButton
                                   entity={sup}
                                   labelPrefix="يومية المورد"
@@ -1352,6 +1372,16 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts }
                             >
                               {sup.netBalance < 0 ? 'تحصيل' : 'سداد'}
                             </button>
+                            {onOpenSupplierDetails && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenSupplierDetails(sup.id)}
+                                className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100"
+                                title="تفاصيل المورد واليوميات"
+                              >
+                                <FileText className="w-4 h-4" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {

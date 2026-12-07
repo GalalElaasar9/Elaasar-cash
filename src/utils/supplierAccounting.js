@@ -425,14 +425,26 @@ export function buildSupplierDailyShiftCloseSummary(accountItem) {
   if (!activeShift) return null;
 
   const dayKey = activeShift.businessDate || getTodayString();
+  const activeShiftId = activeShift.shiftId || null;
+  const startedTs = activeShift.startedAt ? new Date(activeShift.startedAt).getTime() : NaN;
   const operations = accountItem?.operations || [];
   const payments = accountItem?.payments || [];
 
-  const dayOps = operations.filter(
-    op => (op.shiftBusinessDate || op.dateOnly) === dayKey
-  );
+  const matchesActiveShift = (rec) => {
+    if (!rec) return false;
+    if (activeShiftId && rec.shiftId) {
+      return rec.shiftId === activeShiftId;
+    }
+    if (activeShiftId && !rec.shiftId && !Number.isNaN(startedTs)) {
+      const recTs = new Date(rec.date || rec.createdAt || 0).getTime();
+      return !Number.isNaN(recTs) && recTs >= startedTs - 1000;
+    }
+    return (rec.shiftBusinessDate || rec.dateOnly) === dayKey;
+  };
+
+  const dayOps = operations.filter(matchesActiveShift);
   const dayPays = payments.filter(
-    p => (p.shiftBusinessDate || p.dateOnly) === dayKey && !p.isDebtorCollection
+    p => !p.isDebtorCollection && matchesActiveShift(p)
   );
 
   const dayOperationsCount = dayOps.length;

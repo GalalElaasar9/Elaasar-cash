@@ -1,0 +1,777 @@
+import {
+  formatCurrency,
+  formatDateArabic,
+  formatTimeArabic,
+  formatPhone,
+  formatBusinessDayArabic,
+  getLocalDateString,
+  getPaymentMethodLabel,
+  getTxRawRechargeAmount,
+  calculateClientCycleTotals
+} from './formatters.js';
+
+/**
+ * Resolves the YYYY-MM-DD local business date for any transaction, transfer, payment, or purchase.
+ */
+export function resolveEntityRecordDayKey(rec) {
+  if (!rec) return '';
+  if (rec.shiftBusinessDate && /^\d{4}-\d{2}-\d{2}$/.test(String(rec.shiftBusinessDate))) {
+    return String(rec.shiftBusinessDate);
+  }
+  if (rec.dateOnly && /^\d{4}-\d{2}-\d{2}$/.test(String(rec.dateOnly))) {
+    return String(rec.dateOnly);
+  }
+  if (rec.businessDate && /^\d{4}-\d{2}-\d{2}$/.test(String(rec.businessDate))) {
+    return String(rec.businessDate);
+  }
+  const rawDate = rec.date || rec.createdAt || rec.startedAt;
+  return rawDate ? getLocalDateString(new Date(rawDate)) : '';
+}
+
+function doesTimestampFallInWindow(isoDate, startedAt, endedAt) {
+  if (!isoDate || !startedAt) return false;
+  const ts = new Date(isoDate).getTime();
+  const sTs = new Date(startedAt).getTime();
+  const eTs = endedAt ? new Date(endedAt).getTime() : Date.now();
+  if (Number.isNaN(ts) || Number.isNaN(sTs)) return false;
+  return ts >= sTs - 1000 && ts <= (Number.isNaN(eTs) ? Date.now() : eTs) + 1000;
+}
+
+/**
+ * Matches all transactions belonging to a client (registered wallets or direct customerId/clientId).
+ */
+export function getAllClientTransactions(client, transactions = []) {
+  if (!client) return [];
+  const walletIds = new Set((client.wallets || []).map(w => w.id).filter(Boolean));
+  const walletPhones = new Set((client.wallets || []).map(w => w.phoneNumber).filter(Boolean));
+  return (transactions || []).filter(t => {
+    if (!t) return false;
+    if (t.isShopWallet) return false;
+    if (t.walletId && walletIds.has(t.walletId)) return true;
+    if (t.customerId === client.id || t.clientId === client.id) return true;
+    if (!t.customerId && !t.clientId && t.walletPhone && walletPhones.has(t.walletPhone)) return true;
+    return false;
+  });
+}
+
+/**
+ * Computes normalized client operations & totals for a specific shift (by shiftId, with snapshot fallback).
+ */
+export function getClientShiftOperations({
+  client,
+  transactions = [],
+  closing = null,
+  activeShift = null,
+  commissionMode = 'deduct',
+  commissionPercent = '0.995'
+}) {
+  const shiftObj = closing || activeShift;
+  const shiftId = shiftObj?.shiftId || null;
+  const dayKey = shiftObj?.businessDate || '';
+  const startedAt = shiftObj?.startedAt || null;
+  const endedAt = closing?.endedAt || null;
+
+  const clientTxs = getAllClientTransactions(client, transactions);
+
+  // Build claimed shiftIds from other closings so un-tagged legacy operations aren't duplicated across same-day shifts
+  const matchedLiveTxs = clientTxs.filter(t => {
+    if (shiftId && t.shiftId) {
+      return t.shiftId === shiftId;
+    }
+    if (shiftId && !t.shiftId && startedAt) {
+      return doesTimestampFallInWindow(t.date, startedAt, endedAt);
+    }
+    return dayKey ? resolveEntityRecordDayKey(t) === dayKey : false;
+  });
+
+  // Sort chronologically (oldest first)
+  const orderedLive = [...matchedLiveTxs].sort(
+    (a, b) => new Date(a.date || 0).getTime() - new Date(b.date || 0).getTime()
+  );
+
+  // Fallback to immutable snapshot if live transactions were later purged/cleared
+  const snapshotItems = Array.isArray(closing?.operationsSnapshot) ? closing.operationsSnapshot : [];
+  const items = orderedLive.length > 0
+    ? orderedLive.map(t => {
+        const isRecharge = t.type === 'recharge' || t.type === 'limit_reset';
+        const isAssignedDebt = t.type === 'assigned_debt';
+        const isPayout = t.type === 'client_payment' && Boolean(t.isCreditorPayout);
+        const rawAmt = isRecharge ? getTxRawRechargeAmount(t) : (Number(t.amount) || 0);
+        const netAmt = Number(t.amount) || 0;
+        return {
+          id: t.id,
+          kind: isRecharge ? 'recharge' : isAssignedDebt ? 'assigned_debt' : isPayout ? 'payout' : 'payment',
+          phone: t.walletPhone || '',
+          label: t.walletLabel || '',
+          rawAmount: rawAmt,
+          amount: netAmt,
+          paymentMethod: t.paymentMethod || '',
+          supplierName: t.supplierName || '',
+          rerouteNote: t.rerouteNote || '',
+          date: t.date,
+          time: t.time || formatTimeArabic(t.date),
+          notes: t.notes || '',
+          rawTx: t
+        };
+      })
+    : snapshotItems;
+
+  const recharges = items.filter(i => i.kind === 'recharge');
+  const payments = items.filter(i => i.kind === 'payment' || i.kind === 'payout');
+
+  const rawRechargesAmount = recharges.reduce((s, r) => s + (Number(r.rawAmount ?? r.amount) || 0), 0);
+  const netRechargesAmount =
+    orderedLive.length > 0
+      ? calculateClientCycleTotals(
+          orderedLive.filter(t => t.type === 'recharge' || t.type === 'limit_reset'),
+          closing?.commissionMode || commissionMode,
+          closing?.commissionPercent || commissionPercent
+        ).finalAmount
+      : (closing?.dayRechargesAmount != null
+          ? Number(closing.dayRechargesAmount) || 0
+          : recharges.reduce((s, r) => s + (Number(r.amount) || 0), 0));
+
+  const paymentsAmount = payments.reduce(
+    (s, p) => s + (p.kind === 'payout' ? -(Number(p.amount) || 0) : (Number(p.amount) || 0)),
+    0
+  );
+
+  return {
+    items,
+    recharges,
+    payments,
+    rechargesCount: recharges.length || Number(closing?.dayRechargesCount) || 0,
+    rawRechargesAmount: Number(rawRechargesAmount.toFixed(2)),
+    netRechargesAmount: Number(netRechargesAmount.toFixed(2)),
+    paymentsAmount: Number(paymentsAmount.toFixed(2))
+  };
+}
+
+/**
+ * Computes normalized supplier operations & totals for a specific shift (by shiftId, with snapshot fallback).
+ */
+export function getSupplierShiftOperations({
+  supplierAccount = null,
+  supplier = null,
+  purchases = [],
+  closing = null,
+  activeShift = null
+}) {
+  const shiftObj = closing || activeShift;
+  const shiftId = shiftObj?.shiftId || null;
+  const dayKey = shiftObj?.businessDate || '';
+  const startedAt = shiftObj?.startedAt || null;
+  const endedAt = closing?.endedAt || null;
+
+  const supObj = supplierAccount?.supplier || supplier || {};
+  const allOps = supplierAccount?.operations || (supObj.transfers || []).map(tr => ({
+    ...tr,
+    kind: 'transfer',
+    amount: Number(tr.amount) || 0,
+    immediatePaid: tr.paymentStatus === 'paid' ? (Number(tr.paidAmount) || Number(tr.amount) || 0) : 0
+  }));
+  const allPays = supplierAccount?.payments || supObj.payments || [];
+  const allPurchases = (purchases || []).filter(
+    p => p && (p.supplierId === supObj.id || (p.supplierName || '').trim().toLowerCase() === (supObj.name || '').trim().toLowerCase())
+  );
+
+  const matchFn = (rec) => {
+    if (!rec) return false;
+    if (shiftId && rec.shiftId) {
+      return rec.shiftId === shiftId;
+    }
+    if (shiftId && !rec.shiftId && startedAt) {
+      return doesTimestampFallInWindow(rec.date || rec.createdAt, startedAt, endedAt);
+    }
+    return dayKey ? resolveEntityRecordDayKey(rec) === dayKey : false;
+  };
+
+  const matchedOps = allOps.filter(matchFn);
+  const matchedPays = allPays.filter(matchFn);
+  const matchedPurchases = allPurchases.filter(matchFn);
+
+  const liveItems = [
+    ...matchedOps.map(op => ({
+      id: op.id,
+      kind: op.kind === 'purchase_invoice' ? 'purchase' : 'transfer',
+      recipientName: op.recipientName || op.clientName || (op.kind === 'purchase_invoice' ? 'فاتورة مشتريات' : 'تحويل'),
+      recipientPhone: op.recipientPhone || '',
+      amount: Number(op.amount) || 0,
+      rawAmount: Number(op.rawAmount ?? op.amount) || 0,
+      immediatePaid: Number(op.immediatePaid) || 0,
+      paymentStatus: op.paymentStatus || 'deferred',
+      paymentMethod: op.supplierPayMethod || op.paymentMethod || '',
+      code: op.transactionCode || op.invoiceNumber || '',
+      date: op.date || op.createdAt,
+      time: op.time || formatTimeArabic(op.date || op.createdAt),
+      notes: op.notes || ''
+    })),
+    ...matchedPays.map(p => ({
+      id: p.id,
+      kind: p.isDebtorCollection ? 'collection' : 'payment',
+      recipientName: p.isDebtorCollection ? 'تحصيل من المورد' : 'سداد للمورد',
+      recipientPhone: '',
+      amount: Number(p.amount) || 0,
+      rawAmount: Number(p.amount) || 0,
+      immediatePaid: 0,
+      paymentMethod: p.paymentMethod || p.method || 'cash',
+      code: '',
+      date: p.date || p.createdAt,
+      time: p.time || formatTimeArabic(p.date || p.createdAt),
+      notes: p.notes || ''
+    }))
+  ];
+
+  // Add standalone purchases not already represented as purchase_invoice in supplierAccount.operations
+  const opPurchaseIds = new Set(matchedOps.map(o => o.purchaseId || o.id).filter(Boolean));
+  for (const pur of matchedPurchases) {
+    if (opPurchaseIds.has(pur.id)) continue;
+    liveItems.push({
+      id: pur.id,
+      kind: 'purchase',
+      recipientName: `فاتورة مشتريات ${pur.invoiceNumber || ''}`.trim(),
+      recipientPhone: '',
+      amount: Number(pur.totalAmount) || 0,
+      rawAmount: Number(pur.totalAmount) || 0,
+      immediatePaid: Number(pur.paidAmount) || 0,
+      paymentMethod: pur.paymentMethod || '',
+      code: pur.invoiceNumber || '',
+      date: pur.date || pur.createdAt,
+      time: pur.time || formatTimeArabic(pur.date || pur.createdAt),
+      notes: pur.notes || ''
+    });
+  }
+
+  liveItems.sort((a, b) => new Date(a.date || 0).getTime() - new Date(b.date || 0).getTime());
+
+  const snapshotItems = Array.isArray(closing?.operationsSnapshot) ? closing.operationsSnapshot : [];
+  const items = liveItems.length > 0 ? liveItems : snapshotItems;
+
+  const transfersAndInvoices = items.filter(i => i.kind === 'transfer' || i.kind === 'purchase');
+  const paymentsList = items.filter(i => i.kind === 'payment' || i.kind === 'collection');
+
+  const operationsCount = transfersAndInvoices.length || Number(closing?.dayOperationsCount) || 0;
+  const operationsAmount = transfersAndInvoices.reduce((s, o) => s + (Number(o.amount) || 0), 0);
+  const paymentsAmount =
+    transfersAndInvoices.reduce((s, o) => s + (Number(o.immediatePaid) || 0), 0) +
+    paymentsList.reduce((s, p) => s + (p.kind === 'collection' ? -(Number(p.amount) || 0) : (Number(p.amount) || 0)), 0);
+
+  return {
+    items,
+    transfersCount: transfersAndInvoices.length,
+    paymentsCount: paymentsList.length,
+    operationsCount,
+    operationsAmount: Number(operationsAmount.toFixed(2)),
+    paymentsAmount: Number(paymentsAmount.toFixed(2))
+  };
+}
+
+/**
+ * Returns chronological list of shift cards for an entity (client or supplier) on `dayKey` (or all days if `dayKey === 'all'`),
+ * numbered properly (`يومية 1`, `يومية 2`, ...) when multiple shifts exist on the same business day.
+ */
+export function buildEntityDayShiftsAndUnshifted({
+  entity,
+  supplierAccount = null,
+  transactions = [],
+  purchases = [],
+  dayKey = 'all',
+  kind = 'client',
+  commissionMode = 'deduct',
+  commissionPercent = '0.995'
+}) {
+  if (!entity) {
+    return { shiftCards: [], unshiftedItems: [], availableDayKeys: [] };
+  }
+
+  const closings = Array.isArray(entity.dailyClosings) ? entity.dailyClosings : [];
+  const activeShift = entity.dailyShift?.isActive ? entity.dailyShift : null;
+
+  // Group closings by businessDate chronologically (oldest first) so sequence 1, 2, 3 is deterministic
+  const byDayClosings = new Map();
+  const sortedClosings = [...closings].sort(
+    (a, b) => new Date(a.endedAt || a.startedAt || 0).getTime() - new Date(b.endedAt || b.startedAt || 0).getTime()
+  );
+  for (const c of sortedClosings) {
+    const dk = c.businessDate || resolveEntityRecordDayKey(c);
+    if (!byDayClosings.has(dk)) byDayClosings.set(dk, []);
+    byDayClosings.get(dk).push(c);
+  }
+
+  const normalizedClosings = [];
+  for (const [dk, list] of byDayClosings.entries()) {
+    list.forEach((c, idx) => {
+      const seq = c.sequenceNumber || (idx + 1);
+      const displayTitle = (c.title || '').trim() || `يومية ${seq}`;
+      normalizedClosings.push({ ...c, businessDate: dk, sequenceNumber: seq, title: displayTitle });
+    });
+  }
+
+  const filteredClosings = normalizedClosings
+    .filter(c => dayKey === 'all' || c.businessDate === dayKey)
+    .sort((a, b) => new Date(a.endedAt || a.startedAt || 0).getTime() - new Date(b.endedAt || b.startedAt || 0).getTime());
+
+  const claimedOpIds = new Set();
+  const shiftCards = filteredClosings.map(c => {
+    const opsData =
+      kind === 'client'
+        ? getClientShiftOperations({
+            client: entity,
+            transactions,
+            closing: c,
+            commissionMode,
+            commissionPercent
+          })
+        : getSupplierShiftOperations({
+            supplierAccount,
+            supplier: entity,
+            purchases,
+            closing: c
+          });
+
+    opsData.items.forEach(item => {
+      if (item?.id) claimedOpIds.add(item.id);
+    });
+
+    return {
+      id: c.id,
+      shiftId: c.shiftId,
+      isOpen: false,
+      title: c.title,
+      sequenceNumber: c.sequenceNumber,
+      businessDate: c.businessDate,
+      businessDateLabel: c.businessDateLabel || formatBusinessDayArabic(c.businessDate),
+      startedAt: c.startedAt,
+      startedAtTimeStr: c.startedAtTimeStr || formatTimeArabic(c.startedAt),
+      endedAt: c.endedAt,
+      endedAtTimeStr: c.endedAtTimeStr || formatTimeArabic(c.endedAt),
+      closedBy: c.closedBy || '',
+      closingRemainingDebt: c.closingRemainingDebt,
+      closingCreditExcess: c.closingCreditExcess,
+      closingNetBalance: c.closingNetBalance,
+      closingRemainingCreditor: c.closingRemainingCreditor,
+      closingDebtorBalance: c.closingDebtorBalance,
+      ...opsData
+    };
+  });
+
+  // Include active open shift if it belongs to selected dayKey (or 'all')
+  if (activeShift && (dayKey === 'all' || activeShift.businessDate === dayKey)) {
+    const sameDayClosedCount = (byDayClosings.get(activeShift.businessDate) || []).length;
+    const nextSeq = sameDayClosedCount + 1;
+    const openTitle = (activeShift.title || '').trim() || `يومية ${nextSeq}`;
+    const openOps =
+      kind === 'client'
+        ? getClientShiftOperations({
+            client: entity,
+            transactions,
+            activeShift,
+            commissionMode,
+            commissionPercent
+          })
+        : getSupplierShiftOperations({
+            supplierAccount,
+            supplier: entity,
+            purchases,
+            activeShift
+          });
+    openOps.items.forEach(item => {
+      if (item?.id) claimedOpIds.add(item.id);
+    });
+
+    shiftCards.push({
+      id: activeShift.shiftId || 'open-shift',
+      shiftId: activeShift.shiftId,
+      isOpen: true,
+      title: openTitle,
+      sequenceNumber: nextSeq,
+      businessDate: activeShift.businessDate,
+      businessDateLabel: activeShift.businessDateLabel || formatBusinessDayArabic(activeShift.businessDate),
+      startedAt: activeShift.startedAt,
+      startedAtTimeStr: activeShift.startedAtTimeStr || formatTimeArabic(activeShift.startedAt),
+      endedAt: null,
+      endedAtTimeStr: 'مفتوحة الآن',
+      closedBy: '',
+      ...openOps
+    });
+  }
+
+  // Collect all day keys with activity + any unshifted items for `dayKey`
+  const dayKeysSet = new Set();
+  normalizedClosings.forEach(c => {
+    if (c.businessDate) dayKeysSet.add(c.businessDate);
+  });
+  if (activeShift?.businessDate) dayKeysSet.add(activeShift.businessDate);
+
+  let unshiftedItems = [];
+  if (kind === 'client') {
+    const allClientTxs = getAllClientTransactions(entity, transactions);
+    allClientTxs.forEach(t => {
+      const dk = resolveEntityRecordDayKey(t);
+      if (dk) dayKeysSet.add(dk);
+    });
+
+    unshiftedItems = allClientTxs
+      .filter(t => {
+        if (claimedOpIds.has(t.id)) return false;
+        if (dayKey !== 'all' && resolveEntityRecordDayKey(t) !== dayKey) return false;
+        return true;
+      })
+      .sort((a, b) => new Date(a.date || 0).getTime() - new Date(b.date || 0).getTime())
+      .map(t => {
+        const isRecharge = t.type === 'recharge' || t.type === 'limit_reset';
+        const isAssignedDebt = t.type === 'assigned_debt';
+        const isPayout = t.type === 'client_payment' && Boolean(t.isCreditorPayout);
+        return {
+          id: t.id,
+          kind: isRecharge ? 'recharge' : isAssignedDebt ? 'assigned_debt' : isPayout ? 'payout' : 'payment',
+          phone: t.walletPhone || '',
+          label: t.walletLabel || '',
+          rawAmount: isRecharge ? getTxRawRechargeAmount(t) : (Number(t.amount) || 0),
+          amount: Number(t.amount) || 0,
+          paymentMethod: t.paymentMethod || '',
+          supplierName: t.supplierName || '',
+          rerouteNote: t.rerouteNote || '',
+          date: t.date,
+          time: t.time || formatTimeArabic(t.date),
+          notes: t.notes || '',
+          rawTx: t
+        };
+      });
+  } else {
+    const allOps = supplierAccount?.operations || entity.transfers || [];
+    const allPays = supplierAccount?.payments || entity.payments || [];
+    const allPurchases = (purchases || []).filter(
+      p => p && (p.supplierId === entity.id || (p.supplierName || '').trim().toLowerCase() === (entity.name || '').trim().toLowerCase())
+    );
+    allOps.forEach(o => { const dk = resolveEntityRecordDayKey(o); if (dk) dayKeysSet.add(dk); });
+    allPays.forEach(p => { const dk = resolveEntityRecordDayKey(p); if (dk) dayKeysSet.add(dk); });
+    allPurchases.forEach(p => { const dk = resolveEntityRecordDayKey(p); if (dk) dayKeysSet.add(dk); });
+
+    const combined = [];
+    const opPurIds = new Set();
+    for (const op of allOps) {
+      if (op.purchaseId) opPurIds.add(op.purchaseId);
+      if (claimedOpIds.has(op.id)) continue;
+      if (dayKey !== 'all' && resolveEntityRecordDayKey(op) !== dayKey) continue;
+      combined.push({
+        id: op.id,
+        kind: op.kind === 'purchase_invoice' ? 'purchase' : 'transfer',
+        recipientName: op.recipientName || op.clientName || (op.kind === 'purchase_invoice' ? 'فاتورة مشتريات' : 'تحويل'),
+        recipientPhone: op.recipientPhone || '',
+        amount: Number(op.amount) || 0,
+        rawAmount: Number(op.rawAmount ?? op.amount) || 0,
+        immediatePaid: Number(op.immediatePaid) || 0,
+        paymentMethod: op.supplierPayMethod || op.paymentMethod || '',
+        code: op.transactionCode || op.invoiceNumber || '',
+        date: op.date || op.createdAt,
+        time: op.time || formatTimeArabic(op.date || op.createdAt),
+        notes: op.notes || ''
+      });
+    }
+    for (const p of allPays) {
+      if (claimedOpIds.has(p.id)) continue;
+      if (dayKey !== 'all' && resolveEntityRecordDayKey(p) !== dayKey) continue;
+      combined.push({
+        id: p.id,
+        kind: p.isDebtorCollection ? 'collection' : 'payment',
+        recipientName: p.isDebtorCollection ? 'تحصيل من المورد' : 'سداد للمورد',
+        recipientPhone: '',
+        amount: Number(p.amount) || 0,
+        rawAmount: Number(p.amount) || 0,
+        immediatePaid: 0,
+        paymentMethod: p.paymentMethod || p.method || 'cash',
+        code: '',
+        date: p.date || p.createdAt,
+        time: p.time || formatTimeArabic(p.date || p.createdAt),
+        notes: p.notes || ''
+      });
+    }
+    for (const pur of allPurchases) {
+      if (opPurIds.has(pur.id) || claimedOpIds.has(pur.id)) continue;
+      if (dayKey !== 'all' && resolveEntityRecordDayKey(pur) !== dayKey) continue;
+      combined.push({
+        id: pur.id,
+        kind: 'purchase',
+        recipientName: `فاتورة مشتريات ${pur.invoiceNumber || ''}`.trim(),
+        recipientPhone: '',
+        amount: Number(pur.totalAmount) || 0,
+        rawAmount: Number(pur.totalAmount) || 0,
+        immediatePaid: Number(pur.paidAmount) || 0,
+        paymentMethod: pur.paymentMethod || '',
+        code: pur.invoiceNumber || '',
+        date: pur.date || pur.createdAt,
+        time: pur.time || formatTimeArabic(pur.date || pur.createdAt),
+        notes: pur.notes || ''
+      });
+    }
+    combined.sort((a, b) => new Date(a.date || 0).getTime() - new Date(b.date || 0).getTime());
+    unshiftedItems = combined;
+  }
+
+  const availableDayKeys = Array.from(dayKeysSet).sort((a, b) => b.localeCompare(a));
+
+  return { shiftCards, unshiftedItems, availableDayKeys };
+}
+
+function formatClientOperationLine(item, idx) {
+  const timeTxt = item.time ? ` (${item.time})` : '';
+  if (item.kind === 'recharge') {
+    const phoneTxt = item.phone ? formatPhone(item.phone) : 'خط العميل';
+    const raw = Number(item.rawAmount ?? item.amount) || 0;
+    const net = Number(item.amount) || 0;
+    const netNote = Math.abs(raw - net) > 0.01 ? ` [صافي: ${formatCurrency(net)}]` : '';
+    return `${idx + 1}. شحن ${phoneTxt}: ${formatCurrency(raw)}${netNote}${timeTxt}`;
+  }
+  if (item.kind === 'payout') {
+    return `${idx + 1}. صرف مستحقات (${getPaymentMethodLabel(item.paymentMethod || 'cash')}): ${formatCurrency(item.amount)}${timeTxt}`;
+  }
+  if (item.kind === 'assigned_debt') {
+    return `${idx + 1}. دين محوّل: ${formatCurrency(item.amount)}${timeTxt}`;
+  }
+  return `${idx + 1}. سداد (${getPaymentMethodLabel(item.paymentMethod || 'cash')}): ${formatCurrency(item.amount)}${timeTxt}`;
+}
+
+function formatSupplierOperationLine(item, idx) {
+  const timeTxt = item.time ? ` (${item.time})` : '';
+  if (item.kind === 'payment') {
+    return `${idx + 1}. سداد للمورد (${getPaymentMethodLabel(item.paymentMethod || 'cash')}): ${formatCurrency(item.amount)}${timeTxt}`;
+  }
+  if (item.kind === 'collection') {
+    return `${idx + 1}. تحصيل من المورد (${getPaymentMethodLabel(item.paymentMethod || 'cash')}): ${formatCurrency(item.amount)}${timeTxt}`;
+  }
+  if (item.kind === 'purchase') {
+    return `${idx + 1}. ${item.recipientName}: ${formatCurrency(item.amount)}${timeTxt}`;
+  }
+  const phoneTxt = item.recipientPhone ? ` (${formatPhone(item.recipientPhone)})` : '';
+  const immTxt = item.immediatePaid > 0 ? ` [مدفوع فوراً: ${formatCurrency(item.immediatePaid)}]` : '';
+  return `${idx + 1}. تحويل إلى ${item.recipientName}${phoneTxt}: ${formatCurrency(item.amount)}${immTxt}${timeTxt}`;
+}
+
+/**
+ * Generates an itemized WhatsApp report for ONE specific client shift (closed or open).
+ */
+export function buildClientSingleShiftWhatsApp({
+  clientName = '',
+  shiftCard,
+  currentRemainingDebt = 0,
+  currentCreditExcess = 0
+} = {}) {
+  if (!shiftCard) return '';
+  const opLines = (shiftCard.items || []).map(formatClientOperationLine);
+  const timeRangeStr = shiftCard.isOpen
+    ? `بدأت: ${shiftCard.startedAtTimeStr} (مفتوحة)`
+    : `من ${shiftCard.startedAtTimeStr} إلى ${shiftCard.endedAtTimeStr}`;
+
+  const endStatusLine = !shiftCard.isOpen && shiftCard.closingRemainingDebt != null
+    ? (shiftCard.closingRemainingDebt > 0
+        ? `المتبقي عند التقفيل: ${formatCurrency(shiftCard.closingRemainingDebt)}`
+        : shiftCard.closingCreditExcess > 0
+        ? `رصيد دائن للعميل عند التقفيل: ${formatCurrency(shiftCard.closingCreditExcess)}`
+        : 'الحساب عند التقفيل: خالص (0 ج.م)')
+    : (currentRemainingDebt > 0
+        ? `المتبقي المطلوب حالياً: ${formatCurrency(currentRemainingDebt)}`
+        : currentCreditExcess > 0
+        ? `رصيد دائن لحضرتكم: ${formatCurrency(currentCreditExcess)}`
+        : 'الحساب خالص تماماً (0 ج.م)');
+
+  return [
+    'السلام عليكم ورحمة الله وبركاته،',
+    `تفاصيل ${shiftCard.title} — محلات الأعصر`,
+    `العميل: ${clientName}`,
+    `التاريخ: ${shiftCard.businessDateLabel} | ${timeRangeStr}`,
+    '-----------------------------',
+    ...(opLines.length > 0 ? opLines : ['لا توجد عمليات مسجلة في هذه اليومية.']),
+    '-----------------------------',
+    `إجمالي الشحن (${shiftCard.rechargesCount} عملية): ${formatCurrency(shiftCard.rawRechargesAmount)} (المطلوب: ${formatCurrency(shiftCard.netRechargesAmount)})`,
+    `إجمالي السداد في اليومية: ${formatCurrency(shiftCard.paymentsAmount)}`,
+    endStatusLine,
+    '-----------------------------',
+    'شاكرين لحضرتكم، نسعد دائماً بخدمتكم.'
+  ].join('\n');
+}
+
+/**
+ * Generates a full-day WhatsApp statement for a client including ALL shifts on that day (1, 2, ...).
+ */
+export function buildClientFullDayWhatsApp({
+  clientName = '',
+  dayKey = '',
+  dayLabel = '',
+  shiftCards = [],
+  unshiftedItems = [],
+  currentRemainingDebt = 0,
+  currentCreditExcess = 0
+} = {}) {
+  const dateTitle = dayLabel || (dayKey && dayKey !== 'all' ? formatBusinessDayArabic(dayKey) : formatDateArabic(new Date()));
+  const sections = [];
+
+  for (const sc of shiftCards) {
+    const timeStr = sc.isOpen ? `من ${sc.startedAtTimeStr} (مفتوحة)` : `من ${sc.startedAtTimeStr} إلى ${sc.endedAtTimeStr}`;
+    const lines = [
+      `📌 *${sc.title}* (${timeStr})`,
+      ...(sc.items || []).map(item => `  ${formatClientOperationLine(item, sc.items.indexOf(item))}`),
+      `  ← الشحن: ${formatCurrency(sc.netRechargesAmount)} (${sc.rechargesCount} شحنة) | السداد: ${formatCurrency(sc.paymentsAmount)}`
+    ];
+    if (!sc.isOpen && sc.closingRemainingDebt != null) {
+      lines.push(`  ← رصيد نهاية ${sc.title}: ${sc.closingRemainingDebt > 0 ? formatCurrency(sc.closingRemainingDebt) : 'خالص (0 ج.م)'}`);
+    }
+    sections.push(lines.join('\n'));
+  }
+
+  if (unshiftedItems.length > 0) {
+    sections.push(
+      [
+        '📌 *عمليات أخرى في نفس اليوم*',
+        ...unshiftedItems.map((it, idx) => `  ${formatClientOperationLine(it, idx)}`)
+      ].join('\n')
+    );
+  }
+
+  const allRecharges = [
+    ...shiftCards.flatMap(s => s.recharges || []),
+    ...unshiftedItems.filter(i => i.kind === 'recharge')
+  ];
+  const allPayments = [
+    ...shiftCards.flatMap(s => s.payments || []),
+    ...unshiftedItems.filter(i => i.kind === 'payment' || i.kind === 'payout')
+  ];
+  const totalDayRaw = allRecharges.reduce((s, r) => s + (Number(r.rawAmount ?? r.amount) || 0), 0);
+  const totalDayNet =
+    shiftCards.reduce((s, sc) => s + (Number(sc.netRechargesAmount) || 0), 0) +
+    unshiftedItems.filter(i => i.kind === 'recharge').reduce((s, r) => s + (Number(r.amount) || 0), 0);
+  const totalDayPaid = allPayments.reduce((s, p) => s + (p.kind === 'payout' ? -(Number(p.amount) || 0) : (Number(p.amount) || 0)), 0);
+
+  const currentStatus = currentRemainingDebt > 0.009
+    ? `إجمالي المتبقي المطلوب الآن: ${formatCurrency(currentRemainingDebt)}`
+    : currentCreditExcess > 0.009
+    ? `الرصيد الدائن لحضرتكم الآن: ${formatCurrency(currentCreditExcess)}`
+    : 'الحساب الإجمالي خالص تماماً (0 ج.م)';
+
+  return [
+    'السلام عليكم ورحمة الله وبركاته،',
+    `تقرير يوم كامل (${dateTitle}) — محلات الأعصر`,
+    `العميل: ${clientName} | عدد اليوميات: ${shiftCards.length}`,
+    '=============================',
+    ...(sections.length > 0 ? [sections.join('\n\n')] : ['لا توجد عمليات مسجلة في هذا اليوم.']),
+    '=============================',
+    `إجمالي شحن اليوم (${allRecharges.length} عملية): ${formatCurrency(totalDayRaw)} (المطلوب: ${formatCurrency(totalDayNet)})`,
+    `إجمالي سداد اليوم: ${formatCurrency(totalDayPaid)}`,
+    currentStatus,
+    '-----------------------------',
+    'شاكرين لحضرتكم، نسعد دائماً بخدمتكم.'
+  ].join('\n');
+}
+
+/**
+ * Generates an itemized WhatsApp report for ONE specific supplier shift (closed or open).
+ */
+export function buildSupplierSingleShiftWhatsApp({
+  supplierName = '',
+  shiftCard,
+  netBalance = 0
+} = {}) {
+  if (!shiftCard) return '';
+  const opLines = (shiftCard.items || []).map(formatSupplierOperationLine);
+  const timeRangeStr = shiftCard.isOpen
+    ? `بدأت: ${shiftCard.startedAtTimeStr} (مفتوحة)`
+    : `من ${shiftCard.startedAtTimeStr} إلى ${shiftCard.endedAtTimeStr}`;
+
+  const endNet = !shiftCard.isOpen && shiftCard.closingNetBalance != null
+    ? Number(shiftCard.closingNetBalance) || 0
+    : Number(netBalance) || 0;
+  const endLine = endNet > 0.009
+    ? `المتبقي لحضرتكم (دائن): ${formatCurrency(endNet)}`
+    : endNet < -0.009
+    ? `المتبقي لصالح المحل (مدين): ${formatCurrency(Math.abs(endNet))}`
+    : 'الحساب خالص (0 ج.م)';
+
+  return [
+    'السلام عليكم ورحمة الله وبركاته،',
+    `تفاصيل ${shiftCard.title} للمورد — محلات الأعصر`,
+    `المورد: ${supplierName}`,
+    `التاريخ: ${shiftCard.businessDateLabel} | ${timeRangeStr}`,
+    '-----------------------------',
+    ...(opLines.length > 0 ? opLines : ['لا توجد عمليات مسجلة في هذه اليومية.']),
+    '-----------------------------',
+    `إجمالي التوريدات/التحويلات (${shiftCard.operationsCount} عملية): ${formatCurrency(shiftCard.operationsAmount)}`,
+    `إجمالي المدفوعات في اليومية: ${formatCurrency(shiftCard.paymentsAmount)}`,
+    endLine,
+    '-----------------------------',
+    'شاكرين لحضرتكم، نسعد بالتعاون الدائم معكم.'
+  ].join('\n');
+}
+
+/**
+ * Generates a full-day WhatsApp statement for a supplier including ALL shifts on that day.
+ */
+export function buildSupplierFullDayWhatsApp({
+  supplierName = '',
+  dayKey = '',
+  dayLabel = '',
+  shiftCards = [],
+  unshiftedItems = [],
+  netBalance = 0
+} = {}) {
+  const dateTitle = dayLabel || (dayKey && dayKey !== 'all' ? formatBusinessDayArabic(dayKey) : formatDateArabic(new Date()));
+  const sections = [];
+
+  for (const sc of shiftCards) {
+    const timeStr = sc.isOpen ? `من ${sc.startedAtTimeStr} (مفتوحة)` : `من ${sc.startedAtTimeStr} إلى ${sc.endedAtTimeStr}`;
+    const lines = [
+      `📌 *${sc.title}* (${timeStr})`,
+      ...(sc.items || []).map(item => `  ${formatSupplierOperationLine(item, sc.items.indexOf(item))}`),
+      `  ← التوريدات: ${formatCurrency(sc.operationsAmount)} (${sc.operationsCount} عملية) | السداد: ${formatCurrency(sc.paymentsAmount)}`
+    ];
+    if (!sc.isOpen && sc.closingNetBalance != null) {
+      const nb = Number(sc.closingNetBalance) || 0;
+      lines.push(
+        `  ← صافي نهاية ${sc.title}: ${
+          nb > 0 ? `دائن ${formatCurrency(nb)}` : nb < 0 ? `مدين ${formatCurrency(Math.abs(nb))}` : 'خالص (0 ج.م)'
+        }`
+      );
+    }
+    sections.push(lines.join('\n'));
+  }
+
+  if (unshiftedItems.length > 0) {
+    sections.push(
+      [
+        '📌 *عمليات أخرى في نفس اليوم*',
+        ...unshiftedItems.map((it, idx) => `  ${formatSupplierOperationLine(it, idx)}`)
+      ].join('\n')
+    );
+  }
+
+  const totalOpsAmt =
+    shiftCards.reduce((s, sc) => s + (Number(sc.operationsAmount) || 0), 0) +
+    unshiftedItems.filter(i => i.kind === 'transfer' || i.kind === 'purchase').reduce((s, o) => s + (Number(o.amount) || 0), 0);
+  const totalPayAmt =
+    shiftCards.reduce((s, sc) => s + (Number(sc.paymentsAmount) || 0), 0) +
+    unshiftedItems
+      .filter(i => i.kind === 'payment' || i.kind === 'collection')
+      .reduce((s, p) => s + (p.kind === 'collection' ? -(Number(p.amount) || 0) : (Number(p.amount) || 0)), 0) +
+    unshiftedItems
+      .filter(i => i.kind === 'transfer' || i.kind === 'purchase')
+      .reduce((s, o) => s + (Number(o.immediatePaid) || 0), 0);
+
+  const curStatus = netBalance > 0.009
+    ? `إجمالي المتبقي لحضرتكم الآن (دائن): ${formatCurrency(netBalance)}`
+    : netBalance < -0.009
+    ? `إجمالي المستحق لصالح المحل الآن (مدين): ${formatCurrency(Math.abs(netBalance))}`
+    : 'الحساب الإجمالي خالص تماماً (0 ج.م)';
+
+  return [
+    'السلام عليكم ورحمة الله وبركاته،',
+    `تقرير يوم كامل للمورد (${dateTitle}) — محلات الأعصر`,
+    `المورد: ${supplierName} | عدد اليوميات: ${shiftCards.length}`,
+    '=============================',
+    ...(sections.length > 0 ? [sections.join('\n\n')] : ['لا توجد عمليات مسجلة في هذا اليوم.']),
+    '=============================',
+    `إجمالي توريدات اليوم: ${formatCurrency(totalOpsAmt)}`,
+    `إجمالي مدفوعات اليوم: ${formatCurrency(totalPayAmt)}`,
+    curStatus,
+    '-----------------------------',
+    'شاكرين لحضرتكم، نسعد بالتعاون الدائم معكم.'
+  ].join('\n');
+}

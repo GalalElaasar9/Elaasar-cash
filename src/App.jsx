@@ -17,6 +17,8 @@ import PurchasesView from './components/PurchasesView';
 import CapitalView from './components/CapitalView';
 import SuppliersView from './components/SuppliersView';
 import SupplierAccountsView from './components/SupplierAccountsView';
+import ClientDetailsView from './components/ClientDetailsView';
+import SupplierDetailsView from './components/SupplierDetailsView';
 import PermissionsView from './components/PermissionsView';
 import OwnerPinModal from './components/OwnerPinModal';
 import RoleGateScreen from './components/RoleGateScreen';
@@ -52,7 +54,7 @@ import RecordOpeningCapitalModal from './components/RecordOpeningCapitalModal';
 
 import { UserPlus, Send, Search, Users, AlertCircle, Sparkles, LayoutGrid, Table, FileSpreadsheet, X } from 'lucide-react';
 
-const VALID_TABS = ['clients', 'accounts', 'suppliers', 'supplierAccounts', 'daily', 'inventory', 'purchases', 'capital', 'matrix', 'inbound', 'reports', 'trash', 'permissions'];
+const VALID_TABS = ['clients', 'clientDetails', 'accounts', 'suppliers', 'supplierDetails', 'supplierAccounts', 'daily', 'inventory', 'purchases', 'capital', 'matrix', 'inbound', 'reports', 'trash', 'permissions'];
 
 function MainApp() {
   const [activeTab, setActiveTabState] = useState(() => {
@@ -243,6 +245,40 @@ function MainApp() {
     }
   });
 
+  const [detailClientId, setDetailClientId] = useState(() => {
+    try {
+      return localStorage.getItem('elaasar_detail_client_id') || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const [detailSupplierId, setDetailSupplierId] = useState(() => {
+    try {
+      return localStorage.getItem('elaasar_detail_supplier_id') || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const handleOpenClientDetails = (clientId) => {
+    if (!clientId) return;
+    setDetailClientId(clientId);
+    try {
+      localStorage.setItem('elaasar_detail_client_id', clientId);
+    } catch {}
+    setActiveTab('clientDetails');
+  };
+
+  const handleOpenSupplierDetails = (supplierId) => {
+    if (!supplierId) return;
+    setDetailSupplierId(supplierId);
+    try {
+      localStorage.setItem('elaasar_detail_supplier_id', supplierId);
+    } catch {}
+    setActiveTab('supplierDetails');
+  };
+
   React.useEffect(() => {
     const handleStorage = (e) => {
       if (e.key === 'elaasar_client_wallets_view_mode' && e.newValue) {
@@ -328,13 +364,13 @@ function MainApp() {
 
         {/* Main Content Container - Wide Table Comfort on Accounts Tab with Mobile Bottom Bar Clearance */}
         <main className={`flex-1 w-full ${
-          activeTab === 'accounts' || activeTab === 'supplierAccounts'
+          activeTab === 'accounts' || activeTab === 'supplierAccounts' || activeTab === 'clientDetails' || activeTab === 'supplierDetails'
             ? 'max-w-[1860px]'
             : 'max-w-[1550px]'
         } mx-auto px-3 sm:px-6 lg:px-8 pt-16 lg:pt-6 pb-24 sm:pb-28 lg:pb-12 relative`}>
         
         {/* KPI Stat Cards (Only on clients, daily, matrix tabs) */}
-        {activeTab !== 'inventory' && activeTab !== 'inbound' && activeTab !== 'trash' && activeTab !== 'accounts' && activeTab !== 'suppliers' && activeTab !== 'supplierAccounts' && activeTab !== 'purchases' && activeTab !== 'capital' && activeTab !== 'permissions' && (
+        {activeTab !== 'inventory' && activeTab !== 'inbound' && activeTab !== 'trash' && activeTab !== 'accounts' && activeTab !== 'suppliers' && activeTab !== 'supplierAccounts' && activeTab !== 'purchases' && activeTab !== 'capital' && activeTab !== 'permissions' && activeTab !== 'clientDetails' && activeTab !== 'supplierDetails' && (
           <StatCards onSelectDailyTab={() => hasTabAccess('daily') && setActiveTab('daily')} />
         )}
 
@@ -478,12 +514,26 @@ function MainApp() {
             ) : (
               <div className="space-y-4 sm:space-y-5">
                 {filteredClients.map((client) => (
-                  <ClientCard key={client.id} client={client} searchQuery={searchQuery} />
+                  <ClientCard
+                    key={client.id}
+                    client={client}
+                    searchQuery={searchQuery}
+                    onOpenDetails={handleOpenClientDetails}
+                  />
                 ))}
               </div>
             )}
 
           </section>
+        )}
+
+        {/* Dedicated Page: Client Details & Daily Shifts (تفاصيل العميل) */}
+        {activeTab === 'clientDetails' && (
+          <ClientDetailsView
+            clientId={detailClientId}
+            onSelectClient={(cid) => handleOpenClientDetails(cid)}
+            onBack={() => setActiveTab('clients')}
+          />
         )}
 
         {/* Tab 2: Client Accounts & Receivables (حسابات العملاء والآجل) */}
@@ -496,8 +546,20 @@ function MainApp() {
         {/* Tab: Suppliers Directory (دليل الموردين وشحن العملاء باسم المورد) */}
         {activeTab === 'suppliers' && (
           <div className="animate-view-fade">
-            <SuppliersView onNavigateToAccounts={() => setActiveTab('supplierAccounts')} />
+            <SuppliersView
+              onNavigateToAccounts={() => setActiveTab('supplierAccounts')}
+              onOpenSupplierDetails={handleOpenSupplierDetails}
+            />
           </div>
+        )}
+
+        {/* Dedicated Page: Supplier Details & Daily Shifts (تفاصيل المورد) */}
+        {activeTab === 'supplierDetails' && (
+          <SupplierDetailsView
+            supplierId={detailSupplierId}
+            onSelectSupplier={(sid) => handleOpenSupplierDetails(sid)}
+            onBack={() => setActiveTab('suppliers')}
+          />
         )}
 
         {/* Tab: Supplier Accounts (حسابات الموردين: دائن / مدين / عادي / أرشيف) */}

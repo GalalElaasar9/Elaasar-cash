@@ -28,6 +28,7 @@ import {
   filterClientWalletsForQuery
 } from '../utils/formatters';
 import { getRerouteAuditText, formatCompactRerouteText, formatRerouteNotesText } from '../utils/rechargeReroute';
+import { getClientShiftOperations } from '../utils/entityDetails';
 import ClientCommissionControl from './CommissionControl';
 import {
   Phone,
@@ -63,10 +64,11 @@ import {
   Truck,
   Play,
   Square,
-  ArrowLeftRight
+  ArrowLeftRight,
+  FileText
 } from 'lucide-react';
 
-export default function ClientCard({ client, searchQuery = '' }) {
+export default function ClientCard({ client, searchQuery = '', onOpenDetails = null }) {
   const {
     transactions,
     updateClient,
@@ -1094,19 +1096,18 @@ export default function ClientCard({ client, searchQuery = '' }) {
       startClientDailyShift?.(client.id);
       return;
     }
-    const dayKey = activeDailyShift.businessDate;
-    const dayRecharges = clientCycleActiveTx.filter(
-      (t) => (t.shiftBusinessDate || t.dateOnly || t.date || '').startsWith(dayKey)
-    );
-    const dayRechargesTotals = calculateClientCycleTotals(dayRecharges, commissionMode, commissionPercent);
-    const dayPaidTotal = clientPayments
-      .filter((t) => (t.shiftBusinessDate || t.dateOnly || t.date || '').startsWith(dayKey))
-      .reduce((sum, t) => sum + (t.isCreditorPayout ? -Number(t.amount) : Number(t.amount)), 0);
+    const openOps = getClientShiftOperations({
+      client,
+      transactions,
+      activeShift: activeDailyShift,
+      commissionMode,
+      commissionPercent
+    });
 
     const confirmed = await askConfirm({
-      title: `تقفيل يومية العميل: ${client.name}`,
+      title: `تقفيل ${activeDailyShift.title || 'يومية العميل'}: ${client.name}`,
       message: `سيتم غلق يومية العميل وحفظها لحساب يوم (${activeDailyShift.businessDateLabel})${isClientShiftPastMidnight ? ' (تم إغلاقها بعد منتصف الليل وتُحسب ليوم البدء)' : ''}.`,
-      details: `شحنات هذه اليومية: ${formatCurrency(dayRechargesTotals.finalAmount)} (${dayRecharges.length} عملية) | السداد فيها: ${formatCurrency(dayPaidTotal)} | المتبقي المرحّل على العميل: ${formatCurrency(remainingDebt)}`,
+      details: `شحنات هذه اليومية: ${formatCurrency(openOps.netRechargesAmount)} (${openOps.rechargesCount} عملية) | السداد فيها: ${formatCurrency(openOps.paymentsAmount)} | المتبقي المرحّل على العميل: ${formatCurrency(remainingDebt)}`,
       type: 'info',
       confirmText: 'تأكيد تقفيل اليوم',
       cancelText: 'تراجع'
@@ -1114,9 +1115,10 @@ export default function ClientCard({ client, searchQuery = '' }) {
 
     if (confirmed) {
       closeClientDailyShift?.(client.id, {
-        dayRechargesCount: dayRecharges.length,
-        dayRechargesAmount: dayRechargesTotals.finalAmount,
-        dayPaymentsAmount: dayPaidTotal,
+        dayRechargesCount: openOps.rechargesCount,
+        dayRechargesAmount: openOps.netRechargesAmount,
+        dayRawRechargesAmount: openOps.rawRechargesAmount,
+        dayPaymentsAmount: openOps.paymentsAmount,
         closingRemainingDebt: remainingDebt,
         closingCreditExcess: creditExcess
       });
@@ -1603,6 +1605,19 @@ export default function ClientCard({ client, searchQuery = '' }) {
               </div>
 
               <div className="flex items-center gap-1">
+                {onOpenDetails && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenDetails(client.id);
+                    }}
+                    className="p-2 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 rounded-xl transition-colors"
+                    title="صفحة تفاصيل العميل واليوميات"
+                  >
+                    <FileText className="w-4 h-4" />
+                  </button>
+                )}
                 {canEdit && (
                   <button
                     type="button"

@@ -38,6 +38,7 @@ import {
   applyRerouteToClientArchives,
   removeRechargeFromClientArchives
 } from '../utils/rechargeReroute';
+import { getClientShiftOperations, getSupplierShiftOperations } from '../utils/entityDetails';
 import {
   DEFAULT_SECURITY_CONFIG,
   sanitizeSecurityConfig,
@@ -1190,9 +1191,9 @@ export function CashProvider({ children }) {
   const startClientDailyShift = (clientId) => {
     const targetClient = clients.find(c => c.id === clientId);
     if (!targetClient) return null;
-    const nextShift = createDailyShiftSession(clientId, 'cshift');
+    const nextShift = createDailyShiftSession(clientId, 'cshift', new Date(), targetClient.dailyClosings || []);
     updateClient(clientId, { dailyShift: nextShift }, { internal: true, silentToast: true });
-    showToast(`تم بدء يومية العميل "${targetClient.name}" بتاريخ (${nextShift.businessDateLabel})`, 'success');
+    showToast(`تم بدء ${nextShift.title} للعميل "${targetClient.name}" بتاريخ (${nextShift.businessDateLabel})`, 'success');
     return nextShift;
   };
 
@@ -1205,16 +1206,34 @@ export function CashProvider({ children }) {
       return null;
     }
 
+    const commMode = targetClient.commissionMode || storage.getScopedMeta(`elaasar_client_commission_mode_${clientId}`) || 'deduct';
+    const commFactor = targetClient.commissionPercent || storage.getScopedMeta(`elaasar_client_commission_${clientId}`) || '0.995';
+    const shiftOps = getClientShiftOperations({
+      client: targetClient,
+      transactions,
+      activeShift,
+      commissionMode: commMode,
+      commissionPercent: commFactor
+    });
+    const opsSnapshot = Array.isArray(summary?.operationsSnapshot)
+      ? summary.operationsSnapshot
+      : shiftOps.items.map(({ rawTx, ...rest }) => rest);
+
     const { closedEntry, nextShiftState } = closeDailyShiftSession({
       activeShift,
+      existingClosings: targetClient.dailyClosings || [],
       idPrefix: 'cdclose',
       closedBy: activeActorName,
       summary: {
-        dayRechargesCount: Number(summary?.dayRechargesCount) || 0,
-        dayRechargesAmount: Number(summary?.dayRechargesAmount) || 0,
-        dayPaymentsAmount: Number(summary?.dayPaymentsAmount) || 0,
+        dayRechargesCount: summary?.dayRechargesCount !== undefined ? Number(summary.dayRechargesCount) || 0 : shiftOps.rechargesCount,
+        dayRechargesAmount: summary?.dayRechargesAmount !== undefined ? Number(summary.dayRechargesAmount) || 0 : shiftOps.netRechargesAmount,
+        dayRawRechargesAmount: summary?.dayRawRechargesAmount !== undefined ? Number(summary.dayRawRechargesAmount) || 0 : shiftOps.rawRechargesAmount,
+        dayPaymentsAmount: summary?.dayPaymentsAmount !== undefined ? Number(summary.dayPaymentsAmount) || 0 : shiftOps.paymentsAmount,
         closingRemainingDebt: Number(summary?.closingRemainingDebt) || 0,
-        closingCreditExcess: Number(summary?.closingCreditExcess) || 0
+        closingCreditExcess: Number(summary?.closingCreditExcess) || 0,
+        commissionMode: commMode,
+        commissionPercent: commFactor,
+        operationsSnapshot: opsSnapshot
       }
     });
 
@@ -1226,10 +1245,35 @@ export function CashProvider({ children }) {
     );
     triggerConfetti();
     showToast(
-      `تم تقفيل يومية "${targetClient.name}" لحساب يوم (${closedEntry.businessDateLabel})${closedEntry.closingRemainingDebt > 0 ? ` — المتبقي المرحّل: ${formatCurrency(closedEntry.closingRemainingDebt)}` : ''}`,
+      `تم تقفيل "${closedEntry.title}" للعميل "${targetClient.name}" لحساب يوم (${closedEntry.businessDateLabel})${closedEntry.closingRemainingDebt > 0 ? ` — المتبقي المرحّل: ${formatCurrency(closedEntry.closingRemainingDebt)}` : ''}`,
       'success'
     );
     return closedEntry;
+  };
+
+  const renameClientDailyShiftOrClosing = (clientId, targetId, newTitle, isOpen = false) => {
+    const cleanTitle = String(newTitle || '').trim();
+    if (!cleanTitle) {
+      showToast('يرجى كتابة اسم صحيح لليومية', 'error');
+      return false;
+    }
+    const targetClient = clients.find(c => c.id === clientId);
+    if (!targetClient) return false;
+    if (isOpen && targetClient.dailyShift?.isActive) {
+      updateClient(
+        clientId,
+        { dailyShift: { ...targetClient.dailyShift, title: cleanTitle } },
+        { internal: true, silentToast: true }
+      );
+      showToast(`تم تعديل اسم اليومية إلى "${cleanTitle}"`, 'success');
+      return true;
+    }
+    const nextClosings = (targetClient.dailyClosings || []).map(c =>
+      c.id === targetId || c.shiftId === targetId ? { ...c, title: cleanTitle } : c
+    );
+    updateClient(clientId, { dailyClosings: nextClosings }, { internal: true, silentToast: true });
+    showToast(`تم تعديل اسم اليومية إلى "${cleanTitle}"`, 'success');
+    return true;
   };
 
   const deleteClient = (clientId) => {
@@ -6037,9 +6081,9 @@ export function CashProvider({ children }) {
   const startSupplierDailyShift = (supplierId) => {
     const targetSupplier = suppliers.find(s => s.id === supplierId);
     if (!targetSupplier) return null;
-    const nextShift = createDailyShiftSession(supplierId, 'sshift');
+    const nextShift = createDailyShiftSession(supplierId, 'sshift', new Date(), targetSupplier.dailyClosings || []);
     updateSupplier(supplierId, { dailyShift: nextShift }, { internal: true, silentToast: true });
-    showToast(`تم بدء يومية المورد "${targetSupplier.name}" بتاريخ (${nextShift.businessDateLabel})`, 'success');
+    showToast(`تم بدء ${nextShift.title} للمورد "${targetSupplier.name}" بتاريخ (${nextShift.businessDateLabel})`, 'success');
     return nextShift;
   };
 
@@ -6052,18 +6096,29 @@ export function CashProvider({ children }) {
       return null;
     }
 
+    const shiftOps = getSupplierShiftOperations({
+      supplier: targetSupplier,
+      purchases,
+      activeShift
+    });
+    const opsSnapshot = Array.isArray(summary?.operationsSnapshot)
+      ? summary.operationsSnapshot
+      : shiftOps.items;
+
     const closingNetBalance = Number(summary?.closingNetBalance) || 0;
     const { closedEntry, nextShiftState } = closeDailyShiftSession({
       activeShift,
+      existingClosings: targetSupplier.dailyClosings || [],
       idPrefix: 'sdclose',
       closedBy: activeActorName,
       summary: {
-        dayOperationsCount: Number(summary?.dayOperationsCount) || 0,
-        dayOperationsAmount: Number(summary?.dayOperationsAmount) || 0,
-        dayPaymentsAmount: Number(summary?.dayPaymentsAmount) || 0,
+        dayOperationsCount: summary?.dayOperationsCount !== undefined ? Number(summary.dayOperationsCount) || 0 : shiftOps.operationsCount,
+        dayOperationsAmount: summary?.dayOperationsAmount !== undefined ? Number(summary.dayOperationsAmount) || 0 : shiftOps.operationsAmount,
+        dayPaymentsAmount: summary?.dayPaymentsAmount !== undefined ? Number(summary.dayPaymentsAmount) || 0 : shiftOps.paymentsAmount,
         closingNetBalance,
         closingRemainingCreditor: Number(summary?.closingRemainingCreditor) || 0,
-        closingDebtorBalance: Number(summary?.closingDebtorBalance) || 0
+        closingDebtorBalance: Number(summary?.closingDebtorBalance) || 0,
+        operationsSnapshot: opsSnapshot
       }
     });
 
@@ -6075,10 +6130,35 @@ export function CashProvider({ children }) {
     );
     triggerConfetti();
     showToast(
-      `تم تقفيل يومية المورد "${targetSupplier.name}" لحساب يوم (${closedEntry.businessDateLabel})${closingNetBalance > 0 ? ` — المتبقي للمورد: ${formatCurrency(closingNetBalance)}` : ''}`,
+      `تم تقفيل "${closedEntry.title}" للمورد "${targetSupplier.name}" لحساب يوم (${closedEntry.businessDateLabel})${closingNetBalance > 0 ? ` — المتبقي للمورد: ${formatCurrency(closingNetBalance)}` : ''}`,
       'success'
     );
     return closedEntry;
+  };
+
+  const renameSupplierDailyShiftOrClosing = (supplierId, targetId, newTitle, isOpen = false) => {
+    const cleanTitle = String(newTitle || '').trim();
+    if (!cleanTitle) {
+      showToast('يرجى كتابة اسم صحيح لليومية', 'error');
+      return false;
+    }
+    const targetSupplier = suppliers.find(s => s.id === supplierId);
+    if (!targetSupplier) return false;
+    if (isOpen && targetSupplier.dailyShift?.isActive) {
+      updateSupplier(
+        supplierId,
+        { dailyShift: { ...targetSupplier.dailyShift, title: cleanTitle } },
+        { internal: true, silentToast: true }
+      );
+      showToast(`تم تعديل اسم اليومية إلى "${cleanTitle}"`, 'success');
+      return true;
+    }
+    const nextClosings = (targetSupplier.dailyClosings || []).map(c =>
+      c.id === targetId || c.shiftId === targetId ? { ...c, title: cleanTitle } : c
+    );
+    updateSupplier(supplierId, { dailyClosings: nextClosings }, { internal: true, silentToast: true });
+    showToast(`تم تعديل اسم اليومية إلى "${cleanTitle}"`, 'success');
+    return true;
   };
 
   const deleteSupplier = (supplierId) => {
@@ -8342,8 +8422,10 @@ export function CashProvider({ children }) {
         lockToRoleGate,
         startClientDailyShift,
         closeClientDailyShift,
+        renameClientDailyShiftOrClosing,
         startSupplierDailyShift,
-        closeSupplierDailyShift
+        closeSupplierDailyShift,
+        renameSupplierDailyShiftOrClosing
       }}
     >
       {children}

@@ -988,13 +988,20 @@ export function resolveActiveEntityShiftMeta(entity, explicitDate = null) {
 }
 
 /**
- * Creates a new open daily shift session anchored to today's local business date.
+ * Creates a new open daily shift session anchored to today's local business date,
+ * auto-assigning a same-day sequence number (`يومية 1`, `يومية 2`, ...).
  */
-export function createDailyShiftSession(entityId, idPrefix = 'shift', now = new Date()) {
+export function createDailyShiftSession(entityId, idPrefix = 'shift', now = new Date(), existingClosings = []) {
   const businessDate = getLocalDateString(now);
+  const sameDayCount = Array.isArray(existingClosings)
+    ? existingClosings.filter((c) => (c?.businessDate || '').slice(0, 10) === businessDate).length
+    : 0;
+  const sequenceNumber = sameDayCount + 1;
   return {
     isActive: true,
     shiftId: `${idPrefix}-${entityId}-${businessDate}-${now.getTime()}`,
+    sequenceNumber,
+    title: `يومية ${sequenceNumber}`,
     businessDate,
     businessDateLabel: formatDateArabic(now),
     startedAt: now.toISOString(),
@@ -1004,10 +1011,12 @@ export function createDailyShiftSession(entityId, idPrefix = 'shift', now = new 
 
 /**
  * Closes an open daily shift and returns both the closed archive snapshot
- * (always locked to `activeShift.businessDate`) and the next inactive shift state.
+ * (always locked to `activeShift.businessDate` with numbered/editable `title`)
+ * and the next inactive shift state.
  */
 export function closeDailyShiftSession({
   activeShift,
+  existingClosings = [],
   summary = {},
   closedBy = '',
   idPrefix = 'dclose',
@@ -1016,9 +1025,17 @@ export function closeDailyShiftSession({
   const bDate = activeShift?.businessDate || getLocalDateString(now);
   const bLabel = activeShift?.businessDateLabel || formatDateArabic(now);
   const endClockDate = getLocalDateString(now);
+  const sameDayCount = Array.isArray(existingClosings)
+    ? existingClosings.filter((c) => (c?.businessDate || '').slice(0, 10) === bDate).length
+    : 0;
+  const sequenceNumber = activeShift?.sequenceNumber || (sameDayCount + 1);
+  const title = String(activeShift?.title || summary?.title || '').trim() || `يومية ${sequenceNumber}`;
+
   const closedEntry = {
     id: `${idPrefix}-${bDate}-${now.getTime()}`,
     shiftId: activeShift?.shiftId || null,
+    sequenceNumber,
+    title,
     businessDate: bDate,
     businessDateLabel: bLabel,
     startedAt: activeShift?.startedAt || now.toISOString(),

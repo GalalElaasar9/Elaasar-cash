@@ -1,0 +1,506 @@
+import React, { useState, useMemo } from 'react';
+import { useCash } from '../context/CashContext';
+import {
+  formatCurrency,
+  formatPhone,
+  formatDateArabic,
+  formatBusinessDayArabic,
+  getTodayString,
+  buildWhatsAppUrl,
+  formatCommissionBadgeText,
+  getPaymentMethodLabel
+} from '../utils/formatters';
+import {
+  computeSupplierAccounts,
+  buildSupplierDailyShiftCloseSummary
+} from '../utils/supplierAccounting';
+import {
+  buildEntityDayShiftsAndUnshifted,
+  buildSupplierSingleShiftWhatsApp,
+  buildSupplierFullDayWhatsApp
+} from '../utils/entityDetails';
+import DailyShiftButton from './DailyShiftButton';
+import EntityShiftCard from './EntityShiftCard';
+import {
+  ArrowRight,
+  Truck,
+  Calendar,
+  Phone,
+  MessageCircle,
+  Copy,
+  Check,
+  Wallet,
+  Send,
+  Layers,
+  AlertCircle
+} from 'lucide-react';
+
+export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBack }) {
+  const {
+    suppliers = [],
+    purchases = [],
+    showToast,
+    askConfirm,
+    startSupplierDailyShift,
+    closeSupplierDailyShift,
+    renameSupplierDailyShiftOrClosing,
+    setActiveModal,
+    setModalData
+  } = useCash();
+
+  const supplierAccounts = useMemo(
+    () => computeSupplierAccounts({ suppliers, purchases, timeRange: 'all' }),
+    [suppliers, purchases]
+  );
+
+  const accountItem = useMemo(
+    () => supplierAccounts.find(a => a.id === supplierId || a.supplier?.id === supplierId) || supplierAccounts[0] || null,
+    [supplierAccounts, supplierId]
+  );
+  const supplier = accountItem?.supplier || suppliers.find(s => s.id === supplierId) || suppliers[0] || null;
+
+  const todayKey = getTodayString();
+  const [selectedDayKey, setSelectedDayKey] = useState(
+    () => supplier?.dailyShift?.isActive ? supplier.dailyShift.businessDate : todayKey
+  );
+  const [copiedDay, setCopiedDay] = useState(false);
+
+  const { shiftCards, unshiftedItems, availableDayKeys } = useMemo(() => {
+    if (!supplier) {
+      return { shiftCards: [], unshiftedItems: [], availableDayKeys: [] };
+    }
+    return buildEntityDayShiftsAndUnshifted({
+      entity: supplier,
+      supplierAccount: accountItem,
+      purchases,
+      dayKey: selectedDayKey,
+      kind: 'supplier'
+    });
+  }, [supplier, accountItem, purchases, selectedDayKey]);
+
+  const activeDailyShift = supplier?.dailyShift?.isActive ? supplier.dailyShift : null;
+
+  const handleToggleShift = async () => {
+    if (!supplier || !accountItem) return;
+    if (!activeDailyShift) {
+      startSupplierDailyShift?.(supplier.id);
+      return;
+    }
+    const closePayload = buildSupplierDailyShiftCloseSummary(accountItem);
+    if (!closePayload) return;
+
+    const confirmed = await askConfirm({
+      title: `تقفيل ${activeDailyShift.title || 'يومية المورد'}: ${supplier.name}`,
+      message: closePayload.confirmMessage,
+      details: 'سيتم حفظ كافة تفاصيل وعمليات هذه اليومية حتى لحظة الغلق في سجل المورد.',
+      type: 'info',
+      confirmText: 'تأكيد تقفيل اليوم',
+      cancelText: 'تراجع'
+    });
+
+    if (confirmed) {
+      closeSupplierDailyShift?.(supplier.id, closePayload.summary);
+    }
+  };
+
+  const handleRenameShift = (shiftCard, newTitle) => {
+    if (!supplier) return false;
+    return renameSupplierDailyShiftOrClosing?.(supplier.id, shiftCard.id, newTitle, shiftCard.isOpen);
+  };
+
+  const targetWhatsAppPhone = supplier?.whatsappPhone || supplier?.phone || '';
+
+  const handleSendShiftWhatsApp = (shiftCard) => {
+    if (!supplier || !accountItem) return;
+    if (!targetWhatsAppPhone) {
+      showToast(`لا يوجد رقم واتساب أو هاتف مسجل للمورد "${supplier.name}"`, 'warning');
+      return;
+    }
+    const text = buildSupplierSingleShiftWhatsApp({
+      supplierName: supplier.name,
+      shiftCard,
+      netBalance: accountItem.netBalance
+    });
+    window.open(buildWhatsAppUrl(targetWhatsAppPhone, text), '_blank');
+    showToast(`جاري إرسال تفاصيل ${shiftCard.title} إلى ${supplier.name}`);
+  };
+
+  const handleCopyShiftWhatsApp = (shiftCard) => {
+    if (!supplier || !accountItem) return;
+    const text = buildSupplierSingleShiftWhatsApp({
+      supplierName: supplier.name,
+      shiftCard,
+      netBalance: accountItem.netBalance
+    });
+    navigator.clipboard.writeText(text);
+    showToast(`تم نسخ تفاصيل ${shiftCard.title}`);
+  };
+
+  const fullDayWhatsAppText = useMemo(() => {
+    if (!supplier || !accountItem) return '';
+    return buildSupplierFullDayWhatsApp({
+      supplierName: supplier.name,
+      dayKey: selectedDayKey,
+      dayLabel: selectedDayKey === 'all' ? 'كل الأيام' : formatBusinessDayArabic(selectedDayKey),
+      shiftCards,
+      unshiftedItems,
+      netBalance: accountItem.netBalance
+    });
+  }, [supplier, accountItem, selectedDayKey, shiftCards, unshiftedItems]);
+
+  const handleSendFullDayWhatsApp = () => {
+    if (!supplier) return;
+    if (!targetWhatsAppPhone) {
+      showToast(`لا يوجد رقم واتساب أو هاتف مسجل للمورد "${supplier.name}"`, 'warning');
+      return;
+    }
+    window.open(buildWhatsAppUrl(targetWhatsAppPhone, fullDayWhatsAppText), '_blank');
+    showToast(`جاري إرسال تقرير اليوم بالكامل للمورد "${supplier.name}"`);
+  };
+
+  const handleCopyFullDay = () => {
+    navigator.clipboard.writeText(fullDayWhatsAppText);
+    setCopiedDay(true);
+    showToast('تم نسخ تقرير اليوم بالكامل');
+    setTimeout(() => setCopiedDay(false), 2000);
+  };
+
+  if (!supplier || !accountItem) {
+    return (
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-8 text-center border border-slate-200 dark:border-slate-800 space-y-3">
+        <AlertCircle className="w-10 h-10 text-slate-400 mx-auto" />
+        <p className="text-sm font-bold text-slate-600 dark:text-slate-300">لم يتم العثور على المورد المحدد.</p>
+        <button
+          type="button"
+          onClick={onBack}
+          className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-black"
+        >
+          العودة لدليل الموردين
+        </button>
+      </div>
+    );
+  }
+
+  const netBal = Number(accountItem.netBalance) || 0;
+  const rateBadge = formatCommissionBadgeText(supplier.defaultCommissionMode, supplier.defaultCommissionFactor);
+
+  return (
+    <section className="space-y-4 sm:space-y-5 animate-view-fade">
+      {/* Top Bar: Back + Supplier Switcher */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-5 border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onBack}
+              className="btn-interactive inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-white text-xs font-black border border-slate-200 dark:border-slate-700"
+            >
+              <ArrowRight className="w-4 h-4" />
+              <span>العودة لدليل الموردين</span>
+            </button>
+
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-blue-600 text-white font-black flex items-center justify-center shadow-sm">
+                {supplier.name?.charAt(0) || 'م'}
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-base sm:text-xl font-black text-slate-900 dark:text-white">
+                    تفاصيل المورد: {supplier.name}
+                  </h2>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-black border ${
+                      netBal > 0.009
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                        : netBal < -0.009
+                        ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                        : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                    }`}
+                  >
+                    {netBal > 0.009 ? 'دائن (له مستحقات)' : netBal < -0.009 ? 'مدين (عليه للمحل)' : 'خالص (0 ج.م)'}
+                  </span>
+                  <DailyShiftButton entity={supplier} labelPrefix="يومية المورد" onToggle={handleToggleShift} />
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-2 mt-0.5">
+                  {supplier.phone && (
+                    <span className="inline-flex items-center gap-1 font-mono font-bold" dir="ltr">
+                      <Phone className="w-3 h-3 text-blue-500" />
+                      {formatPhone(supplier.phone)}
+                    </span>
+                  )}
+                  {targetWhatsAppPhone && (
+                    <span className="inline-flex items-center gap-1 font-mono font-bold text-emerald-600 dark:text-emerald-400" dir="ltr">
+                      <MessageCircle className="w-3 h-3" />
+                      {formatPhone(targetWhatsAppPhone)}
+                    </span>
+                  )}
+                  {rateBadge && (
+                    <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-mono font-black" dir="ltr">
+                      {rateBadge}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {suppliers.length > 1 && (
+              <div className="flex items-center gap-1.5">
+                <Truck className="w-4 h-4 text-slate-400 shrink-0" />
+                <select
+                  value={supplier.id}
+                  onChange={(e) => onSelectSupplier?.(e.target.value)}
+                  className="px-3 py-2 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none"
+                >
+                  {suppliers.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setModalData({ supplier });
+                setActiveModal('supplierPayment');
+              }}
+              className="btn-interactive inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs"
+            >
+              <Wallet className="w-3.5 h-3.5" />
+              <span>{netBal < 0 ? 'تحصيل من المورد' : 'سداد للمورد'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Supplier Live Status KPI Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          <div className="p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60">
+            <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300 block">إجمالي التوريدات/التحويلات</span>
+            <span className="font-mono font-black text-base sm:text-lg text-blue-900 dark:text-white" dir="ltr">
+              {formatCurrency(accountItem.allOwed || 0)}
+            </span>
+            <span className="block text-[10px] text-blue-600 dark:text-blue-400 font-bold">
+              {(accountItem.operations || []).length} عملية مسجلة
+            </span>
+          </div>
+
+          <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60">
+            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 block">إجمالي المدفوعات</span>
+            <span className="font-mono font-black text-base sm:text-lg text-emerald-700 dark:text-emerald-300" dir="ltr">
+              {formatCurrency(accountItem.allPaid || 0)}
+            </span>
+          </div>
+
+          <div className="p-3 rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-800/60">
+            <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300 block">
+              {netBal > 0 ? 'المتبقي للمورد (دائن)' : netBal < 0 ? 'المتبقي على المورد (مدين)' : 'صافي الحساب'}
+            </span>
+            <span className="font-mono font-black text-base sm:text-lg text-rose-700 dark:text-rose-300" dir="ltr">
+              {formatCurrency(Math.abs(netBal))}
+            </span>
+          </div>
+
+          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
+            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">اليوميات المحفوظة</span>
+            <span className="font-mono font-black text-base sm:text-lg text-slate-900 dark:text-white">
+              {(supplier.dailyClosings || []).length} يومية مغلقة
+            </span>
+            {activeDailyShift && (
+              <span className="block text-[10px] font-black text-emerald-600 dark:text-emerald-400">
+                + يومية مفتوحة حالياً
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Day Controller & Full-Day WhatsApp Bar */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-black text-slate-800 dark:text-white">
+              <Calendar className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              <span>التحكم في العرض حسب اليوم:</span>
+            </span>
+
+            <input
+              type="date"
+              value={selectedDayKey === 'all' ? '' : selectedDayKey}
+              onChange={(e) => setSelectedDayKey(e.target.value || 'all')}
+              className="px-2.5 py-1.5 text-xs font-mono font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+            />
+
+            <button
+              type="button"
+              onClick={() => setSelectedDayKey(todayKey)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all ${
+                selectedDayKey === todayKey
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+              }`}
+            >
+              اليوم ({formatDateArabic(new Date())})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSelectedDayKey('all')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all ${
+                selectedDayKey === 'all'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+              }`}
+            >
+              كل الأيام
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleSendFullDayWhatsApp}
+              className="btn-interactive inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-sm"
+            >
+              <MessageCircle className="w-4 h-4" />
+              <span>إرسال تفاصيل اليوم بالكامل واتساب ({shiftCards.length} يومية)</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyFullDay}
+              className="btn-interactive inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-black"
+            >
+              {copiedDay ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>نسخ التقرير الكامل</span>
+            </button>
+          </div>
+        </div>
+
+        {availableDayKeys.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <span className="text-[11px] font-bold text-slate-400">أيام بها يوميات/عمليات:</span>
+            {availableDayKeys.slice(0, 12).map((dk) => (
+              <button
+                key={dk}
+                type="button"
+                onClick={() => setSelectedDayKey(dk)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                  selectedDayKey === dk
+                    ? 'bg-blue-100 dark:bg-blue-950/70 text-blue-800 dark:text-blue-200 border border-blue-300 dark:border-blue-700 font-black'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-blue-300'
+                }`}
+              >
+                {formatBusinessDayArabic(dk)}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Shifts Section */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between px-1">
+          <h3 className="text-sm font-black text-slate-800 dark:text-white flex items-center gap-2">
+            <Layers className="w-4 h-4 text-blue-600" />
+            <span>
+              اليوميات المسجلة ({selectedDayKey === 'all' ? 'كل الأيام' : formatBusinessDayArabic(selectedDayKey)})
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300">
+              {shiftCards.length}
+            </span>
+          </h3>
+        </div>
+
+        {shiftCards.length === 0 ? (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 text-center border border-dashed border-slate-300 dark:border-slate-700 space-y-2">
+            <p className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400">
+              لا توجد يوميات مفتوحة أو مغلقة في هذا التاريخ للمورد &quot;{supplier.name}&quot;.
+            </p>
+            {!activeDailyShift && (
+              <button
+                type="button"
+                onClick={() => startSupplierDailyShift?.(supplier.id)}
+                className="btn-interactive inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black"
+              >
+                <span>بدء يومية جديدة الآن</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {shiftCards.map((sc) => (
+              <EntityShiftCard
+                key={sc.id}
+                shiftCard={sc}
+                kind="supplier"
+                onRenameShift={handleRenameShift}
+                onCloseOpenShift={sc.isOpen ? handleToggleShift : undefined}
+                onSendWhatsApp={handleSendShiftWhatsApp}
+                onCopyWhatsApp={handleCopyShiftWhatsApp}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Unshifted Operations on Selected Day */}
+      {unshiftedItems.length > 0 && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
+          <div className="p-3.5 sm:p-4 border-b border-slate-200 dark:border-slate-800">
+            <h4 className="text-xs sm:text-sm font-black text-slate-800 dark:text-white">
+              عمليات إضافية في نفس الفترة (خارج اليوميات المغلقة/المفتوحة) — {unshiftedItems.length} عملية
+            </h4>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-right border-collapse text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 font-black border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th className="py-2 px-3 w-10 text-center">#</th>
+                  <th className="py-2 px-3">التاريخ / الوقت</th>
+                  <th className="py-2 px-3">النوع</th>
+                  <th className="py-2 px-3">المستفيد / الرقم</th>
+                  <th className="py-2 px-3">المبلغ</th>
+                  <th className="py-2 px-3">الملاحظات</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {unshiftedItems.map((it, idx) => (
+                  <tr key={it.id || idx} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                    <td className="py-2 px-3 text-center font-mono text-slate-400">{idx + 1}</td>
+                    <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
+                      {formatDateArabic(it.date)} • {it.time}
+                    </td>
+                    <td className="py-2 px-3 font-bold">
+                      {it.kind === 'transfer'
+                        ? 'تحويل'
+                        : it.kind === 'purchase'
+                        ? 'فاتورة مشتريات'
+                        : it.kind === 'collection'
+                        ? 'تحصيل من المورد'
+                        : `سداد (${getPaymentMethodLabel(it.paymentMethod || 'cash')})`}
+                    </td>
+                    <td className="py-2 px-3">
+                      <span className="font-bold text-slate-800 dark:text-slate-200">{it.recipientName}</span>
+                      {it.recipientPhone && (
+                        <span className="block text-[10px] font-mono text-slate-400" dir="ltr">
+                          {formatPhone(it.recipientPhone)}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2 px-3 font-mono font-black text-blue-600 dark:text-blue-400" dir="ltr">
+                      {formatCurrency(it.amount)}
+                    </td>
+                    <td className="py-2 px-3 text-slate-500 max-w-xs break-words">{it.notes || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

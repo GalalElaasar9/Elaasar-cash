@@ -399,6 +399,8 @@ export function canAccessTab(tabId, isCashierMode, securityConfig) {
   if (!isCashierMode) return true;
   if (tabId === 'permissions') return false;
   const cfg = sanitizeSecurityConfig(securityConfig);
+  if (tabId === 'clientDetails') return Boolean(cfg.cashierTabs.clients);
+  if (tabId === 'supplierDetails') return Boolean(cfg.cashierTabs.suppliers);
   return Boolean(cfg.cashierTabs[tabId]);
 }
 
