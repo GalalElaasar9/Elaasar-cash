@@ -492,9 +492,9 @@ export default function RerouteRechargeModal() {
               <Phone className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
               <span>رقم خط العميل المستلم للشحنة</span>
             </label>
-            {targetPhoneCarrier && (
+            {targetPhoneCarrier?.name && (
               <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                {targetPhoneCarrier}
+                {targetPhoneCarrier.name}
               </span>
             )}
           </div>
