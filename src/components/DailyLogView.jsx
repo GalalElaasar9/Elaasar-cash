@@ -16,7 +16,7 @@ import {
   resolveRecordDateKey,
   resolveInboundShiftDateKey
 } from '../utils/profitAnalytics';
-import { getRerouteAuditText } from '../utils/rechargeReroute';
+import { getRerouteAuditText, formatCompactRerouteText } from '../utils/rechargeReroute';
 import { 
   Calendar as CalendarIcon, 
   Search, 
@@ -1372,7 +1372,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
                           return rerouteAudit ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
                               <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
-                              <span>{rerouteAudit}</span>
+                              <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
                             </span>
                           ) : null;
                         })()}

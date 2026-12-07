@@ -4,7 +4,8 @@ import {
   findLinkedSupplierPayWalletTx,
   resolveRechargeCurrentSource,
   applyRerouteToClientArchives,
-  getRerouteAuditText
+  getRerouteAuditText,
+  formatCompactRerouteText
 } from '../src/utils/rechargeReroute.js';
 
 describe('Recharge Source Detection & Reroute Safety', () => {
@@ -311,5 +312,10 @@ describe('Recharge Source Detection & Reroute Safety', () => {
     expect(getRerouteAuditText(legacyTx, { treasuryHistory })).toBe(
       'تم تحويل مسار الشحنة من (أرصدة المحل • فودافون كاش (محفظة 1)) إلى (مورد: جلال المازلاوى)'
     );
+    expect(
+      formatCompactRerouteText(
+        'تم تحويل مسار الشحنة من (أرصدة المحل • فودافون كاش (خط مبيعات المحل)) إلى (مورد: جلال المنزلاوى)'
+      )
+    ).toBe('تحويل مسار: من المحل إلى المورد جلال المنزلاوى');
   });
 });

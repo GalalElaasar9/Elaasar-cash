@@ -24,7 +24,7 @@ import {
   matchesClientSearch,
   filterClientWalletsForQuery
 } from '../utils/formatters';
-import { getRerouteAuditText } from '../utils/rechargeReroute';
+import { getRerouteAuditText, formatCompactRerouteText } from '../utils/rechargeReroute';
 import ClientCommissionControl from './CommissionControl';
 import {
   Users,
@@ -2447,7 +2447,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                               {item.rerouteAttributions?.map((auditText, idx) => (
                                 <span key={`rr-${idx}`} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
                                   <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
-                                  <span>{auditText}</span>
+                                  <span title={auditText}>{formatCompactRerouteText(auditText)}</span>
                                 </span>
                               ))}
                             </div>
@@ -2756,7 +2756,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"
                                   >
                                     <ArrowLeftRight className="w-3 h-3 shrink-0" />
-                                    <span>{auditText}</span>
+                                    <span title={auditText}>{formatCompactRerouteText(auditText)}</span>
                                   </span>
                                 ))}
                               </div>
@@ -3342,7 +3342,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                         {rerouteAudit && (
                                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
                                             <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
-                                            <span>{rerouteAudit}</span>
+                                            <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
                                           </span>
                                         )}
                                       </>
@@ -3471,7 +3471,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                       {rerouteAudit && (
                                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
                                           <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
-                                          <span>{rerouteAudit}</span>
+                                          <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
                                         </span>
                                       )}
                                     </div>
@@ -3925,7 +3925,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                       {rerouteAudit && (
                                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black">
                                           <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
-                                          <span>{rerouteAudit}</span>
+                                          <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
                                         </span>
                                       )}
                                     </>
@@ -4117,7 +4117,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                       {rerouteAudit && (
                                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black">
                                           <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
-                                          <span>{rerouteAudit}</span>
+                                          <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
                                         </span>
                                       )}
                                     </div>

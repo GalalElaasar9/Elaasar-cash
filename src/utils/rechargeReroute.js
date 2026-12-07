@@ -382,6 +382,43 @@ export function getRerouteAuditText(record, context = {}) {
   return null;
 }
 
+export function formatCompactRerouteLabel(rawLabel) {
+  const trimmed = String(rawLabel || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('أرصدة المحل') || trimmed === 'المحل') {
+    return 'المحل';
+  }
+  if (trimmed.startsWith('مورد:') || /^مورد\s+/.test(trimmed)) {
+    const supName = trimmed.replace(/^مورد[:\s]+/, '').trim();
+    return supName ? `المورد ${supName}` : 'المورد';
+  }
+  if (trimmed.startsWith('عميل غير مسجل')) {
+    return 'عميل غير مسجل';
+  }
+  if (trimmed.startsWith('شحن مباشر')) {
+    return 'شحن مباشر';
+  }
+  return trimmed;
+}
+
+export function formatCompactRerouteText(fullText) {
+  if (!fullText) return '';
+  const str = String(fullText).trim();
+  const bothMatch = str.match(/^تم تحويل مسار الشحنة من \((.+)\) إلى \((.+)\)$/);
+  if (bothMatch) {
+    return `تحويل مسار: من ${formatCompactRerouteLabel(bothMatch[1])} إلى ${formatCompactRerouteLabel(bothMatch[2])}`;
+  }
+  const fromMatch = str.match(/^تم تحويل مسار الشحنة من \((.+)\)$/);
+  if (fromMatch) {
+    return `تحويل مسار: من ${formatCompactRerouteLabel(fromMatch[1])}`;
+  }
+  const toMatch = str.match(/^تم تحويل مسار الشحنة إلى \((.+)\)$/);
+  if (toMatch) {
+    return `تحويل مسار: إلى ${formatCompactRerouteLabel(toMatch[1])}`;
+  }
+  return str;
+}
+
 /**
  * Updates matching records inside `clientArchives` whenever a client recharge is rerouted
  * so archived statements, supplier badges, notes, and amounts reflect the new funding path immediately.

@@ -27,7 +27,7 @@ import {
   getTxRawRechargeAmount,
   filterClientWalletsForQuery
 } from '../utils/formatters';
-import { getRerouteAuditText } from '../utils/rechargeReroute';
+import { getRerouteAuditText, formatCompactRerouteText } from '../utils/rechargeReroute';
 import ClientCommissionControl from './CommissionControl';
 import {
   Phone,
@@ -1234,7 +1234,7 @@ export default function ClientCard({ client, searchQuery = '' }) {
                             {rerouteAudit && (
                               <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold">
                                 <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
-                                <span>{rerouteAudit}</span>
+                                <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
                               </span>
                             )}
                           </>
@@ -1490,7 +1490,7 @@ export default function ClientCard({ client, searchQuery = '' }) {
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"
                   >
                     <ArrowLeftRight className="w-3 h-3 shrink-0" />
-                    <span>{auditText}</span>
+                    <span title={auditText}>{formatCompactRerouteText(auditText)}</span>
                   </span>
                 ))}
               </div>
@@ -2362,7 +2362,7 @@ export default function ClientCard({ client, searchQuery = '' }) {
                                                     {rerouteAudit && (
                                                       <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold">
                                                         <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
-                                                        <span>{rerouteAudit}</span>
+                                                        <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
                                                       </span>
                                                     )}
                                                   </>
@@ -2764,7 +2764,7 @@ export default function ClientCard({ client, searchQuery = '' }) {
                                             {rerouteAudit && (
                                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black">
                                                 <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
-                                                <span>{rerouteAudit}</span>
+                                                <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
                                               </span>
                                             )}
                                           </>
@@ -2947,7 +2947,7 @@ export default function ClientCard({ client, searchQuery = '' }) {
                                         {rerouteAudit && (
                                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black">
                                             <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
-                                            <span>{rerouteAudit}</span>
+                                            <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
                                           </span>
                                         )}
                                       </div>
