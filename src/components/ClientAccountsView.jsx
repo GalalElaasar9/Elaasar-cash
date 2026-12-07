@@ -81,6 +81,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
     clearClientArchive,
     archiveClientCycle,
     suppliers = [],
+    treasury = {},
     recordExistingSupplierTransferOnClient,
     hasPermission
   } = useCash();
@@ -445,7 +446,12 @@ export default function ClientAccountsView({ onNavigateToClients }) {
       const rerouteAttributions = Array.from(
         new Set(
           clientAllActiveRechargesTx
-            .map(t => getRerouteAuditText(t))
+            .map(t =>
+              getRerouteAuditText(t, {
+                treasuryHistory: treasury?.history,
+                clientName: client.name
+              })
+            )
             .filter(Boolean)
         )
       );
@@ -595,7 +601,7 @@ export default function ClientAccountsView({ onNavigateToClients }) {
         unlinkedSupplierTransfers
       };
     });
-  }, [clients, transactions, suppliers, dismissedArchiveIds, timeRange, todayKey, currentMonthKey]);
+  }, [clients, transactions, suppliers, treasury?.history, dismissedArchiveIds, timeRange, todayKey, currentMonthKey]);
 
   // Pre-filtered client groups for counts and live stats
   const debtorClients = useMemo(() => {
@@ -676,8 +682,18 @@ export default function ClientAccountsView({ onNavigateToClients }) {
       .map(a => {
         const isRec = a.operationCategory === 'recharge' || a.cycleType?.includes('شحن');
         if (!isRec) return a;
+        const linkedTx = a.transactionId ? txById.get(a.transactionId) : null;
+        const resolvedAudit = getRerouteAuditText(a, {
+          linkedTx,
+          treasuryHistory: treasury?.history,
+          clientName: a.clientName
+        });
         const { rawRechargeAmt } = resolveArchiveRechargeAmounts(a, txById);
-        return rawRechargeAmt > 0 ? { ...a, rawRechargeAmount: rawRechargeAmt } : a;
+        return {
+          ...a,
+          ...(rawRechargeAmt > 0 ? { rawRechargeAmount: rawRechargeAmt } : {}),
+          ...(resolvedAudit && !a.rerouteNote ? { rerouteNote: resolvedAudit } : {})
+        };
       });
     const archivedTxIds = new Set(list.map(a => a.transactionId || a.id).filter(Boolean));
 
@@ -3311,12 +3327,26 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                   </span>
                                   {(() => {
                                     const supAttr = extractSupplierAttribution(step);
-                                    return supAttr ? (
-                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                                        <Truck className="w-2.5 h-2.5" />
-                                        <span>محوّل من {supAttr.supplierName}</span>
-                                      </span>
-                                    ) : null;
+                                    const rerouteAudit = getRerouteAuditText(step, {
+                                      treasuryHistory: treasury?.history,
+                                      clientName: selectedClientForStatement?.client?.name
+                                    });
+                                    return (
+                                      <>
+                                        {supAttr && (
+                                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                                            <Truck className="w-2.5 h-2.5" />
+                                            <span>محوّل من {supAttr.supplierName}</span>
+                                          </span>
+                                        )}
+                                        {rerouteAudit && (
+                                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                                            <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                                            <span>{rerouteAudit}</span>
+                                          </span>
+                                        )}
+                                      </>
+                                    );
                                   })()}
                                 </div>
                               </td>
@@ -3426,12 +3456,26 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                 )}
                                 {(() => {
                                   const supAttr = extractSupplierAttribution(tx);
-                                  return supAttr ? (
-                                    <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                                      <Truck className="w-2.5 h-2.5" />
-                                      <span>محوّل من {supAttr.supplierName}</span>
-                                    </span>
-                                  ) : null;
+                                  const rerouteAudit = getRerouteAuditText(tx, {
+                                    treasuryHistory: treasury?.history,
+                                    clientName: selectedClientForStatement?.client?.name
+                                  });
+                                  return (
+                                    <div className="flex flex-wrap items-center gap-1 mt-1">
+                                      {supAttr && (
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                                          <Truck className="w-2.5 h-2.5" />
+                                          <span>محوّل من {supAttr.supplierName}</span>
+                                        </span>
+                                      )}
+                                      {rerouteAudit && (
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                                          <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                                          <span>{rerouteAudit}</span>
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
                                 })()}
                               </td>
                               <td className="py-2.5 px-3 font-mono font-black text-blue-700 dark:text-blue-300 text-sm" dir="ltr">
@@ -3866,7 +3910,10 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                 </span>
                                 {(() => {
                                   const supAttr = extractSupplierAttribution(arch);
-                                  const rerouteAudit = getRerouteAuditText(arch);
+                                  const rerouteAudit = getRerouteAuditText(arch, {
+                                    treasuryHistory: treasury?.history,
+                                    clientName: arch.clientName || selectedArchiveClient?.clientName
+                                  });
                                   return (
                                     <>
                                       {supAttr && (
@@ -4055,7 +4102,10 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                                 )}
                                 {(() => {
                                   const supAttr = extractSupplierAttribution(rec);
-                                  const rerouteAudit = getRerouteAuditText(rec);
+                                  const rerouteAudit = getRerouteAuditText(rec, {
+                                    treasuryHistory: treasury?.history,
+                                    clientName: rec.clientName || selectedArchiveClient?.clientName
+                                  });
                                   return (
                                     <div className="flex flex-wrap items-center gap-1 mt-1">
                                       {supAttr && (

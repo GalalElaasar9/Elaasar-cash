@@ -284,4 +284,32 @@ describe('Recharge Source Detection & Reroute Safety', () => {
       getRerouteAuditText({ reroutedFromLabel: 'أرصدة المحل', reroutedToLabel: 'مورد: أحمد' })
     ).toBe('تم تحويل مسار الشحنة من (أرصدة المحل) إلى (مورد: أحمد)');
   });
+
+  it('recovers reroute audit text for earlier rerouted transactions from treasury.history', () => {
+    const legacyTx = {
+      id: 'tx-rc-old',
+      type: 'recharge',
+      isShopWallet: false,
+      customerName: 'test',
+      rawAmount: 1000,
+      amount: 994,
+      rechargeSource: 'supplier',
+      supplierName: 'جلال المازلاوى',
+      supplierTransferId: 'str-1796603100000',
+      date: '2026-12-07T00:10:00.000Z'
+    };
+    const treasuryHistory = [
+      {
+        id: 'mov-1796603100005-reroute-revshop',
+        type: 'shop_recharge_reversal',
+        amount: 1000,
+        date: '2026-12-07T00:25:00.000Z',
+        notes: 'تعديل مسار شحن (test) — استرداد إلى (أرصدة المحل • فودافون كاش (محفظة 1))'
+      }
+    ];
+
+    expect(getRerouteAuditText(legacyTx, { treasuryHistory })).toBe(
+      'تم تحويل مسار الشحنة من (أرصدة المحل • فودافون كاش (محفظة 1)) إلى (مورد: جلال المازلاوى)'
+    );
+  });
 });

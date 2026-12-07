@@ -259,14 +259,125 @@ export function resolveRechargeCurrentSource(
   };
 }
 
+function parseTransferTimestamp(transferId) {
+  if (typeof transferId !== 'string' || !transferId.startsWith('str-')) return NaN;
+  const parsed = Number(transferId.slice(4));
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+
 /**
- * Resolves a human-readable reroute audit label if a recharge or archive record has been rerouted.
+ * Resolves a human-readable reroute audit label if a recharge or archive record has been rerouted,
+ * including backward-compatible recovery for earlier reroutes via `treasury.history`.
  */
-export function getRerouteAuditText(record) {
+export function getRerouteAuditText(record, context = {}) {
   if (!record) return null;
   if (record.rerouteNote) return record.rerouteNote;
   if (record.reroutedFromLabel && record.reroutedToLabel) {
     return `تم تحويل مسار الشحنة من (${record.reroutedFromLabel}) إلى (${record.reroutedToLabel})`;
+  }
+
+  const linkedTx =
+    context.linkedTx ||
+    (record.transactionId && context.transactionsById?.get(record.transactionId)) ||
+    null;
+  if (linkedTx) {
+    if (linkedTx.rerouteNote) return linkedTx.rerouteNote;
+    if (linkedTx.reroutedFromLabel && linkedTx.reroutedToLabel) {
+      return `تم تحويل مسار الشحنة من (${linkedTx.reroutedFromLabel}) إلى (${linkedTx.reroutedToLabel})`;
+    }
+  }
+
+  const treasuryHistory = context.treasuryHistory;
+  if (!Array.isArray(treasuryHistory) || treasuryHistory.length === 0) return null;
+
+  const isRecharge =
+    record.type === 'recharge' ||
+    record.type === 'limit_reset' ||
+    record.operationCategory === 'recharge' ||
+    String(record.cycleType || '').includes('شحن');
+  if (!isRecharge) return null;
+
+  const cName = String(
+    record.customerName || record.clientName || context.clientName || ''
+  ).trim();
+  const rawAmt =
+    Number(
+      record.rawAmount ??
+        record.rawRechargeAmount ??
+        record.rechargeAmount ??
+        record.amount
+    ) || 0;
+  const supTransferMs = parseTransferTimestamp(
+    record.supplierTransferId || linkedTx?.supplierTransferId
+  );
+  const recordMs = record.date ? new Date(record.date).getTime() : NaN;
+
+  const matchingMovs = treasuryHistory.filter((mov) => {
+    if (!mov) return false;
+    const notes = String(mov.notes || '');
+    const isRerouteMov =
+      String(mov.id || '').includes('-reroute-') || notes.startsWith('تعديل مسار شحن');
+    if (!isRerouteMov) return false;
+    if (cName && !notes.includes(`(${cName})`)) return false;
+
+    const movMs = mov.date ? new Date(mov.date).getTime() : NaN;
+    if (!Number.isNaN(supTransferMs) && !Number.isNaN(movMs)) {
+      if (Math.abs(movMs - supTransferMs) <= 60000) return true;
+    }
+
+    const movAmt = Number(mov.amount) || 0;
+    const amtMatch = rawAmt > 0 && movAmt > 0 && Math.abs(movAmt - rawAmt) < 0.01;
+    const timeOrderOk =
+      Number.isNaN(recordMs) || Number.isNaN(movMs) || movMs >= recordMs - 10000;
+    return amtMatch && timeOrderOk;
+  });
+
+  if (matchingMovs.length === 0) return null;
+
+  const revMov = matchingMovs.find((m) =>
+    ['shop_recharge_reversal', 'supplier_payment_reversal', 'unregistered_client_reversal'].includes(
+      m.type
+    )
+  );
+  const fwdMov = matchingMovs.find((m) =>
+    ['shop_recharge_out', 'unregistered_client_payout'].includes(m.type)
+  );
+
+  let fromLabel = '';
+  if (revMov?.notes) {
+    const shopRevMatch = revMov.notes.match(/استرداد إلى \((.+)\)$/);
+    const supRevMatch = revMov.notes.match(/استرداد سداد المورد \((.+)\)$/);
+    if (shopRevMatch) {
+      fromLabel = shopRevMatch[1];
+    } else if (supRevMatch) {
+      fromLabel = `مورد: ${supRevMatch[1]}`;
+    } else if (revMov.type === 'unregistered_client_reversal') {
+      fromLabel = 'عميل غير مسجل';
+    }
+  }
+
+  let toLabel = '';
+  if (record.supplierName || record.rechargeSource === 'supplier') {
+    toLabel = `مورد: ${record.supplierName || 'مورد'}`;
+  } else if (record.rechargeSource === 'shop_balances' || fwdMov?.type === 'shop_recharge_out') {
+    const fwdShopMatch = fwdMov?.notes?.match(/← من أرصدة المحل \((.+)\)$/);
+    toLabel = fwdShopMatch ? `أرصدة المحل • ${fwdShopMatch[1]}` : 'أرصدة المحل';
+  } else if (
+    record.rechargeSource === 'unregistered_client' ||
+    fwdMov?.type === 'unregistered_client_payout'
+  ) {
+    const phone = record.unregisteredPhone || linkedTx?.unregisteredPhone;
+    toLabel = `عميل غير مسجل${phone ? ` (${phone})` : ''}`;
+  }
+
+  if (fromLabel && toLabel) {
+    return `تم تحويل مسار الشحنة من (${fromLabel}) إلى (${toLabel})`;
+  }
+  if (fromLabel) {
+    return `تم تحويل مسار الشحنة من (${fromLabel})`;
+  }
+  if (toLabel && fwdMov) {
+    return `تم تحويل مسار الشحنة إلى (${toLabel})`;
   }
   return null;
 }

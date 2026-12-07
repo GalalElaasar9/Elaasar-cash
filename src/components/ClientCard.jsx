@@ -81,6 +81,7 @@ export default function ClientCard({ client, searchQuery = '' }) {
     deleteClientArchive,
     archiveClientCycle,
     suppliers = [],
+    treasury = {},
     recordExistingSupplierTransferOnClient,
     startClientDailyShift,
     closeClientDailyShift,
@@ -92,6 +93,11 @@ export default function ClientCard({ client, searchQuery = '' }) {
   const canAddClient = hasPermission ? hasPermission('allowAddClient') : true;
   const canClientPayment = hasPermission ? hasPermission('allowClientPayment') : true;
   const canNewTransfer = hasPermission ? hasPermission('allowNewTransfer') : true;
+
+  const transactionsById = useMemo(
+    () => new Map((transactions || []).map(t => [t.id, t])),
+    [transactions]
+  );
 
   const [isExpanded, setIsExpanded] = useState(true);
   const [copiedPhone, setCopiedPhone] = useState(null);
@@ -128,7 +134,7 @@ export default function ClientCard({ client, searchQuery = '' }) {
       clearedAt = Number(localStorage.getItem(`elaasar_client_archive_cleared_${client.id}`)) || 0;
     } catch {}
 
-    const txById = new Map((transactions || []).map(t => [t.id, t]));
+    const txById = transactionsById;
     const list = (clientArchives || [])
       .filter(a => (a.clientId === client.id || a.clientName === client.name) &&
         !dismissedArchiveIds?.has(a.id) &&
@@ -137,8 +143,18 @@ export default function ClientCard({ client, searchQuery = '' }) {
       .map(a => {
         const isRec = a.operationCategory === 'recharge' || a.cycleType?.includes('شحن');
         if (!isRec) return { ...a };
+        const linkedTx = a.transactionId ? txById.get(a.transactionId) : null;
+        const resolvedAudit = getRerouteAuditText(a, {
+          linkedTx,
+          treasuryHistory: treasury?.history,
+          clientName: client.name
+        });
         const { rawRechargeAmt } = resolveArchiveRechargeAmounts(a, txById);
-        return rawRechargeAmt > 0 ? { ...a, rawRechargeAmount: rawRechargeAmt } : { ...a };
+        return {
+          ...a,
+          ...(rawRechargeAmt > 0 ? { rawRechargeAmount: rawRechargeAmt } : {}),
+          ...(resolvedAudit && !a.rerouteNote ? { rerouteNote: resolvedAudit } : {})
+        };
       });
 
     const archivedTxIds = new Set(list.map(a => a.transactionId || a.id).filter(Boolean));
@@ -915,6 +931,23 @@ export default function ClientCard({ client, searchQuery = '' }) {
     [client, transactions, suppliers, effectiveCutoff, settledTimestamp, dismissedArchiveIds]
   );
 
+  const rerouteAttributions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          clientCycleActiveTx
+            .map(t =>
+              getRerouteAuditText(t, {
+                treasuryHistory: treasury?.history,
+                clientName: client.name
+              })
+            )
+            .filter(Boolean)
+        )
+      ),
+    [clientCycleActiveTx, treasury?.history, client.name]
+  );
+
   const handleOpenPayment = () => {
     const isCreditor = effectiveClientType === 'دائن';
     const activeCredit = creditExcess > 0 ? creditExcess : (isCreditor ? finalAmount : 0);
@@ -1186,19 +1219,27 @@ export default function ClientCard({ client, searchQuery = '' }) {
                       <span className="text-emerald-600 dark:text-emerald-400 font-bold">شحن وإيداع رصيد</span>
                       {(() => {
                         const supAttr = extractSupplierAttribution(tx);
-                        return supAttr ? (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-black">
-                            <Truck className="w-2.5 h-2.5" />
-                            <span>محوّل من {supAttr.supplierName}</span>
-                          </span>
-                        ) : null;
+                        const rerouteAudit = getRerouteAuditText(tx, {
+                          treasuryHistory: treasury?.history,
+                          clientName: client.name
+                        });
+                        return (
+                          <>
+                            {supAttr && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-black">
+                                <Truck className="w-2.5 h-2.5" />
+                                <span>محوّل من {supAttr.supplierName}</span>
+                              </span>
+                            )}
+                            {rerouteAudit && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold">
+                                <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                                <span>{rerouteAudit}</span>
+                              </span>
+                            )}
+                          </>
+                        );
                       })()}
-                      {tx.rerouteNote && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold">
-                          <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
-                          <span>{tx.rerouteNote}</span>
-                        </span>
-                      )}
                     </div>
                   ) : (
                     <span>إلى: <span className="font-mono text-slate-600 dark:text-slate-300" dir="ltr">{formatPhone(tx.recipientPhone) || 'غير محدد'}</span></span>
@@ -1441,6 +1482,15 @@ export default function ClientCard({ client, searchQuery = '' }) {
                   >
                     <Truck className="w-3 h-3 shrink-0" />
                     <span>محوّل من {sa.supplierName}</span>
+                  </span>
+                ))}
+                {rerouteAttributions.map((auditText, idx) => (
+                  <span
+                    key={`rr-${idx}`}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"
+                  >
+                    <ArrowLeftRight className="w-3 h-3 shrink-0" />
+                    <span>{auditText}</span>
                   </span>
                 ))}
               </div>
@@ -2297,19 +2347,27 @@ export default function ClientCard({ client, searchQuery = '' }) {
                                               <span className="text-emerald-600 dark:text-emerald-400 font-bold">شحن وإيداع رصيد</span>
                                               {(() => {
                                                 const supAttr = extractSupplierAttribution(tx);
-                                                return supAttr ? (
-                                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-black">
-                                                    <Truck className="w-2.5 h-2.5" />
-                                                    <span>محوّل من {supAttr.supplierName}</span>
-                                                  </span>
-                                                ) : null;
+                                                const rerouteAudit = getRerouteAuditText(tx, {
+                                                  treasuryHistory: treasury?.history,
+                                                  clientName: client.name
+                                                });
+                                                return (
+                                                  <>
+                                                    {supAttr && (
+                                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-black">
+                                                        <Truck className="w-2.5 h-2.5" />
+                                                        <span>محوّل من {supAttr.supplierName}</span>
+                                                      </span>
+                                                    )}
+                                                    {rerouteAudit && (
+                                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold">
+                                                        <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                                                        <span>{rerouteAudit}</span>
+                                                      </span>
+                                                    )}
+                                                  </>
+                                                );
                                               })()}
-                                              {tx.rerouteNote && (
-                                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold">
-                                                  <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
-                                                  <span>{tx.rerouteNote}</span>
-                                                </span>
-                                              )}
                                             </div>
                                           ) : (
                                             <span>إلى: <span className="font-mono text-slate-600 dark:text-slate-300" dir="ltr">{formatPhone(tx.recipientPhone) || 'غير محدد'}</span></span>
@@ -2690,7 +2748,11 @@ export default function ClientCard({ client, searchQuery = '' }) {
                                       </span>
                                       {(() => {
                                         const supAttr = extractSupplierAttribution(arch);
-                                        const rerouteAudit = getRerouteAuditText(arch);
+                                        const rerouteAudit = getRerouteAuditText(arch, {
+                                          transactionsById,
+                                          treasuryHistory: treasury?.history,
+                                          clientName: client.name
+                                        });
                                         return (
                                           <>
                                             {supAttr && (
@@ -2869,7 +2931,11 @@ export default function ClientCard({ client, searchQuery = '' }) {
                                   )}
                                   {(() => {
                                     const supAttr = extractSupplierAttribution(rc);
-                                    const rerouteAudit = getRerouteAuditText(rc);
+                                    const rerouteAudit = getRerouteAuditText(rc, {
+                                      transactionsById,
+                                      treasuryHistory: treasury?.history,
+                                      clientName: client.name
+                                    });
                                     return (
                                       <div className="flex flex-wrap items-center gap-1 mt-1">
                                         {supAttr && (

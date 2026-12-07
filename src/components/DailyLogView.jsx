@@ -16,6 +16,7 @@ import {
   resolveRecordDateKey,
   resolveInboundShiftDateKey
 } from '../utils/profitAnalytics';
+import { getRerouteAuditText } from '../utils/rechargeReroute';
 import { 
   Calendar as CalendarIcon, 
   Search, 
@@ -1363,6 +1364,18 @@ export default function DailyLogView({ onNavigateToInbound }) {
                           {item.isInflow ? 'داخل للمحل (+)' : 'خارج من المحل (-)'}
                         </span>
                         {renderActorBadge(item.raw)}
+                        {item.raw?.type === 'recharge' && !item.raw?.isShopWallet && (() => {
+                          const rerouteAudit = getRerouteAuditText(item.raw, {
+                            treasuryHistory: treasury?.history,
+                            clientName: item.raw?.customerName
+                          });
+                          return rerouteAudit ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                              <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                              <span>{rerouteAudit}</span>
+                            </span>
+                          ) : null;
+                        })()}
                       </div>
 
                       <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-2">
