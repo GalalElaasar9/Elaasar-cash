@@ -28,7 +28,9 @@ import {
   resolveActiveEntityShiftMeta,
   createDailyShiftSession,
   closeDailyShiftSession,
-  reopenClosedDailyShiftSession
+  reopenClosedDailyShiftSession,
+  findShopDuplicateWallet,
+  findClientSameShiftDuplicateWallet
 } from '../utils/formatters';
 import { isValidInstantType, getInstantProvider, getDefaultInstantType } from '../utils/instantBalance';
 import { computeTotalSupplierDebt } from '../utils/supplierAccounting';
@@ -1148,6 +1150,8 @@ export function CashProvider({ children }) {
             carrier: w.carrier || getEgyptianCarrier(clean)?.id || '',
             label: (w.label || `محفظة ${idx + 1}`).trim(),
             totalLimit: Number(w.totalLimit) || 200000,
+            shiftId: null,
+            shiftBusinessDate: getTodayString(),
             createdAt: new Date().toISOString()
           });
         }
@@ -1161,6 +1165,8 @@ export function CashProvider({ children }) {
           carrier: getEgyptianCarrier(clean)?.id || '',
           label: initialWalletLabel.trim() || 'المحفظة الأساسية',
           totalLimit: Number(initialLimit) || 200000,
+          shiftId: null,
+          shiftBusinessDate: getTodayString(),
           createdAt: new Date().toISOString()
         });
       }
@@ -1343,21 +1349,16 @@ export function CashProvider({ children }) {
       return null;
     }
 
-    // ✅ Duplicate check on the same client first, then across other clients
+    // ✅ Allow client numbers to repeat across DIFFERENT daily shifts, but block duplicates in the SAME shift
     const targetClient = clients.find(c => c.id === clientId);
-    if (targetClient?.wallets?.some(w => cleanEgyptianPhone(w.phoneNumber) === cleanPhone)) {
-      showToast(`⚠️ تنبيه: الرقم (${cleanPhone}) مكرر ومسجل بالفعل لنفس العميل "${targetClient.name}"!`, 'error');
-      return null;
-    }
-    const otherOwner = clients.find(
-      c => c.id !== clientId && (c.wallets || []).some(w => cleanEgyptianPhone(w.phoneNumber) === cleanPhone)
-    );
-    if (otherOwner) {
-      showToast(`⚠️ تنبيه: الرقم (${cleanPhone}) مكرر ومسجل بالفعل للعميل "${otherOwner.name}"!`, 'error');
+    const sameShiftDup = findClientSameShiftDuplicateWallet(targetClient, cleanPhone);
+    if (sameShiftDup) {
+      showToast(`⚠️ تنبيه: الرقم (${cleanPhone}) مكرر ومسجل بالفعل لنفس العميل "${targetClient?.name || ''}" في نفس اليومية الحالية!`, 'error');
       return null;
     }
 
     const cleanLimit = Number(totalLimit) || 200000;
+    const activeShift = targetClient?.dailyShift?.isActive ? targetClient.dailyShift : null;
 
     const newWallet = {
       id: `wallet-${Date.now()}`,
@@ -1365,6 +1366,8 @@ export function CashProvider({ children }) {
       carrier: carrier || getEgyptianCarrier(cleanPhone)?.id || '',
       label: label.trim() || 'محفظة جديدة',
       totalLimit: cleanLimit,
+      shiftId: activeShift?.shiftId || null,
+      shiftBusinessDate: activeShift?.businessDate || getTodayString(),
       createdAt: new Date().toISOString()
     };
 
@@ -1398,15 +1401,9 @@ export function CashProvider({ children }) {
       }
 
       const targetClient = clients.find(c => c.id === clientId);
-      if (targetClient?.wallets?.some(w => w.id !== walletId && cleanEgyptianPhone(w.phoneNumber) === cleanPhone)) {
-        showToast(`⚠️ تنبيه: الرقم (${cleanPhone}) مكرر ومسجل بالفعل لنفس العميل "${targetClient.name}"!`, 'error');
-        return false;
-      }
-      const otherOwner = clients.find(
-        c => c.id !== clientId && (c.wallets || []).some(w => cleanEgyptianPhone(w.phoneNumber) === cleanPhone)
-      );
-      if (otherOwner) {
-        showToast(`⚠️ تنبيه: الرقم (${cleanPhone}) مكرر ومسجل بالفعل للعميل "${otherOwner.name}"!`, 'error');
+      const sameShiftDup = findClientSameShiftDuplicateWallet(targetClient, cleanPhone, walletId);
+      if (sameShiftDup) {
+        showToast(`⚠️ تنبيه: الرقم (${cleanPhone}) مكرر ومسجل بالفعل لنفس العميل "${targetClient?.name || ''}" في نفس اليومية!`, 'error');
         return false;
       }
 
@@ -1478,6 +1475,11 @@ export function CashProvider({ children }) {
       showToast(getEgyptianPhoneError(cleanPhone) || 'رقم الخط غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً', 'error');
       return null;
     }
+    const dupShopWallet = findShopDuplicateWallet(shopWallets, cleanPhone);
+    if (dupShopWallet) {
+      showToast(`⚠️ تنبيه: رقم خط المحل (${cleanPhone}) مكرر ومسجل بالفعل باسم "${dupShopWallet.label}"!`, 'error');
+      return null;
+    }
     const cleanLimit = Number(totalLimit) || 200000;
     const initBal = Math.max(0, Number(initialBalance) || 0);
     const isInitOverCap = initBal > cleanLimit;
@@ -1538,7 +1540,12 @@ export function CashProvider({ children }) {
       const cleanPhone = cleanEgyptianPhone(fieldsToUpdate.phoneNumber);
       if (!isValidEgyptianPhone(cleanPhone)) {
         showToast(getEgyptianPhoneError(cleanPhone) || 'رقم الخط غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً', 'error');
-        return;
+        return false;
+      }
+      const dupShopWallet = findShopDuplicateWallet(shopWallets, cleanPhone, walletId);
+      if (dupShopWallet) {
+        showToast(`⚠️ تنبيه: رقم خط المحل (${cleanPhone}) مكرر ومسجل بالفعل باسم "${dupShopWallet.label}"!`, 'error');
+        return false;
       }
       fieldsToUpdate.phoneNumber = cleanPhone;
     }
@@ -3630,7 +3637,7 @@ export function CashProvider({ children }) {
       (transactions || []).forEach(t => {
         const isClientTx = t.clientId === clientId || t.customerId === clientId ||
           (t.walletId && targetWalletIds.has(t.walletId)) ||
-          (t.walletPhone && targetPhones.has(t.walletPhone));
+          (!t.isShopWallet && !t.clientId && !t.customerId && t.walletPhone && targetPhones.has(t.walletPhone));
         if (isClientTx) {
           next.add(t.id);
           next.add(`tx_${t.id}`);
@@ -6912,15 +6919,9 @@ export function CashProvider({ children }) {
           return null;
         }
         if (resolvedClient) {
-          const otherOwner = clients.find(
-            c => c.id !== resolvedClient.id && (c.wallets || []).some(w => cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone)
-          );
-          if (otherOwner) {
-            showToast(`⚠️ الرقم (${cleanTargetPhone}) مسجل بالفعل للعميل الآخر "${otherOwner.name}"!`, 'error');
-            return null;
-          }
           const matchedWallet =
             (targetWalletId && resolvedClient.wallets?.find(w => w.id === targetWalletId && cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone)) ||
+            (tx.shiftId && resolvedClient.wallets?.find(w => cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone && w.shiftId === tx.shiftId)) ||
             resolvedClient.wallets?.find(w => cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone) ||
             null;
           if (matchedWallet) {
@@ -6933,6 +6934,8 @@ export function CashProvider({ children }) {
               carrier: carrierObj?.id || '',
               label: (targetWalletLabel || '').trim() || carrierObj?.name || 'محفظة جديدة',
               totalLimit: 200000,
+              shiftId: tx.shiftId || resolvedClient.dailyShift?.shiftId || null,
+              shiftBusinessDate: tx.shiftBusinessDate || resolvedClient.dailyShift?.businessDate || getTodayString(),
               createdAt: nowIso
             };
             resolvedWallet = createdClientWallet;
@@ -7881,6 +7884,8 @@ export function CashProvider({ children }) {
 
     toSync.forEach((item, idx) => {
       const { sup, tr, targetClient, targetWallet, expectedAmt, rawAmt, safeDate, dateOnly, timeStr } = item;
+      const activeShiftMeta = resolveActiveClientShiftMeta(targetClient, safeDate);
+      const effectiveDateOnly = activeShiftMeta.shiftBusinessDate || dateOnly;
       const txId = `tx-rc-${nowStamp}-${idx}`;
       newTxs.push({
         id: txId,
@@ -7890,6 +7895,8 @@ export function CashProvider({ children }) {
         customerId: targetClient.id,
         clientId: targetClient.id,
         customerName: targetClient.name,
+        shiftId: activeShiftMeta.shiftId,
+        shiftBusinessDate: activeShiftMeta.shiftBusinessDate,
         type: 'recharge',
         isShopWallet: false,
         amount: expectedAmt,

@@ -305,14 +305,9 @@ export default function RerouteRechargeModal() {
   const matchedOwnWallet = cleanTargetPhone
     ? (client?.wallets || []).find(w => cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone) || null
     : null;
-  const conflictOtherClient = cleanTargetPhone
-    ? clients.find(
-        c => c.id !== client?.id && (c.wallets || []).some(w => cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone)
-      ) || null
-    : null;
   const targetPhoneValid =
     (!origWalletPhoneClean && !hasTargetPhoneInput) ||
-    (isValidEgyptianPhone(cleanTargetPhone) && !conflictOtherClient);
+    isValidEgyptianPhone(cleanTargetPhone);
 
   const isFormBlocked =
     !targetPhoneValid ||
@@ -684,17 +679,12 @@ export default function RerouteRechargeModal() {
               }}
               placeholder="01XXXXXXXXX"
               className={`w-full px-3 py-2 text-xs sm:text-sm font-mono font-bold bg-white dark:bg-slate-900 border rounded-xl focus:outline-none ${
-                (targetPhoneError || conflictOtherClient)
+                targetPhoneError
                   ? 'border-rose-400 focus:border-rose-500 text-rose-700 dark:text-rose-300'
                   : 'border-slate-200 dark:border-slate-700 focus:border-indigo-500 text-slate-900 dark:text-white'
               }`}
             />
-            {conflictOtherClient ? (
-              <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1">
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                <span>هذا الرقم مسجل بالفعل للعميل الآخر &quot;{conflictOtherClient.name}&quot;.</span>
-              </p>
-            ) : targetPhoneError ? (
+            {targetPhoneError ? (
               <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                 <span>{targetPhoneError}</span>

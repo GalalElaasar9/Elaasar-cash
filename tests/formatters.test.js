@@ -29,6 +29,8 @@ import {
   getTxRawRechargeAmount,
   resolveEntityCommissionPreset,
   formatCommissionBadgeText,
+  findShopDuplicateWallet,
+  findClientSameShiftDuplicateWallet,
   DEFAULT_WALLET_LIMIT,
   DAILY_TRANSFER_OUT_LIMIT
 } from '../src/utils/formatters.js';
@@ -422,6 +424,78 @@ describe('Wallet Stats & Daily / Monthly Limit Accounting', () => {
     expect(overBalStats.remainingIncomingLimit).toBe(0);
     expect(overBalStats.isReceiveOverCap).toBe(true);
     expect(overBalStats.overReceiveAmount).toBe(10000);
+  });
+
+  it('blocks duplicate shop wallet phones unconditionally while allowing duplicate client phones across different shifts', () => {
+    const shopWallets = [
+      { id: 'sw-1', phoneNumber: '01099998888', label: 'خط المحل 1' }
+    ];
+    expect(findShopDuplicateWallet(shopWallets, '010 9999 8888')?.id).toBe('sw-1');
+    expect(findShopDuplicateWallet(shopWallets, '01099998888', 'sw-1')).toBeNull();
+    expect(findShopDuplicateWallet(shopWallets, '01011112222')).toBeNull();
+
+    const now = new Date('2026-12-09T10:00:00.000Z');
+    // Active shift 1 has 01012345678 -> blocked if added again in shift 1
+    const clientInShift1 = {
+      id: 'c-dup',
+      dailyShift: {
+        isActive: true,
+        shiftId: 'shift-1',
+        businessDate: '2026-12-09',
+        startedAt: '2026-12-09T08:00:00.000Z'
+      },
+      wallets: [
+        {
+          id: 'w-s1',
+          phoneNumber: '01012345678',
+          shiftId: 'shift-1',
+          shiftBusinessDate: '2026-12-09',
+          createdAt: '2026-12-09T08:15:00.000Z'
+        }
+      ]
+    };
+    expect(findClientSameShiftDuplicateWallet(clientInShift1, '01012345678', null, now)?.id).toBe('w-s1');
+
+    // Once shift 1 is closed and shift 2 is active -> adding 01012345678 in shift 2 is allowed!
+    const clientInShift2 = {
+      ...clientInShift1,
+      dailyShift: {
+        isActive: true,
+        shiftId: 'shift-2',
+        businessDate: '2026-12-09',
+        startedAt: '2026-12-09T11:00:00.000Z'
+      }
+    };
+    expect(findClientSameShiftDuplicateWallet(clientInShift2, '01012345678', null, now)).toBeNull();
+
+    // If shift 1 was closed and no new shift opened yet -> adding again is allowed, then adding twice in the new unshifted window is blocked
+    const afterCloseClient = {
+      id: 'c-dup',
+      dailyShift: {
+        isActive: false,
+        lastEndedAt: '2026-12-09T10:30:00.000Z'
+      },
+      wallets: [
+        ...clientInShift1.wallets
+      ]
+    };
+    expect(findClientSameShiftDuplicateWallet(afterCloseClient, '01012345678', null, new Date('2026-12-09T11:00:00.000Z'))).toBeNull();
+
+    // Unshifted wallet from yesterday (2026-12-08) does NOT block adding the same number today (2026-12-09)
+    const multiDayClient = {
+      id: 'c-days',
+      wallets: [
+        {
+          id: 'w-yesterday',
+          phoneNumber: '01055556666',
+          shiftId: null,
+          shiftBusinessDate: '2026-12-08',
+          createdAt: '2026-12-08T12:00:00.000Z'
+        }
+      ]
+    };
+    expect(findClientSameShiftDuplicateWallet(multiDayClient, '01055556666', null, new Date('2026-12-09T10:00:00.000Z'))).toBeNull();
+    expect(findClientSameShiftDuplicateWallet(multiDayClient, '01055556666', null, new Date('2026-12-08T15:00:00.000Z'))?.id).toBe('w-yesterday');
   });
 });
 

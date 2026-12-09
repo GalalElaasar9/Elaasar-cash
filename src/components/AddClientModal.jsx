@@ -7,7 +7,9 @@ import {
   getEgyptianPhoneError, 
   getEgyptianCarrier,
   EGYPTIAN_CARRIERS,
-  resolveEntityCommissionPreset
+  resolveEntityCommissionPreset,
+  getTodayString,
+  isWalletInSameClientShift
 } from '../utils/formatters';
 import { ClientCommissionControl, useClientCommission } from './CommissionControl';
 import { UserPlus, X, Plus, Trash2, Smartphone, CheckCircle2, AlertCircle, MessageCircle } from 'lucide-react';
@@ -60,6 +62,8 @@ export default function AddClientModal() {
       const existingWallets = (editingClient.wallets || []).map((w, idx) => ({
         id: w.id,
         createdAt: w.createdAt,
+        shiftId: w.shiftId || null,
+        shiftBusinessDate: w.shiftBusinessDate || '',
         phoneNumber: w.phoneNumber || '',
         label: w.label || `محفظة ${idx + 1}`,
         totalLimit: Number(w.totalLimit) || 200000,
@@ -128,27 +132,28 @@ export default function AddClientModal() {
       return;
     }
 
-    // ✅ Check for duplicates within the form itself
-    const newPhones = filledWallets.map(w => w.phoneNumber);
-    const uniqueNewPhones = new Set(newPhones);
-    if (uniqueNewPhones.size !== newPhones.length) {
-      showToast('⚠️ لا يمكن إضافة نفس الرقم مرتين في نفس العميل!', 'error');
-      return;
-    }
+    // ✅ Check for duplicates within the SAME shift in the form (allow repeats across different shifts or clients)
+    const activeShiftObj = isEdit && editingClient?.dailyShift?.isActive ? editingClient.dailyShift : null;
+    const todayStr = getTodayString();
+    const resolvedRows = filledWallets.map((w) => {
+      if (w.id) return w;
+      return {
+        ...w,
+        shiftId: activeShiftObj?.shiftId || null,
+        shiftBusinessDate: activeShiftObj?.businessDate || todayStr,
+        createdAt: new Date().toISOString()
+      };
+    });
 
-    // ✅ Check for duplicate phone numbers across all other clients
-    const otherClients = isEdit && editingClient
-      ? (clients || []).filter(c => c.id !== editingClient.id)
-      : (clients || []);
-    const allExistingPhones = otherClients.flatMap(c => (c.wallets || []).map(w => w.phoneNumber));
-    for (let i = 0; i < filledWallets.length; i++) {
-      if (allExistingPhones.includes(filledWallets[i].phoneNumber)) {
-        const owner = otherClients.find(c => (c.wallets || []).some(w => w.phoneNumber === filledWallets[i].phoneNumber));
-        showToast(
-          `⚠️ الرقم ${filledWallets[i].phoneNumber} مكرر! مسجل بالفعل للعميل "${owner?.name || 'عميل آخر'}"`,
-          'error'
-        );
-        return;
+    for (let i = 0; i < resolvedRows.length; i++) {
+      for (let j = i + 1; j < resolvedRows.length; j++) {
+        if (
+          resolvedRows[i].phoneNumber === resolvedRows[j].phoneNumber &&
+          isWalletInSameClientShift(resolvedRows[i], editingClient, resolvedRows[j])
+        ) {
+          showToast(`⚠️ لا يمكن تكرار الرقم (${resolvedRows[i].phoneNumber}) مرتين في نفس اليومية!`, 'error');
+          return;
+        }
       }
     }
 
@@ -157,12 +162,14 @@ export default function AddClientModal() {
 
     if (isEdit && editingClient) {
       const nowStamp = Date.now();
-      const updatedWallets = filledWallets.map((w, idx) => ({
+      const updatedWallets = resolvedRows.map((w, idx) => ({
         id: w.id || `wallet-${nowStamp}-${idx}`,
         phoneNumber: w.phoneNumber,
         carrier: w.carrier || getEgyptianCarrier(w.phoneNumber)?.id || '',
         label: (w.label || `محفظة ${idx + 1}`).trim(),
         totalLimit: Number(w.totalLimit) || 200000,
+        shiftId: w.shiftId || null,
+        shiftBusinessDate: w.shiftBusinessDate || todayStr,
         createdAt: w.createdAt || new Date().toISOString()
       }));
 
@@ -373,10 +380,27 @@ export default function AddClientModal() {
               const isValid = isValidEgyptianPhone(wallet.phoneNumber);
               const hasInput = wallet.phoneNumber.length > 0;
               const hasError = hasInput && !isValid && wallet.phoneNumber.length >= 3;
-              const isDupInForm = isValid && wallets.some((other, oIdx) => oIdx !== idx && cleanEgyptianPhone(other.phoneNumber) === cleanVal);
-              const dupOwner = isValid && !isDupInForm
-                ? (isEdit && editingClient ? (clients || []).filter(c => c.id !== editingClient.id) : (clients || [])).find(c => (c.wallets || []).some(w => cleanEgyptianPhone(w.phoneNumber) === cleanVal))
-                : null;
+              const activeShiftObj = isEdit && editingClient?.dailyShift?.isActive ? editingClient.dailyShift : null;
+              const curRowRef = wallet.id
+                ? wallet
+                : {
+                    ...wallet,
+                    shiftId: activeShiftObj?.shiftId || null,
+                    shiftBusinessDate: activeShiftObj?.businessDate || getTodayString(),
+                    createdAt: new Date().toISOString()
+                  };
+              const isDupInForm = isValid && wallets.some((other, oIdx) => {
+                if (oIdx === idx || cleanEgyptianPhone(other.phoneNumber) !== cleanVal) return false;
+                const otherRef = other.id
+                  ? other
+                  : {
+                      ...other,
+                      shiftId: activeShiftObj?.shiftId || null,
+                      shiftBusinessDate: activeShiftObj?.businessDate || getTodayString(),
+                      createdAt: new Date().toISOString()
+                    };
+                return isWalletInSameClientShift(otherRef, editingClient, curRowRef);
+              });
 
               return (
                 <div
@@ -452,13 +476,11 @@ export default function AddClientModal() {
                       />
                     </div>
                   </div>
-                  {(isDupInForm || dupOwner) && (
+                  {isDupInForm && (
                     <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] font-black flex items-center gap-1.5 animate-fadeIn">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-600" />
                       <span>
-                        {isDupInForm
-                          ? `⚠️ تنبيه: الرقم (${cleanVal}) مكرر في صف آخر لنفس العميل!`
-                          : `⚠️ تنبيه: الرقم (${cleanVal}) مكرر ومسجل بالفعل للعميل "${dupOwner?.name}"!`}
+                        {`⚠️ تنبيه: الرقم (${cleanVal}) مكرر في صف آخر في نفس اليومية!`}
                       </span>
                     </div>
                   )}

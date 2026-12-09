@@ -1104,6 +1104,114 @@ export function reopenClosedDailyShiftSession(entityId, closing, idPrefix = 'csh
 }
 
 /**
+ * Checks whether a phone number already exists in `shopWallets` (shop lines must NEVER duplicate).
+ */
+export function findShopDuplicateWallet(shopWallets = [], phoneNumber, excludeWalletId = null) {
+  const cleanPhone = cleanEgyptianPhone(phoneNumber);
+  if (!cleanPhone) return null;
+  return (shopWallets || []).find(
+    w => w && w.id !== excludeWalletId && cleanEgyptianPhone(w.phoneNumber) === cleanPhone
+  ) || null;
+}
+
+/**
+ * Resolves the active shift anchor (or current unshifted day session) for a client.
+ */
+export function getClientActiveShiftAnchor(client, now = new Date()) {
+  const activeShift = client?.dailyShift?.isActive ? client.dailyShift : null;
+  if (activeShift?.shiftId) {
+    return {
+      isActiveShift: true,
+      shiftId: activeShift.shiftId,
+      businessDate: (activeShift.businessDate || '').slice(0, 10) || getLocalDateString(now),
+      startedAtMs: activeShift.startedAt ? new Date(activeShift.startedAt).getTime() : 0,
+      lastEndedAtMs: 0
+    };
+  }
+  return {
+    isActiveShift: false,
+    shiftId: null,
+    businessDate: getLocalDateString(now),
+    startedAtMs: 0,
+    lastEndedAtMs: client?.dailyShift?.lastEndedAt ? new Date(client.dailyShift.lastEndedAt).getTime() : 0
+  };
+}
+
+/**
+ * Determines whether an existing wallet `wallet` on `client` belongs to the same shift
+ * as `referenceWallet` (or `client`'s current shift when `referenceWallet` is omitted).
+ */
+export function isWalletInSameClientShift(wallet, client, referenceWallet = null, now = new Date()) {
+  if (!wallet) return false;
+  const target = referenceWallet
+    ? {
+        isActiveShift: Boolean(referenceWallet.shiftId),
+        shiftId: referenceWallet.shiftId || null,
+        businessDate:
+          (referenceWallet.shiftBusinessDate || '').slice(0, 10) ||
+          (referenceWallet.createdAt ? getLocalDateString(referenceWallet.createdAt) : getLocalDateString(now)),
+        startedAtMs: 0,
+        lastEndedAtMs: 0
+      }
+    : getClientActiveShiftAnchor(client, now);
+
+  const wCreatedMs = wallet.createdAt ? new Date(wallet.createdAt).getTime() : 0;
+  const wDate =
+    (wallet.shiftBusinessDate || '').slice(0, 10) ||
+    (wallet.createdAt ? getLocalDateString(wallet.createdAt) : '');
+
+  if (target.shiftId) {
+    if (wallet.shiftId) {
+      return wallet.shiftId === target.shiftId;
+    }
+    if (target.startedAtMs > 0 && wCreatedMs > 0) {
+      return wCreatedMs >= target.startedAtMs;
+    }
+    return Boolean(wDate && wDate === target.businessDate);
+  }
+
+  if (wallet.shiftId) {
+    return false;
+  }
+  if (!wDate || wDate !== target.businessDate) {
+    return false;
+  }
+  if (target.lastEndedAtMs > 0 && wCreatedMs > 0 && wCreatedMs <= target.lastEndedAtMs) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Checks whether a client already has `phoneNumber` registered inside the SAME daily shift.
+ * Client numbers MAY repeat across different daily shifts (or different clients).
+ */
+export function findClientSameShiftDuplicateWallet(
+  client,
+  phoneNumber,
+  excludeWalletId = null,
+  now = new Date()
+) {
+  const cleanPhone = cleanEgyptianPhone(phoneNumber);
+  if (!cleanPhone || !client) return null;
+  const wallets = client.wallets || [];
+  const editingWallet = excludeWalletId
+    ? (wallets.find(w => w.id === excludeWalletId) || null)
+    : null;
+  const refWallet = editingWallet && (editingWallet.shiftId || editingWallet.shiftBusinessDate || editingWallet.createdAt)
+    ? editingWallet
+    : null;
+
+  return wallets.find(
+    w =>
+      w &&
+      w.id !== excludeWalletId &&
+      cleanEgyptianPhone(w.phoneNumber) === cleanPhone &&
+      isWalletInSameClientShift(w, client, refWallet, now)
+  ) || null;
+}
+
+/**
  * Formats a YYYY-MM-DD business date key safely in Arabic without timezone day-shifts.
  */
 export function formatBusinessDayArabic(dayKey) {

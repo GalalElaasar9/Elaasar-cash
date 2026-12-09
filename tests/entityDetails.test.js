@@ -369,4 +369,46 @@ describe('Entity Details & Multiple Daily Shifts', () => {
     const openShiftRes = filterClientWalletsByShift({ client, wallets: client.wallets, transactions, shiftFilterValue: 'shift-open' });
     expect(openShiftRes.wallets.map(w => w.id)).toEqual(['w1', 'w3']);
   });
+
+  it('isolates duplicate-phone wallets across shifts when filtering wallets by shift', () => {
+    const client = {
+      id: 'c-dup-filter',
+      name: 'عميل مكرر',
+      wallets: [
+        { id: 'w-shift1', phoneNumber: '01012345678', label: 'شريحة يومية 1', shiftId: 's-1' },
+        { id: 'w-shift2', phoneNumber: '01012345678', label: 'شريحة يومية 2', shiftId: 's-2' }
+      ],
+      dailyShift: {
+        isActive: true,
+        shiftId: 's-2',
+        title: 'يومية 2',
+        businessDate: '2026-12-09',
+        businessDateLabel: '9 ديسمبر 2026',
+        startedAt: '2026-12-09T09:00:00.000Z'
+      },
+      dailyClosings: [
+        {
+          id: 'c-1',
+          shiftId: 's-1',
+          sequenceNumber: 1,
+          title: 'يومية 1',
+          businessDate: '2026-12-08',
+          businessDateLabel: '8 ديسمبر 2026',
+          startedAt: '2026-12-08T09:00:00.000Z',
+          endedAt: '2026-12-08T18:00:00.000Z'
+        }
+      ]
+    };
+
+    const transactions = [
+      { id: 'tx-s1', type: 'recharge', walletId: 'w-shift1', walletPhone: '01012345678', customerId: 'c-dup-filter', shiftId: 's-1', amount: 1000, date: '2026-12-08T12:00:00.000Z' },
+      { id: 'tx-s2', type: 'recharge', walletId: 'w-shift2', walletPhone: '01012345678', customerId: 'c-dup-filter', shiftId: 's-2', amount: 2000, date: '2026-12-09T10:00:00.000Z' }
+    ];
+
+    const res1 = filterClientWalletsByShift({ client, wallets: client.wallets, transactions, shiftFilterValue: 'c-1' });
+    expect(res1.wallets.map(w => w.id)).toEqual(['w-shift1']);
+
+    const res2 = filterClientWalletsByShift({ client, wallets: client.wallets, transactions, shiftFilterValue: 's-2' });
+    expect(res2.wallets.map(w => w.id)).toEqual(['w-shift2']);
+  });
 });

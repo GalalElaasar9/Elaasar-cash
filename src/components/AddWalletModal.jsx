@@ -5,7 +5,9 @@ import {
   cleanEgyptianPhone, 
   isValidEgyptianPhone, 
   getEgyptianPhoneError, 
-  getEgyptianCarrier 
+  getEgyptianCarrier,
+  findShopDuplicateWallet,
+  findClientSameShiftDuplicateWallet
 } from '../utils/formatters';
 import CarrierSelector from './CarrierSelector';
 import { Smartphone, X, CheckCircle2, AlertCircle } from 'lucide-react';
@@ -45,19 +47,19 @@ export default function AddWalletModal() {
   const phoneError = phoneNumber.length >= 3 ? getEgyptianPhoneError(phoneNumber) : null;
   const isPhoneValid = isValidEgyptianPhone(phoneNumber);
 
-  // Live duplicate detection (same client / other client / shop wallet)
+  // Live duplicate detection:
+  // - Shop wallets: strictly unique across all shop wallets
+  // - Client wallets: allowed to repeat across DIFFERENT daily shifts, blocked only inside the SAME shift
   const currentClient = !isShopWallet && modalData?.clientId
     ? clients.find(c => c.id === modalData.clientId)
     : null;
   const isDuplicateSameClient = Boolean(
+    !isShopWallet &&
     isPhoneValid &&
-    currentClient?.wallets?.some(w => cleanEgyptianPhone(w.phoneNumber) === clean)
+    findClientSameShiftDuplicateWallet(currentClient, clean)
   );
-  const duplicateOtherClient = isPhoneValid && !isDuplicateSameClient
-    ? clients.find(c => c.id !== modalData?.clientId && (c.wallets || []).some(w => cleanEgyptianPhone(w.phoneNumber) === clean))
-    : null;
   const duplicateShopWallet = isPhoneValid && isShopWallet
-    ? shopWallets.find(w => cleanEgyptianPhone(w.phoneNumber) === clean)
+    ? findShopDuplicateWallet(shopWallets, clean)
     : null;
 
   const handleSubmit = (e) => {
@@ -86,11 +88,7 @@ export default function AddWalletModal() {
     if (!modalData?.clientId) return;
 
     if (isDuplicateSameClient) {
-      showToast(`⚠️ تنبيه: الرقم (${clean}) مكرر ومسجل بالفعل لنفس العميل "${currentClient?.name}"!`, 'error');
-      return;
-    }
-    if (duplicateOtherClient) {
-      showToast(`⚠️ تنبيه: الرقم (${clean}) مكرر ومسجل بالفعل للعميل "${duplicateOtherClient.name}"!`, 'error');
+      showToast(`⚠️ تنبيه: الرقم (${clean}) مكرر ومسجل بالفعل لنفس العميل "${currentClient?.name}" في نفس اليومية الحالية!`, 'error');
       return;
     }
 
@@ -180,21 +178,19 @@ export default function AddWalletModal() {
               <span>{phoneError}</span>
             </p>
           )}
-          {isPhoneValid && !isDuplicateSameClient && !duplicateOtherClient && !duplicateShopWallet && (
+          {isPhoneValid && !isDuplicateSameClient && !duplicateShopWallet && (
             <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold mt-1 flex items-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               <span>رقم مصري صحيح ({carrier?.name})</span>
             </p>
           )}
-          {(isDuplicateSameClient || duplicateOtherClient || duplicateShopWallet) && (
+          {(isDuplicateSameClient || duplicateShopWallet) && (
             <div className="mt-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] font-black flex items-start gap-2 animate-fadeIn">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
               <span>
                 {isDuplicateSameClient
-                  ? `⚠️ تنبيه: هذا الرقم (${clean}) مكرر ومسجل بالفعل لنفس العميل (${currentClient?.name})!`
-                  : duplicateShopWallet
-                  ? `⚠️ تنبيه: هذا الرقم (${clean}) مكرر ومسجل بالفعل ضمن خطوط المحل!`
-                  : `⚠️ تنبيه: هذا الرقم (${clean}) مكرر ومسجل بالفعل للعميل "${duplicateOtherClient?.name}"!`}
+                  ? `⚠️ تنبيه: هذا الرقم (${clean}) مكرر ومسجل بالفعل لنفس العميل (${currentClient?.name}) في نفس اليومية!`
+                  : `⚠️ تنبيه: هذا الرقم (${clean}) مكرر ومسجل بالفعل ضمن خطوط المحل!`}
               </span>
             </div>
           )}

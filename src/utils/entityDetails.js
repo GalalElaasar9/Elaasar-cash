@@ -791,6 +791,7 @@ export function buildClientShiftFilterOptions(client) {
     const timePart = activeShift.startedAtTimeStr ? ` (${activeShift.startedAtTimeStr})` : '';
     options.push({
       value: activeShift.shiftId || '__open__',
+      shiftId: activeShift.shiftId || null,
       isOpen: true,
       title: activeShift.title || 'يومية مفتوحة',
       businessDate: activeShift.businessDate || '',
@@ -815,6 +816,7 @@ export function buildClientShiftFilterOptions(client) {
     const timeRangeStr = startStr && endStr ? ` (${startStr} ← ${endStr})` : '';
     options.push({
       value: val,
+      shiftId: c.shiftId || null,
       isOpen: false,
       title: c.title || `يومية ${c.sequenceNumber || 1}`,
       businessDate: c.businessDate || '',
@@ -843,7 +845,8 @@ export function filterClientWalletsByShift({
   }
 
   const options = buildClientShiftFilterOptions(client);
-  const selectedOption = options.find(o => o.value === shiftFilterValue) || null;
+  const selectedOption =
+    options.find(o => o.value === shiftFilterValue || (o.shiftId && o.shiftId === shiftFilterValue)) || null;
   if (!selectedOption) {
     return { wallets: safeWallets, selectedOption: null, shiftOps: null };
   }
@@ -852,24 +855,41 @@ export function filterClientWalletsByShift({
     client,
     transactions,
     activeShift: selectedOption.isOpen ? selectedOption.shift : null,
-    closing: !selectedOption.isOpen ? selectedOption.closing : null
+    closing: !selectedOption.isOpen ? selectedOption.closing : null,
+    commissionMode: client?.commissionMode || 'deduct',
+    commissionPercent: client?.commissionPercent || '0.995'
   });
+
+  const selectedShiftId = selectedOption.isOpen
+    ? (selectedOption.shift?.shiftId || null)
+    : (selectedOption.closing?.shiftId || null);
 
   const matchedIds = new Set();
   const matchedPhones = new Set();
+  const phonesMatchedById = new Set();
   for (const item of shiftOps.items || []) {
     const wid = item?.walletId || item?.rawTx?.walletId;
-    if (wid) matchedIds.add(wid);
     const rawPhone = item?.phone || item?.rawTx?.walletPhone || '';
     const cleaned = rawPhone ? cleanEgyptianPhone(rawPhone) : '';
+    if (wid) {
+      matchedIds.add(wid);
+      if (cleaned) phonesMatchedById.add(cleaned);
+    }
     if (cleaned) matchedPhones.add(cleaned);
   }
 
   const filteredWallets = safeWallets.filter(w => {
     if (!w) return false;
+    // Direct wallet-level match: either explicitly operated on in this shift or created inside this shift
     if (matchedIds.has(w.id)) return true;
+    if (selectedShiftId && w.shiftId === selectedShiftId) return true;
     const cleanedWalletPhone = w.phoneNumber ? cleanEgyptianPhone(w.phoneNumber) : '';
-    return Boolean(cleanedWalletPhone && matchedPhones.has(cleanedWalletPhone));
+    if (!cleanedWalletPhone || !matchedPhones.has(cleanedWalletPhone)) return false;
+    // If this same phone was already matched to a specific walletId in this shift, or this wallet
+    // explicitly belongs to a different shiftId, don't leak duplicate-phone wallets across shifts.
+    if (w.shiftId && selectedShiftId && w.shiftId !== selectedShiftId) return false;
+    if (phonesMatchedById.has(cleanedWalletPhone)) return false;
+    return true;
   });
 
   return { wallets: filteredWallets, selectedOption, shiftOps };
