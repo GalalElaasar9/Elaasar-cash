@@ -644,7 +644,7 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
                 ))}
               </div>
 
-              <div className="hidden md:block overflow-x-auto">
+              <div className="hidden lg:block overflow-x-auto">
               <table className="w-full text-right text-sm border-collapse">
                 <thead>
                   <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-xs font-black border-b border-slate-200 dark:border-slate-800">
@@ -784,12 +784,12 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
             </div>
           ) : (
             <div>
-              {/* Mobile Accounts Cards (< md) */}
-              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+              {/* Mobile & Tablet Accounts Cards (< lg) */}
+              <div className="lg:hidden grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:gap-4 md:p-4 divide-slate-100 dark:divide-slate-800">
                 {paginatedAccounts.map((item) => (
                   <div
                     key={item.supplier.id}
-                    className={`p-4 space-y-3 border-r-4 ${
+                    className={`p-4 space-y-3 border-r-4 md:rounded-2xl md:border md:border-slate-200/90 dark:md:border-slate-800 md:bg-white dark:md:bg-slate-900 md:shadow-xs ${
                       item.effectiveType === 'دائن'
                         ? 'border-r-emerald-500'
                         : item.effectiveType === 'مدين'
@@ -924,7 +924,7 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
                 ))}
               </div>
 
-              <div className="hidden md:block overflow-x-auto">
+              <div className="hidden lg:block overflow-x-auto">
               <table className="w-full text-right border-collapse text-sm">
                 <thead>
                   <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-xs font-black border-b border-slate-200 dark:border-slate-800">

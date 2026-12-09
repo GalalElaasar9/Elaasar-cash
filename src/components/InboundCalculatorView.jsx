@@ -1373,7 +1373,7 @@ export default function InboundCalculatorView() {
                   {/* Day Info Card */}
                   <div className="p-4 rounded-2xl bg-blue-50/60 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
                     <div>
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="w-full md:w-auto flex flex-wrap items-center justify-end gap-2">
                         <span className="text-base font-black text-blue-950 dark:text-white">
                           يومية: {selectedArchiveDay.businessDateLabel}
                         </span>
@@ -1391,7 +1391,7 @@ export default function InboundCalculatorView() {
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="w-full md:w-auto flex flex-wrap items-center justify-end gap-2">
                       {canEdit && (
                         <button
                           type="button"
@@ -1507,7 +1507,7 @@ export default function InboundCalculatorView() {
                         className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-800 transition-all bg-white dark:bg-slate-800/40 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3"
                       >
                         <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="w-full md:w-auto flex flex-wrap items-center justify-end gap-2">
                             <span className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
                               <Calendar className="w-3.5 h-3.5 text-blue-600" />
                               <span>يومية: {day.businessDateLabel}</span>
@@ -1536,7 +1536,7 @@ export default function InboundCalculatorView() {
                         </div>
 
                         {/* Actions */}
-                        <div className="flex items-center gap-2 self-end sm:self-center">
+                        <div className="w-full sm:w-auto flex flex-wrap items-center justify-end gap-2 self-end sm:self-center">
                           <button
                             onClick={() => setSelectedArchiveDay(day)}
                             className="btn-interactive flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-900 text-xs font-bold"

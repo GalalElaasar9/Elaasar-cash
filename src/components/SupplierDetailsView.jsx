@@ -22,6 +22,7 @@ import {
 import DailyShiftButton from './DailyShiftButton';
 import EntityShiftCard from './EntityShiftCard';
 import MoveShiftDateModal from './MoveShiftDateModal';
+import ActiveDaysFilterBar from './ActiveDaysFilterBar';
 import {
   ArrowRight,
   Truck,
@@ -371,11 +372,12 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
             <button
               type="button"
               onClick={() => setSelectedDayKey(todayKey)}
-              className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-xl text-xs font-black transition-all whitespace-nowrap ${
+              className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-xl text-xs font-black transition-all truncate max-w-full sm:max-w-none ${
                 selectedDayKey === todayKey
                   ? 'bg-blue-600 text-white shadow-xs'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
               }`}
+              title={`اليوم (${formatDateArabic(new Date())})`}
             >
               اليوم ({formatDateArabic(new Date())})
             </button>
@@ -413,25 +415,12 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
           </div>
         </div>
 
-        {availableDayKeys.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <span className="text-[11px] font-bold text-slate-400">أيام بها يوميات/عمليات:</span>
-            {availableDayKeys.slice(0, 12).map((dk) => (
-              <button
-                key={dk}
-                type="button"
-                onClick={() => setSelectedDayKey(dk)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
-                  selectedDayKey === dk
-                    ? 'bg-blue-100 dark:bg-blue-950/70 text-blue-800 dark:text-blue-200 border border-blue-300 dark:border-blue-700 font-black'
-                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-blue-300'
-                }`}
-              >
-                {formatBusinessDayArabic(dk)}
-              </button>
-            ))}
-          </div>
-        )}
+        <ActiveDaysFilterBar
+          availableDayKeys={availableDayKeys}
+          selectedDayKey={selectedDayKey}
+          onSelectDay={setSelectedDayKey}
+          accent="blue"
+        />
       </div>
 
       {/* Shifts Section */}

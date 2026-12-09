@@ -76,9 +76,9 @@ export default function MoveShiftDateModal({
         if (e.target === dialogRef.current) onClose?.();
       }}
       aria-labelledby="move-shift-modal-title"
-      className="confirm-dialog fixed inset-0 m-auto z-[70] w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/65 overflow-hidden open:flex flex-col"
+      className="confirm-dialog fixed inset-0 m-auto z-[70] w-[calc(100%-1.5rem)] sm:w-full max-w-lg max-h-[90vh] bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/65 overflow-hidden open:flex flex-col"
     >
-      <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-800/50">
+      <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-800/50 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
             <ArrowLeftRight className="w-4 h-4" />
@@ -104,7 +104,7 @@ export default function MoveShiftDateModal({
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
+      <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1 min-h-0">
         {/* Current vs Target Summary */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
           <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">

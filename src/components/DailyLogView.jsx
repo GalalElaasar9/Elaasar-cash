@@ -2195,7 +2195,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="w-full sm:w-auto flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3">
                       <div className="text-right">
                         <div className="text-xs text-slate-400">الصافي بعد العمولة</div>
                         <div className="text-base font-black text-emerald-600 font-mono">

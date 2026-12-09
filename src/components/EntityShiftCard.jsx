@@ -172,7 +172,7 @@ export default function EntityShiftCard({
         </div>
 
         {/* Action Buttons */}
-        <div className="w-full lg:w-auto flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+        <div className="w-full lg:w-auto flex flex-wrap items-center justify-stretch sm:justify-end gap-1.5 shrink-0">
           {shiftCard.isOpen && onQuickAddRecharge && (
             <button
               type="button"
@@ -342,15 +342,121 @@ export default function EntityShiftCard({
         )}
       </div>
 
-      {/* Itemized Operations Table */}
+      {/* Itemized Operations List (Mobile Cards + Desktop Table) */}
       {isExpanded && (
-        <div className="overflow-auto max-h-[440px] w-full">
+        <div>
           {!shiftCard.items || shiftCard.items.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-400 font-bold">
               لا توجد عمليات مسجلة داخل هذه اليومية.
             </div>
           ) : (
-            <table className="w-full min-w-[680px] text-right border-collapse text-xs">
+            <>
+              {/* Mobile Cards (< md) */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800 max-h-[420px] overflow-y-auto">
+                {shiftCard.items.map((item, idx) => (
+                  <div key={item.id || idx} className="p-3 space-y-1.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1 min-w-0">
+                        <span className="font-mono text-[10px] text-slate-400">#{idx + 1}</span>
+                        {kind === 'client' ? (
+                          item.kind === 'recharge' ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                              <ArrowDownToLine className="w-3 h-3" />
+                              <span>شحن رصيد</span>
+                            </span>
+                          ) : item.kind === 'payout' ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                              <Wallet className="w-3 h-3" />
+                              <span>صرف دائن</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                              <Wallet className="w-3 h-3" />
+                              <span>سداد ({getPaymentMethodLabel(item.paymentMethod || 'cash')})</span>
+                            </span>
+                          )
+                        ) : item.kind === 'transfer' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                            <Send className="w-3 h-3 rotate-180" />
+                            <span>تحويل</span>
+                          </span>
+                        ) : item.kind === 'purchase' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                            <ShoppingBag className="w-3 h-3" />
+                            <span>فاتورة مشتريات</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                            <Wallet className="w-3 h-3" />
+                            <span>{item.kind === 'collection' ? 'تحصيل من المورد' : 'سداد للمورد'}</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="text-left shrink-0 font-mono font-black" dir="ltr">
+                        <span
+                          className={
+                            item.kind === 'payment' || item.kind === 'payout'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-blue-600 dark:text-blue-400'
+                          }
+                        >
+                          {item.kind === 'payment' || item.kind === 'payout' ? '-' : '+'}
+                          {formatCurrency(item.rawAmount ?? item.amount)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                      <div className="min-w-0">
+                        {kind === 'client' ? (
+                          item.phone ? (
+                            <span className="font-mono font-bold inline-flex items-center gap-1" dir="ltr">
+                              <Smartphone className="w-3 h-3 text-blue-500 shrink-0" />
+                              <span>{formatPhone(item.phone)}</span>
+                            </span>
+                          ) : (
+                            <span>{getPaymentMethodLabel(item.paymentMethod) || '—'}</span>
+                          )
+                        ) : (
+                          <span className="font-bold">
+                            {item.recipientName || '—'}
+                            {item.recipientPhone ? ` • ${formatPhone(item.recipientPhone)}` : ''}
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono text-[10px] text-slate-400">{item.time || '—'}</span>
+                    </div>
+
+                    {(item.supplierName || item.rerouteNote) && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {item.supplierName && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
+                            <Truck className="w-2.5 h-2.5" />
+                            <span>محوّل من {item.supplierName}</span>
+                          </span>
+                        )}
+                        {item.rerouteNote && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black">
+                            <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
+                            <span>{formatCompactRerouteText(item.rerouteNote)}</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {formatRerouteNotesText(item.notes, item.rerouteNote) && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 break-words">
+                        {formatRerouteNotesText(item.notes, item.rerouteNote)}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table (md+) */}
+              <div className="hidden md:block overflow-auto max-h-[440px] w-full">
+                <table className="w-full min-w-[680px] text-right border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-black border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="py-2 px-3 w-10 text-center whitespace-nowrap">#</th>
@@ -472,6 +578,8 @@ export default function EntityShiftCard({
                 ))}
               </tbody>
             </table>
+              </div>
+            </>
           )}
         </div>
       )}

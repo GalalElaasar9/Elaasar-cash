@@ -27,6 +27,7 @@ import {
 } from '../utils/formatters';
 import { getRerouteAuditText, formatCompactRerouteText, formatRerouteNotesText } from '../utils/rechargeReroute';
 import ClientCommissionControl from './CommissionControl';
+import SupplierAttributionBadges from './SupplierAttributionBadges';
 import {
   Users,
   Search,
@@ -2402,8 +2403,8 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
           </div>
         ) : (
           <div>
-            {/* Mobile Accounts Cards (< md) */}
-            <div className="md:hidden">
+            {/* Mobile & Tablet Accounts Cards (< xl) */}
+            <div className="xl:hidden grid grid-cols-1 md:grid-cols-2 gap-0 md:gap-4 md:p-4">
               {paginatedAccounts.map((item) => {
                 const { client, wallets, baseAmount, commissionMode, commissionPercent } = item;
                 const effectiveType = item.effectiveClientType || item.clientType;
@@ -2411,7 +2412,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                 return (
                   <div
                     key={client.id}
-                    className={`p-4 space-y-3 border-b-[3px] last:border-b-0 ${
+                    className={`p-4 space-y-3 border-b-[3px] last:border-b-0 md:rounded-2xl md:border md:border-slate-200/90 dark:md:border-slate-800 md:border-b-[3px] md:bg-white dark:md:bg-slate-900 md:shadow-xs ${
                       accountTypeTab === 'مدين'
                         ? 'border-b-rose-400/85 dark:border-b-rose-600/75'
                         : accountTypeTab === 'دائن'
@@ -2476,20 +2477,12 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                             {wallets.length} {wallets.length === 1 ? 'رقم مسجل' : 'أرقام مسجلة'}
                           </span>
                           {(item.supplierAttributions?.length > 0 || item.rerouteAttributions?.length > 0) && (
-                            <div className="flex flex-wrap gap-1 mt-1">
-                              {item.supplierAttributions?.map((sa, idx) => (
-                                <span key={`sup-${idx}`} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                                  <Truck className="w-2.5 h-2.5 shrink-0" />
-                                  <span>محوّل من {sa.supplierName}</span>
-                                </span>
-                              ))}
-                              {item.rerouteAttributions?.map((auditText, idx) => (
-                                <span key={`rr-${idx}`} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                                  <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
-                                  <span title={auditText}>{formatCompactRerouteText(auditText)}</span>
-                                </span>
-                              ))}
-                            </div>
+                            <SupplierAttributionBadges
+                              compact
+                              className="mt-1"
+                              supplierAttributions={item.supplierAttributions}
+                              rerouteAttributions={item.rerouteAttributions}
+                            />
                           )}
                         </div>
                       </div>
@@ -2672,22 +2665,22 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
               </div>
             </div>
 
-            {/* Desktop Wide Table (md+) */}
-            <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-right border-collapse text-sm sm:text-[15px]">
+            {/* Desktop Wide Table (xl+) */}
+            <div className="hidden xl:block overflow-x-auto">
+            <table className="w-full text-right border-collapse text-sm">
               <thead>
-                <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-xs sm:text-[13px] font-black border-b border-slate-200 dark:border-slate-800">
-                  <th className="py-4 px-5 w-14 text-center">#</th>
-                  <th className="py-4 px-5 min-w-[205px]">اسم العميل</th>
-                  <th className="py-4 px-5 min-w-[290px]">أرقام وخطوط العميل</th>
-                  <th className="py-4 px-5 min-w-[155px] text-blue-700 dark:text-blue-300">
+                <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-xs font-black border-b border-slate-200 dark:border-slate-800">
+                  <th className="py-3.5 px-3 w-11 text-center">#</th>
+                  <th className="py-3.5 px-3 min-w-[175px]">اسم العميل</th>
+                  <th className="py-3.5 px-3 min-w-[235px]">أرقام وخطوط العميل</th>
+                  <th className="py-3.5 px-3 min-w-[125px] text-blue-700 dark:text-blue-300">
                     المبلغ قبل العمولة
                   </th>
-                  <th className="py-4 px-5 min-w-[220px]">ضبط العمولة (% / خصم / إضافة)</th>
-                  <th className="py-4 px-5 min-w-[175px] text-slate-900 dark:text-white bg-slate-200/60 dark:bg-slate-800/60 font-black">
+                  <th className="py-3.5 px-3 min-w-[180px]">ضبط العمولة (% / خصم / إضافة)</th>
+                  <th className="py-3.5 px-3 min-w-[140px] text-slate-900 dark:text-white bg-slate-200/60 dark:bg-slate-800/60 font-black">
                     المبلغ الأساسي (قبل السداد)
                   </th>
-                  <th className={`py-4 px-5 min-w-[200px] ${
+                  <th className={`py-3.5 px-3 min-w-[160px] ${
                     accountTypeTab === 'مدين'
                       ? 'text-rose-700 dark:text-rose-300 bg-rose-50/50 dark:bg-rose-950/20'
                       : accountTypeTab === 'دائن'
@@ -2700,7 +2693,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                       ? 'الرصيد الدائن المتبقي (بعد الصرف)' 
                       : 'حالة الحساب والرصيد'}
                   </th>
-                  <th className="py-4 px-5 min-w-[165px] text-center">إجراءات</th>
+                  <th className="py-3.5 px-3 min-w-[170px] text-center">إجراءات</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -2789,26 +2782,12 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                             </div>
 
                             {(item.supplierAttributions?.length > 0 || item.rerouteAttributions?.length > 0) && (
-                              <div className="flex flex-wrap items-center gap-1 mt-1">
-                                {item.supplierAttributions?.map((sa, idx) => (
-                                  <span
-                                    key={`sup-${idx}`}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
-                                  >
-                                    <Truck className="w-3 h-3 shrink-0" />
-                                    <span>محوّل من {sa.supplierName}</span>
-                                  </span>
-                                ))}
-                                {item.rerouteAttributions?.map((auditText, idx) => (
-                                  <span
-                                    key={`rr-${idx}`}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"
-                                  >
-                                    <ArrowLeftRight className="w-3 h-3 shrink-0" />
-                                    <span title={auditText}>{formatCompactRerouteText(auditText)}</span>
-                                  </span>
-                                ))}
-                              </div>
+                              <SupplierAttributionBadges
+                                compact
+                                className="mt-1"
+                                supplierAttributions={item.supplierAttributions}
+                                rerouteAttributions={item.rerouteAttributions}
+                              />
                             )}
                           </div>
                         </div>
