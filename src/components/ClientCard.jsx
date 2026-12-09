@@ -1728,10 +1728,10 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
           </div>
         </div>
 
-        {/* Row 2: Clean Financial Summary & Controls (Side by Side) */}
-        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col xl:flex-row xl:items-center justify-between gap-3 xl:gap-2.5">
-          {/* Controls Side: Period Filter & Commission */}
-          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full xl:w-auto">
+        {/* Row 2: Clean Financial Summary & Controls */}
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+          {/* Controls Side: Period Filter, Shift Filter & Commission */}
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 min-w-0 flex-1 basis-[540px]">
             <div className="flex items-center gap-1.5 w-full sm:w-auto">
               <span className="text-[11px] font-bold text-slate-400 hidden sm:inline shrink-0">الفترة:</span>
               <div className="grid grid-cols-3 sm:inline-flex items-center bg-slate-100 dark:bg-slate-800 p-1 sm:p-0.5 rounded-xl sm:rounded-lg text-[11px] font-bold w-full sm:w-auto gap-1 sm:gap-0">
@@ -1792,7 +1792,7 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
                   <button
                     type="button"
                     {...triggerProps}
-                    className={`w-full sm:w-auto sm:max-w-[260px] inline-flex items-center justify-between gap-2 px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-[11px] font-bold border transition-colors focus:outline-none ${
+                    className={`w-full sm:w-auto sm:max-w-[220px] inline-flex items-center justify-between gap-2 px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-[11px] font-bold border transition-colors focus:outline-none ${
                       selectedShiftFilter !== 'all'
                         ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700 text-indigo-800 dark:text-indigo-200 font-black'
                         : 'bg-slate-100 dark:bg-slate-800 border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700/70'
@@ -1879,10 +1879,10 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
             )}
           </div>
 
-          {/* Compact Architectural 4-Column Stat Strip */}
-          <div className="w-full xl:w-auto grid grid-cols-2 sm:inline-grid sm:grid-cols-4 gap-1.5 sm:gap-0 sm:divide-x sm:divide-x-reverse sm:divide-slate-200/70 dark:sm:divide-slate-800 sm:rounded-xl sm:bg-slate-50/70 dark:sm:bg-slate-800/40 sm:border sm:border-slate-200/70 dark:sm:border-slate-800 sm:overflow-hidden">
+          {/* Compact Architectural 4-Column Stat Strip (shrink-0 prevents horizontal overlapping/crushing) */}
+          <div className="w-full sm:w-auto shrink-0 grid grid-cols-2 sm:inline-grid sm:grid-cols-4 gap-1.5 sm:gap-0 sm:divide-x sm:divide-x-reverse sm:divide-slate-200/70 dark:sm:divide-slate-800 sm:rounded-xl sm:bg-slate-50/70 dark:sm:bg-slate-800/40 sm:border sm:border-slate-200/70 dark:sm:border-slate-800 sm:overflow-hidden">
             {/* 1. قبل العمولة */}
-            <div className="p-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-none border border-slate-200/80 dark:border-slate-800 sm:border-0 bg-slate-50/80 dark:bg-slate-800/40 sm:bg-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2">
+            <div className="min-w-0 p-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-none border border-slate-200/80 dark:border-slate-800 sm:border-0 bg-slate-50/80 dark:bg-slate-800/40 sm:bg-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2">
               <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">
                 {hasExcessDebt ? 'الأساسي' : 'قبل العمولة'}
               </span>
@@ -1892,7 +1892,7 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
             </div>
 
             {/* 2. المطلوب */}
-            <div className="p-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-none border border-slate-200/80 dark:border-slate-800 sm:border-0 bg-slate-50/80 dark:bg-slate-800/40 sm:bg-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2">
+            <div className="min-w-0 p-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-none border border-slate-200/80 dark:border-slate-800 sm:border-0 bg-slate-50/80 dark:bg-slate-800/40 sm:bg-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2">
               <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">
                 {hasExcessDebt ? 'المطلوب الأصلي' : 'المطلوب'}
               </span>
@@ -1911,7 +1911,7 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
             </div>
 
             {/* 3. المسدد */}
-            <div className="p-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-none border border-slate-200/80 dark:border-slate-800 sm:border-0 bg-slate-50/80 dark:bg-slate-800/40 sm:bg-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2">
+            <div className="min-w-0 p-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-none border border-slate-200/80 dark:border-slate-800 sm:border-0 bg-slate-50/80 dark:bg-slate-800/40 sm:bg-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2">
               <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">المسدد</span>
               <span className="font-mono text-xs sm:text-[11px] font-black text-emerald-600 dark:text-emerald-400 whitespace-nowrap" dir="ltr">
                 {formatCurrency(hasExcessDebt ? (clientExcessDebt - remainingDebt) : paidAmount)}
@@ -1919,7 +1919,7 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
             </div>
 
             {/* 4. الصافي / الحالة */}
-            <div className={`p-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-none border sm:border-0 flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2 ${
+            <div className={`min-w-0 p-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-none border sm:border-0 flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2 ${
               creditExcess > 0
                 ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200/80 dark:border-emerald-800/60'
                 : isSettled || (hasExcessDebt && remainingDebt === 0)
