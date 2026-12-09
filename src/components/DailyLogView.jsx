@@ -17,6 +17,7 @@ import {
   resolveInboundShiftDateKey
 } from '../utils/profitAnalytics';
 import { getRerouteAuditText, formatCompactRerouteText } from '../utils/rechargeReroute';
+import MoveShiftDateModal from './MoveShiftDateModal';
 import { 
   Calendar as CalendarIcon, 
   Search, 
@@ -75,6 +76,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
     treasury = {},
     inboundArchive = [],
     inboundSession = null,
+    moveInboundArchivedShift,
     selectedDate, 
     setSelectedDate, 
     deleteTransaction, 
@@ -129,6 +131,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
   const [isInboundSectionOpen, setIsInboundSectionOpen] = useState(true);
   const [expandedShiftIds, setExpandedShiftIds] = useState({});
   const [inboundItemSearch, setInboundItemSearch] = useState({});
+  const [moveInboundShiftTarget, setMoveInboundShiftTarget] = useState(null);
 
   const todayStr = getTodayString();
   const isToday = selectedDate === todayStr;
@@ -2199,6 +2202,17 @@ export default function DailyLogView({ onNavigateToInbound }) {
                           {formatCurrency(shift.amountAfterCommission)}
                         </div>
                       </div>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => setMoveInboundShiftTarget(shift)}
+                          className="btn-interactive inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-bold shadow-2xs"
+                          title="نقل هذه الوردية بكامل بنودها إلى يوم آخر"
+                        >
+                          <ArrowLeftRight className="w-3.5 h-3.5" />
+                          <span>نقل ليوم آخر</span>
+                        </button>
+                      )}
                       <button
                         onClick={() => handleExportInboundShift(shift)}
                         className="btn-interactive p-2 rounded-xl bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-200 border border-slate-200 dark:border-slate-600 shadow-2xs"
@@ -2372,6 +2386,29 @@ export default function DailyLogView({ onNavigateToInbound }) {
           )}
         </div>
       )}
+
+      <MoveShiftDateModal
+        isOpen={Boolean(moveInboundShiftTarget)}
+        onClose={() => setMoveInboundShiftTarget(null)}
+        kind="inbound"
+        shiftTitle="يومية الوارد والعمولة"
+        entityName="سجل اليوم — ورديات الوارد"
+        currentBusinessDate={moveInboundShiftTarget?.businessDate || selectedDate || ''}
+        currentBusinessDateLabel={moveInboundShiftTarget?.businessDateLabel || ''}
+        detailsText={
+          moveInboundShiftTarget
+            ? `إجمالي الوارد: ${formatCurrency(moveInboundShiftTarget.totalAmount || 0)} (${moveInboundShiftTarget.items?.length || 0} بند) | الصافي بعد العمولة: ${formatCurrency(moveInboundShiftTarget.amountAfterCommission || 0)}`
+            : ''
+        }
+        onConfirm={(targetDateKey) => {
+          if (!moveInboundShiftTarget) return false;
+          const moved = moveInboundArchivedShift?.(moveInboundShiftTarget.id, targetDateKey);
+          if (moved && setSelectedDate) {
+            setSelectedDate(targetDateKey);
+          }
+          return Boolean(moved);
+        }}
+      />
 
     </div>
   );

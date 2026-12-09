@@ -42,7 +42,13 @@ import {
   applyRerouteToClientArchives,
   removeRechargeFromClientArchives
 } from '../utils/rechargeReroute';
-import { getClientShiftOperations, getSupplierShiftOperations } from '../utils/entityDetails';
+import {
+  getClientShiftOperations,
+  getSupplierShiftOperations,
+  applyMoveClientClosedShift,
+  applyMoveSupplierClosedShift,
+  rebaseInboundArchiveShift
+} from '../utils/entityDetails';
 import {
   DEFAULT_SECURITY_CONFIG,
   sanitizeSecurityConfig,
@@ -1319,6 +1325,55 @@ export function CashProvider({ children }) {
       'success'
     );
     return reopenedShift;
+  };
+
+  const moveClientClosedDailyShift = (clientId, closingId, targetDateKey) => {
+    if (!requirePermission('allowEdit')) return null;
+    const targetClient = clients.find(c => c.id === clientId);
+    if (!targetClient) {
+      showToast('لم يتم العثور على العميل', 'error');
+      return null;
+    }
+    const result = applyMoveClientClosedShift({
+      client: targetClient,
+      transactions,
+      clientArchives,
+      closingId,
+      targetDateKey
+    });
+    if (!result.ok) {
+      showToast(result.error || 'تعذر نقل اليومية إلى هذا التاريخ', 'error');
+      return null;
+    }
+
+    updateClient(
+      clientId,
+      {
+        wallets: result.updatedClient.wallets,
+        dailyClosings: result.updatedClient.dailyClosings
+      },
+      { internal: true, silentToast: true }
+    );
+    if (result.movedTransactionsCount > 0) {
+      setTransactions(prev => {
+        const movedById = new Map(result.movedTransactions.map(tx => [tx.id, tx]));
+        return prev.map(tx => movedById.get(tx.id) || tx);
+      });
+      setClientArchives(prev => {
+        const archiveMap = new Map(result.updatedArchives.map(a => [a.id, a]));
+        return (prev || []).map(a => (a?.id && archiveMap.has(a.id) ? archiveMap.get(a.id) : a));
+      });
+    }
+
+    const detailsParts = [];
+    if (result.movedTransactionsCount > 0) detailsParts.push(`${result.movedTransactionsCount} عملية`);
+    if (result.movedWalletsCount > 0) detailsParts.push(`${result.movedWalletsCount} رقم`);
+    const detailsSuffix = detailsParts.length > 0 ? ` (${detailsParts.join(' و ')})` : '';
+    showToast(
+      `تم نقل "${result.movedClosing.title}" للعميل "${targetClient.name}" إلى يوم (${result.movedClosing.businessDateLabel})${detailsSuffix}`,
+      'success'
+    );
+    return result.movedClosing;
   };
 
   const deleteClient = (clientId) => {
@@ -6284,6 +6339,70 @@ export function CashProvider({ children }) {
     return reopenedShift;
   };
 
+  const moveSupplierClosedDailyShift = (supplierId, closingId, targetDateKey) => {
+    if (!requirePermission('allowEdit')) return null;
+    const targetSupplier = suppliers.find(s => s.id === supplierId);
+    if (!targetSupplier) {
+      showToast('لم يتم العثور على المورد', 'error');
+      return null;
+    }
+    const result = applyMoveSupplierClosedShift({
+      supplier: targetSupplier,
+      purchases,
+      closingId,
+      targetDateKey
+    });
+    if (!result.ok) {
+      showToast(result.error || 'تعذر نقل يومية المورد إلى هذا التاريخ', 'error');
+      return null;
+    }
+
+    updateSupplier(
+      supplierId,
+      {
+        transfers: result.updatedSupplier.transfers,
+        payments: result.updatedSupplier.payments,
+        dailyClosings: result.updatedSupplier.dailyClosings
+      },
+      { internal: true, silentToast: true }
+    );
+    const updatedPurchasesById = new Map(
+      (result.updatedPurchasesList || []).filter(p => p?.id).map(p => [p.id, p])
+    );
+    if (updatedPurchasesById.size > 0) {
+      setPurchases(prev => prev.map(p => (p?.id && updatedPurchasesById.has(p.id) ? updatedPurchasesById.get(p.id) : p)));
+    }
+
+    showToast(
+      `تم نقل "${result.movedClosing.title}" للمورد "${targetSupplier.name}" إلى يوم (${result.movedClosing.businessDateLabel}) بكامل تفاصيلها`,
+      'success'
+    );
+    return result.movedClosing;
+  };
+
+  const moveInboundArchivedShift = (archiveId, targetDateKey) => {
+    if (!requirePermission('allowEdit')) return null;
+    const targetArchive = (inboundArchive || []).find(item => item && item.id === archiveId);
+    if (!targetArchive) {
+      showToast('لم يتم العثور على يومية الوارد المطلوب نقلها', 'error');
+      return null;
+    }
+    const result = rebaseInboundArchiveShift(targetArchive, targetDateKey);
+    if (!result.ok) {
+      showToast(result.error || 'تعذر نقل يومية الوارد إلى هذا التاريخ', 'error');
+      return null;
+    }
+
+    setInboundArchive(prev =>
+      (Array.isArray(prev) ? prev : []).map(item => (item && item.id === archiveId ? result.updatedArchiveEntry : item))
+    );
+    showToast(
+      `تم نقل يومية الوارد إلى يوم (${result.updatedArchiveEntry.businessDateLabel}) بكامل بنودها`,
+      'success'
+    );
+    return result.updatedArchiveEntry;
+  };
+
   const deleteSupplier = (supplierId) => {
     if (!requirePermission('allowDelete')) return false;
     setSuppliers(prev => prev.filter(s => s.id !== supplierId));
@@ -8589,10 +8708,13 @@ export function CashProvider({ children }) {
         closeClientDailyShift,
         renameClientDailyShiftOrClosing,
         reopenClientDailyShift,
+        moveClientClosedDailyShift,
         startSupplierDailyShift,
         closeSupplierDailyShift,
         renameSupplierDailyShiftOrClosing,
-        reopenSupplierDailyShift
+        reopenSupplierDailyShift,
+        moveSupplierClosedDailyShift,
+        moveInboundArchivedShift
       }}
     >
       {children}

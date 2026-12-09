@@ -894,3 +894,427 @@ export function filterClientWalletsByShift({
 
   return { wallets: filteredWallets, selectedOption, shiftOps };
 }
+
+function parseDayKeyParts(dayKey) {
+  if (!dayKey || typeof dayKey !== 'string') return null;
+  const clean = dayKey.trim().slice(0, 10);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const probe = new Date(year, month - 1, day, 12, 0, 0, 0);
+  if (
+    Number.isNaN(probe.getTime()) ||
+    probe.getFullYear() !== year ||
+    probe.getMonth() !== month - 1 ||
+    probe.getDate() !== day
+  ) {
+    return null;
+  }
+  return { year, month, day, key: clean };
+}
+
+function computeCalendarDayOffset(baseDayKey, isoVal) {
+  const baseParts = parseDayKeyParts(baseDayKey);
+  if (!baseParts || !isoVal) return 0;
+  const orig = new Date(isoVal);
+  if (Number.isNaN(orig.getTime())) return 0;
+  const baseMid = new Date(baseParts.year, baseParts.month - 1, baseParts.day, 12, 0, 0, 0);
+  const origMid = new Date(orig.getFullYear(), orig.getMonth(), orig.getDate(), 12, 0, 0, 0);
+  const diffDays = Math.round((origMid.getTime() - baseMid.getTime()) / (1000 * 60 * 60 * 24));
+  return Number.isFinite(diffDays) ? Math.max(0, Math.min(diffDays, 3)) : 0;
+}
+
+/**
+ * Rebases an ISO timestamp onto `targetDateKey` while preserving its original local clock time
+ * (and optional calendar `dayOffset`, e.g. +1 when a shift ended past midnight).
+ */
+export function rebaseIsoTimestampToDayKey(isoVal, targetDateKey, { dayOffset = 0, defaultHour = 12 } = {}) {
+  const parts = parseDayKeyParts(targetDateKey);
+  if (!parts) return isoVal;
+  let hours = defaultHour;
+  let minutes = 0;
+  let seconds = 0;
+  let ms = 0;
+  if (isoVal) {
+    const orig = new Date(isoVal);
+    if (!Number.isNaN(orig.getTime())) {
+      hours = orig.getHours();
+      minutes = orig.getMinutes();
+      seconds = orig.getSeconds();
+      ms = orig.getMilliseconds();
+    }
+  }
+  const rebased = new Date(
+    parts.year,
+    parts.month - 1,
+    parts.day + (Number(dayOffset) || 0),
+    hours,
+    minutes,
+    seconds,
+    ms
+  );
+  return Number.isNaN(rebased.getTime()) ? isoVal : rebased.toISOString();
+}
+
+function matchesClosedShiftRecord(rec, { closingShiftId = null, oldStartedAt = null, oldEndedAt = null, oldBusinessDate = '' }) {
+  if (!rec) return false;
+  if (rec.shiftId) {
+    return Boolean(closingShiftId && rec.shiftId === closingShiftId);
+  }
+  const recDate = rec.date || rec.createdAt || rec.startedAt;
+  if (closingShiftId && oldStartedAt) {
+    return doesTimestampFallInWindow(recDate, oldStartedAt, oldEndedAt);
+  }
+  if (oldStartedAt && oldEndedAt) {
+    return doesTimestampFallInWindow(recDate, oldStartedAt, oldEndedAt);
+  }
+  return Boolean(oldBusinessDate && resolveEntityRecordDayKey(rec) === oldBusinessDate);
+}
+
+/**
+ * Rebases a closed client or supplier daily closing entry onto `targetDateKey`,
+ * re-numbering default titles (`يومية N`) cleanly if needed while keeping custom titles intact.
+ */
+export function rebaseClosedShiftEntry(closing, entityId, idPrefix, existingClosings = [], targetDateKey) {
+  const parts = parseDayKeyParts(targetDateKey);
+  if (!closing || !parts) return null;
+
+  const oldBusinessDate = (closing.businessDate || resolveEntityRecordDayKey(closing) || '').slice(0, 10);
+  const targetKey = parts.key;
+  const stableShiftId = closing.shiftId || `${idPrefix}-${entityId}-${targetKey}-${Date.now()}`;
+
+  const otherTargetDayClosings = (existingClosings || []).filter(
+    c =>
+      c &&
+      c.id !== closing.id &&
+      (!closing.shiftId || c.shiftId !== closing.shiftId) &&
+      (c.businessDate || resolveEntityRecordDayKey(c) || '').slice(0, 10) === targetKey
+  );
+  const maxTargetSeq = otherTargetDayClosings.reduce((mx, c) => Math.max(mx, Number(c.sequenceNumber) || 0), 0);
+  const nextSeq = Math.max(otherTargetDayClosings.length, maxTargetSeq) + 1;
+
+  const trimmedTitle = String(closing.title || '').trim();
+  const isDefaultAutoTitle = !trimmedTitle || /^يومية\s+\d+$/.test(trimmedTitle);
+  const nextTitle = isDefaultAutoTitle ? `يومية ${nextSeq}` : trimmedTitle;
+
+  const newStartedAt = rebaseIsoTimestampToDayKey(closing.startedAt, targetKey, { defaultHour: 9 });
+  const endOffset = computeCalendarDayOffset(oldBusinessDate, closing.endedAt);
+  const newEndedAt = rebaseIsoTimestampToDayKey(closing.endedAt, targetKey, { dayOffset: endOffset, defaultHour: 23 });
+  const newEndedClockDate = newEndedAt ? getLocalDateString(new Date(newEndedAt)) : targetKey;
+
+  const nextSnapshot = Array.isArray(closing.operationsSnapshot)
+    ? closing.operationsSnapshot.map(item => ({
+        ...item,
+        shiftId: stableShiftId,
+        shiftBusinessDate: targetKey,
+        dateOnly: targetKey,
+        date: rebaseIsoTimestampToDayKey(item?.date, targetKey)
+      }))
+    : closing.operationsSnapshot;
+
+  return {
+    ...closing,
+    shiftId: stableShiftId,
+    sequenceNumber: nextSeq,
+    title: nextTitle,
+    businessDate: targetKey,
+    businessDateLabel: formatBusinessDayArabic(targetKey),
+    startedAt: newStartedAt,
+    endedAt: newEndedAt,
+    endedClockDate: newEndedClockDate,
+    isPastMidnightEnd: newEndedClockDate !== targetKey,
+    operationsSnapshot: nextSnapshot,
+    movedFromDate: closing.movedFromDate || oldBusinessDate,
+    movedAt: new Date().toISOString()
+  };
+}
+
+/**
+ * Purely moves a closed client daily shift and ALL of its details (closing snapshot,
+ * live transactions, shift-registered wallets, and matching archive rows) to `targetDateKey`.
+ */
+export function applyMoveClientClosedShift({
+  client,
+  transactions = [],
+  clientArchives = [],
+  closingId,
+  targetDateKey
+}) {
+  if (!client) return { ok: false, error: 'لم يتم العثور على العميل' };
+  const parts = parseDayKeyParts(targetDateKey);
+  if (!parts) return { ok: false, error: 'يرجى اختيار تاريخ صحيح (YYYY-MM-DD)' };
+
+  const closings = Array.isArray(client.dailyClosings) ? client.dailyClosings : [];
+  const targetClosing = closings.find(c => c && (c.id === closingId || c.shiftId === closingId));
+  if (!targetClosing) return { ok: false, error: 'لم يتم العثور على اليومية المطلوب نقلها' };
+
+  const oldBusinessDate = (targetClosing.businessDate || resolveEntityRecordDayKey(targetClosing) || '').slice(0, 10);
+  if (oldBusinessDate === parts.key) {
+    return { ok: false, error: 'اليومية مسجلة بالفعل في هذا التاريخ' };
+  }
+
+  const movedClosing = rebaseClosedShiftEntry(targetClosing, client.id, 'cshift', closings, parts.key);
+  const stableShiftId = movedClosing.shiftId;
+  const oldShiftId = targetClosing.shiftId || null;
+  const oldStartedAt = targetClosing.startedAt || null;
+  const oldEndedAt = targetClosing.endedAt || null;
+
+  const clientTxIds = new Set(getAllClientTransactions(client, transactions).map(t => t.id));
+  const movedTxIds = new Set();
+  const movedTransactions = [];
+  const updatedTransactionsList = (transactions || []).map(t => {
+    if (!t || !clientTxIds.has(t.id)) return t;
+    const isMatch = matchesClosedShiftRecord(t, {
+      closingShiftId: oldShiftId,
+      oldStartedAt,
+      oldEndedAt,
+      oldBusinessDate
+    });
+    if (!isMatch) return t;
+    const preservedTime = t.time || (t.date ? formatTimeArabic(t.date) : '');
+    const rebasedDate = rebaseIsoTimestampToDayKey(t.date, parts.key);
+    const updatedTx = {
+      ...t,
+      shiftId: stableShiftId,
+      shiftBusinessDate: parts.key,
+      dateOnly: parts.key,
+      date: rebasedDate,
+      ...(preservedTime ? { time: preservedTime } : {})
+    };
+    movedTxIds.add(updatedTx.id);
+    movedTransactions.push(updatedTx);
+    return updatedTx;
+  });
+
+  let movedWalletsCount = 0;
+  const updatedWallets = (client.wallets || []).map(w => {
+    if (!w) return w;
+    const isWalletMatch = w.shiftId
+      ? Boolean(oldShiftId && w.shiftId === oldShiftId)
+      : Boolean(oldStartedAt && w.createdAt && doesTimestampFallInWindow(w.createdAt, oldStartedAt, oldEndedAt));
+    if (!isWalletMatch) return w;
+    movedWalletsCount += 1;
+    return {
+      ...w,
+      shiftId: stableShiftId,
+      shiftBusinessDate: parts.key,
+      ...(w.createdAt ? { createdAt: rebaseIsoTimestampToDayKey(w.createdAt, parts.key) } : {})
+    };
+  });
+
+  const updatedClosings = closings.map(c =>
+    c && (c.id === targetClosing.id || (oldShiftId && c.shiftId === oldShiftId)) ? movedClosing : c
+  );
+
+  const updatedClient = {
+    ...client,
+    wallets: updatedWallets,
+    dailyClosings: updatedClosings
+  };
+
+  const updatedArchives = (clientArchives || []).map(a => {
+    if (!a || !movedTxIds.has(a.transactionId)) return a;
+    return {
+      ...a,
+      dateOnly: parts.key,
+      ...(a.date ? { date: rebaseIsoTimestampToDayKey(a.date, parts.key) } : {})
+    };
+  });
+
+  return {
+    ok: true,
+    error: null,
+    movedClosing,
+    updatedClient,
+    updatedTransactionsList,
+    movedTransactions,
+    updatedArchives,
+    movedTransactionsCount: movedTransactions.length,
+    movedWalletsCount
+  };
+}
+
+/**
+ * Purely moves a closed supplier daily shift and ALL of its details (closing snapshot,
+ * transfers, payments, and matching supplier purchase invoices) to `targetDateKey`.
+ */
+export function applyMoveSupplierClosedShift({
+  supplier,
+  purchases = [],
+  closingId,
+  targetDateKey
+}) {
+  if (!supplier) return { ok: false, error: 'لم يتم العثور على المورد' };
+  const parts = parseDayKeyParts(targetDateKey);
+  if (!parts) return { ok: false, error: 'يرجى اختيار تاريخ صحيح (YYYY-MM-DD)' };
+
+  const closings = Array.isArray(supplier.dailyClosings) ? supplier.dailyClosings : [];
+  const targetClosing = closings.find(c => c && (c.id === closingId || c.shiftId === closingId));
+  if (!targetClosing) return { ok: false, error: 'لم يتم العثور على اليومية المطلوب نقلها' };
+
+  const oldBusinessDate = (targetClosing.businessDate || resolveEntityRecordDayKey(targetClosing) || '').slice(0, 10);
+  if (oldBusinessDate === parts.key) {
+    return { ok: false, error: 'اليومية مسجلة بالفعل في هذا التاريخ' };
+  }
+
+  const movedClosing = rebaseClosedShiftEntry(targetClosing, supplier.id, 'sshift', closings, parts.key);
+  const stableShiftId = movedClosing.shiftId;
+  const oldShiftId = targetClosing.shiftId || null;
+  const oldStartedAt = targetClosing.startedAt || null;
+  const oldEndedAt = targetClosing.endedAt || null;
+
+  const matchCtx = { closingShiftId: oldShiftId, oldStartedAt, oldEndedAt, oldBusinessDate };
+  const linkedPurchaseIds = new Set();
+  let movedOperationsCount = 0;
+
+  const updatedTransfers = (supplier.transfers || []).map(tr => {
+    if (!matchesClosedShiftRecord(tr, matchCtx)) return tr;
+    movedOperationsCount += 1;
+    if (tr.purchaseId) linkedPurchaseIds.add(tr.purchaseId);
+    const rawDate = tr.date || tr.createdAt;
+    const preservedTime = tr.time || (rawDate ? formatTimeArabic(rawDate) : '');
+    const rebasedDate = rebaseIsoTimestampToDayKey(rawDate, parts.key);
+    return {
+      ...tr,
+      shiftId: stableShiftId,
+      shiftBusinessDate: parts.key,
+      dateOnly: parts.key,
+      date: rebasedDate,
+      ...(tr.createdAt ? { createdAt: rebaseIsoTimestampToDayKey(tr.createdAt, parts.key) } : {}),
+      ...(preservedTime ? { time: preservedTime } : {})
+    };
+  });
+
+  const updatedPayments = (supplier.payments || []).map(pm => {
+    if (!matchesClosedShiftRecord(pm, matchCtx)) return pm;
+    movedOperationsCount += 1;
+    const rawDate = pm.date || pm.createdAt;
+    const preservedTime = pm.time || (rawDate ? formatTimeArabic(rawDate) : '');
+    const rebasedDate = rebaseIsoTimestampToDayKey(rawDate, parts.key);
+    return {
+      ...pm,
+      shiftId: stableShiftId,
+      shiftBusinessDate: parts.key,
+      dateOnly: parts.key,
+      date: rebasedDate,
+      ...(pm.createdAt ? { createdAt: rebaseIsoTimestampToDayKey(pm.createdAt, parts.key) } : {}),
+      ...(preservedTime ? { time: preservedTime } : {})
+    };
+  });
+
+  const supNameClean = (supplier.name || '').trim().toLowerCase();
+  const updatedPurchasesList = (purchases || []).map(p => {
+    if (!p) return p;
+    const belongsToSupplier =
+      p.supplierId === supplier.id ||
+      (supNameClean && (p.supplierName || '').trim().toLowerCase() === supNameClean);
+    if (!belongsToSupplier) return p;
+
+    const isMatch = linkedPurchaseIds.has(p.id) || matchesClosedShiftRecord(p, matchCtx);
+    if (!isMatch) return p;
+    if (!linkedPurchaseIds.has(p.id)) movedOperationsCount += 1;
+
+    const rawDate = p.date || p.createdAt;
+    const rebasedDate = rebaseIsoTimestampToDayKey(rawDate, parts.key);
+    return {
+      ...p,
+      shiftId: stableShiftId,
+      shiftBusinessDate: parts.key,
+      dateOnly: parts.key,
+      date: rebasedDate,
+      ...(p.createdAt ? { createdAt: rebaseIsoTimestampToDayKey(p.createdAt, parts.key) } : {}),
+      ...(Array.isArray(p.payments)
+        ? {
+            payments: p.payments.map(pp => {
+              if (!matchesClosedShiftRecord(pp, matchCtx)) return pp;
+              return {
+                ...pp,
+                shiftId: stableShiftId,
+                shiftBusinessDate: parts.key,
+                dateOnly: parts.key,
+                date: rebaseIsoTimestampToDayKey(pp.date || pp.createdAt, parts.key)
+              };
+            })
+          }
+        : {})
+    };
+  });
+
+  const updatedClosings = closings.map(c =>
+    c && (c.id === targetClosing.id || (oldShiftId && c.shiftId === oldShiftId)) ? movedClosing : c
+  );
+
+  const updatedSupplier = {
+    ...supplier,
+    transfers: updatedTransfers,
+    payments: updatedPayments,
+    dailyClosings: updatedClosings
+  };
+
+  return {
+    ok: true,
+    error: null,
+    movedClosing,
+    updatedSupplier,
+    updatedPurchasesList,
+    movedOperationsCount
+  };
+}
+
+/**
+ * Purely moves a closed Inbound Calculator archive shift and all its items to `targetDateKey`.
+ */
+export function rebaseInboundArchiveShift(archiveEntry, targetDateKey) {
+  if (!archiveEntry) return { ok: false, error: 'لم يتم العثور على يومية الوارد' };
+  const parts = parseDayKeyParts(targetDateKey);
+  if (!parts) return { ok: false, error: 'يرجى اختيار تاريخ صحيح (YYYY-MM-DD)' };
+
+  const targetKey = parts.key;
+  const oldBusinessDate = (archiveEntry.businessDate || '').slice(0, 10) ||
+    (archiveEntry.closedAt || archiveEntry.endedAt || archiveEntry.startedAt
+      ? getLocalDateString(new Date(archiveEntry.closedAt || archiveEntry.endedAt || archiveEntry.startedAt))
+      : '');
+  if (oldBusinessDate === targetKey) {
+    return { ok: false, error: 'يومية الوارد مسجلة بالفعل في هذا التاريخ' };
+  }
+
+  const newStartedAt = rebaseIsoTimestampToDayKey(archiveEntry.startedAt, targetKey, { defaultHour: 9 });
+  const endOffset = computeCalendarDayOffset(oldBusinessDate, archiveEntry.endedAt || archiveEntry.closedAt);
+  const newEndedAt = rebaseIsoTimestampToDayKey(archiveEntry.endedAt || archiveEntry.closedAt, targetKey, {
+    dayOffset: endOffset,
+    defaultHour: 23
+  });
+  const newClosedAt = rebaseIsoTimestampToDayKey(archiveEntry.closedAt || archiveEntry.endedAt, targetKey, {
+    dayOffset: endOffset,
+    defaultHour: 23
+  });
+  const newEndedClockDate = newEndedAt ? getLocalDateString(new Date(newEndedAt)) : targetKey;
+
+  const updatedItems = Array.isArray(archiveEntry.items)
+    ? archiveEntry.items.map(it => ({
+        ...it,
+        date: rebaseIsoTimestampToDayKey(it?.date, targetKey),
+        ...(it?.dateOnly ? { dateOnly: targetKey } : {})
+      }))
+    : [];
+
+  return {
+    ok: true,
+    error: null,
+    updatedArchiveEntry: {
+      ...archiveEntry,
+      businessDate: targetKey,
+      businessDateLabel: formatBusinessDayArabic(targetKey),
+      startedAt: newStartedAt,
+      endedAt: newEndedAt,
+      closedAt: newClosedAt,
+      endedClockDate: newEndedClockDate,
+      isPastMidnightEnd: newEndedClockDate !== targetKey,
+      items: updatedItems,
+      movedFromDate: archiveEntry.movedFromDate || oldBusinessDate,
+      movedAt: new Date().toISOString()
+    }
+  };
+}

@@ -36,6 +36,7 @@ export default function EntityShiftCard({
   onRenameShift,
   onCloseOpenShift,
   onReopenShift,
+  onMoveShift,
   onQuickAddRecharge,
   onQuickAddPayment,
   onSendWhatsApp,
@@ -216,6 +217,18 @@ export default function EntityShiftCard({
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>فتح اليومية للإضافة</span>
+            </button>
+          )}
+
+          {!shiftCard.isOpen && onMoveShift && (
+            <button
+              type="button"
+              onClick={() => onMoveShift(shiftCard)}
+              className="btn-interactive flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 text-xs font-black shadow-xs whitespace-nowrap"
+              title="نقل هذه اليومية بكامل عملياتها إلى يوم آخر"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5" />
+              <span>نقل ليوم آخر</span>
             </button>
           )}
 

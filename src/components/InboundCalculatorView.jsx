@@ -36,8 +36,10 @@ import {
   FileText,
   Download,
   Sparkles,
-  ArrowRight
+  ArrowRight,
+  ArrowLeftRight
 } from 'lucide-react';
+import MoveShiftDateModal from './MoveShiftDateModal';
 
 // Helper to get today's date formatted as YYYY-MM-DD
 function getLocalDateKey(date = new Date()) {
@@ -56,9 +58,11 @@ export default function InboundCalculatorView() {
     inboundArchive: archivedDays = [],
     setInboundArchive: setArchivedDays,
     inboundSession,
-    setInboundSession
+    setInboundSession,
+    moveInboundArchivedShift
   } = useCash();
   const canInbound = hasPermission ? hasPermission('allowInbound') : true;
+  const canEdit = hasPermission ? hasPermission('allowEdit') : true;
   const canDelete = hasPermission ? hasPermission('allowDelete') : true;
   const canViewPastDays = hasPermission ? hasPermission('viewPastDays') : true;
 
@@ -95,6 +99,7 @@ export default function InboundCalculatorView() {
   const [isArchiveModalOpen, setIsArchiveModalOpen] = useState(false);
   const [selectedArchiveDay, setSelectedArchiveDay] = useState(null);
   const [archiveSearchQuery, setArchiveSearchQuery] = useState('');
+  const [moveArchiveTarget, setMoveArchiveTarget] = useState(null);
 
   const { shouldRender: shouldRenderEndDayModal, isClosing: closingEndDayModal } = useOverlayPresence(isEndDayModalOpen);
   const { shouldRender: shouldRenderArchiveModal, isClosing: closingArchiveModal } = useOverlayPresence(isArchiveModalOpen, {
@@ -1386,7 +1391,19 @@ export default function InboundCalculatorView() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => setMoveArchiveTarget(selectedArchiveDay)}
+                          className="btn-interactive flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-bold"
+                          title="نقل هذه اليومية بكامل بنودها إلى يوم آخر"
+                        >
+                          <ArrowLeftRight className="w-3.5 h-3.5" />
+                          <span>نقل ليوم آخر</span>
+                        </button>
+                      )}
+
                       <button
                         onClick={() => handleExportArchivedDayCSV(selectedArchiveDay)}
                         className="btn-interactive flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold"
@@ -1528,6 +1545,17 @@ export default function InboundCalculatorView() {
                             <span>عرض البنود</span>
                           </button>
 
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => setMoveArchiveTarget(day)}
+                              className="btn-interactive p-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 border border-indigo-200 dark:border-indigo-800"
+                              title="نقل ليوم آخر"
+                            >
+                              <ArrowLeftRight className="w-4 h-4" />
+                            </button>
+                          )}
+
                           <button
                             onClick={() => handleExportArchivedDayCSV(day)}
                             className="btn-interactive p-1.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-600"
@@ -1556,6 +1584,29 @@ export default function InboundCalculatorView() {
         </div>,
         document.body
       )}
+
+      <MoveShiftDateModal
+        isOpen={Boolean(moveArchiveTarget)}
+        onClose={() => setMoveArchiveTarget(null)}
+        kind="inbound"
+        shiftTitle="يومية الوارد والعمولة"
+        entityName="أرشيف الوارد"
+        currentBusinessDate={moveArchiveTarget?.businessDate || ''}
+        currentBusinessDateLabel={moveArchiveTarget?.businessDateLabel || ''}
+        detailsText={
+          moveArchiveTarget
+            ? `إجمالي الوارد: ${formatCurrency(moveArchiveTarget.totalAmount || 0)} (${moveArchiveTarget.itemsCount || moveArchiveTarget.items?.length || 0} بند) | الصافي بعد العمولة: ${formatCurrency(moveArchiveTarget.amountAfterCommission || 0)}`
+            : ''
+        }
+        onConfirm={(targetDateKey) => {
+          if (!moveArchiveTarget) return false;
+          const moved = moveInboundArchivedShift?.(moveArchiveTarget.id, targetDateKey);
+          if (moved && selectedArchiveDay?.id === moved.id) {
+            setSelectedArchiveDay(moved);
+          }
+          return Boolean(moved);
+        }}
+      />
 
     </div>
   );

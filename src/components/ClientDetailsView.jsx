@@ -25,6 +25,7 @@ import {
 import { formatRerouteNotesText } from '../utils/rechargeReroute';
 import DailyShiftButton from './DailyShiftButton';
 import EntityShiftCard from './EntityShiftCard';
+import MoveShiftDateModal from './MoveShiftDateModal';
 import {
   ArrowRight,
   Users,
@@ -60,6 +61,7 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
     closeClientDailyShift,
     renameClientDailyShiftOrClosing,
     reopenClientDailyShift,
+    moveClientClosedDailyShift,
     hasPermission
   } = useCash();
 
@@ -90,6 +92,7 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
   const [walletPage, setWalletPage] = useState(1);
   const [walletSearchQuery, setWalletSearchQuery] = useState('');
   const [copiedWalletPhone, setCopiedWalletPhone] = useState('');
+  const [moveShiftTarget, setMoveShiftTarget] = useState(null);
 
   useEffect(() => {
     if (!client) return;
@@ -737,6 +740,7 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                 onRenameShift={handleRenameShift}
                 onCloseOpenShift={sc.isOpen ? handleToggleShift : undefined}
                 onReopenShift={!sc.isOpen ? handleReopenShift : undefined}
+                onMoveShift={!sc.isOpen && canEdit ? (card) => setMoveShiftTarget(card) : undefined}
                 onQuickAddRecharge={sc.isOpen && canNewTransfer && clientStatus.wallets[0] ? handleOpenQuickRecharge : undefined}
                 onQuickAddPayment={sc.isOpen && canClientPayment ? handleOpenQuickPayment : undefined}
                 onSendWhatsApp={handleSendShiftWhatsApp}
@@ -1099,6 +1103,32 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
           )}
         </div>
       )}
+      <MoveShiftDateModal
+        isOpen={Boolean(moveShiftTarget)}
+        onClose={() => setMoveShiftTarget(null)}
+        kind="client"
+        shiftTitle={moveShiftTarget?.title || 'اليومية'}
+        entityName={client?.name || ''}
+        currentBusinessDate={moveShiftTarget?.businessDate || ''}
+        currentBusinessDateLabel={moveShiftTarget?.businessDateLabel || ''}
+        detailsText={
+          moveShiftTarget
+            ? `شحنات هذه اليومية: ${formatCurrency(moveShiftTarget.netRechargesAmount || 0)} (${moveShiftTarget.rechargesCount || 0} عملية) | السداد: ${formatCurrency(moveShiftTarget.paymentsAmount || 0)}`
+            : ''
+        }
+        onConfirm={(targetDateKey) => {
+          if (!moveShiftTarget || !client) return false;
+          const moved = moveClientClosedDailyShift?.(
+            client.id,
+            moveShiftTarget.id || moveShiftTarget.shiftId,
+            targetDateKey
+          );
+          if (moved && selectedDayKey !== 'all') {
+            setSelectedDayKey(targetDateKey);
+          }
+          return Boolean(moved);
+        }}
+      />
     </section>
   );
 }

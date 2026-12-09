@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   createDailyShiftSession,
   closeDailyShiftSession,
-  reopenClosedDailyShiftSession
+  reopenClosedDailyShiftSession,
+  getLocalDateString
 } from '../src/utils/formatters.js';
 import {
   buildEntityDayShiftsAndUnshifted,
@@ -11,7 +12,10 @@ import {
   buildSupplierSingleShiftWhatsApp,
   buildSupplierFullDayWhatsApp,
   buildClientShiftFilterOptions,
-  filterClientWalletsByShift
+  filterClientWalletsByShift,
+  applyMoveClientClosedShift,
+  applyMoveSupplierClosedShift,
+  rebaseInboundArchiveShift
 } from '../src/utils/entityDetails.js';
 import { canAccessTab } from '../src/utils/securityPermissions.js';
 
@@ -469,5 +473,146 @@ describe('Entity Details & Multiple Daily Shifts', () => {
     expect(shiftCards).toHaveLength(1);
     expect(shiftCards[0].isOpen).toBe(true);
     expect(shiftCards[0].operationsAmount).toBe(8000);
+  });
+
+  it('moves a closed client shift with all its transactions, wallets, snapshot, and archives to another day', () => {
+    const client = {
+      id: 'c-move',
+      name: 'عميل النقل',
+      wallets: [
+        { id: 'w-1', phoneNumber: '01011112222', shiftId: 'cs-1', shiftBusinessDate: '2026-12-08', createdAt: '2026-12-08T10:15:00.000Z' },
+        { id: 'w-2', phoneNumber: '01011112222', shiftId: 'cs-2', shiftBusinessDate: '2026-12-09', createdAt: '2026-12-09T11:00:00.000Z' }
+      ],
+      dailyClosings: [
+        {
+          id: 'cd-1',
+          shiftId: 'cs-1',
+          sequenceNumber: 1,
+          title: 'يومية 1',
+          businessDate: '2026-12-08',
+          businessDateLabel: 'الثلاثاء، 8 ديسمبر 2026',
+          startedAt: '2026-12-08T09:30:00.000Z',
+          endedAt: '2026-12-08T22:00:00.000Z',
+          operationsSnapshot: [
+            { id: 'tx-1', kind: 'recharge', amount: 1000, date: '2026-12-08T14:20:00.000Z' }
+          ]
+        },
+        {
+          id: 'cd-2',
+          shiftId: 'cs-2',
+          sequenceNumber: 1,
+          title: 'يومية 1',
+          businessDate: '2026-12-09',
+          startedAt: '2026-12-09T09:00:00.000Z',
+          endedAt: '2026-12-09T18:00:00.000Z',
+          operationsSnapshot: []
+        }
+      ]
+    };
+
+    const transactions = [
+      { id: 'tx-1', type: 'recharge', customerId: 'c-move', walletId: 'w-1', walletPhone: '01011112222', shiftId: 'cs-1', shiftBusinessDate: '2026-12-08', dateOnly: '2026-12-08', date: '2026-12-08T14:20:00.000Z', time: '04:20 م', amount: 1000 },
+      { id: 'tx-2', type: 'client_payment', customerId: 'c-move', shiftId: 'cs-1', shiftBusinessDate: '2026-12-08', dateOnly: '2026-12-08', date: '2026-12-08T18:00:00.000Z', time: '08:00 م', amount: 500 },
+      { id: 'tx-3', type: 'recharge', customerId: 'c-move', walletId: 'w-2', walletPhone: '01011112222', shiftId: 'cs-2', shiftBusinessDate: '2026-12-09', dateOnly: '2026-12-09', date: '2026-12-09T12:00:00.000Z', amount: 2000 }
+    ];
+    const archives = [
+      { id: 'ar-1', transactionId: 'tx-1', dateOnly: '2026-12-08', date: '2026-12-08T14:20:00.000Z' }
+    ];
+
+    const sameDayReject = applyMoveClientClosedShift({ client, transactions, clientArchives: archives, closingId: 'cd-1', targetDateKey: '2026-12-08' });
+    expect(sameDayReject.ok).toBe(false);
+
+    const moved = applyMoveClientClosedShift({
+      client,
+      transactions,
+      clientArchives: archives,
+      closingId: 'cd-1',
+      targetDateKey: '2026-12-09'
+    });
+    expect(moved.ok).toBe(true);
+    expect(moved.movedTransactionsCount).toBe(2);
+    expect(moved.movedWalletsCount).toBe(1);
+    expect(moved.movedClosing.businessDate).toBe('2026-12-09');
+    // Auto-title advances cleanly so both Dec 9 closings stay uniquely numbered
+    expect(moved.movedClosing.sequenceNumber).toBe(2);
+    expect(moved.movedClosing.title).toBe('يومية 2');
+    expect(moved.movedClosing.operationsSnapshot[0].dateOnly).toBe('2026-12-09');
+
+    const tx1 = moved.updatedTransactionsList.find(t => t.id === 'tx-1');
+    const tx3 = moved.updatedTransactionsList.find(t => t.id === 'tx-3');
+    expect(tx1.dateOnly).toBe('2026-12-09');
+    expect(tx1.shiftBusinessDate).toBe('2026-12-09');
+    expect(tx1.time).toBe('04:20 م');
+    expect(tx3.dateOnly).toBe('2026-12-09');
+
+    const w1 = moved.updatedClient.wallets.find(w => w.id === 'w-1');
+    expect(w1.shiftBusinessDate).toBe('2026-12-09');
+    expect(moved.updatedArchives[0].dateOnly).toBe('2026-12-09');
+  });
+
+  it('moves a closed supplier shift with all its transfers, payments, and purchases to another day', () => {
+    const supplier = {
+      id: 'sup-move',
+      name: 'مورد النقل',
+      transfers: [
+        { id: 'tr-1', shiftId: 'ss-1', shiftBusinessDate: '2026-12-07', dateOnly: '2026-12-07', date: '2026-12-07T11:00:00.000Z', amount: 3000, purchaseId: 'pur-1' },
+        { id: 'tr-other', shiftId: 'ss-other', shiftBusinessDate: '2026-12-08', dateOnly: '2026-12-08', date: '2026-12-08T15:00:00.000Z', amount: 1500 }
+      ],
+      payments: [
+        { id: 'pm-1', shiftId: 'ss-1', shiftBusinessDate: '2026-12-07', dateOnly: '2026-12-07', date: '2026-12-07T16:00:00.000Z', amount: 2000 }
+      ],
+      dailyClosings: [
+        {
+          id: 'sd-1',
+          shiftId: 'ss-1',
+          sequenceNumber: 1,
+          title: 'يومية مورد مخصصة',
+          businessDate: '2026-12-07',
+          startedAt: '2026-12-07T09:00:00.000Z',
+          endedAt: '2026-12-07T20:00:00.000Z',
+          operationsSnapshot: [{ id: 'tr-1', kind: 'transfer', amount: 3000, date: '2026-12-07T11:00:00.000Z' }]
+        }
+      ]
+    };
+    const purchases = [
+      { id: 'pur-1', supplierId: 'sup-move', shiftId: 'ss-1', dateOnly: '2026-12-07', date: '2026-12-07T11:00:00.000Z', totalAmount: 3000 }
+    ];
+
+    const res = applyMoveSupplierClosedShift({
+      supplier,
+      purchases,
+      closingId: 'sd-1',
+      targetDateKey: '2026-12-09'
+    });
+    expect(res.ok).toBe(true);
+    // Custom title must be preserved
+    expect(res.movedClosing.title).toBe('يومية مورد مخصصة');
+    expect(res.movedClosing.businessDate).toBe('2026-12-09');
+    expect(res.updatedSupplier.transfers.find(t => t.id === 'tr-1').dateOnly).toBe('2026-12-09');
+    expect(res.updatedSupplier.transfers.find(t => t.id === 'tr-other').dateOnly).toBe('2026-12-08');
+    expect(res.updatedSupplier.payments[0].dateOnly).toBe('2026-12-09');
+    expect(res.updatedPurchasesList[0].dateOnly).toBe('2026-12-09');
+  });
+
+  it('moves an inbound archived shift and preserves past-midnight offset and items', () => {
+    const archiveEntry = {
+      id: 'archived-2026-12-08-1',
+      businessDate: '2026-12-08',
+      businessDateLabel: 'الثلاثاء، 8 ديسمبر 2026',
+      startedAt: '2026-12-08T21:00:00.000Z',
+      endedAt: '2026-12-09T01:15:00.000Z',
+      closedAt: '2026-12-09T01:15:00.000Z',
+      isPastMidnightEnd: true,
+      itemsCount: 1,
+      totalAmount: 5000,
+      items: [{ id: 'in-1', amount: 5000, label: 'وارد', date: '2026-12-08T18:00:00.000Z' }]
+    };
+
+    const moved = rebaseInboundArchiveShift(archiveEntry, '2026-12-10');
+    expect(moved.ok).toBe(true);
+    expect(moved.updatedArchiveEntry.businessDate).toBe('2026-12-10');
+    expect(moved.updatedArchiveEntry.isPastMidnightEnd).toBe(true);
+    expect(moved.updatedArchiveEntry.endedClockDate).toBe('2026-12-11');
+    expect(getLocalDateString(moved.updatedArchiveEntry.items[0].date)).toBe('2026-12-10');
   });
 });

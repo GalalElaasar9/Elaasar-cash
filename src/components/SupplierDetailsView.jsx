@@ -21,6 +21,7 @@ import {
 } from '../utils/entityDetails';
 import DailyShiftButton from './DailyShiftButton';
 import EntityShiftCard from './EntityShiftCard';
+import MoveShiftDateModal from './MoveShiftDateModal';
 import {
   ArrowRight,
   Truck,
@@ -45,9 +46,13 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
     closeSupplierDailyShift,
     renameSupplierDailyShiftOrClosing,
     reopenSupplierDailyShift,
+    moveSupplierClosedDailyShift,
+    hasPermission,
     setActiveModal,
     setModalData
   } = useCash();
+
+  const canEdit = hasPermission ? hasPermission('allowEdit') : true;
 
   const supplierAccounts = useMemo(
     () => computeSupplierAccounts({ suppliers, purchases, timeRange: 'all' }),
@@ -65,6 +70,7 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
     () => supplier?.dailyShift?.isActive ? supplier.dailyShift.businessDate : todayKey
   );
   const [copiedDay, setCopiedDay] = useState(false);
+  const [moveShiftTarget, setMoveShiftTarget] = useState(null);
 
   useEffect(() => {
     if (!supplier) return;
@@ -467,6 +473,7 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
                 onRenameShift={handleRenameShift}
                 onCloseOpenShift={sc.isOpen ? handleToggleShift : undefined}
                 onReopenShift={!sc.isOpen ? handleReopenShift : undefined}
+                onMoveShift={!sc.isOpen && canEdit ? (card) => setMoveShiftTarget(card) : undefined}
                 onSendWhatsApp={handleSendShiftWhatsApp}
                 onCopyWhatsApp={handleCopyShiftWhatsApp}
               />
@@ -530,6 +537,32 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
           </div>
         </div>
       )}
+      <MoveShiftDateModal
+        isOpen={Boolean(moveShiftTarget)}
+        onClose={() => setMoveShiftTarget(null)}
+        kind="supplier"
+        shiftTitle={moveShiftTarget?.title || 'اليومية'}
+        entityName={supplier?.name || ''}
+        currentBusinessDate={moveShiftTarget?.businessDate || ''}
+        currentBusinessDateLabel={moveShiftTarget?.businessDateLabel || ''}
+        detailsText={
+          moveShiftTarget
+            ? `توريدات/تحويلات هذه اليومية: ${formatCurrency(moveShiftTarget.operationsAmount || 0)} (${moveShiftTarget.operationsCount || 0} عملية) | المدفوعات: ${formatCurrency(moveShiftTarget.paymentsAmount || 0)}`
+            : ''
+        }
+        onConfirm={(targetDateKey) => {
+          if (!moveShiftTarget || !supplier) return false;
+          const moved = moveSupplierClosedDailyShift?.(
+            supplier.id,
+            moveShiftTarget.id || moveShiftTarget.shiftId,
+            targetDateKey
+          );
+          if (moved && selectedDayKey !== 'all') {
+            setSelectedDayKey(targetDateKey);
+          }
+          return Boolean(moved);
+        }}
+      />
     </section>
   );
 }
