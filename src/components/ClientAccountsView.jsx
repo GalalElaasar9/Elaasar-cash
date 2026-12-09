@@ -28,6 +28,7 @@ import {
 import { getRerouteAuditText, formatCompactRerouteText, formatRerouteNotesText } from '../utils/rechargeReroute';
 import ClientCommissionControl from './CommissionControl';
 import SupplierAttributionBadges from './SupplierAttributionBadges';
+import ClientWalletsCompactList from './ClientWalletsCompactList';
 import {
   Users,
   Search,
@@ -2516,33 +2517,12 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                     {(() => {
                       const displayedWallets = filterClientWalletsForQuery(client, wallets, searchQuery);
                       return displayedWallets.length > 0 ? (
-                      <div className="space-y-1">
-                        {displayedWallets.map(w => (
-                          <div
-                            key={w.id}
-                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-750 text-xs"
-                          >
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <Smartphone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                              <span className="font-mono font-bold text-slate-800 dark:text-slate-200 truncate" dir="ltr">
-                                {formatPhone(w.phoneNumber)}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <span className="font-mono font-black text-slate-900 dark:text-white" dir="ltr">
-                                {formatCurrency(w.amount)}
-                              </span>
-                              <button
-                                onClick={() => handleQuickRecharge(client, w)}
-                                className="p-1 rounded-md text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
-                                title="شحن رصيد إضافي"
-                              >
-                                <ArrowDownToLine className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                        <ClientWalletsCompactList
+                          client={client}
+                          wallets={displayedWallets}
+                          onQuickRecharge={handleQuickRecharge}
+                          maxInline={3}
+                        />
                       ) : null;
                     })()}
 
@@ -2672,7 +2652,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                 <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-xs font-black border-b border-slate-200 dark:border-slate-800">
                   <th className="py-3.5 px-3 w-11 text-center">#</th>
                   <th className="py-3.5 px-3 min-w-[175px]">اسم العميل</th>
-                  <th className="py-3.5 px-3 min-w-[235px]">أرقام وخطوط العميل</th>
+                  <th className="py-3.5 px-3 min-w-[270px]">أرقام وخطوط العميل</th>
                   <th className="py-3.5 px-3 min-w-[125px] text-blue-700 dark:text-blue-300">
                     المبلغ قبل العمولة
                   </th>
@@ -2794,40 +2774,13 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                       </td>
 
                       {/* Client Wallets & Breakdown */}
-                      <td className="py-4 px-5">
-                        <div className="space-y-1.5">
-                          {filterClientWalletsForQuery(client, wallets, searchQuery).map(w => (
-                            <div
-                              key={w.id}
-                              className="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-750 text-xs sm:text-sm"
-                            >
-                              <div className="flex items-center flex-wrap gap-1.5 min-w-0">
-                                <Smartphone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                <span className="font-mono font-bold text-slate-800 dark:text-slate-200" dir="ltr">
-                                  {formatPhone(w.phoneNumber)}
-                                </span>
-                                {w.carrier && (
-                                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
-                                    {w.carrier.name}
-                                  </span>
-                                )}
-                              </div>
-
-                              <div className="flex items-center gap-2 shrink-0">
-                                <span className="font-mono font-black text-slate-900 dark:text-white" dir="ltr">
-                                  {formatCurrency(w.amount)}
-                                </span>
-                                <button
-                                  onClick={() => handleQuickRecharge(client, w)}
-                                  className="btn-interactive p-1 rounded-md text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
-                                  title="شحن رصيد إضافي لهذا الرقم"
-                                >
-                                  <ArrowDownToLine className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
+                      <td className="py-3.5 px-3 align-top">
+                        <ClientWalletsCompactList
+                          client={client}
+                          wallets={filterClientWalletsForQuery(client, wallets, searchQuery)}
+                          onQuickRecharge={handleQuickRecharge}
+                          maxInline={3}
+                        />
                       </td>
 
                       {/* Amount before commission (المبلغ قبل العمولة) */}
