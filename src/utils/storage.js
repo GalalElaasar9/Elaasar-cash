@@ -2215,7 +2215,8 @@ export const storage = {
       suppliers: suppliers || [],
       ...(Array.isArray(extra?.inboundArchive) ? { inboundArchive: extra.inboundArchive } : {}),
       ...(extra?.inboundSession && typeof extra.inboundSession === 'object' ? { inboundSession: extra.inboundSession } : {}),
-      ...(extra?.securitySettings && typeof extra.securitySettings === 'object' ? { securitySettings: extra.securitySettings } : {})
+      ...(extra?.securitySettings && typeof extra.securitySettings === 'object' ? { securitySettings: extra.securitySettings } : {}),
+      ...(Array.isArray(extra?.dismissedArchiveIds) ? { dismissedArchiveIds: extra.dismissedArchiveIds } : {})
     };
     
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });

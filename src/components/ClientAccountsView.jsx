@@ -63,10 +63,11 @@ import {
   MessageCircle,
   Truck,
   Edit2,
-  ArrowLeftRight
+  ArrowLeftRight,
+  FileText
 } from 'lucide-react';
 
-export default function ClientAccountsView({ onNavigateToClients }) {
+export default function ClientAccountsView({ onNavigateToClients, onOpenClientDetails = null }) {
   const {
     clients,
     transactions,
@@ -2608,6 +2609,16 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                         <Eye className="w-3.5 h-3.5" />
                         <span>كشف</span>
                       </button>
+                      {onOpenClientDetails && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenClientDetails(client.id)}
+                          className="btn-interactive p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300"
+                          title="صفحة تفاصيل العميل واليوميات"
+                        >
+                          <FileText className="w-4 h-4" />
+                        </button>
+                      )}
                       {canEdit && (
                         <button
                           type="button"
@@ -3005,6 +3016,17 @@ export default function ClientAccountsView({ onNavigateToClients }) {
                           >
                             <Eye className="w-4 h-4" />
                           </button>
+
+                          {onOpenClientDetails && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenClientDetails(client.id)}
+                              className="btn-interactive p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 transition-colors"
+                              title="صفحة تفاصيل العميل واليوميات"
+                            >
+                              <FileText className="w-4 h-4" />
+                            </button>
+                          )}
 
                           {canEdit && (
                             <button

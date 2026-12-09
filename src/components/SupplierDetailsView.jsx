@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useCash } from '../context/CashContext';
 import {
   formatCurrency,
@@ -44,6 +44,7 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
     startSupplierDailyShift,
     closeSupplierDailyShift,
     renameSupplierDailyShiftOrClosing,
+    reopenSupplierDailyShift,
     setActiveModal,
     setModalData
   } = useCash();
@@ -64,6 +65,11 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
     () => supplier?.dailyShift?.isActive ? supplier.dailyShift.businessDate : todayKey
   );
   const [copiedDay, setCopiedDay] = useState(false);
+
+  useEffect(() => {
+    if (!supplier) return;
+    setSelectedDayKey(supplier?.dailyShift?.isActive ? supplier.dailyShift.businessDate : todayKey);
+  }, [supplier?.id]);
 
   const { shiftCards, unshiftedItems, availableDayKeys } = useMemo(() => {
     if (!supplier) {
@@ -106,6 +112,28 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
   const handleRenameShift = (shiftCard, newTitle) => {
     if (!supplier) return false;
     return renameSupplierDailyShiftOrClosing?.(supplier.id, shiftCard.id, newTitle, shiftCard.isOpen);
+  };
+
+  const handleReopenShift = async (shiftCard) => {
+    if (!supplier || !shiftCard || shiftCard.isOpen) return;
+    if (activeDailyShift) {
+      showToast(
+        `يوجد "${activeDailyShift.title || 'يومية مفتوحة'}" حالياً للمورد — يرجى تقفيلها أولاً قبل فتح يومية أخرى`,
+        'warning'
+      );
+      return;
+    }
+    const confirmed = await askConfirm({
+      title: `إعادة فتح ${shiftCard.title || 'اليومية'}: ${supplier.name}`,
+      message: `سيتم إعادة فتح يومية (${shiftCard.businessDateLabel}) لتتمكن من إضافة عمليات توريد أو سداد جديدة بداخلها ثم تقفيلها مرة أخرى.`,
+      details: `العمليات الحالية في اليومية: ${shiftCard.operationsCount || 0} عملية — الإجمالي: ${formatCurrency(shiftCard.operationsAmount || 0)}`,
+      type: 'info',
+      confirmText: 'نعم، افتح اليومية للإضافة',
+      cancelText: 'تراجع'
+    });
+    if (confirmed) {
+      reopenSupplierDailyShift?.(supplier.id, shiftCard.id || shiftCard.shiftId);
+    }
   };
 
   const targetWhatsAppPhone = supplier?.whatsappPhone || supplier?.phone || '';
@@ -438,6 +466,7 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
                 kind="supplier"
                 onRenameShift={handleRenameShift}
                 onCloseOpenShift={sc.isOpen ? handleToggleShift : undefined}
+                onReopenShift={!sc.isOpen ? handleReopenShift : undefined}
                 onSendWhatsApp={handleSendShiftWhatsApp}
                 onCopyWhatsApp={handleCopyShiftWhatsApp}
               />

@@ -1,7 +1,8 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCash } from '../context/CashContext';
 import { useDialogPresence } from '../design-system';
+import { realtime } from '../services/realtimeService';
 import { 
   Cloud, 
   Database,
@@ -50,11 +51,31 @@ export default function CloudSyncModal() {
   const [editingShopId, setEditingShopId] = useState(shopId);
   const [showConfigEditor, setShowConfigEditor] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [detectedLanIp, setDetectedLanIp] = useState('');
+
+  useEffect(() => {
+    if (activeModal !== 'cloudSync' || realtime.isCloudHosted()) return;
+    let cancelled = false;
+    fetch('/api/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        const ip = data?.localIps?.[0]?.address;
+        if (ip) setDetectedLanIp(ip);
+      })
+      .catch(() => {
+        // Local backend offline or unreachable — keep fallback host display
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeModal]);
 
   const currentPort = typeof window !== 'undefined' && window.location.port ? window.location.port : '3000';
-  const mobileWifiUrl = typeof window !== 'undefined' 
-    ? `http://${window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' ? '192.168.1.12' : window.location.hostname}:${currentPort}`
-    : `http://192.168.1.12:${currentPort}`;
+  const currentHost = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+  const isLoopback = currentHost === 'localhost' || currentHost === '127.0.0.1';
+  const resolvedLanHost = isLoopback ? (detectedLanIp || 'IP-جهازك') : currentHost;
+  const mobileWifiUrl = `http://${resolvedLanHost}:${currentPort}`;
 
   const handleCopyMobileUrl = () => {
     navigator.clipboard.writeText(mobileWifiUrl);

@@ -30,7 +30,8 @@ import {
   closeDailyShiftSession,
   reopenClosedDailyShiftSession,
   findShopDuplicateWallet,
-  findClientSameShiftDuplicateWallet
+  findClientSameShiftDuplicateWallet,
+  isWalletInSameClientShift
 } from '../utils/formatters';
 import { isValidInstantType, getInstantProvider, getDefaultInstantType } from '../utils/instantBalance';
 import { computeTotalSupplierDebt } from '../utils/supplierAccounting';
@@ -5584,6 +5585,11 @@ export function CashProvider({ children }) {
     setTreasuryRaw(demo.treasury || INITIAL_DEMO_TREASURY);
     setDailyAuditsRaw(demo.dailyAudits || INITIAL_DEMO_DAILY_AUDITS);
     setDailyOpeningBalances(demo.dailyOpeningBalances || INITIAL_DEMO_DAILY_OPENING_BALANCES);
+    setTrash(demo.trash || { wallets: [], clients: [], products: [] });
+    setDismissedArchiveIds(new Set());
+    setSuppliersRaw([]);
+    setInboundArchive([]);
+    setInboundSession(storage.getDefaultInboundSession());
     showToast('تم استعادة البيانات التجريبية الافتراضية بنجاح');
   };
 
@@ -5626,7 +5632,12 @@ export function CashProvider({ children }) {
       dailyOpeningBalances,
       suppliers,
       instantBalanceAccounts,
-      { inboundArchive, inboundSession, securitySettings: securityConfig }
+      {
+        inboundArchive,
+        inboundSession,
+        securitySettings: securityConfig,
+        dismissedArchiveIds: Array.from(dismissedArchiveIds || [])
+      }
     );
     showToast('تم تصدير النسخة الاحتياطية بنجاح');
   };
@@ -5670,6 +5681,10 @@ export function CashProvider({ children }) {
     if (Array.isArray(backupData.clientArchives)) {
       setClientArchivesRaw(backupData.clientArchives);
     }
+    if (Array.isArray(backupData.dismissedArchiveIds)) {
+      setDismissedArchiveIds(new Set(backupData.dismissedArchiveIds));
+      storage.saveDismissedArchiveIds(backupData.dismissedArchiveIds);
+    }
     if (Array.isArray(backupData.suppliers)) {
       setSuppliersRaw(backupData.suppliers);
     }
@@ -5694,15 +5709,19 @@ export function CashProvider({ children }) {
     const wallet = trash.wallets?.find(w => w.id === walletId);
     if (!wallet) return false;
 
-    setTrash(prev => ({
-      ...prev,
-      wallets: (prev.wallets || []).filter(w => w.id !== walletId)
-    }));
-
     const { clientId, clientName, deletedAt, ...cleanWallet } = wallet;
 
-    // If it's a shop line, restore back to shopWallets!
+    // If it's a shop line, enforce strict shop uniqueness before removing from trash
     if (wallet.isShopWallet) {
+      const dupShop = findShopDuplicateWallet(shopWallets, wallet.phoneNumber);
+      if (dupShop) {
+        showToast(`⚠️ تعذر استعادة الخط (${wallet.phoneNumber}) لأنه مسجل بالفعل في خط المحل "${dupShop.label}"!`, 'error');
+        return false;
+      }
+      setTrash(prev => ({
+        ...prev,
+        wallets: (prev.wallets || []).filter(w => w.id !== walletId)
+      }));
       setShopWallets(prev => [cleanWallet, ...prev]);
       const bal = Number(cleanWallet.balance) || 0;
       if (bal > 0) {
@@ -5717,7 +5736,29 @@ export function CashProvider({ children }) {
       return true;
     }
 
-    const clientExists = clients.some(c => c.id === clientId);
+    const existingClient = clients.find(c => c.id === clientId);
+    if (existingClient) {
+      const cleanRestorePhone = cleanEgyptianPhone(cleanWallet.phoneNumber);
+      const refWallet = (cleanWallet.shiftId || cleanWallet.shiftBusinessDate || cleanWallet.createdAt)
+        ? cleanWallet
+        : null;
+      const sameShiftDup = (existingClient.wallets || []).find(
+        w =>
+          cleanEgyptianPhone(w.phoneNumber) === cleanRestorePhone &&
+          isWalletInSameClientShift(w, existingClient, refWallet)
+      );
+      if (sameShiftDup) {
+        showToast(`⚠️ تعذر استعادة الرقم (${cleanRestorePhone}) لأنه موجود بالفعل للعميل "${existingClient.name}" في نفس اليومية!`, 'error');
+        return false;
+      }
+    }
+
+    setTrash(prev => ({
+      ...prev,
+      wallets: (prev.wallets || []).filter(w => w.id !== walletId)
+    }));
+
+    const clientExists = Boolean(existingClient);
     if (clientExists) {
       setClients(prev => {
         const next = prev.map(c => {
@@ -6204,6 +6245,43 @@ export function CashProvider({ children }) {
     updateSupplier(supplierId, { dailyClosings: nextClosings }, { internal: true, silentToast: true });
     showToast(`تم تعديل اسم اليومية إلى "${cleanTitle}"`, 'success');
     return true;
+  };
+
+  const reopenSupplierDailyShift = (supplierId, closingId) => {
+    const targetSupplier = suppliers.find(s => s.id === supplierId);
+    if (!targetSupplier) return null;
+    if (targetSupplier.dailyShift?.isActive) {
+      showToast(
+        `يوجد "${targetSupplier.dailyShift.title || 'يومية مفتوحة'}" حالياً للمورد "${targetSupplier.name}" — قم بتقفيلها أولاً قبل إعادة فتح يومية أخرى`,
+        'warning'
+      );
+      return null;
+    }
+    const targetClosing = (targetSupplier.dailyClosings || []).find(
+      c => c.id === closingId || c.shiftId === closingId
+    );
+    if (!targetClosing) {
+      showToast('لم يتم العثور على اليومية المطلوب فتحها', 'error');
+      return null;
+    }
+
+    const reopenedShift = reopenClosedDailyShiftSession(supplierId, targetClosing, 'sshift', new Date());
+    if (!reopenedShift) return null;
+
+    const remainingClosings = (targetSupplier.dailyClosings || []).filter(
+      c => c.id !== targetClosing.id && (!targetClosing.shiftId || c.shiftId !== targetClosing.shiftId)
+    );
+
+    updateSupplier(
+      supplierId,
+      { dailyShift: reopenedShift, dailyClosings: remainingClosings },
+      { internal: true, silentToast: true }
+    );
+    showToast(
+      `تم إعادة فتح "${reopenedShift.title}" (${reopenedShift.businessDateLabel}) للمورد "${targetSupplier.name}"`,
+      'success'
+    );
+    return reopenedShift;
   };
 
   const deleteSupplier = (supplierId) => {
@@ -8513,7 +8591,8 @@ export function CashProvider({ children }) {
         reopenClientDailyShift,
         startSupplierDailyShift,
         closeSupplierDailyShift,
-        renameSupplierDailyShiftOrClosing
+        renameSupplierDailyShiftOrClosing,
+        reopenSupplierDailyShift
       }}
     >
       {children}

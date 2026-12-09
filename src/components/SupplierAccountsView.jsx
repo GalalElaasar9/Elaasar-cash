@@ -47,10 +47,11 @@ import {
   Smartphone,
   CreditCard,
   AlertCircle,
-  ExternalLink
+  ExternalLink,
+  FileText
 } from 'lucide-react';
 
-export default function SupplierAccountsView({ embedded = false, onNavigateToSuppliers }) {
+export default function SupplierAccountsView({ embedded = false, onNavigateToSuppliers, onOpenSupplierDetails = null }) {
   const {
     suppliers = [],
     purchases = [],
@@ -888,6 +889,16 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
                         <Eye className="w-3.5 h-3.5" />
                         <span>كشف</span>
                       </button>
+                      {onOpenSupplierDetails && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenSupplierDetails(item.supplier.id)}
+                          className="btn-interactive p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300"
+                          title="صفحة تفاصيل المورد واليوميات"
+                        >
+                          <FileText className="w-4 h-4" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleOpenWhatsApp(item)}
@@ -1056,6 +1067,16 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
                             >
                               <Eye className="w-4 h-4" />
                             </button>
+                            {onOpenSupplierDetails && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenSupplierDetails(item.supplier.id)}
+                                className="btn-interactive p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300"
+                                title="صفحة تفاصيل المورد واليوميات"
+                              >
+                                <FileText className="w-4 h-4" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleOpenWhatsApp(item)}

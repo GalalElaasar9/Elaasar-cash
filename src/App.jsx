@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, Suspense, lazy } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CashProvider, useCash } from './context/CashContext';
 import { getPersistedNavValue, setPersistedNavValue } from './utils/storage';
@@ -6,25 +6,26 @@ import Sidebar from './components/Sidebar';
 import LoginScreen from './components/LoginScreen';
 import StatCards from './components/StatCards';
 import ClientCard from './components/ClientCard';
-import DailyLogView from './components/DailyLogView';
-import LimitMatrixView from './components/LimitMatrixView';
-import InboundCalculatorView from './components/InboundCalculatorView';
-import InventoryView from './components/InventoryView';
-import ReportsView from './components/ReportsView';
-import TrashView from './components/TrashView';
-import ClientAccountsView from './components/ClientAccountsView';
-import PurchasesView from './components/PurchasesView';
-import CapitalView from './components/CapitalView';
-import SuppliersView from './components/SuppliersView';
-import SupplierAccountsView from './components/SupplierAccountsView';
-import ClientDetailsView from './components/ClientDetailsView';
-import SupplierDetailsView from './components/SupplierDetailsView';
-import PermissionsView from './components/PermissionsView';
 import OwnerPinModal from './components/OwnerPinModal';
 import RoleGateScreen from './components/RoleGateScreen';
 import Toast from './components/Toast';
 import { getFirstAllowedTab, shouldRequireRoleGate } from './utils/securityPermissions';
 import { matchesClientSearch } from './utils/formatters';
+
+const DailyLogView = lazy(() => import('./components/DailyLogView'));
+const LimitMatrixView = lazy(() => import('./components/LimitMatrixView'));
+const InboundCalculatorView = lazy(() => import('./components/InboundCalculatorView'));
+const InventoryView = lazy(() => import('./components/InventoryView'));
+const ReportsView = lazy(() => import('./components/ReportsView'));
+const TrashView = lazy(() => import('./components/TrashView'));
+const ClientAccountsView = lazy(() => import('./components/ClientAccountsView'));
+const PurchasesView = lazy(() => import('./components/PurchasesView'));
+const CapitalView = lazy(() => import('./components/CapitalView'));
+const SuppliersView = lazy(() => import('./components/SuppliersView'));
+const SupplierAccountsView = lazy(() => import('./components/SupplierAccountsView'));
+const ClientDetailsView = lazy(() => import('./components/ClientDetailsView'));
+const SupplierDetailsView = lazy(() => import('./components/SupplierDetailsView'));
+const PermissionsView = lazy(() => import('./components/PermissionsView'));
 
 // Modals
 import NewTransferModal from './components/NewTransferModal';
@@ -528,6 +529,13 @@ function MainApp() {
         )}
 
         {/* Dedicated Page: Client Details & Daily Shifts (تفاصيل العميل) */}
+        <Suspense
+          fallback={
+            <div className="bg-white dark:bg-slate-900 rounded-2xl p-8 text-center border border-slate-200 dark:border-slate-800 shadow-sm text-xs font-bold text-slate-500">
+              جاري تحميل الشاشة...
+            </div>
+          }
+        >
         {activeTab === 'clientDetails' && (
           <ClientDetailsView
             clientId={detailClientId}
@@ -539,7 +547,10 @@ function MainApp() {
         {/* Tab 2: Client Accounts & Receivables (حسابات العملاء والآجل) */}
         {activeTab === 'accounts' && (
           <div className="animate-view-fade">
-            <ClientAccountsView onNavigateToClients={() => setActiveTab('clients')} />
+            <ClientAccountsView
+              onNavigateToClients={() => setActiveTab('clients')}
+              onOpenClientDetails={handleOpenClientDetails}
+            />
           </div>
         )}
 
@@ -565,7 +576,10 @@ function MainApp() {
         {/* Tab: Supplier Accounts (حسابات الموردين: دائن / مدين / عادي / أرشيف) */}
         {activeTab === 'supplierAccounts' && (
           <div className="animate-view-fade">
-            <SupplierAccountsView onNavigateToSuppliers={() => setActiveTab('suppliers')} />
+            <SupplierAccountsView
+              onNavigateToSuppliers={() => setActiveTab('suppliers')}
+              onOpenSupplierDetails={handleOpenSupplierDetails}
+            />
           </div>
         )}
 
@@ -631,6 +645,7 @@ function MainApp() {
             <PermissionsView />
           </div>
         )}
+        </Suspense>
 
       </main>
       </div>

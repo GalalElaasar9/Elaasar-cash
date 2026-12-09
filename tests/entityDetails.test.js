@@ -431,4 +431,43 @@ describe('Entity Details & Multiple Daily Shifts', () => {
     });
     expect(resOpenLive.wallets.map(w => w.id)).toEqual(['w-shift2', 'w-new-open']);
   });
+
+  it('reopens a closed supplier shift cleanly and preserves shiftId & title on re-close', () => {
+    const closing = {
+      id: 'sdclose-1',
+      shiftId: 'sshift-s1-1',
+      sequenceNumber: 1,
+      title: 'يومية التوريد 1',
+      businessDate: '2026-12-08',
+      businessDateLabel: '8 ديسمبر 2026',
+      startedAt: '2026-12-08T09:00:00.000Z',
+      endedAt: '2026-12-08T17:00:00.000Z',
+      closingNetBalance: 5000
+    };
+    const reopened = reopenClosedDailyShiftSession('s1', closing, 'sshift', new Date('2026-12-09T03:00:00.000Z'));
+    expect(reopened.isActive).toBe(true);
+    expect(reopened.shiftId).toBe('sshift-s1-1');
+    expect(reopened.title).toBe('يومية التوريد 1');
+    expect(reopened.originalClosingId).toBe('sdclose-1');
+
+    const sup = {
+      id: 's1',
+      name: 'مورد 1',
+      transfers: [
+        { id: 'tr-1', amount: 5000, shiftId: 'sshift-s1-1', date: '2026-12-08T11:00:00.000Z' },
+        { id: 'tr-2', amount: 3000, shiftId: 'sshift-s1-1', date: '2026-12-09T03:05:00.000Z' }
+      ],
+      payments: [],
+      dailyShift: reopened,
+      dailyClosings: []
+    };
+    const { shiftCards } = buildEntityDayShiftsAndUnshifted({
+      entity: sup,
+      dayKey: '2026-12-08',
+      kind: 'supplier'
+    });
+    expect(shiftCards).toHaveLength(1);
+    expect(shiftCards[0].isOpen).toBe(true);
+    expect(shiftCards[0].operationsAmount).toBe(8000);
+  });
 });
