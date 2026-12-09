@@ -408,7 +408,27 @@ describe('Entity Details & Multiple Daily Shifts', () => {
     const res1 = filterClientWalletsByShift({ client, wallets: client.wallets, transactions, shiftFilterValue: 'c-1' });
     expect(res1.wallets.map(w => w.id)).toEqual(['w-shift1']);
 
+    // Matching by shiftId directly also resolves the closed shift cleanly
+    const resByShiftId = filterClientWalletsByShift({ client, wallets: client.wallets, transactions, shiftFilterValue: 's-1' });
+    expect(resByShiftId.wallets.map(w => w.id)).toEqual(['w-shift1']);
+
     const res2 = filterClientWalletsByShift({ client, wallets: client.wallets, transactions, shiftFilterValue: 's-2' });
     expect(res2.wallets.map(w => w.id)).toEqual(['w-shift2']);
+
+    // A brand-new wallet created inside an open shift appears immediately even before its first transaction
+    const clientWithNewOpenWallet = {
+      ...client,
+      wallets: [
+        ...client.wallets,
+        { id: 'w-new-open', phoneNumber: '01099997777', label: 'رقم جديد بالمفتوحة', shiftId: 's-2' }
+      ]
+    };
+    const resOpenLive = filterClientWalletsByShift({
+      client: clientWithNewOpenWallet,
+      wallets: clientWithNewOpenWallet.wallets,
+      transactions,
+      shiftFilterValue: 's-2'
+    });
+    expect(resOpenLive.wallets.map(w => w.id)).toEqual(['w-shift2', 'w-new-open']);
   });
 });

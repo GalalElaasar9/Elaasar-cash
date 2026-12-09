@@ -7916,7 +7916,7 @@ export function CashProvider({ children }) {
         supplierTransactionCode: tr.transactionCode || null,
         notes: `محوّل من ${sup.name}${tr.transactionCode ? ` - كود ${tr.transactionCode}` : ''}${tr.notes ? ` - ${tr.notes}` : ''}`,
         date: safeDate.toISOString(),
-        dateOnly,
+        dateOnly: effectiveDateOnly,
         time: timeStr,
         isSettled: false
       });
