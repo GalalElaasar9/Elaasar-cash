@@ -4,7 +4,8 @@ import {
   formatCurrency, 
   formatPhone, 
   formatDateArabic, 
-  formatTimeArabic 
+  formatTimeArabic,
+  getPaginationItems
 } from '../utils/formatters';
 import { 
   Trash2, 
@@ -559,19 +560,25 @@ export default function TrashView() {
                     </button>
 
                     <div className="flex flex-wrap items-center justify-center gap-1">
-                      {Array.from({ length: totalWalletPages }, (_, i) => i + 1).map((pageNum) => (
-                        <button
-                          key={pageNum}
-                          onClick={() => setWalletPage(pageNum)}
-                          className={`min-w-[32px] h-8 px-2 rounded-xl text-xs font-bold font-mono transition-all ${
-                            safeWalletPage === pageNum
-                              ? 'bg-rose-600 text-white shadow-sm'
-                              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                          }`}
-                        >
-                          {pageNum}
-                        </button>
-                      ))}
+                      {getPaginationItems(safeWalletPage, totalWalletPages, 8).map((item) =>
+                        typeof item === 'string' ? (
+                          <span key={item} className="px-1.5 text-xs font-black text-slate-400 select-none">
+                            ...
+                          </span>
+                        ) : (
+                          <button
+                            key={item}
+                            onClick={() => setWalletPage(item)}
+                            className={`min-w-[32px] h-8 px-2 rounded-xl text-xs font-bold font-mono transition-all ${
+                              safeWalletPage === item
+                                ? 'bg-rose-600 text-white shadow-sm'
+                                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {item}
+                          </button>
+                        )
+                      )}
                     </div>
 
                     <button
@@ -767,19 +774,25 @@ export default function TrashView() {
                     </button>
 
                     <div className="flex flex-wrap items-center justify-center gap-1">
-                      {Array.from({ length: totalProductPages }, (_, i) => i + 1).map((pageNum) => (
-                        <button
-                          key={pageNum}
-                          onClick={() => setProductPage(pageNum)}
-                          className={`min-w-[32px] h-8 px-2 rounded-xl text-xs font-bold font-mono transition-all ${
-                            safeProductPage === pageNum
-                              ? 'bg-rose-600 text-white shadow-sm'
-                              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                          }`}
-                        >
-                          {pageNum}
-                        </button>
-                      ))}
+                      {getPaginationItems(safeProductPage, totalProductPages, 8).map((item) =>
+                        typeof item === 'string' ? (
+                          <span key={item} className="px-1.5 text-xs font-black text-slate-400 select-none">
+                            ...
+                          </span>
+                        ) : (
+                          <button
+                            key={item}
+                            onClick={() => setProductPage(item)}
+                            className={`min-w-[32px] h-8 px-2 rounded-xl text-xs font-bold font-mono transition-all ${
+                              safeProductPage === item
+                                ? 'bg-rose-600 text-white shadow-sm'
+                                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {item}
+                          </button>
+                        )
+                      )}
                     </div>
 
                     <button

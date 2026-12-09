@@ -25,7 +25,8 @@ import {
   buildClientWhatsAppStatement,
   resolveArchiveRechargeAmounts,
   getTxRawRechargeAmount,
-  filterClientWalletsForQuery
+  filterClientWalletsForQuery,
+  getPaginationItems
 } from '../utils/formatters';
 import { getRerouteAuditText, formatCompactRerouteText, formatRerouteNotesText } from '../utils/rechargeReroute';
 import {
@@ -2618,20 +2619,27 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
                       <span>السابق</span>
                     </button>
 
-                    {/* Page Numbers */}
+                    {/* Page Numbers (compact with ... when totalWalletPages > 8) */}
                     <div className="flex flex-wrap items-center justify-center gap-1">
-                      {Array.from({ length: totalWalletPages }, (_, i) => i + 1).map(page => {
-                        const isActive = page === validWalletPage;
+                      {getPaginationItems(validWalletPage, totalWalletPages, 8).map(item => {
+                        if (typeof item === 'string') {
+                          return (
+                            <span key={item} className="px-1.5 text-xs font-black text-slate-400 select-none">
+                              ...
+                            </span>
+                          );
+                        }
+                        const isActive = item === validWalletPage;
                         return (
                           <button
-                            key={page}
-                            onClick={() => setWalletPage(page)}
+                            key={item}
+                            onClick={() => setWalletPage(item)}
                             className={`btn-interactive w-7 h-7 sm:w-8 sm:h-8 rounded-xl font-bold font-mono text-xs flex items-center justify-center transition-all ${isActive
                               ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-xs shadow-red-600/30'
                               : 'bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                               }`}
                           >
-                            {page}
+                            {item}
                           </button>
                         );
                       })}
@@ -3247,20 +3255,26 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
                       >
                         <ChevronRight className="w-4 h-4" />
                       </button>
-                      {Array.from({ length: totalArchivePages }, (_, i) => i + 1).map(p => (
-                        <button
-                          key={p}
-                          type="button"
-                          onClick={() => setArchivePage(p)}
-                          className={`min-w-[28px] h-7 px-2 rounded-lg font-mono font-bold text-xs transition-colors ${
-                            safeArchivePage === p
-                              ? 'bg-blue-600 text-white shadow-xs'
-                              : 'border border-slate-200 dark:border-slate-750 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-750'
-                          }`}
-                        >
-                          {p}
-                        </button>
-                      ))}
+                      {getPaginationItems(safeArchivePage, totalArchivePages, 8).map(item =>
+                        typeof item === 'string' ? (
+                          <span key={item} className="px-1 text-xs font-black text-slate-400 select-none">
+                            ...
+                          </span>
+                        ) : (
+                          <button
+                            key={item}
+                            type="button"
+                            onClick={() => setArchivePage(item)}
+                            className={`min-w-[28px] h-7 px-2 rounded-lg font-mono font-bold text-xs transition-colors ${
+                              safeArchivePage === item
+                                ? 'bg-blue-600 text-white shadow-xs'
+                                : 'border border-slate-200 dark:border-slate-750 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-750'
+                            }`}
+                          >
+                            {item}
+                          </button>
+                        )
+                      )}
                       <button
                         type="button"
                         disabled={safeArchivePage >= totalArchivePages}

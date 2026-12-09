@@ -13,7 +13,8 @@ import {
   isValidEgyptianPhone,
   getEgyptianPhoneError,
   getEgyptianCarrier,
-  resolveWalletCarrier
+  resolveWalletCarrier,
+  getPaginationItems
 } from '../utils/formatters';
 import {
   buildEntityDayShiftsAndUnshifted,
@@ -1056,30 +1057,30 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                 </button>
 
                 <div className="flex flex-wrap items-center justify-center gap-1">
-                  {Array.from({ length: totalWalletPages }, (_, i) => i + 1)
-                    .filter(p => p === 1 || p === totalWalletPages || Math.abs(p - safeWalletPage) <= 1)
-                    .map((page, idx, arr) => {
-                      const prev = arr[idx - 1];
-                      const isActive = page === safeWalletPage;
+                  {getPaginationItems(safeWalletPage, totalWalletPages, 8).map((item) => {
+                    if (typeof item === 'string') {
                       return (
-                        <React.Fragment key={page}>
-                          {prev && page - prev > 1 && (
-                            <span className="px-1 text-xs text-slate-400">...</span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setWalletPage(page)}
-                            className={`btn-interactive w-7 h-7 sm:w-8 sm:h-8 rounded-xl font-bold font-mono text-xs flex items-center justify-center transition-all ${
-                              isActive
-                                ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-xs shadow-red-600/30'
-                                : 'bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                            }`}
-                          >
-                            {page}
-                          </button>
-                        </React.Fragment>
+                        <span key={item} className="px-1 text-xs font-black text-slate-400 select-none">
+                          ...
+                        </span>
                       );
-                    })}
+                    }
+                    const isActive = item === safeWalletPage;
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => setWalletPage(item)}
+                        className={`btn-interactive w-7 h-7 sm:w-8 sm:h-8 rounded-xl font-bold font-mono text-xs flex items-center justify-center transition-all ${
+                          isActive
+                            ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-xs shadow-red-600/30'
+                            : 'bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {item}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <button

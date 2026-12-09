@@ -10,7 +10,8 @@ import {
   getEgyptianCarrier,
   resolveWalletCarrier,
   getTodayString,
-  getShopWalletCostRate
+  getShopWalletCostRate,
+  getPaginationItems
 } from '../utils/formatters';
 import { 
   Package, 
@@ -1455,19 +1456,26 @@ export default function InventoryView() {
 
             {/* Numeric Page Buttons */}
             <div className="flex flex-wrap items-center justify-center gap-1">
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => {
-                const isActive = page === validPage;
+              {getPaginationItems(validPage, totalPages, 8).map(item => {
+                if (typeof item === 'string') {
+                  return (
+                    <span key={item} className="px-1.5 text-xs font-black text-slate-400 select-none">
+                      ...
+                    </span>
+                  );
+                }
+                const isActive = item === validPage;
                 return (
                   <button
-                    key={page}
-                    onClick={() => setCurrentPage(page)}
+                    key={item}
+                    onClick={() => setCurrentPage(item)}
                     className={`btn-interactive w-8 h-8 rounded-xl font-bold font-mono text-xs flex items-center justify-center transition-all ${
                       isActive
                         ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-sm shadow-red-600/30'
                         : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                     }`}
                   >
-                    {page}
+                    {item}
                   </button>
                 );
               })}
@@ -2325,19 +2333,26 @@ export default function InventoryView() {
                 </button>
 
                 <div className="flex flex-wrap items-center justify-center gap-1">
-                  {Array.from({ length: totalShopPages }, (_, i) => i + 1).map(page => {
-                    const isActive = page === validShopPage;
+                  {getPaginationItems(validShopPage, totalShopPages, 8).map(item => {
+                    if (typeof item === 'string') {
+                      return (
+                        <span key={item} className="px-1.5 text-xs font-black text-slate-400 select-none">
+                          ...
+                        </span>
+                      );
+                    }
+                    const isActive = item === validShopPage;
                     return (
                       <button
-                        key={page}
-                        onClick={() => setShopCurrentPage(page)}
+                        key={item}
+                        onClick={() => setShopCurrentPage(item)}
                         className={`btn-interactive w-8 h-8 rounded-xl font-bold font-mono text-xs flex items-center justify-center transition-all ${
                           isActive
                             ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-sm shadow-red-600/30'
                             : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                         }`}
                       >
-                        {page}
+                        {item}
                       </button>
                     );
                   })}

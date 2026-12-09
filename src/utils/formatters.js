@@ -1444,3 +1444,48 @@ ${balanceLine}
 -----------------------------
 شاكرين لحضرتكم، ونسعد دائماً بخدمتكم.`;
 }
+
+/**
+ * Generates compact pagination items (page numbers + `'ellipsis-left'` / `'ellipsis-right'` markers).
+ * Shows all pages directly when `totalPages <= maxDirect` (default 8), and switches to
+ * first/last + current window with ellipsis when `totalPages > maxDirect`.
+ */
+export function getPaginationItems(currentPage, totalPages, maxDirect = 8) {
+  const total = Math.max(1, Number(totalPages) || 1);
+  const current = Math.min(Math.max(1, Number(currentPage) || 1), total);
+  if (total <= maxDirect) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+
+  const items = [1];
+  const leftSibling = Math.max(2, current - 1);
+  const rightSibling = Math.min(total - 1, current + 1);
+
+  const showLeftDots = leftSibling > 3;
+  const showRightDots = rightSibling < total - 2;
+
+  if (!showLeftDots && showRightDots) {
+    for (let p = 2; p <= Math.max(4, rightSibling); p++) {
+      items.push(p);
+    }
+    items.push('ellipsis-right');
+  } else if (showLeftDots && !showRightDots) {
+    items.push('ellipsis-left');
+    for (let p = Math.min(total - 3, leftSibling); p <= total - 1; p++) {
+      items.push(p);
+    }
+  } else if (showLeftDots && showRightDots) {
+    items.push('ellipsis-left');
+    for (let p = leftSibling; p <= rightSibling; p++) {
+      items.push(p);
+    }
+    items.push('ellipsis-right');
+  } else {
+    for (let p = 2; p <= total - 1; p++) {
+      items.push(p);
+    }
+  }
+
+  items.push(total);
+  return items;
+}

@@ -22,7 +22,8 @@ import {
   resolveArchiveRechargeAmounts,
   getTxRawRechargeAmount,
   matchesClientSearch,
-  filterClientWalletsForQuery
+  filterClientWalletsForQuery,
+  getPaginationItems
 } from '../utils/formatters';
 import { getRerouteAuditText, formatCompactRerouteText, formatRerouteNotesText } from '../utils/rechargeReroute';
 import ClientCommissionControl from './CommissionControl';
@@ -1265,29 +1266,26 @@ export default function ClientAccountsView({ onNavigateToClients }) {
             <ChevronRight className="w-4 h-4" />
           </button>
 
-          {Array.from({ length: totalPages }, (_, i) => i + 1)
-            .filter(p => p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1)
-            .map((p, idx, arr) => {
-              const prev = arr[idx - 1];
-              return (
-                <React.Fragment key={p}>
-                  {prev && p - prev > 1 && (
-                    <span className="px-1 text-slate-400">...</span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onPageChange(p)}
-                    className={`min-w-[28px] h-7 px-2 rounded-lg font-mono font-bold transition-colors ${
-                      currentPage === p
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'border border-slate-200 dark:border-slate-750 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-750'
-                    }`}
-                  >
-                    {p}
-                  </button>
-                </React.Fragment>
-              );
-            })}
+          {getPaginationItems(currentPage, totalPages, 8).map((item) =>
+            typeof item === 'string' ? (
+              <span key={item} className="px-1 text-slate-400 select-none">
+                ...
+              </span>
+            ) : (
+              <button
+                key={item}
+                type="button"
+                onClick={() => onPageChange(item)}
+                className={`min-w-[28px] h-7 px-2 rounded-lg font-mono font-bold transition-colors ${
+                  currentPage === item
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'border border-slate-200 dark:border-slate-750 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-750'
+                }`}
+              >
+                {item}
+              </button>
+            )
+          )}
 
           <button
             type="button"

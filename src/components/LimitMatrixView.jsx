@@ -4,7 +4,8 @@ import {
   formatCurrency, 
   formatPhone, 
   convertArabicDigits,
-  calculateWalletStats 
+  calculateWalletStats,
+  getPaginationItems
 } from '../utils/formatters';
 import { 
   Layers, 
@@ -488,19 +489,25 @@ export default function LimitMatrixView() {
             </button>
 
             <div className="flex flex-wrap items-center justify-center gap-1">
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
-                <button
-                  key={pageNum}
-                  onClick={() => setCurrentPage(pageNum)}
-                  className={`min-w-[32px] h-8 px-2 rounded-xl text-xs font-bold transition-all ${
-                    safeCurrentPage === pageNum
-                      ? 'bg-red-600 text-white shadow-sm'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  {pageNum}
-                </button>
-              ))}
+              {getPaginationItems(safeCurrentPage, totalPages, 8).map((item) =>
+                typeof item === 'string' ? (
+                  <span key={item} className="px-1.5 text-xs font-black text-slate-400 select-none">
+                    ...
+                  </span>
+                ) : (
+                  <button
+                    key={item}
+                    onClick={() => setCurrentPage(item)}
+                    className={`min-w-[32px] h-8 px-2 rounded-xl text-xs font-bold transition-all ${
+                      safeCurrentPage === item
+                        ? 'bg-red-600 text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {item}
+                  </button>
+                )
+              )}
             </div>
 
             <button

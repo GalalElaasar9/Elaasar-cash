@@ -31,6 +31,7 @@ import {
   formatCommissionBadgeText,
   findShopDuplicateWallet,
   findClientSameShiftDuplicateWallet,
+  getPaginationItems,
   DEFAULT_WALLET_LIMIT,
   DAILY_TRANSFER_OUT_LIMIT
 } from '../src/utils/formatters.js';
@@ -496,6 +497,15 @@ describe('Wallet Stats & Daily / Monthly Limit Accounting', () => {
     };
     expect(findClientSameShiftDuplicateWallet(multiDayClient, '01055556666', null, new Date('2026-12-09T10:00:00.000Z'))).toBeNull();
     expect(findClientSameShiftDuplicateWallet(multiDayClient, '01055556666', null, new Date('2026-12-08T15:00:00.000Z'))?.id).toBe('w-yesterday');
+  });
+
+  it('shows all page numbers up to 8 pages and collapses with ellipsis when > 8 pages', () => {
+    expect(getPaginationItems(1, 5, 8)).toEqual([1, 2, 3, 4, 5]);
+    expect(getPaginationItems(4, 8, 8)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+
+    expect(getPaginationItems(1, 12, 8)).toEqual([1, 2, 3, 4, 'ellipsis-right', 12]);
+    expect(getPaginationItems(6, 12, 8)).toEqual([1, 'ellipsis-left', 5, 6, 7, 'ellipsis-right', 12]);
+    expect(getPaginationItems(12, 12, 8)).toEqual([1, 'ellipsis-left', 9, 10, 11, 12]);
   });
 });
 
