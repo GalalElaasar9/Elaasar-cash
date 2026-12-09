@@ -28,7 +28,11 @@ import {
   filterClientWalletsForQuery
 } from '../utils/formatters';
 import { getRerouteAuditText, formatCompactRerouteText, formatRerouteNotesText } from '../utils/rechargeReroute';
-import { getClientShiftOperations } from '../utils/entityDetails';
+import {
+  getClientShiftOperations,
+  buildClientShiftFilterOptions,
+  filterClientWalletsByShift
+} from '../utils/entityDetails';
 import ClientCommissionControl from './CommissionControl';
 import {
   Phone,
@@ -65,7 +69,8 @@ import {
   Play,
   Square,
   ArrowLeftRight,
-  FileText
+  FileText,
+  Layers
 } from 'lucide-react';
 
 export default function ClientCard({ client, searchQuery = '', onOpenDetails = null }) {
@@ -106,6 +111,7 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
   const [copiedPhone, setCopiedPhone] = useState(null);
   const [activeHistoryWalletId, setActiveHistoryWalletId] = useState(null);
   const [walletPage, setWalletPage] = useState(1);
+  const [selectedShiftFilter, setSelectedShiftFilter] = useState('all');
   const [showArchiveModal, setShowArchiveModal] = useState(false);
   const [closingArchiveModal, setClosingArchiveModal] = useState(false);
   const [archiveModalTab, setArchiveModalTab] = useState('steps'); // 'steps' | 'recharges' | 'payments'
@@ -735,10 +741,39 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
     return false;
   };
 
-  // Client wallets (filtered to matching wallet(s) when searching by wallet number/label)
+  // Client daily shifts dropdown options + wallet filtering by selected shift and search query
+  const shiftFilterOptions = useMemo(
+    () => buildClientShiftFilterOptions(client),
+    [client]
+  );
+
+  useEffect(() => {
+    if (
+      selectedShiftFilter !== 'all' &&
+      !shiftFilterOptions.some(o => o.value === selectedShiftFilter)
+    ) {
+      setSelectedShiftFilter('all');
+    }
+  }, [shiftFilterOptions, selectedShiftFilter]);
+
+  const {
+    wallets: shiftFilteredWallets,
+    selectedOption: selectedShiftOption,
+    shiftOps: selectedShiftOps
+  } = useMemo(
+    () =>
+      filterClientWalletsByShift({
+        client,
+        wallets,
+        transactions,
+        shiftFilterValue: selectedShiftFilter
+      }),
+    [client, wallets, transactions, selectedShiftFilter]
+  );
+
   const displayedWallets = useMemo(
-    () => filterClientWalletsForQuery(client, wallets, searchQuery),
-    [client, wallets, searchQuery]
+    () => filterClientWalletsForQuery(client, shiftFilteredWallets, searchQuery),
+    [client, shiftFilteredWallets, searchQuery]
   );
   const WALLETS_PER_PAGE = walletsViewMode === 'table' ? 6 : 3;
   const totalWalletPages = Math.ceil(displayedWallets.length / WALLETS_PER_PAGE) || 1;
@@ -1720,6 +1755,38 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
               </div>
             </div>
 
+            {/* Daily Shift Filter Dropdown (all past + future shifts for this client) */}
+            <div className="flex items-center gap-1.5 w-full sm:w-auto">
+              <span className="text-[11px] font-bold text-slate-400 shrink-0 inline-flex items-center gap-1">
+                <Layers className="w-3.5 h-3.5 text-indigo-500" />
+                <span className="sm:hidden lg:inline">اليومية:</span>
+              </span>
+              <select
+                value={selectedShiftFilter}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSelectedShiftFilter(val);
+                  setWalletPage(1);
+                  if (val !== 'all') setIsExpanded(true);
+                }}
+                className={`w-full sm:w-auto sm:max-w-[260px] px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-[11px] font-bold border transition-colors focus:outline-none ${
+                  selectedShiftFilter !== 'all'
+                    ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700 text-indigo-800 dark:text-indigo-200 font-black'
+                    : 'bg-slate-100 dark:bg-slate-800 border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                }`}
+                title="تصفية أرقام العميل حسب اليومية"
+              >
+                <option value="all">
+                  كل اليوميات ({wallets.length} {wallets.length === 1 ? 'رقم' : 'أرقام'})
+                </option>
+                {shiftFilterOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             {!hasExcessDebt && !hasOnlyPresetCommission && !(isSettled || (effectiveClientType === 'عادي' && baseAmount === 0)) && (
               <div className="w-full sm:w-auto flex">
                 <ClientCommissionControl
@@ -1818,6 +1885,30 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
       <div className={`accordion-wrapper ${isExpanded ? 'expanded' : 'collapsed'}`}>
         <div className={`accordion-inner ${isExpanded ? 'sm:overflow-visible' : 'overflow-hidden'}`}>
           <div className="p-3.5 sm:p-5 lg:p-6 space-y-4">
+          {selectedShiftOption && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-[11px] font-black text-indigo-800 dark:text-indigo-200">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span>
+                  تصفية حسب {selectedShiftOption.title} ({selectedShiftOption.businessDate}):
+                </span>
+                <span className="font-mono">
+                  {displayedWallets.length} {displayedWallets.length === 1 ? 'رقم' : 'أرقام'}
+                  {selectedShiftOps ? ` • ${selectedShiftOps.rechargesCount || 0} شحنات` : ''}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedShiftFilter('all');
+                  setWalletPage(1);
+                }}
+                className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 hover:bg-indigo-100 text-[10px] font-black transition-colors"
+              >
+                عرض كل الأرقام
+              </button>
+            </div>
+          )}
           {searchQuery.trim() && displayedWallets.length > 0 && displayedWallets.length < wallets.length && (
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 text-[11px] font-black text-blue-700 dark:text-blue-300">
               <span>تصفية الأرقام حسب البحث: يظهر {displayedWallets.length} من أصل {wallets.length} أرقام</span>
@@ -1836,6 +1927,26 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
                 <Plus className="w-4 h-4" />
                 <span>إضافة أول رقم محمول</span>
               </button>
+            </div>
+          ) : displayedWallets.length === 0 ? (
+            <div className="text-center py-6 px-4 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-xl space-y-2.5">
+              <p className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400">
+                {selectedShiftOption
+                  ? `لا توجد أرقام تم التعامل عليها في "${selectedShiftOption.title}".`
+                  : 'لا توجد أرقام مطابقة لنتيجة البحث.'}
+              </p>
+              {selectedShiftOption && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedShiftFilter('all');
+                    setWalletPage(1);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-black rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs"
+                >
+                  عرض كل الأرقام
+                </button>
+              )}
             </div>
           ) : (
             <>
@@ -1864,8 +1975,8 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
                           {/* Top Line: Index, Phone, Copy, Carrier */}
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
-                              <span className="w-6 h-6 rounded-lg bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[11px] font-mono font-bold flex items-center justify-center shrink-0">
-                                {rowNumber}
+                              <span className="px-2 py-0.5 rounded-lg bg-slate-900 dark:bg-slate-700 text-white text-[11px] font-mono font-black flex items-center justify-center shrink-0">
+                                رقم {rowNumber}
                               </span>
                               <span className="font-mono font-black text-sm tracking-wide text-slate-900 dark:text-white truncate" dir="ltr">
                                 {formatPhone(wallet.phoneNumber)}
@@ -2156,20 +2267,24 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
               ) : (
                 /* Grid Cards View Mode (طريقة عرض الكروت الحالية) */
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3.5 sm:gap-4">
-                  {paginatedWallets.map((wallet) => {
+                  {paginatedWallets.map((wallet, index) => {
                     const isHistoryOpen = activeHistoryWalletId === wallet.id;
                     const walletTxList = transactions.filter(t => t.walletId === wallet.id);
                     const carrier = resolveWalletCarrier(wallet);
                     const stats = calculateWalletStats(wallet, transactions);
+                    const cardNumber = (validWalletPage - 1) * WALLETS_PER_PAGE + index + 1;
 
                     return (
                       <div
                         key={wallet.id}
                         className="relative bg-slate-50/80 dark:bg-slate-800/50 rounded-2xl p-3.5 sm:p-5 border border-slate-200/90 dark:border-slate-700/70 hover:border-emerald-300 dark:hover:border-emerald-900/60 transition-all duration-200 group flex flex-col justify-between"
                       >
-                        {/* Top Row: Label & Carrier Badge & Warnings */}
+                        {/* Top Row: Numbering Badge, Label & Carrier Badge */}
                         <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2.5">
                           <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-slate-900 dark:bg-slate-700 text-white text-[11px] font-mono font-black shrink-0">
+                              رقم {cardNumber}
+                            </span>
                             <Smartphone className="w-4 h-4 text-emerald-600 shrink-0" />
                             <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200 truncate">
                               {wallet.label || 'محفظة العميل'}
@@ -2385,8 +2500,8 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
                 </div>
               )}
 
-              {/* Wallets Pagination Bar (Displayed when client has > 3 wallets) */}
-              {wallets.length > WALLETS_PER_PAGE && (
+              {/* Wallets Pagination Bar (Displayed when filtered wallets > WALLETS_PER_PAGE) */}
+              {displayedWallets.length > WALLETS_PER_PAGE && (
                 <div className="bg-slate-50/80 dark:bg-slate-800/40 rounded-xl p-2.5 sm:p-3 border border-slate-200/80 dark:border-slate-700/70 flex flex-col sm:flex-row items-center justify-between gap-2.5 mt-2">
                   {/* Range Info */}
                   <div className="text-xs font-bold text-slate-500 dark:text-slate-400 text-center sm:text-right">
@@ -2396,13 +2511,13 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
                     </strong>
                     <span> إلى </span>
                     <strong className="text-slate-900 dark:text-white font-mono">
-                      {Math.min(wallets.length, validWalletPage * WALLETS_PER_PAGE)}
+                      {Math.min(displayedWallets.length, validWalletPage * WALLETS_PER_PAGE)}
                     </strong>
                     <span> من إجمالي </span>
                     <strong className="text-red-600 dark:text-red-400 font-mono">
-                      {wallets.length}
+                      {displayedWallets.length}
                     </strong>
-                    <span> {wallets.length === 1 ? 'رقم مسجل' : 'أرقام مسجلة'}</span>
+                    <span> {displayedWallets.length === 1 ? 'رقم مسجل' : 'أرقام مسجلة'}</span>
                   </div>
 
                   {/* Navigation Controls */}

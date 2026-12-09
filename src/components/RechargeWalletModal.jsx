@@ -607,12 +607,19 @@ export default function RechargeWalletModal() {
 
             {/* Today's Total Recharges */}
             <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-              <span className="text-[10px] sm:text-[11px] text-slate-400 block font-medium">استقبال السيولة الشهري (من 200 ألف):</span>
+              <span className="text-[10px] sm:text-[11px] text-slate-400 block font-medium">
+                استقبال السيولة الشهري (من {formatCurrency(stats.monthlyReceiveLimit || 200000)}):
+              </span>
               <span className={`text-sm sm:text-base font-black font-mono ${isShopReceiveExhausted ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                 {formatCurrency(stats.totalMonthlyIncoming ?? stats.todayRecharges)}
               </span>
               <span className="text-[10px] text-slate-400 block">
                 متبقي للاستقبال: <strong className={`font-mono ${isShopReceiveExhausted ? 'text-rose-600' : 'text-emerald-600 dark:text-emerald-400'}`}>{formatCurrency(remainingShopIncoming)}</strong>
+                {stats.isCappedByWalletBalance && (
+                  <span className="block text-[10px] text-amber-600 dark:text-amber-400 font-bold mt-0.5">
+                    (الرصيد الحالي {formatCurrency(currentShopBalance)} يترك {formatCurrency(remainingShopIncoming)} فقط للإكمال)
+                  </span>
+                )}
               </span>
             </div>
 

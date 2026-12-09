@@ -5,6 +5,7 @@ import {
   formatPhoneLtr,
   formatBusinessDayArabic,
   getLocalDateString,
+  cleanEgyptianPhone,
   getPaymentMethodLabel,
   getTxRawRechargeAmount,
   calculateClientCycleTotals
@@ -69,7 +70,7 @@ export function getClientShiftOperations({
   const shiftId = shiftObj?.shiftId || null;
   const dayKey = shiftObj?.businessDate || '';
   const startedAt = shiftObj?.startedAt || null;
-  const endedAt = closing?.endedAt || null;
+  const endedAt = closing?.endedAt || activeShift?.reopenedFromEndedAt || null;
 
   const clientTxs = getAllClientTransactions(client, transactions);
 
@@ -101,6 +102,7 @@ export function getClientShiftOperations({
         return {
           id: t.id,
           kind: isRecharge ? 'recharge' : isAssignedDebt ? 'assigned_debt' : isPayout ? 'payout' : 'payment',
+          walletId: t.walletId || '',
           phone: t.walletPhone || '',
           label: t.walletLabel || '',
           rawAmount: rawAmt,
@@ -774,4 +776,101 @@ export function buildSupplierFullDayWhatsApp({
     '-----------------------------',
     'شاكرين لحضرتكم، نسعد بالتعاون الدائم معكم.'
   ].join('\n');
+}
+
+/**
+ * Builds the dropdown options list of all open and closed daily shifts for a client
+ * (newest first, with the currently open shift pinned at the top if active).
+ */
+export function buildClientShiftFilterOptions(client) {
+  if (!client) return [];
+  const options = [];
+  const activeShift = client?.dailyShift?.isActive ? client.dailyShift : null;
+  if (activeShift) {
+    const datePart = activeShift.businessDateLabel || formatBusinessDayArabic(activeShift.businessDate);
+    const timePart = activeShift.startedAtTimeStr ? ` (${activeShift.startedAtTimeStr})` : '';
+    options.push({
+      value: activeShift.shiftId || '__open__',
+      isOpen: true,
+      title: activeShift.title || 'يومية مفتوحة',
+      businessDate: activeShift.businessDate || '',
+      label: `🟢 ${activeShift.title || 'يومية مفتوحة'} — ${datePart}${timePart} (مفتوحة الآن)`,
+      shift: activeShift,
+      closing: null
+    });
+  }
+
+  const closings = Array.isArray(client?.dailyClosings) ? [...client.dailyClosings] : [];
+  closings.sort(
+    (a, b) => new Date(b?.endedAt || b?.startedAt || 0).getTime() - new Date(a?.endedAt || a?.startedAt || 0).getTime()
+  );
+
+  for (const c of closings) {
+    if (!c) continue;
+    const val = c.id || c.shiftId;
+    if (!val) continue;
+    const datePart = c.businessDateLabel || formatBusinessDayArabic(c.businessDate);
+    const startStr = c.startedAtTimeStr || formatTimeArabic(c.startedAt);
+    const endStr = c.endedAtTimeStr || formatTimeArabic(c.endedAt);
+    const timeRangeStr = startStr && endStr ? ` (${startStr} ← ${endStr})` : '';
+    options.push({
+      value: val,
+      isOpen: false,
+      title: c.title || `يومية ${c.sequenceNumber || 1}`,
+      businessDate: c.businessDate || '',
+      label: `${c.title || `يومية ${c.sequenceNumber || 1}`} — ${datePart}${timeRangeStr}`,
+      shift: null,
+      closing: c
+    });
+  }
+
+  return options;
+}
+
+/**
+ * Filters a client's wallets list to only the numbers/wallets that had operations
+ * during the selected open or closed daily shift.
+ */
+export function filterClientWalletsByShift({
+  client,
+  wallets = [],
+  transactions = [],
+  shiftFilterValue = 'all'
+}) {
+  const safeWallets = Array.isArray(wallets) ? wallets : (client?.wallets || []);
+  if (!shiftFilterValue || shiftFilterValue === 'all') {
+    return { wallets: safeWallets, selectedOption: null, shiftOps: null };
+  }
+
+  const options = buildClientShiftFilterOptions(client);
+  const selectedOption = options.find(o => o.value === shiftFilterValue) || null;
+  if (!selectedOption) {
+    return { wallets: safeWallets, selectedOption: null, shiftOps: null };
+  }
+
+  const shiftOps = getClientShiftOperations({
+    client,
+    transactions,
+    activeShift: selectedOption.isOpen ? selectedOption.shift : null,
+    closing: !selectedOption.isOpen ? selectedOption.closing : null
+  });
+
+  const matchedIds = new Set();
+  const matchedPhones = new Set();
+  for (const item of shiftOps.items || []) {
+    const wid = item?.walletId || item?.rawTx?.walletId;
+    if (wid) matchedIds.add(wid);
+    const rawPhone = item?.phone || item?.rawTx?.walletPhone || '';
+    const cleaned = rawPhone ? cleanEgyptianPhone(rawPhone) : '';
+    if (cleaned) matchedPhones.add(cleaned);
+  }
+
+  const filteredWallets = safeWallets.filter(w => {
+    if (!w) return false;
+    if (matchedIds.has(w.id)) return true;
+    const cleanedWalletPhone = w.phoneNumber ? cleanEgyptianPhone(w.phoneNumber) : '';
+    return Boolean(cleanedWalletPhone && matchedPhones.has(cleanedWalletPhone));
+  });
+
+  return { wallets: filteredWallets, selectedOption, shiftOps };
 }

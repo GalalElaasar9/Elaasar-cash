@@ -27,7 +27,8 @@ import {
   calculateClientCycleTotals,
   resolveActiveEntityShiftMeta,
   createDailyShiftSession,
-  closeDailyShiftSession
+  closeDailyShiftSession,
+  reopenClosedDailyShiftSession
 } from '../utils/formatters';
 import { isValidInstantType, getInstantProvider, getDefaultInstantType } from '../utils/instantBalance';
 import { computeTotalSupplierDebt } from '../utils/supplierAccounting';
@@ -1274,6 +1275,43 @@ export function CashProvider({ children }) {
     updateClient(clientId, { dailyClosings: nextClosings }, { internal: true, silentToast: true });
     showToast(`تم تعديل اسم اليومية إلى "${cleanTitle}"`, 'success');
     return true;
+  };
+
+  const reopenClientDailyShift = (clientId, closingId) => {
+    const targetClient = clients.find(c => c.id === clientId);
+    if (!targetClient) return null;
+    if (targetClient.dailyShift?.isActive) {
+      showToast(
+        `يوجد "${targetClient.dailyShift.title || 'يومية مفتوحة'}" حالياً للعميل "${targetClient.name}" — قم بتقفيلها أولاً قبل إعادة فتح يومية أخرى`,
+        'warning'
+      );
+      return null;
+    }
+    const targetClosing = (targetClient.dailyClosings || []).find(
+      c => c.id === closingId || c.shiftId === closingId
+    );
+    if (!targetClosing) {
+      showToast('لم يتم العثور على اليومية المطلوب فتحها', 'error');
+      return null;
+    }
+
+    const reopenedShift = reopenClosedDailyShiftSession(clientId, targetClosing, 'cshift', new Date());
+    if (!reopenedShift) return null;
+
+    const remainingClosings = (targetClient.dailyClosings || []).filter(
+      c => c.id !== targetClosing.id && (!targetClosing.shiftId || c.shiftId !== targetClosing.shiftId)
+    );
+
+    updateClient(
+      clientId,
+      { dailyShift: reopenedShift, dailyClosings: remainingClosings },
+      { internal: true, silentToast: true }
+    );
+    showToast(
+      `تم إعادة فتح "${reopenedShift.title}" (${reopenedShift.businessDateLabel}) — يمكنك الآن إضافة عمليات جديدة إليها`,
+      'success'
+    );
+    return reopenedShift;
   };
 
   const deleteClient = (clientId) => {
@@ -8465,6 +8503,7 @@ export function CashProvider({ children }) {
         startClientDailyShift,
         closeClientDailyShift,
         renameClientDailyShiftOrClosing,
+        reopenClientDailyShift,
         startSupplierDailyShift,
         closeSupplierDailyShift,
         renameSupplierDailyShiftOrClosing

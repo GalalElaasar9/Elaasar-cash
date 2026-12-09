@@ -58,6 +58,7 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
     startClientDailyShift,
     closeClientDailyShift,
     renameClientDailyShiftOrClosing,
+    reopenClientDailyShift,
     hasPermission
   } = useCash();
 
@@ -246,6 +247,53 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
   const handleRenameShift = (shiftCard, newTitle) => {
     if (!client) return false;
     return renameClientDailyShiftOrClosing?.(client.id, shiftCard.id, newTitle, shiftCard.isOpen);
+  };
+
+  const handleReopenShift = async (shiftCard) => {
+    if (!client || !shiftCard || shiftCard.isOpen) return;
+    if (activeDailyShift) {
+      showToast(
+        `يوجد "${activeDailyShift.title || 'يومية مفتوحة'}" حالياً للعميل — يرجى تقفيلها أولاً قبل فتح يومية أخرى`,
+        'warning'
+      );
+      return;
+    }
+    const confirmed = await askConfirm({
+      title: `إعادة فتح ${shiftCard.title || 'اليومية'}: ${client.name}`,
+      message: `سيتم إعادة فتح يومية (${shiftCard.businessDateLabel}) لتتمكن من إضافة عمليات شحن أو سداد جديدة بداخلها ثم تقفيلها مرة أخرى.`,
+      details: `العمليات الحالية في اليومية: ${shiftCard.rechargesCount || 0} شحنات — الإجمالي: ${formatCurrency(shiftCard.netRechargesAmount || 0)}`,
+      type: 'info',
+      confirmText: 'نعم، افتح اليومية للإضافة',
+      cancelText: 'تراجع'
+    });
+    if (confirmed) {
+      reopenClientDailyShift?.(client.id, shiftCard.id || shiftCard.shiftId);
+    }
+  };
+
+  const handleOpenQuickRecharge = () => {
+    if (!client || !clientStatus?.wallets?.[0]) return;
+    setModalData({
+      clientId: client.id,
+      clientName: client.name,
+      client,
+      wallet: clientStatus.wallets[0]
+    });
+    setActiveModal('rechargeWallet');
+  };
+
+  const handleOpenQuickPayment = () => {
+    if (!client || !clientStatus) return;
+    const isCred = clientStatus.effectiveType === 'دائن';
+    setModalData({
+      client,
+      currentDebt: isCred ? clientStatus.creditAmount : clientStatus.remainingDebt,
+      creditAmount: clientStatus.creditAmount,
+      currentPaid: clientStatus.paidAmount,
+      clientType: clientStatus.effectiveType,
+      isCreditor: isCred
+    });
+    setActiveModal('clientPayment');
   };
 
   const targetWhatsAppPhone = client?.whatsappPhone || client?.wallets?.[0]?.phoneNumber || '';
@@ -500,18 +548,7 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
             {canClientPayment && (
               <button
                 type="button"
-                onClick={() => {
-                  const isCred = clientStatus.effectiveType === 'دائن';
-                  setModalData({
-                    client,
-                    currentDebt: isCred ? clientStatus.creditAmount : clientStatus.remainingDebt,
-                    creditAmount: clientStatus.creditAmount,
-                    currentPaid: clientStatus.paidAmount,
-                    clientType: clientStatus.effectiveType,
-                    isCreditor: isCred
-                  });
-                  setActiveModal('clientPayment');
-                }}
+                onClick={handleOpenQuickPayment}
                 className="btn-interactive flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs whitespace-nowrap"
               >
                 <Wallet className="w-3.5 h-3.5" />
@@ -522,10 +559,7 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
             {canNewTransfer && clientStatus.wallets[0] && (
               <button
                 type="button"
-                onClick={() => {
-                  setModalData({ client, wallet: clientStatus.wallets[0] });
-                  setActiveModal('rechargeWallet');
-                }}
+                onClick={handleOpenQuickRecharge}
                 className="btn-interactive flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-xs whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -700,6 +734,9 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                 kind="client"
                 onRenameShift={handleRenameShift}
                 onCloseOpenShift={sc.isOpen ? handleToggleShift : undefined}
+                onReopenShift={!sc.isOpen ? handleReopenShift : undefined}
+                onQuickAddRecharge={sc.isOpen && canNewTransfer && clientStatus.wallets[0] ? handleOpenQuickRecharge : undefined}
+                onQuickAddPayment={sc.isOpen && canClientPayment ? handleOpenQuickPayment : undefined}
                 onSendWhatsApp={handleSendShiftWhatsApp}
                 onCopyWhatsApp={handleCopyShiftWhatsApp}
               />
@@ -927,9 +964,10 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
           ) : (
             /* Cards View */
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {paginatedWallets.map((w) => {
+              {paginatedWallets.map((w, idx) => {
                 const st = calculateWalletStats(w, transactions);
                 const carrier = resolveWalletCarrier(w) || getEgyptianCarrier(w.phoneNumber);
+                const cardNum = (safeWalletPage - 1) * walletsPerPage + idx + 1;
                 return (
                   <div
                     key={w.id}
@@ -937,6 +975,9 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                   >
                     <div>
                       <div className="flex items-center gap-1.5">
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-900 dark:bg-slate-700 text-white text-[10px] font-mono font-black shrink-0">
+                          رقم {cardNum}
+                        </span>
                         <span className="font-mono font-black text-slate-900 dark:text-white" dir="ltr">
                           {formatPhone(w.phoneNumber)}
                         </span>

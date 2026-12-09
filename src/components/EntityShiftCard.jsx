@@ -21,18 +21,23 @@ import {
   ShoppingBag,
   ChevronDown,
   Smartphone,
-  UserCheck
+  UserCheck,
+  RotateCcw,
+  Plus
 } from 'lucide-react';
 
 /**
  * Shared shift card used inside both ClientDetailsView and SupplierDetailsView.
- * Supports inline shift title renaming, single-shift WhatsApp/Copy actions, close-shift action, and full operation rows.
+ * Supports inline shift title renaming, single-shift WhatsApp/Copy actions, close-shift action, reopen closed shift, and full operation rows.
  */
 export default function EntityShiftCard({
   shiftCard,
   kind = 'client', // 'client' | 'supplier'
   onRenameShift,
   onCloseOpenShift,
+  onReopenShift,
+  onQuickAddRecharge,
+  onQuickAddPayment,
   onSendWhatsApp,
   onCopyWhatsApp
 }) {
@@ -167,6 +172,30 @@ export default function EntityShiftCard({
 
         {/* Action Buttons */}
         <div className="w-full lg:w-auto flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+          {shiftCard.isOpen && onQuickAddRecharge && (
+            <button
+              type="button"
+              onClick={onQuickAddRecharge}
+              className="btn-interactive inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-xs whitespace-nowrap"
+              title="إضافة شحن رصيد داخل هذه اليومية المفتوحة"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>شحن</span>
+            </button>
+          )}
+
+          {shiftCard.isOpen && onQuickAddPayment && (
+            <button
+              type="button"
+              onClick={onQuickAddPayment}
+              className="btn-interactive inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shadow-xs whitespace-nowrap"
+              title="تسجيل سداد داخل هذه اليومية المفتوحة"
+            >
+              <Wallet className="w-3.5 h-3.5" />
+              <span>سداد</span>
+            </button>
+          )}
+
           {shiftCard.isOpen && onCloseOpenShift && (
             <button
               type="button"
@@ -175,6 +204,18 @@ export default function EntityShiftCard({
             >
               <Square className="w-3 h-3 fill-current" />
               <span>تقفيل اليومية وحفظها</span>
+            </button>
+          )}
+
+          {!shiftCard.isOpen && onReopenShift && (
+            <button
+              type="button"
+              onClick={() => onReopenShift(shiftCard)}
+              className="btn-interactive flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 text-xs font-black shadow-xs whitespace-nowrap"
+              title="إعادة فتح هذه اليومية لإضافة عمليات جديدة إليها"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>فتح اليومية للإضافة</span>
             </button>
           )}
 

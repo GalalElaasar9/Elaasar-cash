@@ -2101,10 +2101,24 @@ export default function InventoryView() {
                         </div>
                       </div>
 
-                      {/* Subtle alert only when monthly incoming liquidity exceeded 200k */}
+                      {/* Monthly incoming liquidity room (respects carryover balance in wallet) */}
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                        <span>
+                          استقبال الشهر: <strong className="font-mono text-slate-700 dark:text-slate-200">{formatCurrency(stats.totalMonthlyIncoming)}</strong> / {formatCurrency(stats.monthlyReceiveLimit)}
+                        </span>
+                        <span className={`font-bold font-mono ${stats.isReceiveExhausted ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                          {stats.isReceiveExhausted ? 'مكتمل الاستقبال' : `متاح استقبال: ${formatCurrency(stats.remainingIncomingLimit)}`}
+                        </span>
+                      </div>
+
+                      {/* Subtle alert only when monthly incoming liquidity or wallet balance exceeded cap */}
                       {stats.isReceiveOverCap && (
                         <div className="flex items-center justify-between text-[11px] px-2.5 py-1.5 rounded-lg bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-amber-800 dark:text-amber-300 font-bold">
-                          <span>⚠️ سيولة مستلمة بالشهر: {formatCurrency(stats.totalMonthlyIncoming)}</span>
+                          <span>
+                            {stats.totalMonthlyIncoming > stats.monthlyReceiveLimit
+                              ? `⚠️ سيولة مستلمة بالشهر: ${formatCurrency(stats.totalMonthlyIncoming)}`
+                              : `⚠️ رصيد الخط تجاوز الحد: ${formatCurrency(stats.actualBalance || 0)}`}
+                          </span>
                           <span className="font-mono">+{formatCurrency(stats.overReceiveAmount)}</span>
                         </div>
                       )}

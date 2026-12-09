@@ -1,14 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import {
   createDailyShiftSession,
-  closeDailyShiftSession
+  closeDailyShiftSession,
+  reopenClosedDailyShiftSession
 } from '../src/utils/formatters.js';
 import {
   buildEntityDayShiftsAndUnshifted,
   buildClientSingleShiftWhatsApp,
   buildClientFullDayWhatsApp,
   buildSupplierSingleShiftWhatsApp,
-  buildSupplierFullDayWhatsApp
+  buildSupplierFullDayWhatsApp,
+  buildClientShiftFilterOptions,
+  filterClientWalletsByShift
 } from '../src/utils/entityDetails.js';
 import { canAccessTab } from '../src/utils/securityPermissions.js';
 
@@ -229,5 +232,141 @@ describe('Entity Details & Multiple Daily Shifts', () => {
     expect(canAccessTab('clientDetails', true, { cashierTabs: { clients: true, suppliers: false } })).toBe(true);
     expect(canAccessTab('supplierDetails', true, { cashierTabs: { clients: true, suppliers: false } })).toBe(false);
     expect(canAccessTab('supplierDetails', true, { cashierTabs: { clients: true, suppliers: true } })).toBe(true);
+  });
+
+  it('reopens a closed client shift, appends new operations to the same shiftId, and preserves identity on re-close', () => {
+    const closing = {
+      id: 'cd-close-1',
+      shiftId: 'cshift-c1-1',
+      sequenceNumber: 1,
+      title: 'يومية الصباح',
+      businessDate: '2026-12-07',
+      businessDateLabel: '7 ديسمبر 2026',
+      startedAt: '2026-12-07T08:00:00.000Z',
+      startedAtTimeStr: '08:00 ص',
+      endedAt: '2026-12-07T14:00:00.000Z',
+      endedAtTimeStr: '02:00 م',
+      closingRemainingDebt: 1000
+    };
+
+    const reopened = reopenClosedDailyShiftSession('c1', closing, 'cshift', new Date('2026-12-09T01:00:00.000Z'));
+    expect(reopened.isActive).toBe(true);
+    expect(reopened.shiftId).toBe('cshift-c1-1');
+    expect(reopened.title).toBe('يومية الصباح');
+    expect(reopened.businessDate).toBe('2026-12-07');
+    expect(reopened.originalClosingId).toBe('cd-close-1');
+
+    const client = {
+      id: 'c1',
+      name: 'عميل',
+      wallets: [
+        { id: 'w-1', phoneNumber: '01011112222', label: 'رقم 1' },
+        { id: 'w-2', phoneNumber: '01033334444', label: 'رقم 2' }
+      ],
+      dailyShift: reopened,
+      dailyClosings: []
+    };
+
+    const transactions = [
+      {
+        id: 'tx-old',
+        type: 'recharge',
+        walletId: 'w-1',
+        walletPhone: '01011112222',
+        customerId: 'c1',
+        shiftId: 'cshift-c1-1',
+        shiftBusinessDate: '2026-12-07',
+        rawAmount: 1000,
+        amount: 1000,
+        date: '2026-12-07T10:00:00.000Z'
+      },
+      {
+        id: 'tx-added-after-reopen',
+        type: 'recharge',
+        walletId: 'w-2',
+        walletPhone: '01033334444',
+        customerId: 'c1',
+        shiftId: 'cshift-c1-1',
+        shiftBusinessDate: '2026-12-07',
+        rawAmount: 2500,
+        amount: 2500,
+        date: '2026-12-09T01:05:00.000Z'
+      }
+    ];
+
+    const { shiftCards } = buildEntityDayShiftsAndUnshifted({
+      entity: client,
+      transactions,
+      dayKey: '2026-12-07',
+      kind: 'client'
+    });
+    expect(shiftCards).toHaveLength(1);
+    expect(shiftCards[0].isOpen).toBe(true);
+    expect(shiftCards[0].rechargesCount).toBe(2);
+    expect(shiftCards[0].rawRechargesAmount).toBe(3500);
+
+    const { closedEntry } = closeDailyShiftSession({
+      activeShift: reopened,
+      existingClosings: [],
+      idPrefix: 'cdclose',
+      now: new Date('2026-12-09T01:10:00.000Z'),
+      summary: { dayRechargesCount: 2, dayRechargesAmount: 3500, closingRemainingDebt: 3500 }
+    });
+    expect(closedEntry.id).toBe('cd-close-1');
+    expect(closedEntry.shiftId).toBe('cshift-c1-1');
+    expect(closedEntry.title).toBe('يومية الصباح');
+  });
+
+  it('builds per-client shift dropdown options and filters wallets used in a chosen shift', () => {
+    const client = {
+      id: 'c-filter',
+      name: 'عميل فلتر',
+      wallets: [
+        { id: 'w1', phoneNumber: '01011111111', label: 'أول رقم' },
+        { id: 'w2', phoneNumber: '01022222222', label: 'تاني رقم' },
+        { id: 'w3', phoneNumber: '01033333333', label: 'تالت رقم' }
+      ],
+      dailyShift: {
+        isActive: true,
+        shiftId: 'shift-open',
+        title: 'يومية مفتوحة',
+        businessDate: '2026-12-09',
+        businessDateLabel: '9 ديسمبر 2026',
+        startedAt: '2026-12-09T01:00:00.000Z',
+        startedAtTimeStr: '01:00 ص'
+      },
+      dailyClosings: [
+        {
+          id: 'close-1',
+          shiftId: 'shift-1',
+          sequenceNumber: 1,
+          title: 'يومية أمس',
+          businessDate: '2026-12-08',
+          businessDateLabel: '8 ديسمبر 2026',
+          startedAt: '2026-12-08T09:00:00.000Z',
+          endedAt: '2026-12-08T18:00:00.000Z'
+        }
+      ]
+    };
+
+    const transactions = [
+      { id: 't1', type: 'recharge', walletId: 'w2', walletPhone: '01022222222', customerId: 'c-filter', shiftId: 'shift-1', amount: 1000, date: '2026-12-08T11:00:00.000Z' },
+      { id: 't2', type: 'recharge', walletId: 'w1', walletPhone: '01011111111', customerId: 'c-filter', shiftId: 'shift-open', amount: 2000, date: '2026-12-09T01:30:00.000Z' },
+      { id: 't3', type: 'recharge', walletId: 'w3', walletPhone: '01033333333', customerId: 'c-filter', shiftId: 'shift-open', amount: 500, date: '2026-12-09T01:45:00.000Z' }
+    ];
+
+    const options = buildClientShiftFilterOptions(client);
+    expect(options).toHaveLength(2);
+    expect(options[0].isOpen).toBe(true);
+    expect(options[1].value).toBe('close-1');
+
+    const allRes = filterClientWalletsByShift({ client, wallets: client.wallets, transactions, shiftFilterValue: 'all' });
+    expect(allRes.wallets).toHaveLength(3);
+
+    const closedShiftRes = filterClientWalletsByShift({ client, wallets: client.wallets, transactions, shiftFilterValue: 'close-1' });
+    expect(closedShiftRes.wallets.map(w => w.id)).toEqual(['w2']);
+
+    const openShiftRes = filterClientWalletsByShift({ client, wallets: client.wallets, transactions, shiftFilterValue: 'shift-open' });
+    expect(openShiftRes.wallets.map(w => w.id)).toEqual(['w1', 'w3']);
   });
 });

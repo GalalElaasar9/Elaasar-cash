@@ -467,17 +467,26 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
     : walletTx.filter(t => t.type === 'recharge' || t.type === 'limit_reset').reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0);
 
   // For shop lines: track total monthly incoming liquidity (capped at monthlyReceiveLimit = totalLimit / 200,000)
+  // AND remaining physical wallet capacity (monthlyReceiveLimit - actualBalance) so carryover balance from
+  // previous months keeps its place and leaves only the remaining room up to the wallet cap (e.g. 50k left -> 150k receivable).
   const extraMonthlyInflow = isShop && wallet?.monthlyInflowMonth === activeMonth
     ? (Number(wallet?.monthlyInflowExtra) || 0)
     : 0;
   const monthlyReceiveLimit = totalLimit;
   const totalMonthlyIncoming = isShop ? (totalRecharges + extraMonthlyInflow) : totalRecharges;
-  const remainingIncomingLimit = isShop ? Math.max(0, monthlyReceiveLimit - totalMonthlyIncoming) : Infinity;
+  const remainingMonthlyReceive = isShop ? Math.max(0, monthlyReceiveLimit - totalMonthlyIncoming) : Infinity;
+  const remainingWalletCapacity = isShop ? Math.max(0, monthlyReceiveLimit - (actualBalance || 0)) : Infinity;
+  const remainingIncomingLimit = isShop
+    ? Math.min(remainingMonthlyReceive, remainingWalletCapacity)
+    : Infinity;
+  const isCappedByWalletBalance = isShop && remainingWalletCapacity < remainingMonthlyReceive;
   const isReceiveExhausted = isShop && remainingIncomingLimit <= 0;
-  const isReceiveOverCap = isShop && totalMonthlyIncoming > monthlyReceiveLimit;
-  const overReceiveAmount = isReceiveOverCap ? (totalMonthlyIncoming - monthlyReceiveLimit) : 0;
+  const isReceiveOverCap = isShop && (totalMonthlyIncoming > monthlyReceiveLimit || (actualBalance || 0) > monthlyReceiveLimit);
+  const overReceiveAmount = isReceiveOverCap
+    ? Math.max(0, totalMonthlyIncoming - monthlyReceiveLimit, (actualBalance || 0) - monthlyReceiveLimit)
+    : 0;
   const percentIncomingUsed = isShop && monthlyReceiveLimit > 0
-    ? Math.min(100, Math.max(0, (totalMonthlyIncoming / monthlyReceiveLimit) * 100))
+    ? Math.min(100, Math.max(0, (Math.max(totalMonthlyIncoming, actualBalance || 0) / monthlyReceiveLimit) * 100))
     : 0;
 
   // For shop lines: limit is strictly an outgoing counter (200k/month); deposits go to wallet.balance (liquidity), NOT limit!
@@ -562,7 +571,10 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
     todayRecharges,
     monthlyReceiveLimit,
     totalMonthlyIncoming,
+    remainingMonthlyReceive,
+    remainingWalletCapacity,
     remainingIncomingLimit,
+    isCappedByWalletBalance,
     isReceiveExhausted,
     isReceiveOverCap,
     overReceiveAmount,
@@ -1032,7 +1044,7 @@ export function closeDailyShiftSession({
   const title = String(activeShift?.title || summary?.title || '').trim() || `يومية ${sequenceNumber}`;
 
   const closedEntry = {
-    id: `${idPrefix}-${bDate}-${now.getTime()}`,
+    id: activeShift?.originalClosingId || `${idPrefix}-${bDate}-${now.getTime()}`,
     shiftId: activeShift?.shiftId || null,
     sequenceNumber,
     title,
@@ -1062,6 +1074,33 @@ export function closeDailyShiftSession({
   };
 
   return { closedEntry, nextShiftState };
+}
+
+/**
+ * Reopens a previously closed daily shift so the user can keep adding operations
+ * to the same shift session (keeping its original shiftId, title, and businessDate).
+ */
+export function reopenClosedDailyShiftSession(entityId, closing, idPrefix = 'cshift', now = new Date()) {
+  if (!closing) return null;
+  const businessDate = (closing.businessDate || '').slice(0, 10) || getLocalDateString(now);
+  const businessDateLabel = closing.businessDateLabel || formatBusinessDayArabic(businessDate);
+  const shiftId = closing.shiftId || `${idPrefix}-${entityId}-${businessDate}-${now.getTime()}`;
+  const sequenceNumber = Number(closing.sequenceNumber) || 1;
+  const title = String(closing.title || '').trim() || `يومية ${sequenceNumber}`;
+
+  return {
+    isActive: true,
+    shiftId,
+    sequenceNumber,
+    title,
+    businessDate,
+    businessDateLabel,
+    startedAt: closing.startedAt || now.toISOString(),
+    startedAtTimeStr: closing.startedAtTimeStr || formatTimeArabic(now),
+    reopenedAt: now.toISOString(),
+    reopenedFromEndedAt: closing.endedAt || null,
+    originalClosingId: closing.id || null
+  };
 }
 
 /**

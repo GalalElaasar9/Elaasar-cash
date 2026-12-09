@@ -343,6 +343,17 @@ export default function LimitMatrixView() {
                   </span>
                 </div>
 
+                {item.isShopWallet && (
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] bg-emerald-50/60 dark:bg-emerald-950/30 px-2.5 py-1.5 rounded-xl border border-emerald-200/60 dark:border-emerald-800/50">
+                    <span className="text-slate-600 dark:text-slate-300">
+                      استقبال الشهر: <strong className="font-mono text-slate-800 dark:text-slate-100">{formatCurrency(stats.totalMonthlyIncoming)}</strong> / {formatCurrency(stats.monthlyReceiveLimit)}
+                    </span>
+                    <span className={`font-bold font-mono ${stats.isReceiveExhausted ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-300'}`}>
+                      {stats.isReceiveExhausted ? 'مكتمل الاستقبال' : `متاح استقبال: ${formatCurrency(stats.remainingIncomingLimit)}`}
+                    </span>
+                  </div>
+                )}
+
                 {/* Progress bar */}
                 <div className="space-y-1">
                   <div className="flex justify-between text-xs text-slate-500">

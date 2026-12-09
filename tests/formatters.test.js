@@ -376,6 +376,53 @@ describe('Wallet Stats & Daily / Monthly Limit Accounting', () => {
       hasCommissionDiff: true
     });
   });
+
+  it('caps shop wallet receivable amount in a new month by carryover balance (50k left -> 150k receivable to reach 200k)', () => {
+    const wallet = {
+      id: 'shop-wallet-carryover',
+      label: 'خط المحل',
+      isShopWallet: true,
+      balance: 50000,
+      totalLimit: 200000,
+      monthlyInflowMonth: '2026-11',
+      monthlyInflowExtra: 200000
+    };
+    const prevMonthTxs = [
+      { id: 'm1-in', walletId: 'shop-wallet-carryover', type: 'recharge', amount: 200000, date: '2026-11-05T10:00:00' },
+      { id: 'm1-out', walletId: 'shop-wallet-carryover', type: 'transfer_out', amount: 150000, date: '2026-11-20T12:00:00' }
+    ];
+
+    const newMonthStats = calculateWalletStats(wallet, prevMonthTxs, '2026-12');
+    expect(newMonthStats.actualBalance).toBe(50000);
+    expect(newMonthStats.totalMonthlyIncoming).toBe(0);
+    expect(newMonthStats.remainingMonthlyReceive).toBe(200000);
+    expect(newMonthStats.remainingWalletCapacity).toBe(150000);
+    expect(newMonthStats.remainingIncomingLimit).toBe(150000);
+    expect(newMonthStats.roomInWallet).toBe(150000);
+    expect(newMonthStats.maxAllowedDeposit).toBe(150000);
+    expect(newMonthStats.isCappedByWalletBalance).toBe(true);
+    expect(newMonthStats.isReceiveExhausted).toBe(false);
+
+    // After topping up 150,000 in the new month, balance reaches 200,000 and incoming room is 0
+    const toppedUpStats = calculateWalletStats(
+      { ...wallet, balance: 200000 },
+      [...prevMonthTxs, { id: 'm2-in', walletId: 'shop-wallet-carryover', type: 'recharge', amount: 150000, date: '2026-12-02T10:00:00' }],
+      '2026-12'
+    );
+    expect(toppedUpStats.remainingIncomingLimit).toBe(0);
+    expect(toppedUpStats.isReceiveExhausted).toBe(true);
+    expect(toppedUpStats.isReceiveOverCap).toBe(false);
+
+    // Exceeding 200k balance via deposit flags over-cap even if monthly inflow <= 200k
+    const overBalStats = calculateWalletStats(
+      { ...wallet, balance: 210000 },
+      [...prevMonthTxs, { id: 'm2-in-over', walletId: 'shop-wallet-carryover', type: 'recharge', amount: 160000, date: '2026-12-02T10:00:00' }],
+      '2026-12'
+    );
+    expect(overBalStats.remainingIncomingLimit).toBe(0);
+    expect(overBalStats.isReceiveOverCap).toBe(true);
+    expect(overBalStats.overReceiveAmount).toBe(10000);
+  });
 });
 
 describe('Instant Balance Providers & Currency Formatting', () => {
