@@ -23,6 +23,7 @@ import DailyShiftButton from './DailyShiftButton';
 import EntityShiftCard from './EntityShiftCard';
 import MoveShiftDateModal from './MoveShiftDateModal';
 import ActiveDaysFilterBar from './ActiveDaysFilterBar';
+import EntitySwitcherPopover from './EntitySwitcherPopover';
 import {
   ArrowRight,
   Truck,
@@ -280,22 +281,13 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
           </div>
 
           <div className="w-full lg:w-auto flex flex-wrap items-center gap-2 shrink-0">
-            {suppliers.length > 1 && (
-              <div className="flex items-center gap-1.5 flex-1 sm:flex-initial min-w-[160px]">
-                <Truck className="w-4 h-4 text-slate-400 shrink-0" />
-                <select
-                  value={supplier.id}
-                  onChange={(e) => onSelectSupplier?.(e.target.value)}
-                  className="w-full sm:w-auto px-3 py-2 text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none"
-                >
-                  {suppliers.map(s => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+            <EntitySwitcherPopover
+              items={suppliers}
+              selectedId={supplier.id}
+              onSelect={(id) => onSelectSupplier?.(id)}
+              kind="supplier"
+              accent="blue"
+            />
 
             <button
               type="button"

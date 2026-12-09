@@ -106,7 +106,7 @@ export default function ActiveDaysFilterBar({
         >
           {({ close }) => (
             <div className="space-y-2">
-              {safeDays.length > 6 && (
+              {safeDays.length > 2 && (
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input

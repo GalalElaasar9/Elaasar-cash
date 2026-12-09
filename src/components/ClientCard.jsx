@@ -73,7 +73,8 @@ import {
   Square,
   ArrowLeftRight,
   FileText,
-  Layers
+  Layers,
+  Search
 } from 'lucide-react';
 
 export default function ClientCard({ client, searchQuery = '', onOpenDetails = null }) {
@@ -115,6 +116,7 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
   const [activeHistoryWalletId, setActiveHistoryWalletId] = useState(null);
   const [walletPage, setWalletPage] = useState(1);
   const [selectedShiftFilter, setSelectedShiftFilter] = useState('all');
+  const [shiftFilterSearch, setShiftFilterSearch] = useState('');
   const [showArchiveModal, setShowArchiveModal] = useState(false);
   const [closingArchiveModal, setClosingArchiveModal] = useState(false);
   const [archiveModalTab, setArchiveModalTab] = useState('steps'); // 'steps' | 'recharges' | 'payments'
@@ -1774,11 +1776,15 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
                 variant="menu"
                 size="md"
                 placement="bottom-start"
-                className="p-1.5"
+                className="p-2 w-80 max-w-[calc(100vw-2rem)]"
                 trigger={({ triggerProps, isOpen }) => (
                   <button
                     type="button"
                     {...triggerProps}
+                    onClick={(e) => {
+                      setShiftFilterSearch('');
+                      triggerProps.onClick?.(e);
+                    }}
                     className={`w-full sm:w-auto sm:max-w-[220px] inline-flex items-center justify-between gap-2 px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-[11px] font-bold border transition-colors focus:outline-none ${
                       selectedShiftFilter !== 'all'
                         ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700 text-indigo-800 dark:text-indigo-200 font-black'
@@ -1795,58 +1801,94 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
                   </button>
                 )}
               >
-                {({ close }) => (
-                  <div className="max-h-60 overflow-y-auto overscroll-contain space-y-0.5 pr-0.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedShiftFilter('all');
-                        setWalletPage(1);
-                        close();
-                      }}
-                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-right text-xs font-bold transition-colors ${
-                        selectedShiftFilter === 'all'
-                          ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-black'
-                          : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      <span className="truncate">
-                        كل اليوميات ({wallets.length} {wallets.length === 1 ? 'رقم' : 'أرقام'})
-                      </span>
-                      {selectedShiftFilter === 'all' && <Check className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />}
-                    </button>
+                {({ close }) => {
+                  const qShift = shiftFilterSearch.trim().toLowerCase();
+                  const visibleShiftOptions = qShift
+                    ? shiftFilterOptions.filter(
+                        (opt) =>
+                          (opt.label || '').toLowerCase().includes(qShift) ||
+                          (opt.title || '').toLowerCase().includes(qShift) ||
+                          (opt.businessDate || '').toLowerCase().includes(qShift)
+                      )
+                    : shiftFilterOptions;
+                  return (
+                    <div className="space-y-1.5">
+                      {shiftFilterOptions.length > 0 && (
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={shiftFilterSearch}
+                            onChange={(e) => setShiftFilterSearch(e.target.value)}
+                            placeholder="ابحث باليومية أو التاريخ..."
+                            autoFocus
+                            className="w-full pr-8 pl-2.5 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                          />
+                        </div>
+                      )}
 
-                    {shiftFilterOptions.length === 0 ? (
-                      <div className="px-2.5 py-2 text-[11px] text-slate-400 font-medium text-center">
-                        لا توجد يوميات مسجلة بعد لهذا العميل
-                      </div>
-                    ) : (
-                      shiftFilterOptions.map((opt) => {
-                        const isSelected = selectedShiftFilter === opt.value || (opt.shiftId && selectedShiftFilter === opt.shiftId);
-                        return (
+                      <div className="max-h-60 overflow-y-auto overscroll-contain space-y-0.5 pr-0.5">
+                        {!qShift && (
                           <button
-                            key={opt.value}
                             type="button"
                             onClick={() => {
-                              setSelectedShiftFilter(opt.value);
+                              setSelectedShiftFilter('all');
+                              setShiftFilterSearch('');
                               setWalletPage(1);
-                              setIsExpanded(true);
                               close();
                             }}
-                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-right text-xs transition-colors ${
-                              isSelected
+                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-right text-xs font-bold transition-colors ${
+                              selectedShiftFilter === 'all'
                                 ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-black'
-                                : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold'
+                                : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                             }`}
                           >
-                            <span className="truncate">{opt.label}</span>
-                            {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />}
+                            <span className="truncate">
+                              كل اليوميات ({wallets.length} {wallets.length === 1 ? 'رقم' : 'أرقام'})
+                            </span>
+                            {selectedShiftFilter === 'all' && <Check className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />}
                           </button>
-                        );
-                      })
-                    )}
-                  </div>
-                )}
+                        )}
+
+                        {shiftFilterOptions.length === 0 ? (
+                          <div className="px-2.5 py-2 text-[11px] text-slate-400 font-medium text-center">
+                            لا توجد يوميات مسجلة بعد لهذا العميل
+                          </div>
+                        ) : visibleShiftOptions.length === 0 ? (
+                          <div className="px-2.5 py-3 text-[11px] text-slate-400 font-bold text-center">
+                            لا توجد يوميات مطابقة للبحث
+                          </div>
+                        ) : (
+                          visibleShiftOptions.map((opt) => {
+                            const isSelected = selectedShiftFilter === opt.value || (opt.shiftId && selectedShiftFilter === opt.shiftId);
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedShiftFilter(opt.value);
+                                  setShiftFilterSearch('');
+                                  setWalletPage(1);
+                                  setIsExpanded(true);
+                                  close();
+                                }}
+                                className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-right text-xs transition-colors ${
+                                  isSelected
+                                    ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-black'
+                                    : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold'
+                                }`}
+                                title={opt.label}
+                              >
+                                <span className="leading-snug break-words">{opt.label}</span>
+                                {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />}
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  );
+                }}
               </Popover>
             </div>
 
