@@ -33,7 +33,8 @@ import {
   ChevronDown,
   Zap,
   CheckCircle2,
-  RotateCcw
+  RotateCcw,
+  Coins
 } from 'lucide-react';
 
 export default function RerouteRechargeModal() {
@@ -80,6 +81,7 @@ export default function RerouteRechargeModal() {
   );
 
   const [refundAccountId, setRefundAccountId] = useState('');
+  const [amountInput, setAmountInput] = useState('');
   const [nextSource, setNextSource] = useState('supplier'); // 'supplier' | 'shop_balances' | 'unregistered_client'
   const [targetPhone, setTargetPhone] = useState('');
   const [targetWalletId, setTargetWalletId] = useState('');
@@ -136,6 +138,8 @@ export default function RerouteRechargeModal() {
       instantBalanceAccounts
     });
     setRefundAccountId(info.detectedAccountId || '');
+    const initialRawAmt = Number(tx.rawAmount) > 0 ? Number(tx.rawAmount) : Number(tx.amount) || 0;
+    setAmountInput(initialRawAmt > 0 ? String(initialRawAmt) : '');
     const initialWallet = client?.wallets?.find(w => w.id === tx.walletId) || null;
     setTargetWalletId(initialWallet?.id || tx.walletId || '');
     setTargetPhone(tx.walletPhone || initialWallet?.phoneNumber || '');
@@ -152,7 +156,7 @@ export default function RerouteRechargeModal() {
     setNextSource(defaultNext);
 
     const defSup =
-      (info.supplierObj && suppliers.find(s => s.id !== info.supplierObj.id)) ||
+      info.supplierObj ||
       suppliers[0] ||
       null;
     setSelectedSupplierId(defSup?.id || '');
@@ -171,17 +175,30 @@ export default function RerouteRechargeModal() {
       unregClientCommission.reset(clientPreset.mode, clientPreset.factor);
     }
 
-    setSupplierPayStatus('deferred');
-    setSupplierPayMethod('cash');
-    setSupplierPayWalletId(shopWallets[0]?.id || '');
-    setSupplierPayInstapayId(instapayAccounts.find(a => a.isDefault)?.id || instapayAccounts[0]?.id || '');
-    setSupplierPayInstantId('');
-    setSupplierCode('');
+    const prevTr = info.supplierTransferRecord;
+    setSupplierPayStatus(prevTr?.paymentStatus === 'paid' ? 'paid' : 'deferred');
+    setSupplierPayMethod(prevTr?.supplierPayMethod || 'cash');
+    setSupplierPayWalletId(prevTr?.supplierPayWalletId || shopWallets[0]?.id || '');
+    setSupplierPayInstapayId(prevTr?.supplierPayInstapayAccountId || instapayAccounts.find(a => a.isDefault)?.id || instapayAccounts[0]?.id || '');
+    setSupplierPayInstantId(prevTr?.supplierPayInstantBalanceAccountId || '');
+    setSupplierCode(prevTr?.transactionCode || '');
 
-    setSrcShopChannel('vodafone_cash');
-    setSrcShopWalletId(shopWallets[0]?.id || '');
-    setSrcInstapayId(instapayAccounts.find(a => a.isDefault)?.id || instapayAccounts[0]?.id || '');
-    setSrcInstantAccountId('');
+    setSrcShopChannel(info.sourceType === 'shop_balances' && info.sourceChannel ? info.sourceChannel : 'vodafone_cash');
+    setSrcShopWalletId(
+      info.sourceType === 'shop_balances' && info.detectedAccountKind === 'shopWallet' && info.detectedAccountId
+        ? info.detectedAccountId
+        : (shopWallets[0]?.id || '')
+    );
+    setSrcInstapayId(
+      info.sourceType === 'shop_balances' && info.detectedAccountKind === 'instapay' && info.detectedAccountId
+        ? info.detectedAccountId
+        : (instapayAccounts.find(a => a.isDefault)?.id || instapayAccounts[0]?.id || '')
+    );
+    setSrcInstantAccountId(
+      info.sourceType === 'shop_balances' && info.detectedAccountKind === 'instantBalance' && info.detectedAccountId
+        ? info.detectedAccountId
+        : ''
+    );
 
     setUnregisteredPhone(tx.unregisteredPhone || '');
     setUnregisteredPayMethod(tx.unregisteredPayMethod || 'cash');
@@ -195,7 +212,12 @@ export default function RerouteRechargeModal() {
 
   if (!shouldRender || !tx) return null;
 
-  const rawAmt = Number(tx.rawAmount) > 0 ? Number(tx.rawAmount) : Number(tx.amount) || 0;
+  const origRawAmt = Number(tx.rawAmount) > 0 ? Number(tx.rawAmount) : Number(tx.amount) || 0;
+  const parsedAmountNum = Number(convertArabicDigits(String(amountInput || '')).replace(/,/g, '').trim());
+  const isAmountValid = Number.isFinite(parsedAmountNum) && parsedAmountNum > 0;
+  const rawAmt = isAmountValid ? Number(parsedAmountNum.toFixed(2)) : 0;
+  const amountChanged = isAmountValid && Math.abs(rawAmt - origRawAmt) > 0.009;
+  const amountDelta = Number((rawAmt - origRawAmt).toFixed(2));
 
   // Helpers accounting for refund returning to the same account when re-routing within same channel
   const refundShopId = currentInfo.detectedAccountKind === 'shopWallet' ? (refundAccountId || currentInfo.detectedAccountId) : null;
@@ -310,6 +332,7 @@ export default function RerouteRechargeModal() {
     isValidEgyptianPhone(cleanTargetPhone);
 
   const isFormBlocked =
+    !isAmountValid ||
     !targetPhoneValid ||
     (nextSource === 'supplier' && (!selectedSupplierObj || (supplierImmediateInstant && !resolvedSupplierInstantAcc))) ||
     (nextSource === 'shop_balances' && shopSourceInsufficient) ||
@@ -324,6 +347,7 @@ export default function RerouteRechargeModal() {
       let payload = {
         nextSource,
         refundAccountId: refundAccountId || null,
+        rawAmount: rawAmt,
         targetWalletPhone: cleanTargetPhone,
         targetWalletId: matchedOwnWallet?.id || (cleanTargetPhone === origWalletPhoneClean ? targetWalletId : null),
         notes: notes.trim()
@@ -400,7 +424,7 @@ export default function RerouteRechargeModal() {
       ref={dialogRef}
       onClick={(e) => e.target === dialogRef.current && handleClose()}
       aria-labelledby="reroute-recharge-title"
-      className="fixed inset-0 m-auto z-50 w-full max-w-xl bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
+      className="fixed inset-0 m-auto z-50 w-[calc(100%-1.5rem)] sm:w-full max-w-xl bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
     >
       <div className="p-4 sm:p-5 bg-gradient-to-l from-indigo-900 via-slate-900 to-slate-950 text-white flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -413,7 +437,12 @@ export default function RerouteRechargeModal() {
             </h2>
             <p className="text-[11px] text-slate-300 truncate">
               {client?.name || tx.customerName || 'العميل'} • {tx.walletPhone || tx.walletLabel} • مبلغ الشحن:{' '}
-              <strong className="font-mono text-emerald-300">{formatCurrency(rawAmt)}</strong>
+              <strong className="font-mono text-emerald-300">{formatCurrency(origRawAmt)}</strong>
+              {amountChanged && (
+                <span className="text-amber-300 font-mono font-black">
+                  {' '}← {formatCurrency(rawAmt)}
+                </span>
+              )}
             </p>
           </div>
         </div>
@@ -485,6 +514,72 @@ export default function RerouteRechargeModal() {
                 </select>
               )}
             </div>
+          )}
+        </div>
+
+        {/* Recharge Amount Editor */}
+        <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="reroute-raw-amount" className="text-xs font-black text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+              <Coins className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>مبلغ الشحن الأساسي (قبل العمولة)</span>
+            </label>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {amountChanged && (
+                <>
+                  <span
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-black ${
+                      amountDelta > 0
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                        : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
+                    }`}
+                    dir="ltr"
+                  >
+                    {amountDelta > 0 ? `+${formatCurrency(amountDelta)}` : formatCurrency(amountDelta)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAmountInput(String(origRawAmt))}
+                    className="px-2 py-0.5 rounded-md text-[10px] font-black bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors"
+                  >
+                    إرجاع ({formatCurrency(origRawAmt)})
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="relative">
+            <input
+              id="reroute-raw-amount"
+              type="number"
+              inputMode="decimal"
+              step="any"
+              min="0.01"
+              value={amountInput}
+              onChange={(e) => setAmountInput(e.target.value)}
+              placeholder="أدخل مبلغ الشحن..."
+              dir="ltr"
+              className={`w-full pl-14 pr-3.5 py-2 text-sm font-mono font-black rounded-xl bg-white dark:bg-slate-900 border transition-colors focus:outline-none ${
+                !isAmountValid
+                  ? 'border-rose-400 dark:border-rose-700 text-rose-700 dark:text-rose-300 focus:ring-2 focus:ring-rose-500/20'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20'
+              }`}
+            />
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-black text-slate-400 pointer-events-none">
+              ج.م
+            </span>
+          </div>
+
+          {!isAmountValid ? (
+            <p className="text-[11px] font-black text-rose-600 dark:text-rose-400 flex items-center gap-1">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>يرجى إدخال مبلغ شحن صحيح أكبر من صفر.</span>
+            </p>
+          ) : (
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              عند تعديل المبلغ، يتم استرداد المبلغ القديم ({formatCurrency(origRawAmt)}) من المسار السابق وخصم/حساب المبلغ الجديد ({formatCurrency(rawAmt)}) في المسار المختار تلقائياً.
+            </p>
           )}
         </div>
 

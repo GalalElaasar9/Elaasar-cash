@@ -351,4 +351,48 @@ describe('Recharge Source Detection & Reroute Safety', () => {
     expect(remaining).toHaveLength(1);
     expect(remaining[0].id).toBe('a2');
   });
+
+  it('updates rawRechargeAmount, rechargeAmount, and finalBalance in clientArchives when reroute changes amount', () => {
+    const origTx = {
+      id: 'tx-rc-amt',
+      clientId: 'c-1',
+      walletId: 'cw-1',
+      walletPhone: '01023234598',
+      amount: 1000,
+      rawAmount: 1000,
+      rechargeSource: 'shop_balances',
+      sourceChannel: 'vodafone_cash',
+      date: '2026-12-10T10:00:00.000Z'
+    };
+    const updatedTx = {
+      ...origTx,
+      rawAmount: 1500,
+      amount: 1492.5,
+      rechargeSource: 'supplier',
+      supplierId: 'sup-1',
+      supplierName: 'مورد 1',
+      supplierTransferId: 'str-123',
+      reroutedFromLabel: 'أرصدة المحل',
+      reroutedToLabel: 'مورد: مورد 1',
+      rerouteNote: 'تم تحويل مسار الشحنة من (أرصدة المحل) إلى (مورد: مورد 1)'
+    };
+    const archives = [
+      {
+        id: 'arch-1',
+        transactionId: 'tx-rc-amt',
+        clientId: 'c-1',
+        operationCategory: 'recharge',
+        rechargeAmount: 1000,
+        rawRechargeAmount: 1000,
+        amountPaid: 0,
+        finalBalance: 1000,
+        isClosedCycle: false
+      }
+    ];
+    const updatedArchives = applyRerouteToClientArchives(archives, origTx, updatedTx);
+    expect(updatedArchives[0].rawRechargeAmount).toBe(1500);
+    expect(updatedArchives[0].rechargeAmount).toBe(1492.5);
+    expect(updatedArchives[0].finalBalance).toBe(1492.5);
+    expect(updatedArchives[0].supplierName).toBe('مورد 1');
+  });
 });

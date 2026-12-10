@@ -7043,6 +7043,7 @@ export function CashProvider({ children }) {
     const {
       nextSource, // 'supplier' | 'shop_balances' | 'unregistered_client'
       refundAccountId = null,
+      rawAmount: nextRawAmountInput = null,
       // New Client amount/commission overrides (optional)
       clientAmount: nextClientAmountInput = null,
       hasPresetClientCommission: nextHasPresetClientComm = tx.hasPresetClientCommission,
@@ -7153,11 +7154,24 @@ export function CashProvider({ children }) {
 
     const phoneChanged = Boolean(cleanTargetPhone && cleanTargetPhone !== origPhoneClean);
     const phoneChangeNote = phoneChanged ? `تغيير الرقم من (${origPhoneClean}) إلى (${cleanTargetPhone})` : '';
-    const rawAmt = Number(tx.rawAmount) > 0 ? Number(tx.rawAmount) : Number(tx.amount) || 0;
+    const origRawAmt = Number(tx.rawAmount) > 0 ? Number(tx.rawAmount) : Number(tx.amount) || 0;
+    const hasExplicitRawOverride =
+      nextRawAmountInput !== null && nextRawAmountInput !== undefined && nextRawAmountInput !== '';
+    if (hasExplicitRawOverride && (!(Number(nextRawAmountInput) > 0) || Number.isNaN(Number(nextRawAmountInput)))) {
+      showToast('يرجى إدخال مبلغ شحن صحيح أكبر من صفر', 'error');
+      return null;
+    }
+    const rawAmt = hasExplicitRawOverride ? Number(Number(nextRawAmountInput).toFixed(2)) : origRawAmt;
+    const amountChanged = Math.abs(rawAmt - origRawAmt) > 0.009;
+    const amountChangeNote = amountChanged
+      ? `تعديل المبلغ من (${formatCurrency(origRawAmt)}) إلى (${formatCurrency(rawAmt)})`
+      : '';
     const finalClientAmt =
       nextClientAmountInput !== null && nextClientAmountInput !== undefined && Number(nextClientAmountInput) > 0
         ? Number(nextClientAmountInput)
-        : Number(tx.amount) || rawAmt;
+        : amountChanged
+        ? rawAmt
+        : (Number(tx.amount) || rawAmt);
 
     // 1. Compute exact refund deltas per account/channel so balance checks for the NEW source account for refunds returning to the same channel
     const methodToTreasuryKey = methodToTreasuryKeyMap;
@@ -7336,12 +7350,14 @@ export function CashProvider({ children }) {
     const txDateIso = new Date(txTime).toISOString();
     const txDateOnly = tx.dateOnly || getLocalDateString(txDateIso);
 
+    let rerouteSourceChanged = false;
     const buildAuditUpdate = (newSourceLabel) => {
       const sourceChanged = Boolean(currentInfo.label && currentInfo.label !== newSourceLabel);
+      rerouteSourceChanged = sourceChanged;
       const rerouteNoteLine = sourceChanged
         ? `تم تحويل مسار الشحنة من (${currentInfo.label}) إلى (${newSourceLabel})`
         : tx.rerouteNote || null;
-      const autoNote = [rerouteNoteLine, phoneChangeNote].filter(Boolean).join(' • ');
+      const autoNote = [rerouteNoteLine, phoneChangeNote, amountChangeNote].filter(Boolean).join(' • ');
       return {
         reroutedFromLabel: sourceChanged ? currentInfo.label : (tx.reroutedFromLabel || null),
         reroutedToLabel: sourceChanged ? newSourceLabel : (tx.reroutedToLabel || null),
@@ -7384,7 +7400,7 @@ export function CashProvider({ children }) {
     appendSourceReversalMutations({
       currentInfo,
       tx,
-      rawAmt,
+      rawAmt: origRawAmt,
       clientLabel: resolvedClient?.name || tx.customerName || '',
       nowIso,
       actionLabel: 'تعديل مسار شحن',
@@ -7719,7 +7735,15 @@ export function CashProvider({ children }) {
     newExtraTxs.forEach(extraTx => realtime.addTransaction(extraTx));
     setClientArchives(prev => applyRerouteToClientArchives(prev, tx, updatedTx));
 
-    showToast(updatedTxFields.rerouteNote || phoneChangeNote || 'تم تعديل مسار الشحن وتحديث الأرشيف والأرصدة بالكامل بنجاح!', 'success');
+    const feedbackParts = [
+      rerouteSourceChanged ? updatedTxFields.rerouteNote : null,
+      phoneChangeNote || null,
+      amountChangeNote || null
+    ].filter(Boolean);
+    showToast(
+      feedbackParts.join(' • ') || updatedTxFields.rerouteNote || 'تم تعديل مسار الشحن وتحديث الأرشيف والأرصدة بالكامل بنجاح!',
+      'success'
+    );
     return updatedTx;
   };
 
