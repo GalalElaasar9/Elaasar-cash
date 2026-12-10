@@ -28,7 +28,6 @@ import {
 import { getRerouteAuditText, formatCompactRerouteText, formatRerouteNotesText } from '../utils/rechargeReroute';
 import ClientCommissionControl from './CommissionControl';
 import SupplierAttributionBadges from './SupplierAttributionBadges';
-import ClientWalletsCompactList from './ClientWalletsCompactList';
 import {
   Users,
   Search,
@@ -732,10 +731,12 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
       const client = clientMap.get(t.customerId || t.clientId) || mapping?.client;
       if (!client) continue;
 
-      let clearedAt = 0;
-      try {
-        clearedAt = Number(localStorage.getItem(`elaasar_client_archive_cleared_${client.id}`)) || 0;
-      } catch {}
+      let clearedAt = Number(client.archiveClearedAt) || 0;
+      if (!clearedAt) {
+        try {
+          clearedAt = Number(localStorage.getItem(`elaasar_client_archive_cleared_${client.id}`)) || 0;
+        } catch {}
+      }
       if (clearedAt && new Date(t.date).getTime() <= clearedAt) continue;
 
       const numAmt = Number(t.amount) || 0;
@@ -1372,23 +1373,12 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
     }
 
     updateClient(client.id, { commissionMode: nextMode, commissionPercent: nextPercent });
-    try {
-      localStorage.setItem(`elaasar_client_commission_mode_${client.id}`, nextMode);
-      localStorage.setItem(`elaasar_client_commission_${client.id}`, String(nextPercent));
-    } catch (e) {
-      console.error(e);
-    }
     showToast(`تم تغيير طريقة العمولة للعميل (${client.name}) إلى ${nextMode === 'add' ? 'إضافة (+)' : 'خصم (-)'}`);
   };
 
   // Quick action: Change Commission Multiplier Factor
   const handleChangeCommissionPercent = (client, newPercent) => {
     updateClient(client.id, { commissionPercent: newPercent });
-    try {
-      localStorage.setItem(`elaasar_client_commission_${client.id}`, String(newPercent));
-    } catch (e) {
-      console.error(e);
-    }
   };
 
   // Quick action: Switch Client Type between 'عادي' and 'مدين' (دائن لا يتم يدوياً بل تلقائياً عند السداد بأكثر من المستحق)
@@ -1423,19 +1413,6 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
       excessCredit: null,
       excessCreditDate: null
     });
-
-    try {
-      localStorage.setItem(`elaasar_client_type_${client.id}`, type);
-      if (type === 'عادي') {
-        localStorage.setItem(`elaasar_client_settled_at_${client.id}`, nowISO);
-      }
-      localStorage.removeItem(`elaasar_client_excess_debt_${client.id}`);
-      localStorage.removeItem(`elaasar_client_excess_debt_date_${client.id}`);
-      localStorage.removeItem(`elaasar_client_excess_credit_${client.id}`);
-      localStorage.removeItem(`elaasar_client_excess_credit_date_${client.id}`);
-    } catch (e) {
-      console.error(e);
-    }
 
     if (type === 'عادي' && account && (account.paidAmount > 0 || account.finalAmount > 0)) {
       archiveClientCycle({
@@ -2517,12 +2494,33 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                     {(() => {
                       const displayedWallets = filterClientWalletsForQuery(client, wallets, searchQuery);
                       return displayedWallets.length > 0 ? (
-                        <ClientWalletsCompactList
-                          client={client}
-                          wallets={displayedWallets}
-                          onQuickRecharge={handleQuickRecharge}
-                          maxInline={3}
-                        />
+                      <div className="space-y-1">
+                        {displayedWallets.map(w => (
+                          <div
+                            key={w.id}
+                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-750 text-xs"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <Smartphone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <span className="font-mono font-bold text-slate-800 dark:text-slate-200 truncate" dir="ltr">
+                                {formatPhone(w.phoneNumber)}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="font-mono font-black text-slate-900 dark:text-white" dir="ltr">
+                                {formatCurrency(w.amount)}
+                              </span>
+                              <button
+                                onClick={() => handleQuickRecharge(client, w)}
+                                className="p-1 rounded-md text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                                title="شحن رصيد إضافي"
+                              >
+                                <ArrowDownToLine className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                       ) : null;
                     })()}
 
@@ -2652,7 +2650,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                 <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-xs font-black border-b border-slate-200 dark:border-slate-800">
                   <th className="py-3.5 px-3 w-11 text-center">#</th>
                   <th className="py-3.5 px-3 min-w-[175px]">اسم العميل</th>
-                  <th className="py-3.5 px-3 min-w-[270px]">أرقام وخطوط العميل</th>
+                  <th className="py-3.5 px-3 min-w-[235px]">أرقام وخطوط العميل</th>
                   <th className="py-3.5 px-3 min-w-[125px] text-blue-700 dark:text-blue-300">
                     المبلغ قبل العمولة
                   </th>
@@ -2774,13 +2772,40 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                       </td>
 
                       {/* Client Wallets & Breakdown */}
-                      <td className="py-3.5 px-3 align-top">
-                        <ClientWalletsCompactList
-                          client={client}
-                          wallets={filterClientWalletsForQuery(client, wallets, searchQuery)}
-                          onQuickRecharge={handleQuickRecharge}
-                          maxInline={3}
-                        />
+                      <td className="py-4 px-5">
+                        <div className="space-y-1.5">
+                          {filterClientWalletsForQuery(client, wallets, searchQuery).map(w => (
+                            <div
+                              key={w.id}
+                              className="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-750 text-xs sm:text-sm"
+                            >
+                              <div className="flex items-center flex-wrap gap-1.5 min-w-0">
+                                <Smartphone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                <span className="font-mono font-bold text-slate-800 dark:text-slate-200" dir="ltr">
+                                  {formatPhone(w.phoneNumber)}
+                                </span>
+                                {w.carrier && (
+                                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                                    {w.carrier.name}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="font-mono font-black text-slate-900 dark:text-white" dir="ltr">
+                                  {formatCurrency(w.amount)}
+                                </span>
+                                <button
+                                  onClick={() => handleQuickRecharge(client, w)}
+                                  className="btn-interactive p-1 rounded-md text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                                  title="شحن رصيد إضافي لهذا الرقم"
+                                >
+                                  <ArrowDownToLine className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
                       </td>
 
                       {/* Amount before commission (المبلغ قبل العمولة) */}

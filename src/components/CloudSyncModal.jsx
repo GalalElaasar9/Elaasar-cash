@@ -41,7 +41,10 @@ export default function CloudSyncModal() {
     uploadToCloud, 
     backendStatus,
     showToast,
-    showAlert
+    showAlert,
+    pendingSyncCount,
+    syncError,
+    retrySyncNow
   } = useCash();
 
   const dialogRef = useRef(null);
@@ -272,14 +275,45 @@ export default function CloudSyncModal() {
                     <h4 className="text-sm font-black text-slate-900 dark:text-white">
                       {currentUser.displayName || 'مستخدم مسجل'}
                     </h4>
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
-                      متصل ومزامن
+                    <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      syncError || syncStatus === 'offline'
+                        ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                        : pendingSyncCount > 0 || syncStatus === 'syncing'
+                        ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                        : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    }`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${
+                        syncError || syncStatus === 'offline'
+                          ? 'bg-rose-600 animate-ping'
+                          : pendingSyncCount > 0 || syncStatus === 'syncing'
+                          ? 'bg-amber-600 animate-pulse'
+                          : 'bg-emerald-600 animate-pulse'
+                      }`} />
+                      {syncError || syncStatus === 'offline'
+                        ? `تعذر المزامنة${pendingSyncCount > 0 ? ` (${pendingSyncCount})` : ''}`
+                        : pendingSyncCount > 0 || syncStatus === 'syncing'
+                        ? `جاري المزامنة (${pendingSyncCount})`
+                        : 'متصل ومزامن'}
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
                     {currentUser.email}
                   </p>
+                  {(syncError || pendingSyncCount > 0) && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {syncError ? `آخر خطأ مزامنة: ${syncError}` : `يوجد ${pendingSyncCount} تعديلات بانتظار الرفع للسحابة`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={retrySyncNow}
+                        className="px-2 py-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-bold"
+                      >
+                        إعادة المحاولة الآن
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 

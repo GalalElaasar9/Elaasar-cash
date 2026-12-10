@@ -64,9 +64,14 @@ import { useAuth } from './AuthContext';
 import { realtime } from '../services/realtimeService';
 import { 
   subscribeToUserStore,
-  saveUserStoreDoc,
+  saveUserStoreSlices,
   uploadAllUserStoreData
 } from '../firebase/firestoreService';
+import {
+  savePendingSlicesToVault,
+  loadPendingSlicesFromVault,
+  clearPendingSlicesFromVault
+} from '../utils/offlineVault';
 
 const CashContext = createContext();
 
@@ -231,6 +236,9 @@ export function CashProvider({ children }) {
     setSecurityConfig(sanitizeSecurityConfig(storage.getSecurityConfig() || DEFAULT_SECURITY_CONFIG));
     setSecuritySession(storage.getSecuritySession());
     setIsRoleVerified(storage.getRoleGateVerified());
+    setPendingSyncCount(Object.keys(storage.getPendingSyncSlices()).length);
+    setSyncError(null);
+    retryAttemptRef.current = 0;
   }, [currentUser?.uid]);
   const [selectedDate, setSelectedDate] = useState(getTodayString());
   const [toast, setToast] = useState(null);
@@ -238,6 +246,20 @@ export function CashProvider({ children }) {
   const cloudHydratedRef = useRef(false);
   const [cloudHydrated, setCloudHydrated] = useState(false);
   const lastSyncedJsonRef = useRef({});
+  const lastDispatchedJsonRef = useRef({});
+  const latestSlicesRef = useRef({});
+  const latestSerializedBySliceRef = useRef({});
+  const pendingServerCommitsRef = useRef(0);
+  const snapshotPendingWritesRef = useRef(false);
+  const legacyStoragePurgedRef = useRef(false);
+  const retryTimerRef = useRef(null);
+  const retryAttemptRef = useRef(0);
+  const flushPendingSyncRef = useRef(null);
+  const [syncRetryTick, setSyncRetryTick] = useState(0);
+  const [pendingSyncCount, setPendingSyncCount] = useState(() =>
+    Object.keys(storage.getPendingSyncSlices()).length
+  );
+  const [syncError, setSyncError] = useState(null);
   const autoLinkedSupplierTransfersRef = useRef(new Set());
 
   // Connect to local Node.js WebSocket backend ONLY when no Firebase account is active
@@ -341,99 +363,249 @@ export function CashProvider({ children }) {
     cloudHydratedRef.current = false;
     setCloudHydrated(false);
     lastSyncedJsonRef.current = {};
+    lastDispatchedJsonRef.current = {};
+    pendingServerCommitsRef.current = 0;
+    snapshotPendingWritesRef.current = false;
+    legacyStoragePurgedRef.current = false;
     setSyncStatus('syncing');
 
-    const unsub = subscribeToUserStore(
-      uid,
-      (storeMap) => {
-        const applyCloudSlice = (key, rawVal, setter, normalize) => {
-          const finalVal = normalize ? normalize(rawVal) : rawVal;
-          let serialized = '';
+    let disposed = false;
+    let unsub = () => {};
+
+    const startSubscription = async () => {
+      // Restore any encrypted offline/un-ACKed edits from IndexedDB BEFORE subscribing
+      const vaultPending = await loadPendingSlicesFromVault(uid);
+      if (disposed) return;
+
+      const restoreSetters = {
+        clients: setClients,
+        transactions: setTransactionsRaw,
+        inventory: setInventory,
+        shopWallets: (list) => setShopWallets((list || []).map(w => ({ ...w, isShopWallet: true }))),
+        purchases: setPurchasesRaw,
+        treasury: setTreasuryRaw,
+        instapayAccounts: setInstapayAccounts,
+        instantBalanceAccounts: setInstantBalanceAccounts,
+        dailyAudits: setDailyAuditsRaw,
+        dailyOpeningBalances: setDailyOpeningBalances,
+        clientArchives: setClientArchivesRaw,
+        dismissedArchiveIds: (arr) => setDismissedArchiveIds(new Set(arr || [])),
+        trash: setTrash,
+        suppliers: setSuppliersRaw,
+        inboundArchive: setInboundArchive,
+        inboundSession: setInboundSession,
+        securitySettings: (val) => setSecurityConfig(sanitizeSecurityConfig(val))
+      };
+
+      const restoredEntries = [];
+      for (const [key, entry] of Object.entries(vaultPending || {})) {
+        if (!entry || entry.value === undefined) continue;
+        const setter = restoreSetters[key];
+        if (setter) {
+          setter(entry.value);
+          latestSlicesRef.current[key] = entry.value;
           try {
-            serialized = JSON.stringify(finalVal);
-          } catch {
-            return;
-          }
-          if (!shouldApplyRemoteSlice({
-            isHydrated: cloudHydratedRef.current,
-            cloudSerialized: serialized,
-            lastSyncedSerialized: lastSyncedJsonRef.current[key]
-          })) {
-            return;
-          }
-          lastSyncedJsonRef.current[key] = serialized;
-          setter(finalVal);
-        };
-
-        const sliceBindings = [
-          ['clients', Array.isArray(storeMap.clients), storeMap.clients, setClients],
-          ['transactions', Array.isArray(storeMap.transactions), storeMap.transactions, setTransactionsRaw],
-          ['inventory', Array.isArray(storeMap.inventory), storeMap.inventory, setInventory],
-          [
-            'shopWallets',
-            Array.isArray(storeMap.shopWallets),
-            storeMap.shopWallets,
-            setShopWallets,
-            (list) => list.map(w => ({ ...w, isShopWallet: true }))
-          ],
-          ['purchases', Array.isArray(storeMap.purchases), storeMap.purchases, setPurchasesRaw],
-          ['treasury', Boolean(storeMap.treasury && typeof storeMap.treasury === 'object'), storeMap.treasury, setTreasuryRaw],
-          ['instapayAccounts', Array.isArray(storeMap.instapayAccounts), storeMap.instapayAccounts, setInstapayAccounts],
-          ['instantBalanceAccounts', Array.isArray(storeMap.instantBalanceAccounts), storeMap.instantBalanceAccounts, setInstantBalanceAccounts],
-          ['dailyAudits', Array.isArray(storeMap.dailyAudits), storeMap.dailyAudits, setDailyAuditsRaw],
-          ['dailyOpeningBalances', Array.isArray(storeMap.dailyOpeningBalances), storeMap.dailyOpeningBalances, setDailyOpeningBalances],
-          ['clientArchives', Array.isArray(storeMap.clientArchives), storeMap.clientArchives, setClientArchivesRaw],
-          [
-            'dismissedArchiveIds',
-            Array.isArray(storeMap.dismissedArchiveIds),
-            storeMap.dismissedArchiveIds,
-            (arr) => setDismissedArchiveIds(new Set(arr))
-          ],
-          ['trash', Boolean(storeMap.trash && typeof storeMap.trash === 'object'), storeMap.trash, setTrash],
-          ['suppliers', Array.isArray(storeMap.suppliers), storeMap.suppliers, setSuppliersRaw],
-          ['inboundArchive', Array.isArray(storeMap.inboundArchive), storeMap.inboundArchive, setInboundArchive],
-          [
-            'inboundSession',
-            Boolean(storeMap.inboundSession && typeof storeMap.inboundSession === 'object'),
-            storeMap.inboundSession,
-            setInboundSession,
-            (val) => {
-              const def = storage.getDefaultInboundSession();
-              return {
-                items: Array.isArray(val?.items) ? val.items : [],
-                config: val?.config && typeof val.config === 'object' ? { ...def.config, ...val.config } : def.config,
-                shiftSession: val?.shiftSession && typeof val.shiftSession === 'object' ? val.shiftSession : def.shiftSession
-              };
-            }
-          ],
-          [
-            'securitySettings',
-            Boolean(storeMap.securitySettings && typeof storeMap.securitySettings === 'object'),
-            storeMap.securitySettings,
-            setSecurityConfig,
-            sanitizeSecurityConfig
-          ]
-        ];
-
-        for (const [key, isValid, rawVal, setter, normalize] of sliceBindings) {
-          if (isValid) {
-            applyCloudSlice(key, rawVal, setter, normalize);
-          }
+            latestSerializedBySliceRef.current[key] = JSON.stringify(entry.value);
+          } catch {}
+          restoredEntries.push({ key, allowEmpty: Boolean(entry.allowEmpty) });
         }
-
-        cloudHydratedRef.current = true;
-        setCloudHydrated(true);
-        setSyncStatus('live');
-      },
-      () => {
-        // Still allow local work if Firestore API is disabled or offline
-        cloudHydratedRef.current = true;
-        setCloudHydrated(true);
-        setSyncStatus('offline');
       }
-    );
+      if (restoredEntries.length > 0) {
+        const nextP = storage.markPendingSyncSlices(restoredEntries);
+        setPendingSyncCount(Object.keys(nextP).length);
+      }
 
-    return () => unsub();
+      unsub = subscribeToUserStore(
+        uid,
+        (storeMap, snapshotMeta = {}) => {
+          const hasPendingWrites = Boolean(
+            typeof snapshotMeta === 'boolean' ? snapshotMeta : snapshotMeta?.hasPendingWrites
+          );
+          snapshotPendingWritesRef.current = hasPendingWrites;
+          const pendingMap = storage.getPendingSyncSlices();
+
+          const applyCloudSlice = (key, rawVal, setter, normalize) => {
+            const finalVal = normalize ? normalize(rawVal) : rawVal;
+            let serialized = '';
+            try {
+              serialized = JSON.stringify(finalVal);
+            } catch {
+              return;
+            }
+
+            const localVal = latestSlicesRef.current[key];
+            let localSerialized = '';
+            try {
+              localSerialized = JSON.stringify(localVal);
+            } catch {
+              localSerialized = '';
+            }
+
+            // If this client had a pending change that is already confirmed on server (not only queued locally)
+            if (pendingMap[key] && localSerialized && localSerialized === serialized && !hasPendingWrites) {
+              storage.clearPendingSyncSlices([key]);
+              clearPendingSlicesFromVault(uid, [key]);
+              delete pendingMap[key];
+            }
+
+            const isEmptyArrayLocallyVsNonEmptyRemote =
+              Array.isArray(localVal) &&
+              localVal.length === 0 &&
+              Array.isArray(finalVal) &&
+              finalVal.length > 0;
+            const hasPendingInStore =
+              Boolean(pendingMap[key]) &&
+              (!isEmptyArrayLocallyVsNonEmptyRemote || Boolean(pendingMap[key]?.allowEmpty));
+            const hasUndispatchedLocalEdit = Boolean(
+              cloudHydratedRef.current &&
+              latestSerializedBySliceRef.current[key] &&
+              latestSerializedBySliceRef.current[key] !== lastDispatchedJsonRef.current[key]
+            );
+            const hasPendingLocalSync = hasPendingInStore || hasUndispatchedLocalEdit;
+
+            if (!shouldApplyRemoteSlice({
+              isHydrated: cloudHydratedRef.current,
+              cloudSerialized: serialized,
+              lastSyncedSerialized: lastSyncedJsonRef.current[key],
+              hasPendingLocalSync
+            })) {
+              // Preserve Firestore baseline JSON so auto-sync detects the local diff and uploads it immediately
+              if (hasPendingLocalSync) {
+                lastSyncedJsonRef.current[key] = serialized;
+              }
+              return;
+            }
+            lastSyncedJsonRef.current[key] = serialized;
+            lastDispatchedJsonRef.current[key] = serialized;
+            latestSerializedBySliceRef.current[key] = serialized;
+            setter(finalVal);
+          };
+
+          const sliceBindings = [
+            ['clients', Array.isArray(storeMap.clients), storeMap.clients, setClients],
+            ['transactions', Array.isArray(storeMap.transactions), storeMap.transactions, setTransactionsRaw],
+            ['inventory', Array.isArray(storeMap.inventory), storeMap.inventory, setInventory],
+            [
+              'shopWallets',
+              Array.isArray(storeMap.shopWallets),
+              storeMap.shopWallets,
+              setShopWallets,
+              (list) => list.map(w => ({ ...w, isShopWallet: true }))
+            ],
+            ['purchases', Array.isArray(storeMap.purchases), storeMap.purchases, setPurchasesRaw],
+            ['treasury', Boolean(storeMap.treasury && typeof storeMap.treasury === 'object'), storeMap.treasury, setTreasuryRaw],
+            ['instapayAccounts', Array.isArray(storeMap.instapayAccounts), storeMap.instapayAccounts, setInstapayAccounts],
+            ['instantBalanceAccounts', Array.isArray(storeMap.instantBalanceAccounts), storeMap.instantBalanceAccounts, setInstantBalanceAccounts],
+            ['dailyAudits', Array.isArray(storeMap.dailyAudits), storeMap.dailyAudits, setDailyAuditsRaw],
+            ['dailyOpeningBalances', Array.isArray(storeMap.dailyOpeningBalances), storeMap.dailyOpeningBalances, setDailyOpeningBalances],
+            ['clientArchives', Array.isArray(storeMap.clientArchives), storeMap.clientArchives, setClientArchivesRaw],
+            [
+              'dismissedArchiveIds',
+              Array.isArray(storeMap.dismissedArchiveIds),
+              storeMap.dismissedArchiveIds,
+              (arr) => setDismissedArchiveIds(new Set(arr))
+            ],
+            ['trash', Boolean(storeMap.trash && typeof storeMap.trash === 'object'), storeMap.trash, setTrash],
+            ['suppliers', Array.isArray(storeMap.suppliers), storeMap.suppliers, setSuppliersRaw],
+            ['inboundArchive', Array.isArray(storeMap.inboundArchive), storeMap.inboundArchive, setInboundArchive],
+            [
+              'inboundSession',
+              Boolean(storeMap.inboundSession && typeof storeMap.inboundSession === 'object'),
+              storeMap.inboundSession,
+              setInboundSession,
+              (val) => {
+                const def = storage.getDefaultInboundSession();
+                return {
+                  items: Array.isArray(val?.items) ? val.items : [],
+                  config: val?.config && typeof val.config === 'object' ? { ...def.config, ...val.config } : def.config,
+                  shiftSession: val?.shiftSession && typeof val.shiftSession === 'object' ? val.shiftSession : def.shiftSession
+                };
+              }
+            ],
+            [
+              'securitySettings',
+              Boolean(storeMap.securitySettings && typeof storeMap.securitySettings === 'object'),
+              storeMap.securitySettings,
+              setSecurityConfig,
+              sanitizeSecurityConfig
+            ]
+          ];
+
+          for (const [key, isValid, rawVal, setter, normalize] of sliceBindings) {
+            if (isValid) {
+              applyCloudSlice(key, rawVal, setter, normalize);
+            }
+          }
+
+          cloudHydratedRef.current = true;
+          setCloudHydrated(true);
+          const remainingPending = Object.keys(storage.getPendingSyncSlices()).length;
+          setPendingSyncCount(remainingPending);
+          const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+          if (remainingPending > 0 || hasPendingWrites || pendingServerCommitsRef.current > 0) {
+            setSyncStatus(isOffline ? 'offline' : 'syncing');
+          } else {
+            setSyncStatus('live');
+          }
+
+          // Safe one-time cleanup of old plaintext sensitive localStorage keys AFTER server confirmation:
+          // Only runs when no pending local edits exist and server has confirmed everything synced.
+          if (
+            !legacyStoragePurgedRef.current &&
+            !hasPendingWrites &&
+            remainingPending === 0 &&
+            pendingServerCommitsRef.current === 0 &&
+            storage.hasSensitiveLocalStorageData(uid)
+          ) {
+            // Preserve any legacy per-client metadata fields onto Firestore client records first
+            const currentClients = Array.isArray(latestSlicesRef.current.clients)
+              ? latestSlicesRef.current.clients
+              : [];
+            let hasLegacyClientUpdates = false;
+            const migratedClients = currentClients.map((c) => {
+              if (!c?.id) return c;
+              const legacy = storage.readLegacyClientMeta(c.id);
+              const patch = {};
+              if (legacy.clientType && !c.clientType) patch.clientType = legacy.clientType;
+              if (legacy.settledAt && !c.settledAt) patch.settledAt = legacy.settledAt;
+              if (legacy.excessDebt !== undefined && c.excessDebt === undefined) patch.excessDebt = legacy.excessDebt;
+              if (legacy.excessDebtDate && !c.excessDebtDate) patch.excessDebtDate = legacy.excessDebtDate;
+              if (legacy.excessCredit !== undefined && c.excessCredit === undefined) patch.excessCredit = legacy.excessCredit;
+              if (legacy.excessCreditDate && !c.excessCreditDate) patch.excessCreditDate = legacy.excessCreditDate;
+              if (legacy.commissionPercent !== undefined && c.commissionPercent === undefined) patch.commissionPercent = legacy.commissionPercent;
+              if (legacy.commissionMode && !c.commissionMode) patch.commissionMode = legacy.commissionMode;
+              if (legacy.archiveClearedAt && !c.archiveClearedAt) patch.archiveClearedAt = legacy.archiveClearedAt;
+              if (Object.keys(patch).length > 0) {
+                hasLegacyClientUpdates = true;
+                return { ...c, ...patch };
+              }
+              return c;
+            });
+
+            if (hasLegacyClientUpdates) {
+              setClients(migratedClients);
+            } else {
+              legacyStoragePurgedRef.current = true;
+              storage.purgeSensitiveLocalStorage(uid);
+            }
+          }
+        },
+        (err) => {
+          // Still allow local work if Firestore API is disabled or offline
+          cloudHydratedRef.current = true;
+          setCloudHydrated(true);
+          setSyncError(err?.code || err?.message || 'تعذر الاتصال بالسحابة');
+          setSyncStatus('offline');
+        }
+      );
+    };
+
+    startSubscription();
+
+    return () => {
+      disposed = true;
+      unsub();
+    };
   }, [currentUser?.uid]);
 
   const uploadToCloud = async () => {
@@ -457,8 +629,17 @@ export function CashProvider({ children }) {
       inboundArchive,
       inboundSession,
       securitySettings: securityConfig,
-      inboundLedger: storage.getLedger()
+      inboundLedger: inboundSession?.items || storage.getLedger()
     });
+    const pendingKeys = Object.keys(storage.getPendingSyncSlices());
+    if (pendingKeys.length > 0) {
+      storage.clearPendingSyncSlices(pendingKeys);
+    }
+    await clearPendingSlicesFromVault(currentUser.uid, Object.keys(latestSlicesRef.current));
+    pendingServerCommitsRef.current = 0;
+    setPendingSyncCount(0);
+    setSyncError(null);
+    setSyncStatus('live');
   };
   
   // Custom interactive Confirmation & Alert Popup State
@@ -724,6 +905,27 @@ export function CashProvider({ children }) {
   // Dismissed Archive IDs (سجلات الأرشيف التي تم حذفها دون حذف المعاملة الأصلية من المبيعات أو الخط)
   const [dismissedArchiveIds, setDismissedArchiveIds] = useState(() => new Set(storage.getDismissedArchiveIds()));
 
+  // Always keep live snapshot of all slices for hydration conflict protection
+  latestSlicesRef.current = {
+    clients,
+    transactions,
+    inventory,
+    shopWallets,
+    purchases,
+    treasury,
+    instapayAccounts,
+    instantBalanceAccounts,
+    dailyAudits,
+    dailyOpeningBalances,
+    clientArchives,
+    dismissedArchiveIds: Array.from(dismissedArchiveIds || []),
+    trash,
+    suppliers,
+    inboundArchive,
+    inboundSession,
+    securitySettings: securityConfig
+  };
+
   // Sync clients to localStorage
   useEffect(() => {
     storage.saveClients(clients);
@@ -888,94 +1090,215 @@ export function CashProvider({ children }) {
     };
   }, [currentUser?.uid, isCashierMode, securityConfig?.ownerPinHash, securityConfig?.autoLockMinutes, securityConfig?.cashiers]);
 
-  // ✅ Automatic per-user Cloud Firestore sync (debounced) across all 13 slices
-  // Ensures any change on laptop/PC immediately syncs to the signed-in email's phone & vice versa!
+  // ✅ Automatic per-user Cloud Firestore sync (non-blocking dispatch, atomic batches, encrypted IndexedDB safety net)
+  // Dispatches sequential edits immediately into Firestore's multi-tab IndexedDB queue without blocking behind offline ACKs.
   useEffect(() => {
     const uid = currentUser?.uid;
     if (!uid || !cloudHydratedRef.current) return;
 
-    const timer = setTimeout(async () => {
-      const slices = {
-        clients,
-        transactions,
-        inventory,
-        shopWallets,
-        purchases,
-        treasury,
-        instapayAccounts,
-        instantBalanceAccounts,
-        dailyAudits,
-        dailyOpeningBalances,
-        clientArchives,
-        dismissedArchiveIds: Array.from(dismissedArchiveIds || []),
-        trash,
-        suppliers,
-        inboundArchive,
-        inboundSession,
-        securitySettings: securityConfig
-      };
+    const slices = {
+      clients,
+      transactions,
+      inventory,
+      shopWallets,
+      purchases,
+      treasury,
+      instapayAccounts,
+      instantBalanceAccounts,
+      dailyAudits,
+      dailyOpeningBalances,
+      clientArchives,
+      dismissedArchiveIds: Array.from(dismissedArchiveIds || []),
+      trash,
+      suppliers,
+      inboundArchive,
+      inboundSession,
+      securitySettings: securityConfig
+    };
 
-      const isNonEmpty = (key, val) => {
-        if (lastSyncedJsonRef.current[key] !== undefined) return true; // already in cloud -> sync updates even if emptied
-        if (Array.isArray(val)) return val.length > 0;
-        if (key === 'inboundSession') {
-          return (val?.items?.length || 0) > 0 ||
-            Boolean(val?.shiftSession?.isActive && Number(val?.config?.targetAmount) > 0) ||
-            Number(val?.config?.commissionRate) !== 0.5;
-        }
-        if (key === 'securitySettings') {
-          return Boolean(val?.ownerPinHash) || (val?.cashiers?.length || 0) > 1 || Number(val?.autoLockMinutes) > 0;
-        }
-        if (key === 'trash') return (val.clients?.length || val.wallets?.length || val.products?.length) > 0;
-        if (key === 'treasury') {
-          return (Number(val.drawerCash) || 0) !== 0 ||
-            (Number(val.vodafoneCash) || 0) !== 0 ||
-            (Number(val.instapay) || 0) !== 0 ||
-            (Number(val.bankAccounts) || 0) !== 0 ||
-            (val.history?.length || 0) > 0;
-        }
-        return false;
-      };
+    const existingPendingMap = storage.getPendingSyncSlices();
 
-      const changedEntries = [];
-      for (const [key, val] of Object.entries(slices)) {
-        let serialized = '';
-        try {
-          serialized = JSON.stringify(val);
-        } catch {
-          continue;
-        }
-        if (serialized !== lastSyncedJsonRef.current[key] && isNonEmpty(key, val)) {
-          changedEntries.push([key, val, serialized]);
-        }
+    const isNonEmpty = (key, val) => {
+      if (lastSyncedJsonRef.current[key] !== undefined) return true; // already in cloud -> sync updates even if emptied
+      if (lastDispatchedJsonRef.current[key] !== undefined) return true;
+      if (existingPendingMap[key]) return true; // persisted local dirty marker from prior session / vault
+      if (Array.isArray(val)) return val.length > 0;
+      if (key === 'inboundSession') {
+        return (val?.items?.length || 0) > 0 ||
+          Boolean(val?.shiftSession?.isActive && Number(val?.config?.targetAmount) > 0) ||
+          Number(val?.config?.commissionRate) !== 0.5;
       }
+      if (key === 'securitySettings') {
+        return Boolean(val?.ownerPinHash) || (val?.cashiers?.length || 0) > 1 || Number(val?.autoLockMinutes) > 0;
+      }
+      if (key === 'trash') return (val.clients?.length || val.wallets?.length || val.products?.length) > 0;
+      if (key === 'treasury') {
+        return (Number(val.drawerCash) || 0) !== 0 ||
+          (Number(val.vodafoneCash) || 0) !== 0 ||
+          (Number(val.instapay) || 0) !== 0 ||
+          (Number(val.bankAccounts) || 0) !== 0 ||
+          (val.history?.length || 0) > 0;
+      }
+      return false;
+    };
 
-      if (changedEntries.length === 0) return;
-
+    const toDispatch = [];
+    const stalePendingKeysToClear = [];
+    for (const [key, val] of Object.entries(slices)) {
+      let serialized = '';
       try {
-        setSyncStatus('syncing');
-        const results = await Promise.allSettled(
-          changedEntries.map(async ([key, val, serialized]) => {
-            await saveUserStoreDoc(uid, key, val);
-            lastSyncedJsonRef.current[key] = serialized;
-          })
-        );
-        const firstFailure = results.find(r => r.status === 'rejected');
-        if (firstFailure) {
-          console.warn('Auto Firestore slice sync failed:', firstFailure.reason?.code || firstFailure.reason?.message);
-          setSyncStatus('offline');
-        } else {
-          setSyncStatus('live');
-        }
-      } catch (err) {
-        console.warn('Auto Firestore slice sync failed:', err?.code || err?.message);
-        setSyncStatus('offline');
+        serialized = JSON.stringify(val);
+      } catch {
+        continue;
       }
-    }, 450);
+      latestSerializedBySliceRef.current[key] = serialized;
+      if (serialized !== lastDispatchedJsonRef.current[key] && isNonEmpty(key, val)) {
+        toDispatch.push([key, val, serialized]);
+      } else if (
+        existingPendingMap[key] &&
+        serialized === lastSyncedJsonRef.current[key] &&
+        !snapshotPendingWritesRef.current &&
+        pendingServerCommitsRef.current === 0
+      ) {
+        stalePendingKeysToClear.push(key);
+      }
+    }
 
-    return () => clearTimeout(timer);
+    if (stalePendingKeysToClear.length > 0) {
+      storage.clearPendingSyncSlices(stalePendingKeysToClear);
+      clearPendingSlicesFromVault(uid, stalePendingKeysToClear);
+    }
+
+    if (toDispatch.length === 0) {
+      flushPendingSyncRef.current = null;
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+      retryAttemptRef.current = 0;
+      const remaining = Object.keys(storage.getPendingSyncSlices()).length;
+      setPendingSyncCount(remaining);
+      if (remaining === 0 && pendingServerCommitsRef.current === 0 && !snapshotPendingWritesRef.current) {
+        setSyncError(null);
+        setSyncStatus('live');
+      }
+      return;
+    }
+
+    // Persist dirty snapshots immediately into encrypted IndexedDB vault BEFORE debounce
+    // so tab close/crash inside 200ms never loses sensitive edits (zero plaintext localStorage writes).
+    const nextPending = storage.markPendingSyncSlices(
+      toDispatch.map(([key, val]) => ({
+        key,
+        allowEmpty: Array.isArray(val) && val.length === 0
+      }))
+    );
+    setPendingSyncCount(Object.keys(nextPending).length);
+    savePendingSlicesToVault(
+      uid,
+      toDispatch.map(([key, val]) => ({
+        key,
+        value: val,
+        allowEmpty: Array.isArray(val) && val.length === 0
+      }))
+    );
+
+    let timer = null;
+    let dispatched = false;
+
+    const dispatchNow = () => {
+      if (dispatched) return;
+      dispatched = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+
+      // Mark dispatched synchronously BEFORE await so subsequent offline edits are NEVER blocked behind server ACK
+      for (const [key, , serialized] of toDispatch) {
+        lastDispatchedJsonRef.current[key] = serialized;
+      }
+
+      pendingServerCommitsRef.current += 1;
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      setSyncStatus(isOffline ? 'offline' : 'syncing');
+
+      saveUserStoreSlices(
+        uid,
+        toDispatch.map(([key, val]) => [key, val])
+      )
+        .then(() => {
+          pendingServerCommitsRef.current = Math.max(0, pendingServerCommitsRef.current - 1);
+          const ackedKeys = [];
+          for (const [key, , serialized] of toDispatch) {
+            lastSyncedJsonRef.current[key] = serialized;
+            if (latestSerializedBySliceRef.current[key] === serialized) {
+              ackedKeys.push(key);
+            }
+          }
+
+          if (ackedKeys.length > 0) {
+            storage.clearPendingSyncSlices(ackedKeys);
+            clearPendingSlicesFromVault(uid, ackedKeys);
+          }
+
+          const remainingCount = Object.keys(storage.getPendingSyncSlices()).length;
+          setPendingSyncCount(remainingCount);
+          retryAttemptRef.current = 0;
+          setSyncError(null);
+
+          if (
+            remainingCount === 0 &&
+            pendingServerCommitsRef.current === 0 &&
+            !snapshotPendingWritesRef.current
+          ) {
+            setSyncStatus('live');
+          }
+        })
+        .catch((err) => {
+          pendingServerCommitsRef.current = Math.max(0, pendingServerCommitsRef.current - 1);
+          // Revert dispatch baseline only for keys not already superseded by a newer edit
+          for (const [key, , serialized] of toDispatch) {
+            if (lastDispatchedJsonRef.current[key] === serialized) {
+              if (lastSyncedJsonRef.current[key] !== undefined) {
+                lastDispatchedJsonRef.current[key] = lastSyncedJsonRef.current[key];
+              } else {
+                delete lastDispatchedJsonRef.current[key];
+              }
+            }
+          }
+
+          const msg = err?.code || err?.message || 'تعذر المزامنة مع السحابة';
+          console.warn('Auto Firestore batch sync failed:', msg);
+          setSyncError(msg);
+          setSyncStatus('offline');
+
+          const retryDelays = [4000, 8000, 15000, 30000];
+          const delayMs = retryDelays[Math.min(retryAttemptRef.current, retryDelays.length - 1)];
+          retryAttemptRef.current += 1;
+          retryTimerRef.current = setTimeout(() => {
+            setSyncRetryTick(t => t + 1);
+          }, delayMs);
+        });
+    };
+
+    flushPendingSyncRef.current = dispatchNow;
+    timer = setTimeout(dispatchNow, 200);
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      if (flushPendingSyncRef.current === dispatchNow) {
+        flushPendingSyncRef.current = null;
+      }
+    };
   }, [
     currentUser?.uid,
+    cloudHydrated,
+    syncRetryTick,
     clients,
     transactions,
     inventory,
@@ -994,6 +1317,76 @@ export function CashProvider({ children }) {
     inboundSession,
     securityConfig
   ]);
+
+  // Network reconnect, tab-hide flush, unload guard
+  useEffect(() => {
+    const handleOnline = () => {
+      if (!currentUser?.uid) return;
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+      retryAttemptRef.current = 0;
+      setSyncRetryTick(t => t + 1);
+    };
+
+    const handleVisibilityOrHide = () => {
+      if (document.visibilityState === 'hidden' && currentUser?.uid && flushPendingSyncRef.current) {
+        flushPendingSyncRef.current();
+      }
+    };
+
+    const handleBeforeUnload = (e) => {
+      if (!currentUser?.uid) return;
+      if (flushPendingSyncRef.current) {
+        flushPendingSyncRef.current();
+      }
+      const hasPending = Object.keys(storage.getPendingSyncSlices()).length > 0;
+      if (
+        hasPending ||
+        pendingServerCommitsRef.current > 0 ||
+        snapshotPendingWritesRef.current ||
+        Boolean(syncError)
+      ) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('pagehide', handleVisibilityOrHide);
+    document.addEventListener('visibilitychange', handleVisibilityOrHide);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('pagehide', handleVisibilityOrHide);
+      document.removeEventListener('visibilitychange', handleVisibilityOrHide);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [currentUser?.uid, syncError]);
+
+  const retrySyncNow = () => {
+    if (!currentUser?.uid) return;
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    retryAttemptRef.current = 0;
+    if (flushPendingSyncRef.current) {
+      flushPendingSyncRef.current();
+    }
+    // Reset dispatched baseline for any pending slice that isn't confirmed on server so retry re-sends it
+    const pendingKeys = Object.keys(storage.getPendingSyncSlices());
+    for (const k of pendingKeys) {
+      if (lastSyncedJsonRef.current[k] !== undefined) {
+        lastDispatchedJsonRef.current[k] = lastSyncedJsonRef.current[k];
+      } else {
+        delete lastDispatchedJsonRef.current[k];
+      }
+    }
+    setSyncRetryTick(t => t + 1);
+  };
 
   // Sync theme
   useEffect(() => {
@@ -1140,12 +1533,6 @@ export function CashProvider({ children }) {
       createdAt: new Date().toISOString(),
       wallets: []
     };
-
-    storage.setScopedMeta(`elaasar_client_type_${newClient.id}`, finalType);
-    try {
-      localStorage.setItem(`elaasar_client_commission_mode_${newClient.id}`, resolvedCommMode);
-      localStorage.setItem(`elaasar_client_commission_${newClient.id}`, String(resolvedCommPercent));
-    } catch {}
 
     if (Array.isArray(wallets) && wallets.length > 0) {
       wallets.forEach((w, idx) => {
@@ -2724,8 +3111,8 @@ export function CashProvider({ children }) {
             next[srcTreasuryDeductChannel] = Math.max(0, (Number(next[srcTreasuryDeductChannel]) || 0) - srcTreasuryDeductAmount);
           }
           const srcHistNote = rechargeSource === 'unregistered_client'
-            ? `سداد لعميل غير مسجل${cleanUnregPhone ? ` (${cleanUnregPhone})` : ''} لشحن العميل (${client.name})${unregInstapayFeeAmt > 0 ? ` — شامل رسوم إنستاباي +${formatCurrency(unregInstapayFeeAmt)}` : ''}`
-            : `خصم شحن العميل (${client.name}) من أرصدة المحل (${sourceChannel === 'vodafone_cash' ? `فودافون كاش ${srcShopWalletObj?.label || ''}` : sourceChannel === 'instapay' ? `إنستاباي ${srcInstapayObj?.accountName || ''}` : `${getInstantProvider(srcInstantObj?.provider)?.label || sourceChannel} ${srcInstantObj?.label || srcInstantObj?.phoneNumber || ''}`})`;
+            ? `سداد لعميل غير مسجل${cleanUnregPhone ? ` (${cleanUnregPhone})` : ''} لشحن العميل (${client.name} — رقم ${wallet.phoneNumber})${unregInstapayFeeAmt > 0 ? ` — شامل رسوم إنستاباي +${formatCurrency(unregInstapayFeeAmt)}` : ''}`
+            : `خصم شحن العميل (${client.name} — رقم ${wallet.phoneNumber}) من أرصدة المحل (${sourceChannel === 'vodafone_cash' ? `فودافون كاش ${srcShopWalletObj?.label || ''}` : sourceChannel === 'instapay' ? `إنستاباي ${srcInstapayObj?.accountName || ''}` : `${getInstantProvider(srcInstantObj?.provider)?.label || sourceChannel} ${srcInstantObj?.label || srcInstantObj?.phoneNumber || ''}`})`;
           return {
             ...next,
             lastUpdated: new Date().toISOString(),
@@ -2887,7 +3274,6 @@ export function CashProvider({ children }) {
 
       if (!isFullySettledOnSpot && diffRemaining > 0 && currentClientType === 'عادي') {
         updateClient(client.id, { clientType: 'مدين' }, { internal: true });
-        storage.setScopedMeta(`elaasar_client_type_${client.id}`, 'مدين');
       }
 
       archiveClientCycle({
@@ -3004,11 +3390,6 @@ export function CashProvider({ children }) {
           }, { internal: true });
 
           try {
-            localStorage.setItem(`elaasar_client_type_${client.id}`, 'دائن');
-            localStorage.setItem(`elaasar_client_excess_credit_${client.id}`, String(currentExcessCredit));
-            localStorage.setItem(`elaasar_client_excess_credit_date_${client.id}`, currentExcessCreditDate);
-            localStorage.removeItem(`elaasar_client_excess_debt_${client.id}`);
-            localStorage.removeItem(`elaasar_client_excess_debt_date_${client.id}`);
             window.dispatchEvent(new CustomEvent('elaasar_client_type_changed', {
               detail: { resultingType: 'دائن', clientId: client.id }
             }));
@@ -3052,12 +3433,6 @@ export function CashProvider({ children }) {
           }, { internal: true });
 
           try {
-            localStorage.setItem(`elaasar_client_type_${client.id}`, 'عادي');
-            localStorage.setItem(`elaasar_client_settled_at_${client.id}`, dateObj.toISOString());
-            localStorage.removeItem(`elaasar_client_excess_credit_${client.id}`);
-            localStorage.removeItem(`elaasar_client_excess_credit_date_${client.id}`);
-            localStorage.removeItem(`elaasar_client_excess_debt_${client.id}`);
-            localStorage.removeItem(`elaasar_client_excess_debt_date_${client.id}`);
             window.dispatchEvent(new CustomEvent('elaasar_client_type_changed', {
               detail: { resultingType: 'عادي', clientId: client.id }
             }));
@@ -3102,11 +3477,6 @@ export function CashProvider({ children }) {
           }, { internal: true });
 
           try {
-            localStorage.setItem(`elaasar_client_type_${client.id}`, 'مدين');
-            localStorage.setItem(`elaasar_client_excess_debt_${client.id}`, String(newDebt));
-            localStorage.setItem(`elaasar_client_excess_debt_date_${client.id}`, dateObj.toISOString());
-            localStorage.removeItem(`elaasar_client_excess_credit_${client.id}`);
-            localStorage.removeItem(`elaasar_client_excess_credit_date_${client.id}`);
             window.dispatchEvent(new CustomEvent('elaasar_client_type_changed', {
               detail: { resultingType: 'مدين', clientId: client.id }
             }));
@@ -3148,10 +3518,6 @@ export function CashProvider({ children }) {
         }, { internal: true });
 
         try {
-          localStorage.setItem(`elaasar_client_type_${client.id}`, 'مدين');
-          storage.setScopedMeta(`elaasar_client_type_${client.id}`, 'مدين');
-          localStorage.removeItem(`elaasar_client_excess_credit_${client.id}`);
-          localStorage.removeItem(`elaasar_client_excess_credit_date_${client.id}`);
           window.dispatchEvent(new CustomEvent('elaasar_client_type_changed', {
             detail: { resultingType: 'مدين', clientId: client.id }
           }));
@@ -3229,28 +3595,13 @@ export function CashProvider({ children }) {
   };
 
   // Add client payment (سداد دفعة نقدية أو بنكية من حساب العميل أو صرف مستحقات للعميل الدائن)
-  const persistAssignedRecipientMeta = (recipientId, nextType, nextExcessDebt) => {
+  const persistAssignedRecipientMeta = (recipientId, nextType) => {
     try {
-      localStorage.setItem(`elaasar_client_type_${recipientId}`, nextType);
-      if (nextType === 'مدين' && nextExcessDebt > 0) {
-        localStorage.setItem(`elaasar_client_excess_debt_${recipientId}`, String(nextExcessDebt));
-        localStorage.removeItem(`elaasar_client_excess_credit_${recipientId}`);
-        localStorage.removeItem(`elaasar_client_excess_credit_date_${recipientId}`);
-      } else if (nextType === 'دائن') {
-        localStorage.setItem(`elaasar_client_excess_credit_${recipientId}`, String(nextExcessDebt));
-        localStorage.removeItem(`elaasar_client_excess_debt_${recipientId}`);
-        localStorage.removeItem(`elaasar_client_excess_debt_date_${recipientId}`);
-      } else {
-        localStorage.removeItem(`elaasar_client_excess_debt_${recipientId}`);
-        localStorage.removeItem(`elaasar_client_excess_debt_date_${recipientId}`);
-        localStorage.removeItem(`elaasar_client_excess_credit_${recipientId}`);
-        localStorage.removeItem(`elaasar_client_excess_credit_date_${recipientId}`);
-      }
       window.dispatchEvent(new CustomEvent('elaasar_client_type_changed', {
         detail: { resultingType: nextType, clientId: recipientId }
       }));
     } catch {
-      // ignore storage errors
+      // ignore event dispatch errors
     }
   };
 
@@ -3671,11 +4022,7 @@ export function CashProvider({ children }) {
 
     const nowTimestamp = Date.now();
     if (clientId) {
-      try {
-        localStorage.setItem(`elaasar_client_archive_cleared_${clientId}`, String(nowTimestamp));
-      } catch (e) {
-        console.error(e);
-      }
+      updateClient(clientId, { archiveClearedAt: nowTimestamp }, { internal: true });
     }
 
     setDismissedArchiveIds(prev => {
@@ -7890,7 +8237,6 @@ export function CashProvider({ children }) {
 
       if (Math.abs(remNet) <= 0.009) {
         updateClient(resolvedClient.id, { clientType: 'عادي' }, { internal: true, silentToast: true });
-        storage.setScopedMeta(`elaasar_client_type_${resolvedClient.id}`, 'عادي');
       }
     }
 
@@ -8186,14 +8532,6 @@ export function CashProvider({ children }) {
         if (!syncedClientIds.has(c.id)) return c;
         const updated = { ...c, clientType: 'مدين', excessCredit: null, excessCreditDate: null };
         realtime.saveClient(updated);
-        try {
-          localStorage.setItem(`elaasar_client_type_${c.id}`, 'مدين');
-          storage.setScopedMeta(`elaasar_client_type_${c.id}`, 'مدين');
-          localStorage.removeItem(`elaasar_client_excess_credit_${c.id}`);
-          localStorage.removeItem(`elaasar_client_excess_credit_date_${c.id}`);
-        } catch {
-          // ignore storage error
-        }
         return updated;
       })
     );
@@ -8712,6 +9050,9 @@ export function CashProvider({ children }) {
         securitySession,
         isRoleVerified,
         cloudHydrated,
+        pendingSyncCount,
+        syncError,
+        retrySyncNow,
         isCashierMode,
         isOwnerMode,
         activeActorName,

@@ -173,11 +173,6 @@ export default function AddClientModal() {
         createdAt: w.createdAt || new Date().toISOString()
       }));
 
-      try {
-        localStorage.setItem(`elaasar_client_commission_mode_${editingClient.id}`, nextCommMode);
-        localStorage.setItem(`elaasar_client_commission_${editingClient.id}`, String(nextCommPercent));
-      } catch {}
-
       updateClient(editingClient.id, {
         name: name.trim(),
         notes: notes.trim(),

@@ -1578,6 +1578,35 @@ function getScopedStorageKey(baseKey) {
   return `elaasar_u_${activeUserId}_${baseKey}`;
 }
 
+const PENDING_SYNC_META_KEY = 'elaasar_pending_sync_slices_v1';
+const pendingSyncMemoryByUser = new Map(); // uid -> { [sliceKey]: { updatedAt, allowEmpty? } }
+
+const SENSITIVE_SCOPED_META_KEYS = [
+  'elaasar_cash_inbound_items_v2',
+  'elaasar_cash_inbound_config_v2',
+  'elaasar_cash_inbound_shift_session_v2',
+  'elaasar_cash_inbound_days_archive_v2',
+  PENDING_SYNC_META_KEY
+];
+
+const SENSITIVE_CLIENT_META_PREFIXES = [
+  'elaasar_client_type_',
+  'elaasar_client_settled_at_',
+  'elaasar_client_excess_debt_',
+  'elaasar_client_excess_debt_date_',
+  'elaasar_client_excess_credit_',
+  'elaasar_client_excess_credit_date_',
+  'elaasar_client_commission_',
+  'elaasar_client_commission_mode_',
+  'elaasar_client_archive_cleared_'
+];
+
+// Sensitive business & security slices must NOT be persisted as plaintext in localStorage.
+// Runtime persistence is handled via Cloud Firestore (multi-tab IndexedDB cache) and encrypted offlineVault.
+function safeSetScopedJson() {
+  return Boolean(activeUserId);
+}
+
 const SCOPED_DATA_KEYS = [
   STORAGE_KEYS.CLIENTS,
   STORAGE_KEYS.TRANSACTIONS,
@@ -1665,20 +1694,15 @@ export const storage = {
       }
       const parsed = JSON.parse(data);
       if (!Array.isArray(parsed)) return [];
-      let migrated = false;
       const updated = parsed.map(c => ({
         ...c,
         wallets: (c.wallets || []).map(w => {
           if (!w.totalLimit || w.totalLimit === 60000) {
-            migrated = true;
             return { ...w, totalLimit: 200000 };
           }
           return w;
         })
       }));
-      if (migrated) {
-        localStorage.setItem(key, JSON.stringify(updated));
-      }
       return updated;
     } catch (e) {
       console.error('Error reading clients from storage:', e);
@@ -1687,12 +1711,7 @@ export const storage = {
   },
 
   saveClients(clients) {
-    if (!activeUserId) return;
-    try {
-      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.CLIENTS), JSON.stringify(clients || []));
-    } catch (e) {
-      console.error('Error saving clients:', e);
-    }
+    return safeSetScopedJson(STORAGE_KEYS.CLIENTS, clients || [], 'clients');
   },
 
   getTransactions() {
@@ -1708,12 +1727,7 @@ export const storage = {
   },
 
   saveTransactions(transactions) {
-    if (!activeUserId) return;
-    try {
-      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.TRANSACTIONS), JSON.stringify(transactions || []));
-    } catch (e) {
-      console.error('Error saving transactions:', e);
-    }
+    return safeSetScopedJson(STORAGE_KEYS.TRANSACTIONS, transactions || [], 'transactions');
   },
 
   getInventory() {
@@ -1729,12 +1743,7 @@ export const storage = {
   },
 
   saveInventory(inventory) {
-    if (!activeUserId) return;
-    try {
-      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.INVENTORY), JSON.stringify(inventory || []));
-    } catch (e) {
-      console.error('Error saving inventory:', e);
-    }
+    return safeSetScopedJson(STORAGE_KEYS.INVENTORY, inventory || [], 'inventory');
   },
 
   getShopWallets() {
@@ -1750,12 +1759,7 @@ export const storage = {
   },
 
   saveShopWallets(wallets) {
-    if (!activeUserId) return;
-    try {
-      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.SHOP_WALLETS), JSON.stringify(wallets || []));
-    } catch (e) {
-      console.error('Error saving shop wallets:', e);
-    }
+    return safeSetScopedJson(STORAGE_KEYS.SHOP_WALLETS, wallets || [], 'shopWallets');
   },
 
   getTheme() {
@@ -1783,12 +1787,7 @@ export const storage = {
   },
 
   saveTrash(trash) {
-    if (!activeUserId) return;
-    try {
-      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.TRASH), JSON.stringify(trash || { wallets: [], clients: [], products: [] }));
-    } catch (e) {
-      console.error('Error saving trash:', e);
-    }
+    return safeSetScopedJson(STORAGE_KEYS.TRASH, trash || { wallets: [], clients: [], products: [] }, 'trash');
   },
 
   getClientArchives() {
@@ -1804,12 +1803,7 @@ export const storage = {
   },
 
   saveClientArchives(archives) {
-    if (!activeUserId) return;
-    try {
-      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.CLIENT_ARCHIVES), JSON.stringify(archives || []));
-    } catch (e) {
-      console.error('Error saving client archives:', e);
-    }
+    return safeSetScopedJson(STORAGE_KEYS.CLIENT_ARCHIVES, archives || [], 'clientArchives');
   },
 
   getDismissedArchiveIds() {
@@ -1825,12 +1819,7 @@ export const storage = {
   },
 
   saveDismissedArchiveIds(ids) {
-    if (!activeUserId) return;
-    try {
-      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.DISMISSED_ARCHIVE_IDS), JSON.stringify(ids || []));
-    } catch (e) {
-      console.error('Error saving dismissed archive ids:', e);
-    }
+    return safeSetScopedJson(STORAGE_KEYS.DISMISSED_ARCHIVE_IDS, ids || [], 'dismissedArchiveIds');
   },
 
   getPurchases() {
@@ -1846,12 +1835,7 @@ export const storage = {
   },
 
   savePurchases(purchases) {
-    if (!activeUserId) return;
-    try {
-      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.PURCHASES), JSON.stringify(purchases || []));
-    } catch (e) {
-      console.error('Error saving purchases:', e);
-    }
+    return safeSetScopedJson(STORAGE_KEYS.PURCHASES, purchases || [], 'purchases');
   },
 
   getTreasury() {
@@ -1867,12 +1851,7 @@ export const storage = {
   },
 
   saveTreasury(treasury) {
-    if (!activeUserId) return;
-    try {
-      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.TREASURY), JSON.stringify(treasury || EMPTY_TREASURY));
-    } catch (e) {
-      console.error('Error saving treasury:', e);
-    }
+    return safeSetScopedJson(STORAGE_KEYS.TREASURY, treasury || EMPTY_TREASURY, 'treasury');
   },
 
   getInstapayAccounts() {
@@ -1888,12 +1867,7 @@ export const storage = {
   },
 
   saveInstapayAccounts(accounts) {
-    if (!activeUserId) return;
-    try {
-      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.INSTAPAY_ACCOUNTS), JSON.stringify(accounts || []));
-    } catch (e) {
-      console.error('Error saving instapay accounts:', e);
-    }
+    return safeSetScopedJson(STORAGE_KEYS.INSTAPAY_ACCOUNTS, accounts || [], 'instapayAccounts');
   },
 
   getInstantBalanceAccounts() {
@@ -1909,12 +1883,7 @@ export const storage = {
   },
 
   saveInstantBalanceAccounts(accounts) {
-    if (!activeUserId) return;
-    try {
-      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.INSTANT_BALANCE_ACCOUNTS), JSON.stringify(accounts || []));
-    } catch (e) {
-      console.error('Error saving instant balance accounts:', e);
-    }
+    return safeSetScopedJson(STORAGE_KEYS.INSTANT_BALANCE_ACCOUNTS, accounts || [], 'instantBalanceAccounts');
   },
 
   // ===================== SUPPLIERS =====================
@@ -1931,12 +1900,7 @@ export const storage = {
   },
 
   saveSuppliers(suppliers) {
-    if (!activeUserId) return;
-    try {
-      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.SUPPLIERS), JSON.stringify(suppliers || []));
-    } catch (e) {
-      console.error('Error saving suppliers:', e);
-    }
+    return safeSetScopedJson(STORAGE_KEYS.SUPPLIERS, suppliers || [], 'suppliers');
   },
 
   getDailyAudits() {
@@ -1952,12 +1916,7 @@ export const storage = {
   },
 
   saveDailyAudits(audits) {
-    if (!activeUserId) return;
-    try {
-      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.DAILY_AUDITS), JSON.stringify(audits || []));
-    } catch (e) {
-      console.error('Error saving daily audits:', e);
-    }
+    return safeSetScopedJson(STORAGE_KEYS.DAILY_AUDITS, audits || [], 'dailyAudits');
   },
 
   getDailyOpeningBalances() {
@@ -1973,12 +1932,7 @@ export const storage = {
   },
 
   saveDailyOpeningBalances(balances) {
-    if (!activeUserId) return;
-    try {
-      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.DAILY_OPENING_BALANCES), JSON.stringify(balances || []));
-    } catch (e) {
-      console.error('Error saving daily opening balances:', e);
-    }
+    return safeSetScopedJson(STORAGE_KEYS.DAILY_OPENING_BALANCES, balances || [], 'dailyOpeningBalances');
   },
 
   getSecurityConfig() {
@@ -1992,18 +1946,15 @@ export const storage = {
     }
   },
 
-  saveSecurityConfig(config) {
-    if (!activeUserId) return;
-    try {
-      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.SECURITY_CONFIG), JSON.stringify(config || {}));
-    } catch (e) {
-      console.error('Error saving security config:', e);
-    }
+  saveSecurityConfig() {
+    // Security PIN hashes and cashier permissions stay strictly in memory + Firestore, never in localStorage
+    return Boolean(activeUserId);
   },
 
   getSecuritySession() {
     try {
-      const data = localStorage.getItem(getScopedStorageKey(STORAGE_KEYS.SECURITY_SESSION));
+      const scopedKey = getScopedStorageKey(STORAGE_KEYS.SECURITY_SESSION);
+      const data = sessionStorage.getItem(scopedKey) ?? localStorage.getItem(scopedKey);
       if (!data) return { isCashierMode: false, activeCashierId: '', activeCashierName: '' };
       const parsed = JSON.parse(data);
       return parsed && typeof parsed === 'object'
@@ -2021,9 +1972,20 @@ export const storage = {
   saveSecuritySession(session) {
     if (!activeUserId) return;
     try {
-      localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.SECURITY_SESSION), JSON.stringify(session || {}));
+      sessionStorage.setItem(getScopedStorageKey(STORAGE_KEYS.SECURITY_SESSION), JSON.stringify(session || {}));
     } catch (e) {
       console.error('Error saving security session:', e);
+    }
+  },
+
+  clearSecuritySession() {
+    if (!activeUserId) return;
+    try {
+      const scopedKey = getScopedStorageKey(STORAGE_KEYS.SECURITY_SESSION);
+      sessionStorage.removeItem(scopedKey);
+      localStorage.removeItem(scopedKey);
+    } catch (e) {
+      console.error('Error clearing security session:', e);
     }
   },
 
@@ -2078,6 +2040,147 @@ export const storage = {
     }
   },
 
+  getPendingSyncSlices() {
+    if (!activeUserId) return {};
+    const mem = pendingSyncMemoryByUser.get(activeUserId);
+    if (mem && typeof mem === 'object') return mem;
+    try {
+      const raw = this.getScopedMeta(PENDING_SYNC_META_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      const safe = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+      pendingSyncMemoryByUser.set(activeUserId, safe);
+      return safe;
+    } catch {
+      return {};
+    }
+  },
+
+  markPendingSyncSlices(entries = []) {
+    if (!activeUserId || !Array.isArray(entries) || entries.length === 0) return {};
+    const cur = { ...this.getPendingSyncSlices() };
+    const now = Date.now();
+    let changed = false;
+    for (const item of entries) {
+      const key = typeof item === 'string' ? item : item?.key;
+      const allowEmpty = Boolean(typeof item === 'object' && item?.allowEmpty);
+      if (!key) continue;
+      if (!cur[key] || cur[key].allowEmpty !== allowEmpty) {
+        cur[key] = { updatedAt: now, ...(allowEmpty ? { allowEmpty: true } : {}) };
+        changed = true;
+      }
+    }
+    if (changed) {
+      pendingSyncMemoryByUser.set(activeUserId, cur);
+    }
+    return cur;
+  },
+
+  clearPendingSyncSlices(keys = []) {
+    if (!activeUserId || !Array.isArray(keys) || keys.length === 0) return {};
+    const cur = { ...this.getPendingSyncSlices() };
+    let changed = false;
+    for (const key of keys) {
+      if (key && cur[key] !== undefined) {
+        delete cur[key];
+        changed = true;
+      }
+    }
+    if (changed) {
+      if (Object.keys(cur).length === 0) {
+        pendingSyncMemoryByUser.delete(activeUserId);
+        this.removeScopedMeta(PENDING_SYNC_META_KEY);
+      } else {
+        pendingSyncMemoryByUser.set(activeUserId, cur);
+      }
+    }
+    return cur;
+  },
+
+  hasSensitiveLocalStorageData(uid = activeUserId) {
+    if (!uid) return false;
+    try {
+      const scopedPrefix = `elaasar_u_${uid}_`;
+      const allSensitiveKeys = [
+        ...SCOPED_DATA_KEYS,
+        STORAGE_KEYS.SECURITY_CONFIG,
+        STORAGE_KEYS.SECURITY_SESSION,
+        ...SENSITIVE_SCOPED_META_KEYS
+      ];
+      if (allSensitiveKeys.some((k) => localStorage.getItem(`${scopedPrefix}${k}`) !== null)) {
+        return true;
+      }
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const k = localStorage.key(i);
+        if (k && SENSITIVE_CLIENT_META_PREFIXES.some((prefix) => k.startsWith(prefix))) {
+          return true;
+        }
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  },
+
+  readLegacyClientMeta(clientId) {
+    if (!clientId) return {};
+    const out = {};
+    try {
+      const clientType = localStorage.getItem(`elaasar_client_type_${clientId}`);
+      if (clientType) out.clientType = clientType;
+      const settledAt = localStorage.getItem(`elaasar_client_settled_at_${clientId}`);
+      if (settledAt) out.settledAt = settledAt;
+      const excessDebt = localStorage.getItem(`elaasar_client_excess_debt_${clientId}`);
+      if (excessDebt !== null && excessDebt !== '') out.excessDebt = Number(excessDebt) || 0;
+      const excessDebtDate = localStorage.getItem(`elaasar_client_excess_debt_date_${clientId}`);
+      if (excessDebtDate) out.excessDebtDate = excessDebtDate;
+      const excessCredit = localStorage.getItem(`elaasar_client_excess_credit_${clientId}`);
+      if (excessCredit !== null && excessCredit !== '') out.excessCredit = Number(excessCredit) || 0;
+      const excessCreditDate = localStorage.getItem(`elaasar_client_excess_credit_date_${clientId}`);
+      if (excessCreditDate) out.excessCreditDate = excessCreditDate;
+      const commissionPercent = localStorage.getItem(`elaasar_client_commission_${clientId}`);
+      if (commissionPercent !== null && commissionPercent !== '') out.commissionPercent = Number(commissionPercent);
+      const commissionMode = localStorage.getItem(`elaasar_client_commission_mode_${clientId}`);
+      if (commissionMode) out.commissionMode = commissionMode;
+      const archiveClearedAt = localStorage.getItem(`elaasar_client_archive_cleared_${clientId}`);
+      if (archiveClearedAt !== null && archiveClearedAt !== '') out.archiveClearedAt = Number(archiveClearedAt) || 0;
+    } catch {
+      // Ignore storage read errors
+    }
+    return out;
+  },
+
+  purgeSensitiveLocalStorage(uid = activeUserId) {
+    if (!uid) return;
+    try {
+      const scopedPrefix = `elaasar_u_${uid}_`;
+      const allSensitiveKeys = [
+        ...SCOPED_DATA_KEYS,
+        STORAGE_KEYS.SECURITY_CONFIG,
+        STORAGE_KEYS.SECURITY_SESSION,
+        ...SENSITIVE_SCOPED_META_KEYS
+      ];
+      allSensitiveKeys.forEach((baseKey) => {
+        localStorage.removeItem(`${scopedPrefix}${baseKey}`);
+      });
+
+      const dynamicKeysToRemove = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const k = localStorage.key(i);
+        if (!k) continue;
+        if (
+          SENSITIVE_CLIENT_META_PREFIXES.some((prefix) => k.startsWith(prefix)) ||
+          k.startsWith(`${scopedPrefix}elaasar_client_`)
+        ) {
+          dynamicKeysToRemove.push(k);
+        }
+      }
+      dynamicKeysToRemove.forEach((k) => localStorage.removeItem(k));
+    } catch (e) {
+      console.warn('Could not purge legacy localStorage keys:', e);
+    }
+  },
+
   getLedger() {
     try {
       const data = localStorage.getItem(getScopedStorageKey('elaasar_cash_inbound_items_v2'));
@@ -2089,13 +2192,8 @@ export const storage = {
     }
   },
 
-  saveLedger(entries) {
-    if (!activeUserId) return;
-    try {
-      localStorage.setItem(getScopedStorageKey('elaasar_cash_inbound_items_v2'), JSON.stringify(entries || []));
-    } catch (e) {
-      console.error('Error saving ledger:', e);
-    }
+  saveLedger() {
+    return Boolean(activeUserId);
   },
 
   getDefaultInboundConfig() {
@@ -2146,13 +2244,8 @@ export const storage = {
     }
   },
 
-  saveInboundArchive(archiveList) {
-    if (!activeUserId) return;
-    try {
-      this.setScopedMeta('elaasar_cash_inbound_days_archive_v2', JSON.stringify(Array.isArray(archiveList) ? archiveList : []));
-    } catch (e) {
-      console.error('Error saving inbound archive:', e);
-    }
+  saveInboundArchive() {
+    return Boolean(activeUserId);
   },
 
   getInboundSession() {
@@ -2180,19 +2273,8 @@ export const storage = {
     }
   },
 
-  saveInboundSession(sessionState) {
-    if (!activeUserId || !sessionState) return;
-    try {
-      this.setScopedMeta('elaasar_cash_inbound_items_v2', JSON.stringify(Array.isArray(sessionState.items) ? sessionState.items : []));
-      this.setScopedMeta('elaasar_cash_inbound_config_v2', JSON.stringify(sessionState.config || this.getDefaultInboundConfig()));
-      if (sessionState.shiftSession) {
-        this.setScopedMeta('elaasar_cash_inbound_shift_session_v2', JSON.stringify(sessionState.shiftSession));
-      } else {
-        this.removeScopedMeta('elaasar_cash_inbound_shift_session_v2');
-      }
-    } catch (e) {
-      console.error('Error saving inbound session:', e);
-    }
+  saveInboundSession() {
+    return Boolean(activeUserId);
   },
 
   exportFullBackup(clients, transactions, inventory, trash, shopWallets, clientArchives = [], purchases = [], treasury = null, instapayAccounts = [], dailyAudits = [], dailyOpeningBalances = [], suppliers = [], instantBalanceAccounts = [], extra = {}) {
@@ -2229,19 +2311,6 @@ export const storage = {
   },
 
   resetToDemo() {
-    localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.CLIENTS), JSON.stringify(INITIAL_DEMO_CLIENTS));
-    localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.TRANSACTIONS), JSON.stringify(INITIAL_DEMO_TRANSACTIONS));
-    localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.INVENTORY), JSON.stringify(INITIAL_DEMO_INVENTORY));
-    localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.SHOP_WALLETS), JSON.stringify(INITIAL_SHOP_WALLETS));
-    localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.CLIENT_ARCHIVES), JSON.stringify(INITIAL_DEMO_ARCHIVES));
-    localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.PURCHASES), JSON.stringify(INITIAL_DEMO_PURCHASES));
-    localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.TREASURY), JSON.stringify(INITIAL_DEMO_TREASURY));
-    localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.INSTAPAY_ACCOUNTS), JSON.stringify(INITIAL_INSTAPAY_ACCOUNTS));
-    localStorage.removeItem(getScopedStorageKey(STORAGE_KEYS.INSTANT_BALANCE_ACCOUNTS));
-    localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.DAILY_AUDITS), JSON.stringify(INITIAL_DEMO_DAILY_AUDITS));
-    localStorage.setItem(getScopedStorageKey(STORAGE_KEYS.DAILY_OPENING_BALANCES), JSON.stringify(INITIAL_DEMO_DAILY_OPENING_BALANCES));
-    localStorage.removeItem(getScopedStorageKey(STORAGE_KEYS.TRASH));
-    localStorage.removeItem(getScopedStorageKey(STORAGE_KEYS.DISMISSED_ARCHIVE_IDS));
     return {
       clients: INITIAL_DEMO_CLIENTS,
       transactions: INITIAL_DEMO_TRANSACTIONS,

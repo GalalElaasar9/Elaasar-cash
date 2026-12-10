@@ -221,11 +221,14 @@ function MainApp() {
     isCashierMode,
     isRoleVerified,
     cloudHydrated,
+    pendingSyncCount,
+    syncError,
+    retrySyncNow,
     securityConfig,
     hasTabAccess,
     hasPermission
   } = useCash();
-  const { currentUser, loading: authLoading } = useAuth();
+  const { currentUser, loading: authLoading, syncStatus } = useAuth();
 
   // Redirect automatically away from any restricted tab when in Cashier Mode (prevents URL hash bypass)
   React.useEffect(() => {
@@ -369,6 +372,27 @@ function MainApp() {
             ? 'max-w-[1860px]'
             : 'max-w-[1550px]'
         } mx-auto px-3 sm:px-6 lg:px-8 pt-16 lg:pt-6 pb-24 sm:pb-28 lg:pb-12 relative`}>
+
+        {currentUser && (syncError || (syncStatus === 'offline' && pendingSyncCount > 0)) && (
+          <div
+            role="alert"
+            className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 py-3 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 shadow-xs"
+          >
+            <div className="flex items-start sm:items-center gap-2.5 text-xs sm:text-sm font-bold">
+              <AlertCircle className="w-4 h-4 sm:w-5 sm:h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5 sm:mt-0" />
+              <span>
+                تنبيه مهم: تعذر رفع {pendingSyncCount > 0 ? `${pendingSyncCount} تعديلات` : 'بعض التعديلات'} للسحابة حتى الآن — بياناتك محفوظة مؤقتاً على هذا الجهاز، يُرجى عدم إغلاق المتصفح قبل تمام الحفظ.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={retrySyncNow}
+              className="self-end sm:self-auto shrink-0 px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black transition-colors"
+            >
+              إعادة المحاولة الآن
+            </button>
+          </div>
+        )}
         
         {/* KPI Stat Cards (Only on clients, daily, matrix tabs) */}
         {activeTab !== 'inventory' && activeTab !== 'inbound' && activeTab !== 'trash' && activeTab !== 'accounts' && activeTab !== 'suppliers' && activeTab !== 'supplierAccounts' && activeTab !== 'purchases' && activeTab !== 'capital' && activeTab !== 'permissions' && activeTab !== 'clientDetails' && activeTab !== 'supplierDetails' && (

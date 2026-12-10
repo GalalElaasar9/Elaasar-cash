@@ -41,7 +41,7 @@ export default function Sidebar({
   isCollapsed = false,
   onToggleCollapse
 }) {
-  const { currentUser, logout } = useAuth();
+  const { currentUser, logout, syncStatus } = useAuth();
   const { 
     theme, 
     toggleTheme, 
@@ -58,8 +58,13 @@ export default function Sidebar({
     hasPermission,
     lockToCashierMode,
     lockToRoleGate,
-    openPinUnlockModal
+    openPinUnlockModal,
+    pendingSyncCount,
+    syncError
   } = useCash();
+
+  const isSyncOfflineOrError = Boolean(currentUser) && (Boolean(syncError) || syncStatus === 'offline');
+  const isSyncPendingOrBusy = Boolean(currentUser) && !isSyncOfflineOrError && (syncStatus === 'syncing' || pendingSyncCount > 0);
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
@@ -368,9 +373,27 @@ export default function Sidebar({
                   <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate leading-tight">
                     {currentUser.displayName || 'مستخدم جوجل'}
                   </p>
-                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>متصل لحظياً</span>
+                  <span className={`text-[10px] flex items-center gap-1 font-semibold ${
+                    isSyncOfflineOrError
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : isSyncPendingOrBusy
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-emerald-600 dark:text-emerald-400'
+                  }`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${
+                      isSyncOfflineOrError
+                        ? 'bg-rose-500 animate-ping'
+                        : isSyncPendingOrBusy
+                        ? 'bg-amber-500 animate-pulse'
+                        : 'bg-emerald-500 animate-pulse'
+                    }`} />
+                    <span>
+                      {isSyncOfflineOrError
+                        ? `تعذر المزامنة${pendingSyncCount > 0 ? ` (${pendingSyncCount})` : ''}`
+                        : isSyncPendingOrBusy
+                        ? `جاري الحفظ${pendingSyncCount > 0 ? ` (${pendingSyncCount})` : '...'}`
+                        : 'متصل لحظياً'}
+                    </span>
                   </span>
                 </div>
               </div>
@@ -413,14 +436,26 @@ export default function Sidebar({
                 type="button"
                 onClick={() => setActiveModal('cloudSync')}
                 className={`p-2 rounded-lg transition-all flex-1 flex items-center justify-center relative ${
-                  currentUser
+                  isSyncOfflineOrError
+                    ? 'text-rose-600 hover:bg-white dark:hover:bg-slate-700'
+                    : isSyncPendingOrBusy
+                    ? 'text-amber-600 hover:bg-white dark:hover:bg-slate-700'
+                    : currentUser
                     ? 'text-emerald-600 hover:bg-white dark:hover:bg-slate-700'
                     : 'text-slate-600 dark:text-slate-300 hover:text-blue-600 hover:bg-white dark:hover:bg-slate-700'
                 }`}
                 title="المزامنة السحابية الفورية"
               >
                 <Cloud className="w-4 h-4" />
-                {currentUser && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 absolute top-1.5 right-1.5 animate-pulse" />}
+                {currentUser && (
+                  <span className={`w-1.5 h-1.5 rounded-full absolute top-1.5 right-1.5 ${
+                    isSyncOfflineOrError
+                      ? 'bg-rose-500 animate-ping'
+                      : isSyncPendingOrBusy
+                      ? 'bg-amber-500 animate-pulse'
+                      : 'bg-emerald-500 animate-pulse'
+                  }`} />
+                )}
               </button>
             )}
 
@@ -505,14 +540,23 @@ export default function Sidebar({
             <button
               type="button"
               onClick={() => setActiveModal('cloudSync')}
-              className={`p-2 rounded-xl transition-colors ${
-                currentUser
+              className={`p-2 rounded-xl transition-colors relative ${
+                isSyncOfflineOrError
+                  ? 'text-rose-600'
+                  : isSyncPendingOrBusy
+                  ? 'text-amber-600'
+                  : currentUser
                   ? 'text-emerald-600'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
               title="المزامنة"
             >
               <Cloud className="w-4 h-4" />
+              {currentUser && (isSyncOfflineOrError || isSyncPendingOrBusy) && (
+                <span className={`w-1.5 h-1.5 rounded-full absolute top-1.5 right-1.5 ${
+                  isSyncOfflineOrError ? 'bg-rose-500 animate-ping' : 'bg-amber-500 animate-pulse'
+                }`} />
+              )}
             </button>
           )}
 

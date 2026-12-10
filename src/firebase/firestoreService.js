@@ -11,7 +11,8 @@ import {
   sanitizeForFirestore,
   buildStoreWritePlan,
   reassembleStoreDocs,
-  isShardStoreDocId
+  isShardStoreDocId,
+  buildSyncBatchChunks
 } from '../utils/firestoreSanitizer';
 
 // Per-user runtime caches so incremental updates only write modified shards
@@ -29,7 +30,6 @@ function stableWriteSignature(writeItem) {
 }
 
 async function commitStoreOperations(dbInstance, uid, setOps, deleteIds) {
-  const MAX_BATCH_OPS = 400;
   const nowIso = new Date().toISOString();
 
   // Separate child shards from manifests so shards always land before manifest pointers
@@ -41,8 +41,8 @@ async function commitStoreOperations(dbInstance, uid, setOps, deleteIds) {
     ...deleteIds.map(id => ({ type: 'delete', docId: id }))
   ];
 
-  for (let i = 0; i < orderedOps.length; i += MAX_BATCH_OPS) {
-    const slice = orderedOps.slice(i, i + MAX_BATCH_OPS);
+  const batches = buildSyncBatchChunks(orderedOps);
+  for (const slice of batches) {
     const batch = writeBatch(dbInstance);
     for (const item of slice) {
       if (item.type === 'set') {
@@ -127,7 +127,10 @@ export function subscribeToUserStore(uid, onUpdate, onError) {
       });
 
       const storeMap = reassembleStoreDocs(rawDocMap);
-      onUpdate(storeMap, snapshot.metadata.hasPendingWrites);
+      onUpdate(storeMap, {
+        hasPendingWrites: Boolean(snapshot.metadata?.hasPendingWrites),
+        fromCache: Boolean(snapshot.metadata?.fromCache)
+      });
     },
     (err) => {
       console.warn('Firestore user store listener error:', err?.code || err?.message);
@@ -137,37 +140,103 @@ export function subscribeToUserStore(uid, onUpdate, onError) {
 }
 
 /**
+ * Writes multiple changed slices under users/{uid}/store atomically together
+ * (in a single WriteBatch whenever within Firestore batch bounds), preventing partial
+ * cross-slice desync such as `treasury` saving without paired `transactions`.
+ */
+export async function saveUserStoreSlices(uid, sliceEntries = []) {
+  if (!db || !uid || !Array.isArray(sliceEntries) || sliceEntries.length === 0) return;
+
+  const allDirtyWrites = [];
+  const allStaleIds = [];
+  const nextShardMap = new Map();
+
+  for (const entry of sliceEntries) {
+    if (!Array.isArray(entry) || entry.length < 2) continue;
+    const [docId, payload] = entry;
+    if (!docId || payload === undefined) continue;
+
+    const sliceKey = String(docId);
+    const cacheKey = `${uid}:${sliceKey}`;
+    const prevShards = knownShardsByUserSlice.get(cacheKey) || new Set();
+
+    const plan = buildStoreWritePlan(sliceKey, payload, {
+      keepSharded: prevShards.size > 0
+    });
+
+    const dirtyWrites = plan.writes.filter((w) => {
+      const sig = stableWriteSignature(w);
+      return lastDocPayloadByUserDoc.get(`${uid}:${w.docId}`) !== sig;
+    });
+    const activeSet = new Set(plan.activeShardIds);
+    const staleShardIds = Array.from(prevShards).filter(id => !activeSet.has(id));
+
+    nextShardMap.set(cacheKey, activeSet);
+    allDirtyWrites.push(...dirtyWrites);
+    allStaleIds.push(...staleShardIds);
+  }
+
+  if (allDirtyWrites.length === 0 && allStaleIds.length === 0) return;
+
+  // Snapshot previous state so we can rollback cache pointers on rejection without blocking offline queues
+  const prevShardsBackup = new Map();
+  const dispatchedSigByDoc = new Map();
+  const prevDocSigBackup = new Map();
+
+  nextShardMap.forEach((activeSet, cacheKey) => {
+    prevShardsBackup.set(cacheKey, knownShardsByUserSlice.get(cacheKey));
+    knownShardsByUserSlice.set(cacheKey, activeSet);
+  });
+  for (const w of allDirtyWrites) {
+    const docKey = `${uid}:${w.docId}`;
+    const sig = stableWriteSignature(w);
+    prevDocSigBackup.set(docKey, lastDocPayloadByUserDoc.get(docKey));
+    dispatchedSigByDoc.set(docKey, sig);
+    lastDocPayloadByUserDoc.set(docKey, sig);
+  }
+  for (const oldId of allStaleIds) {
+    const docKey = `${uid}:${oldId}`;
+    prevDocSigBackup.set(docKey, lastDocPayloadByUserDoc.get(docKey));
+    dispatchedSigByDoc.set(docKey, '__DELETED__');
+    lastDocPayloadByUserDoc.delete(docKey);
+  }
+
+  try {
+    await commitStoreOperations(db, uid, allDirtyWrites, allStaleIds);
+  } catch (err) {
+    // Only roll back cache entries that have not already been superseded by a newer dispatch
+    dispatchedSigByDoc.forEach((sig, docKey) => {
+      const cur = lastDocPayloadByUserDoc.get(docKey);
+      const isSameDispatch = sig === '__DELETED__' ? cur === undefined : cur === sig;
+      if (isSameDispatch) {
+        const prev = prevDocSigBackup.get(docKey);
+        if (prev === undefined) {
+          lastDocPayloadByUserDoc.delete(docKey);
+        } else {
+          lastDocPayloadByUserDoc.set(docKey, prev);
+        }
+      }
+    });
+    prevShardsBackup.forEach((prevSet, cacheKey) => {
+      if (knownShardsByUserSlice.get(cacheKey) === nextShardMap.get(cacheKey)) {
+        if (prevSet === undefined) {
+          knownShardsByUserSlice.delete(cacheKey);
+        } else {
+          knownShardsByUserSlice.set(cacheKey, prevSet);
+        }
+      }
+    });
+    throw err;
+  }
+}
+
+/**
  * Writes a store slice under users/{uid}/store/{docId}, automatically sharding
  * large arrays or nested histories across multiple bounded docs and skipping unchanged shards.
  */
 export async function saveUserStoreDoc(uid, docId, payload) {
   if (!db || !uid || !docId) return;
-  const sliceKey = String(docId);
-  const cacheKey = `${uid}:${sliceKey}`;
-  const prevShards = knownShardsByUserSlice.get(cacheKey) || new Set();
-
-  const plan = buildStoreWritePlan(sliceKey, payload, {
-    keepSharded: prevShards.size > 0
-  });
-
-  const dirtyWrites = plan.writes.filter((w) => {
-    const sig = stableWriteSignature(w);
-    return lastDocPayloadByUserDoc.get(`${uid}:${w.docId}`) !== sig;
-  });
-  const activeSet = new Set(plan.activeShardIds);
-  const staleShardIds = Array.from(prevShards).filter(id => !activeSet.has(id));
-
-  if (dirtyWrites.length === 0 && staleShardIds.length === 0) return;
-
-  await commitStoreOperations(db, uid, dirtyWrites, staleShardIds);
-
-  knownShardsByUserSlice.set(cacheKey, activeSet);
-  for (const w of dirtyWrites) {
-    lastDocPayloadByUserDoc.set(`${uid}:${w.docId}`, stableWriteSignature(w));
-  }
-  for (const oldId of staleShardIds) {
-    lastDocPayloadByUserDoc.delete(`${uid}:${oldId}`);
-  }
+  return saveUserStoreSlices(uid, [[docId, payload]]);
 }
 
 /**

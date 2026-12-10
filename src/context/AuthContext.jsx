@@ -198,6 +198,7 @@ export function AuthProvider({ children }) {
   // Logout
   const logout = async () => {
     storage.setRoleGateVerified(false);
+    storage.clearSecuritySession();
     if (auth) {
       await signOut(auth);
     }

@@ -36,11 +36,17 @@ export function sanitizeForFirestore(value) {
 
 /**
  * Decides whether a Firestore collection-snapshot slice should overwrite the
- * current React state. Before initial hydration, all remote slices apply.
- * After hydration, a slice that equals the last-known server JSON on this
- * client did not change remotely and must NOT overwrite pending local edits.
+ * current React state. If this client still has pending unsynced local changes
+ * for this slice (`hasPendingLocalSync`), never overwrite them with older server data
+ * (even during initial hydration after a refresh or interrupted save).
  */
-export function shouldApplyRemoteSlice({ isHydrated, cloudSerialized, lastSyncedSerialized }) {
+export function shouldApplyRemoteSlice({
+  isHydrated,
+  cloudSerialized,
+  lastSyncedSerialized,
+  hasPendingLocalSync = false
+}) {
+  if (hasPendingLocalSync) return false;
   if (!isHydrated) return true;
   if (!cloudSerialized) return false;
   return cloudSerialized !== lastSyncedSerialized;
@@ -49,7 +55,55 @@ export function shouldApplyRemoteSlice({ isHydrated, cloudSerialized, lastSynced
 export const DEFAULT_SHARD_TRIGGER_BYTES = 150 * 1024;
 export const DEFAULT_SHARD_MAX_BYTES = 200 * 1024;
 export const DEFAULT_SHARD_HYSTERESIS_BYTES = 100 * 1024;
+export const DEFAULT_MAX_BATCH_OPS = 400;
+export const DEFAULT_MAX_BATCH_BYTES = 4 * 1024 * 1024; // Keep well below Firestore's 10 MiB WriteBatch limit
 const MAX_ITEMS_PER_SHARD = 15000;
+
+/**
+ * Splits ordered Firestore batch operations (`{ type: 'set', op } | { type: 'delete', docId }`)
+ * into chunks bounded by both operation count and total UTF-8 payload bytes.
+ */
+export function buildSyncBatchChunks(orderedOps = [], options = {}) {
+  const {
+    maxBatchOps = DEFAULT_MAX_BATCH_OPS,
+    maxBatchBytes = DEFAULT_MAX_BATCH_BYTES
+  } = options;
+
+  if (!Array.isArray(orderedOps) || orderedOps.length === 0) return [];
+
+  const chunks = [];
+  let currentChunk = [];
+  let currentBytes = 0;
+
+  for (const item of orderedOps) {
+    let opBytes = 256; // metadata overhead (uid, updatedAt, doc path)
+    if (item?.type === 'set' && item.op) {
+      try {
+        opBytes += getUtf8ByteLength(JSON.stringify(item.op.value));
+      } catch {
+        opBytes += 1024;
+      }
+    }
+
+    const hitsOpsLimit = currentChunk.length >= maxBatchOps;
+    const hitsBytesLimit = currentChunk.length > 0 && currentBytes + opBytes > maxBatchBytes;
+
+    if (hitsOpsLimit || hitsBytesLimit) {
+      chunks.push(currentChunk);
+      currentChunk = [];
+      currentBytes = 0;
+    }
+
+    currentChunk.push(item);
+    currentBytes += opBytes;
+  }
+
+  if (currentChunk.length > 0) {
+    chunks.push(currentChunk);
+  }
+
+  return chunks;
+}
 
 /**
  * Computes UTF-8 byte size of a string without requiring Node-only Buffer.

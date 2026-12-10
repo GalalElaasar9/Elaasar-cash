@@ -307,14 +307,6 @@ export default function ClientPaymentModal() {
           });
 
           try {
-            localStorage.setItem(`elaasar_client_type_${client.id}`, 'مدين');
-            localStorage.setItem(`elaasar_client_excess_debt_${client.id}`, String(excessAmount));
-            localStorage.setItem(`elaasar_client_excess_debt_date_${client.id}`, payoutISO);
-            localStorage.setItem(`elaasar_client_settled_at_${client.id}`, payoutISO);
-            localStorage.removeItem(`elaasar_client_excess_credit_${client.id}`);
-            localStorage.removeItem(`elaasar_client_excess_credit_date_${client.id}`);
-            localStorage.setItem(`elaasar_client_commission_${client.id}`, '1');
-            localStorage.setItem(`elaasar_client_commission_mode_${client.id}`, 'none');
             window.dispatchEvent(new CustomEvent('elaasar_client_type_changed', { detail: { resultingType: 'مدين', clientId: client.id } }));
           } catch (err) {
             console.error(err);
@@ -356,12 +348,6 @@ export default function ClientPaymentModal() {
             excessCreditDate: null
           });
           try {
-            localStorage.setItem(`elaasar_client_type_${client.id}`, 'عادي');
-            localStorage.setItem(`elaasar_client_settled_at_${client.id}`, settledISO);
-            localStorage.removeItem(`elaasar_client_excess_debt_${client.id}`);
-            localStorage.removeItem(`elaasar_client_excess_debt_date_${client.id}`);
-            localStorage.removeItem(`elaasar_client_excess_credit_${client.id}`);
-            localStorage.removeItem(`elaasar_client_excess_credit_date_${client.id}`);
             window.dispatchEvent(new CustomEvent('elaasar_client_type_changed', { detail: { resultingType: 'عادي', clientId: client.id } }));
           } catch (e) {
             console.error(e);
@@ -433,12 +419,6 @@ export default function ClientPaymentModal() {
             excessDebtDate: null
           });
           try {
-            localStorage.setItem(`elaasar_client_type_${client.id}`, 'دائن');
-            localStorage.setItem(`elaasar_client_excess_credit_${client.id}`, String(excessCreditAmount));
-            localStorage.setItem(`elaasar_client_excess_credit_date_${client.id}`, paymentISO);
-            localStorage.setItem(`elaasar_client_settled_at_${client.id}`, paymentISO);
-            localStorage.removeItem(`elaasar_client_excess_debt_${client.id}`);
-            localStorage.removeItem(`elaasar_client_excess_debt_date_${client.id}`);
             window.dispatchEvent(new CustomEvent('elaasar_client_type_changed', { detail: { resultingType: 'دائن', clientId: client.id } }));
           } catch (err) {
             console.error(err);
@@ -480,12 +460,6 @@ export default function ClientPaymentModal() {
             excessCreditDate: null
           });
           try {
-            localStorage.setItem(`elaasar_client_type_${client.id}`, 'عادي');
-            localStorage.setItem(`elaasar_client_settled_at_${client.id}`, settledISO);
-            localStorage.removeItem(`elaasar_client_excess_debt_${client.id}`);
-            localStorage.removeItem(`elaasar_client_excess_debt_date_${client.id}`);
-            localStorage.removeItem(`elaasar_client_excess_credit_${client.id}`);
-            localStorage.removeItem(`elaasar_client_excess_credit_date_${client.id}`);
             window.dispatchEvent(new CustomEvent('elaasar_client_type_changed', { detail: { resultingType: 'عادي', clientId: client.id } }));
           } catch (e) {
             console.error(e);
@@ -528,10 +502,6 @@ export default function ClientPaymentModal() {
                 excessDebtDate: null
               });
               try {
-                localStorage.setItem(`elaasar_client_type_${client.id}`, 'عادي');
-                localStorage.setItem(`elaasar_client_settled_at_${client.id}`, settledISO);
-                localStorage.removeItem(`elaasar_client_excess_debt_${client.id}`);
-                localStorage.removeItem(`elaasar_client_excess_debt_date_${client.id}`);
                 window.dispatchEvent(new CustomEvent('elaasar_client_type_changed', { detail: { resultingType: 'عادي', clientId: client.id } }));
               } catch (e) {
                 console.error(e);
@@ -557,11 +527,6 @@ export default function ClientPaymentModal() {
               });
             } else {
               updateClient(client.id, { excessDebt: nextExcess });
-              try {
-                localStorage.setItem(`elaasar_client_excess_debt_${client.id}`, String(nextExcess));
-              } catch (e) {
-                console.error(e);
-              }
 
               archiveClientCycle({
                 transactionId: paymentTx?.id,

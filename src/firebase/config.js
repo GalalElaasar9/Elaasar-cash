@@ -2,7 +2,9 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
   getFirestore,
-  enableIndexedDbPersistence
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager
 } from 'firebase/firestore';
 
 const CONFIG_STORAGE_KEY = 'elaasar_firebase_config';
@@ -70,19 +72,15 @@ export function initFirebase() {
     }
 
     auth = getAuth(app);
-    db = getFirestore(app);
-
-    // Enable offline persistence in browser
     try {
-      enableIndexedDbPersistence(db).catch((err) => {
-        if (err.code === 'failed-precondition') {
-          console.warn('Firestore persistence enabled in another tab');
-        } else if (err.code === 'unimplemented') {
-          console.warn('Firestore persistence not supported in this browser');
-        }
+      db = initializeFirestore(app, {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager()
+        })
       });
     } catch {
-      // Ignore if already enabled
+      // Fallback if Firestore instance was already initialized (e.g. Vite HMR)
+      db = getFirestore(app);
     }
 
     return { app, auth, db, isConfigured: true };

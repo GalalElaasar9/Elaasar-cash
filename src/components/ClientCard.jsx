@@ -143,10 +143,12 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
 
   // Client's recorded and unified settlement & recharge operations
   const clientArchiveList = useMemo(() => {
-    let clearedAt = 0;
-    try {
-      clearedAt = Number(localStorage.getItem(`elaasar_client_archive_cleared_${client.id}`)) || 0;
-    } catch {}
+    let clearedAt = Number(client.archiveClearedAt) || 0;
+    if (!clearedAt) {
+      try {
+        clearedAt = Number(localStorage.getItem(`elaasar_client_archive_cleared_${client.id}`)) || 0;
+      } catch {}
+    }
 
     const txById = transactionsById;
     const list = (clientArchives || [])
@@ -548,18 +550,6 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
       excessCreditDate: null,
       settledAt: type === 'عادي' ? nowIso : (client.settledAt || null)
     });
-    try {
-      localStorage.setItem(`elaasar_client_type_${client.id}`, type);
-      localStorage.removeItem(`elaasar_client_excess_debt_${client.id}`);
-      localStorage.removeItem(`elaasar_client_excess_debt_date_${client.id}`);
-      localStorage.removeItem(`elaasar_client_excess_credit_${client.id}`);
-      localStorage.removeItem(`elaasar_client_excess_credit_date_${client.id}`);
-      if (type === 'عادي') {
-        localStorage.setItem(`elaasar_client_settled_at_${client.id}`, nowIso);
-      }
-    } catch (e) {
-      console.error(e);
-    }
     showToast(`تم تحديد العميل (${client.name}) كـ ${type === 'مدين' ? 'مدين (عليه آجل)' : 'عادي (حساب خالص)'}`);
   };
 
@@ -601,25 +591,15 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
   }, [client.id, timeRange]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(`elaasar_client_commission_mode_${client.id}`, commissionMode);
-      if (client.commissionMode !== commissionMode) {
-        updateClient(client.id, { commissionMode });
-      }
-    } catch (e) {
-      console.error(e);
+    if (client.commissionMode !== commissionMode) {
+      updateClient(client.id, { commissionMode });
     }
   }, [client.id, commissionMode]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(`elaasar_client_commission_${client.id}`, commissionPercent);
-      const num = Number(commissionPercent) || 0;
-      if (client.commissionPercent !== num) {
-        updateClient(client.id, { commissionPercent: num });
-      }
-    } catch (e) {
-      console.error(e);
+    const num = Number(commissionPercent) || 0;
+    if (client.commissionPercent !== num) {
+      updateClient(client.id, { commissionPercent: num });
     }
   }, [client.id, commissionPercent]);
 

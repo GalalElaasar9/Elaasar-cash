@@ -3,7 +3,8 @@ import {
   sanitizeForFirestore,
   shouldApplyRemoteSlice,
   buildStoreWritePlan,
-  reassembleStoreDocs
+  reassembleStoreDocs,
+  buildSyncBatchChunks
 } from '../src/utils/firestoreSanitizer.js';
 
 describe('sanitizeForFirestore', () => {
@@ -98,6 +99,43 @@ describe('shouldApplyRemoteSlice', () => {
       cloudSerialized: '[{"id":"remote-tx"},{"id":"old-tx"}]',
       lastSyncedSerialized: '[{"id":"old-tx"}]'
     })).toBe(true);
+  });
+
+  it('never overwrites local pending unsynced changes with older server data even during initial hydration', () => {
+    expect(shouldApplyRemoteSlice({
+      isHydrated: false,
+      cloudSerialized: '[{"id":"old-server-tx"}]',
+      lastSyncedSerialized: undefined,
+      hasPendingLocalSync: true
+    })).toBe(false);
+
+    expect(shouldApplyRemoteSlice({
+      isHydrated: true,
+      cloudSerialized: '[{"id":"remote-tx"}]',
+      lastSyncedSerialized: '[{"id":"old-server-tx"}]',
+      hasPendingLocalSync: true
+    })).toBe(false);
+  });
+});
+
+describe('buildSyncBatchChunks', () => {
+  it('splits operations cleanly when either operation count or payload byte budget is exceeded', () => {
+    const ops = [
+      { type: 'set', op: { docId: 'clients', kind: 'items', value: [{ id: 1, pad: 'a'.repeat(500) }] } },
+      { type: 'set', op: { docId: 'treasury', kind: 'data', value: { drawerCash: 1000, pad: 'b'.repeat(500) } } },
+      { type: 'set', op: { docId: 'transactions', kind: 'items', value: [{ id: 'tx-1', pad: 'c'.repeat(500) }] } },
+      { type: 'delete', docId: 'transactions__s1' }
+    ];
+
+    // Large budget -> keeps related cross-slice ops in a single atomic batch
+    const singleBatch = buildSyncBatchChunks(ops, { maxBatchOps: 400, maxBatchBytes: 100000 });
+    expect(singleBatch).toHaveLength(1);
+    expect(singleBatch[0]).toHaveLength(4);
+
+    // Tight byte budget -> splits cleanly without losing any op
+    const splitBatches = buildSyncBatchChunks(ops, { maxBatchOps: 400, maxBatchBytes: 900 });
+    expect(splitBatches.length).toBeGreaterThanOrEqual(2);
+    expect(splitBatches.flat()).toHaveLength(4);
   });
 });
 
