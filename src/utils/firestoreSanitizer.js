@@ -305,3 +305,145 @@ export function reassembleStoreDocs(rawDocMap = {}) {
 
   return storeMap;
 }
+
+export function isBackupPartDocId(docId = '') {
+  return /__p\d+$/.test(String(docId));
+}
+
+/**
+ * Splits a UTF-8 JSON string into chunks strictly bounded by `maxChunkBytes`
+ * without breaking UTF-16 surrogate pairs.
+ */
+function splitStringByUtf8Bytes(str, maxChunkBytes = DEFAULT_SHARD_MAX_BYTES) {
+  if (!str) return [''];
+  const chunks = [];
+  let start = 0;
+  const totalLen = str.length;
+
+  while (start < totalLen) {
+    // Upper bound on JS chars: worst-case 4 bytes per UTF-16 unit, start optimistically at maxChunkBytes
+    let end = Math.min(totalLen, start + maxChunkBytes);
+    if (end < totalLen) {
+      const prevCode = str.charCodeAt(end - 1);
+      if (prevCode >= 0xd800 && prevCode <= 0xdbff) {
+        end -= 1;
+      }
+    }
+
+    let slice = str.slice(start, end);
+    let byteLen = getUtf8ByteLength(slice);
+    while (byteLen > maxChunkBytes && end > start + 1) {
+      // Scale step proportionally so Arabic-heavy strings converge in 1-2 iterations
+      const ratio = maxChunkBytes / byteLen;
+      let nextEnd = start + Math.max(1, Math.floor((end - start) * ratio * 0.95));
+      if (nextEnd >= end) nextEnd = end - 1;
+      const code = str.charCodeAt(nextEnd - 1);
+      if (code >= 0xd800 && code <= 0xdbff && nextEnd > start + 1) {
+        nextEnd -= 1;
+      }
+      end = nextEnd;
+      slice = str.slice(start, end);
+      byteLen = getUtf8ByteLength(slice);
+    }
+
+    chunks.push(slice);
+    start = end;
+  }
+
+  return chunks;
+}
+
+/**
+ * Builds a size-safe sharded Firestore backup plan under `users/{uid}/backups/{dateKey}`.
+ */
+export function buildBackupSnapshotPlan(dateKey, backupPayload, summary = {}, options = {}) {
+  const { maxChunkBytes = 160 * 1024 } = options;
+  const sanitized = sanitizeForFirestore(backupPayload || {});
+  const json = JSON.stringify(sanitized);
+  const totalBytes = getUtf8ByteLength(json);
+  const rawChunks = splitStringByUtf8Bytes(json, maxChunkBytes);
+
+  const parts = rawChunks.map((chunk, idx) => ({
+    docId: `${dateKey}__p${idx}`,
+    partIndex: idx,
+    dateKey,
+    chunk
+  }));
+  const partIds = parts.map(p => p.docId);
+
+  return {
+    dateKey,
+    totalBytes,
+    partIds,
+    manifest: {
+      __backupManifest: true,
+      dateKey,
+      version: sanitized?.version || '4.3',
+      partCount: parts.length,
+      partIds,
+      totalBytes,
+      summary: sanitizeForFirestore(summary || {})
+    },
+    parts
+  };
+}
+
+/**
+ * Reassembles a sharded daily cloud backup from raw `users/{uid}/backups` documents.
+ * Returns null if any chunk is missing or invalid so partial snapshots are never restored.
+ */
+export function reassembleBackupSnapshot(dateKey, rawDocMap = {}) {
+  const manifestDoc = rawDocMap?.[dateKey];
+  const manifest = manifestDoc?.data;
+  if (!manifest || manifest.__backupManifest !== true || !Array.isArray(manifest.partIds)) {
+    return null;
+  }
+
+  const joinedChunks = [];
+  for (const partId of manifest.partIds) {
+    const partDoc = rawDocMap[partId];
+    const chunk = partDoc?.data?.chunk;
+    if (typeof chunk !== 'string') {
+      return null;
+    }
+    joinedChunks.push(chunk);
+  }
+
+  try {
+    return JSON.parse(joinedChunks.join(''));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Computes which backup manifest and part doc IDs should be deleted to retain only `keepDays` days.
+ */
+export function computeBackupRetentionDeletes(rawDocMap = {}, keepDays = 7) {
+  const entries = Object.entries(rawDocMap || {});
+  const manifests = entries
+    .filter(([docId, docData]) => !isBackupPartDocId(docId) && docData?.data?.__backupManifest === true)
+    .sort((a, b) => b[0].localeCompare(a[0]));
+
+  const keptDateKeys = new Set(manifests.slice(0, Math.max(1, keepDays)).map(([docId]) => docId));
+  const deleteDocIds = [];
+
+  for (const [docId, docData] of entries) {
+    if (!isBackupPartDocId(docId)) {
+      if (!keptDateKeys.has(docId)) {
+        deleteDocIds.push(docId);
+      }
+      continue;
+    }
+
+    const parentKey = docData?.data?.dateKey || docId.replace(/__p\d+$/, '');
+    if (!keptDateKeys.has(parentKey)) {
+      deleteDocIds.push(docId);
+    }
+  }
+
+  return {
+    keptDateKeys: Array.from(keptDateKeys),
+    deleteDocIds
+  };
+}

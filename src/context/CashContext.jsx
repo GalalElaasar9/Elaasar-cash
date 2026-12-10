@@ -65,7 +65,10 @@ import { realtime } from '../services/realtimeService';
 import { 
   subscribeToUserStore,
   saveUserStoreSlices,
-  uploadAllUserStoreData
+  uploadAllUserStoreData,
+  saveDailyCloudBackup,
+  listDailyCloudBackups,
+  loadDailyCloudBackup
 } from '../firebase/firestoreService';
 import {
   savePendingSlicesToVault,
@@ -239,6 +242,10 @@ export function CashProvider({ children }) {
     setPendingSyncCount(Object.keys(storage.getPendingSyncSlices()).length);
     setSyncError(null);
     retryAttemptRef.current = 0;
+    setCloudBackups([]);
+    setLastAutoBackupAt(null);
+    cloudBackupsFetchedRef.current = false;
+    lastAutoBackupSigByDayRef.current = {};
   }, [currentUser?.uid]);
   const [selectedDate, setSelectedDate] = useState(getTodayString());
   const [toast, setToast] = useState(null);
@@ -260,6 +267,12 @@ export function CashProvider({ children }) {
     Object.keys(storage.getPendingSyncSlices()).length
   );
   const [syncError, setSyncError] = useState(null);
+  const [cloudBackups, setCloudBackups] = useState([]);
+  const [cloudBackupsLoading, setCloudBackupsLoading] = useState(false);
+  const [lastAutoBackupAt, setLastAutoBackupAt] = useState(null);
+  const autoBackupInFlightRef = useRef(false);
+  const lastAutoBackupSigByDayRef = useRef({});
+  const cloudBackupsFetchedRef = useRef(false);
   const autoLinkedSupplierTransfersRef = useRef(new Set());
 
   // Connect to local Node.js WebSocket backend ONLY when no Firebase account is active
@@ -1386,6 +1399,196 @@ export function CashProvider({ children }) {
       }
     }
     setSyncRetryTick(t => t + 1);
+  };
+
+  // ✅ Automatic Daily Rolling Cloud Backup (last 7 days under users/{uid}/backups)
+  const buildCurrentBackupBundle = () => {
+    const s = latestSlicesRef.current || {};
+    const clientsList = Array.isArray(s.clients) ? s.clients : [];
+    const txList = Array.isArray(s.transactions) ? s.transactions : [];
+    const supList = Array.isArray(s.suppliers) ? s.suppliers : [];
+    const tr = s.treasury && typeof s.treasury === 'object' ? s.treasury : {};
+    const bundle = {
+      version: '4.3',
+      system: 'Elaasar Cash & Mobile Shop Management System',
+      exportDate: new Date().toISOString(),
+      clients: clientsList,
+      transactions: txList,
+      inventory: Array.isArray(s.inventory) ? s.inventory : [],
+      trash: s.trash || { wallets: [], clients: [], products: [] },
+      shopWallets: Array.isArray(s.shopWallets) ? s.shopWallets : [],
+      clientArchives: Array.isArray(s.clientArchives) ? s.clientArchives : [],
+      purchases: Array.isArray(s.purchases) ? s.purchases : [],
+      treasury: tr,
+      instapayAccounts: Array.isArray(s.instapayAccounts) ? s.instapayAccounts : [],
+      instantBalanceAccounts: Array.isArray(s.instantBalanceAccounts) ? s.instantBalanceAccounts : [],
+      dailyAudits: Array.isArray(s.dailyAudits) ? s.dailyAudits : [],
+      dailyOpeningBalances: Array.isArray(s.dailyOpeningBalances) ? s.dailyOpeningBalances : [],
+      suppliers: supList,
+      inboundArchive: Array.isArray(s.inboundArchive) ? s.inboundArchive : [],
+      inboundSession: s.inboundSession || storage.getDefaultInboundSession(),
+      securitySettings: s.securitySettings || DEFAULT_SECURITY_CONFIG,
+      dismissedArchiveIds: Array.isArray(s.dismissedArchiveIds) ? s.dismissedArchiveIds : []
+    };
+    const summary = {
+      clientsCount: clientsList.length,
+      transactionsCount: txList.length,
+      suppliersCount: supList.length,
+      drawerCash: Number(tr.drawerCash) || 0,
+      vodafoneCash: Number(tr.vodafoneCash) || 0
+    };
+    return { bundle, summary };
+  };
+
+  const refreshCloudBackups = async () => {
+    const uid = currentUser?.uid;
+    if (!uid) return [];
+    setCloudBackupsLoading(true);
+    try {
+      const list = await listDailyCloudBackups(uid);
+      cloudBackupsFetchedRef.current = true;
+      setCloudBackups(list);
+      const todayKey = getTodayString();
+      const todayEntry = list.find(b => b.dateKey === todayKey);
+      if (todayEntry?.updatedAt) {
+        setLastAutoBackupAt(todayEntry.updatedAt);
+      }
+      return list;
+    } catch (err) {
+      console.warn('Could not list cloud backups:', err?.code || err?.message);
+      return [];
+    } finally {
+      setCloudBackupsLoading(false);
+    }
+  };
+
+  const runAutoBackupNow = async ({ force = false } = {}) => {
+    const uid = currentUser?.uid;
+    if (!uid || !cloudHydratedRef.current || autoBackupInFlightRef.current) return null;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+
+    const { bundle, summary } = buildCurrentBackupBundle();
+    const hasMeaningfulData =
+      summary.clientsCount > 0 ||
+      summary.transactionsCount > 0 ||
+      summary.suppliersCount > 0 ||
+      (bundle.treasury?.history?.length || 0) > 0;
+    if (!hasMeaningfulData && !force) return null;
+
+    const dateKey = getTodayString();
+    let sig = '';
+    try {
+      sig = JSON.stringify({
+        clients: bundle.clients,
+        transactions: bundle.transactions,
+        treasury: bundle.treasury,
+        suppliers: bundle.suppliers,
+        clientArchives: bundle.clientArchives,
+        purchases: bundle.purchases
+      });
+    } catch {
+      sig = String(Date.now());
+    }
+
+    autoBackupInFlightRef.current = true;
+    try {
+      if (!force) {
+        const list = cloudBackupsFetchedRef.current ? cloudBackups : await refreshCloudBackups();
+        const todayItem = (list || []).find(b => b.dateKey === dateKey);
+        const ageMs = todayItem?.updatedAt ? (Date.now() - new Date(todayItem.updatedAt).getTime()) : Infinity;
+        if (todayItem && ageMs < 30 * 60 * 1000) {
+          return todayItem;
+        }
+        if (lastAutoBackupSigByDayRef.current[dateKey] === sig) {
+          return todayItem || null;
+        }
+      }
+
+      const saved = await saveDailyCloudBackup(uid, dateKey, bundle, summary, 7);
+      if (saved) {
+        lastAutoBackupSigByDayRef.current[dateKey] = sig;
+        setLastAutoBackupAt(saved.updatedAt);
+        const refreshed = await listDailyCloudBackups(uid);
+        cloudBackupsFetchedRef.current = true;
+        setCloudBackups(refreshed);
+      }
+      return saved;
+    } catch (err) {
+      console.warn('Auto daily cloud backup skipped:', err?.code || err?.message);
+      return null;
+    } finally {
+      autoBackupInFlightRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    if (!currentUser?.uid || !cloudHydrated) return;
+    const startupTimer = setTimeout(() => {
+      runAutoBackupNow({ force: false });
+    }, 6000);
+    const intervalId = setInterval(() => {
+      runAutoBackupNow({ force: false });
+    }, 15 * 60 * 1000);
+    return () => {
+      clearTimeout(startupTimer);
+      clearInterval(intervalId);
+    };
+  }, [currentUser?.uid, cloudHydrated]);
+
+  const createCloudBackupNow = async () => {
+    if (!requirePermission('allowBackupAndCloud', 'حفظ لقطة احتياطية على السحابة')) return null;
+    const res = await runAutoBackupNow({ force: true });
+    if (res) {
+      showToast('تم حفظ لقطة احتياطية كاملة على السحابة بنجاح!');
+    } else {
+      showToast('تعذر حفظ اللقطة الاحتياطية الآن — تأكد من اتصال الإنترنت', 'warning');
+    }
+    return res;
+  };
+
+  const restoreCloudBackup = async (dateKey) => {
+    if (!requirePermission('allowBackupAndCloud', 'استعادة نسخة احتياطية من السحابة')) return false;
+    if (!currentUser?.uid || !dateKey) return false;
+    try {
+      const snapshot = await loadDailyCloudBackup(currentUser.uid, dateKey);
+      if (!snapshot) {
+        showToast('تعذر تحميل النسخة الاحتياطية المطلوبة من السحابة', 'error');
+        return false;
+      }
+      const ok = handleImport(snapshot);
+      if (ok) {
+        showToast(`تمت استعادة نسخة يوم ${dateKey} بنجاح ومزامنتها!`);
+      }
+      return ok;
+    } catch (err) {
+      console.error('Restore cloud backup failed:', err);
+      showToast('حدث خطأ أثناء استعادة النسخة السحابية', 'error');
+      return false;
+    }
+  };
+
+  const downloadCloudBackup = async (dateKey) => {
+    if (!requirePermission('allowBackupAndCloud', 'تنزيل نسخة احتياطية')) return false;
+    if (!currentUser?.uid || !dateKey) return false;
+    try {
+      const snapshot = await loadDailyCloudBackup(currentUser.uid, dateKey);
+      if (!snapshot) {
+        showToast('تعذر تحميل النسخة المطلوبة', 'error');
+        return false;
+      }
+      const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `elaasar-cloud-backup-${dateKey}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`تم تنزيل نسخة يوم ${dateKey} بنجاح`);
+      return true;
+    } catch {
+      showToast('تعذر تنزيل النسخة الاحتياطية', 'error');
+      return false;
+    }
   };
 
   // Sync theme
@@ -8986,6 +9189,13 @@ export function CashProvider({ children }) {
         handleClearAll,
         handleExport,
         handleImport,
+        cloudBackups,
+        cloudBackupsLoading,
+        lastAutoBackupAt,
+        refreshCloudBackups,
+        createCloudBackupNow,
+        restoreCloudBackup,
+        downloadCloudBackup,
         hasOwnerPin: Boolean(securityConfig?.ownerPinHash),
         verifyOwnerPin: (pin) => !securityConfig?.ownerPinHash || verifyPinHash(String(pin || '').trim(), securityConfig.ownerPinHash),
 

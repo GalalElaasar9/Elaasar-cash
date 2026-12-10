@@ -2,6 +2,8 @@ import { db } from './config';
 import {
   collection,
   doc,
+  getDoc,
+  getDocs,
   setDoc,
   deleteDoc,
   onSnapshot,
@@ -12,7 +14,11 @@ import {
   buildStoreWritePlan,
   reassembleStoreDocs,
   isShardStoreDocId,
-  buildSyncBatchChunks
+  buildSyncBatchChunks,
+  isBackupPartDocId,
+  buildBackupSnapshotPlan,
+  reassembleBackupSnapshot,
+  computeBackupRetentionDeletes
 } from '../utils/firestoreSanitizer';
 
 // Per-user runtime caches so incremental updates only write modified shards
@@ -357,4 +363,151 @@ export async function deleteProductFromCloud(shopId, productId) {
 
 export async function uploadAllLocalDataToCloud(uidOrShopId, dataBundle) {
   return uploadAllUserStoreData(uidOrShopId, dataBundle);
+}
+
+/**
+ * Saves an automatic (or manual) daily rolling backup snapshot under `users/{uid}/backups`
+ * in chunked size-safe documents (<= 160 KB per doc), retaining only the newest `keepDays` days.
+ */
+export async function saveDailyCloudBackup(uid, dateKey, backupPayload, summary = {}, keepDays = 7) {
+  if (!db || !uid || !dateKey || !backupPayload) return null;
+
+  const colRef = collection(db, 'users', uid, 'backups');
+  const existingSnap = await getDocs(colRef);
+  const existingMap = {};
+  existingSnap.docs.forEach((d) => {
+    existingMap[d.id] = d.data();
+  });
+
+  const nowIso = new Date().toISOString();
+  const plan = buildBackupSnapshotPlan(dateKey, backupPayload, summary);
+
+  // Clean up any leftover excess part docs for this dateKey if snapshot shrunk
+  const activePartSet = new Set(plan.partIds);
+  const staleSameDayParts = Object.keys(existingMap).filter(
+    (docId) => docId.startsWith(`${dateKey}__p`) && !activePartSet.has(docId)
+  );
+
+  // Order parts before manifest pointer, then compute retention cleanup across all backup docs
+  const orderedOps = [
+    ...plan.parts.map((part) => ({
+      type: 'set',
+      op: {
+        docId: part.docId,
+        kind: 'data',
+        value: {
+          dateKey: part.dateKey,
+          partIndex: part.partIndex,
+          chunk: part.chunk
+        }
+      }
+    })),
+    {
+      type: 'set',
+      op: {
+        docId: dateKey,
+        kind: 'data',
+        value: plan.manifest,
+        timestamp: nowIso
+      }
+    },
+    ...staleSameDayParts.map((docId) => ({ type: 'delete', docId }))
+  ];
+
+  // Add today's manifest into map for retention calculation so we keep newest `keepDays`
+  const simulatedMap = {
+    ...existingMap,
+    [dateKey]: { uid, id: dateKey, data: plan.manifest }
+  };
+  const { deleteDocIds } = computeBackupRetentionDeletes(simulatedMap, keepDays);
+  for (const oldId of deleteDocIds) {
+    if (!staleSameDayParts.includes(oldId)) {
+      orderedOps.push({ type: 'delete', docId: oldId });
+    }
+  }
+
+  const batches = buildSyncBatchChunks(orderedOps);
+  for (const slice of batches) {
+    const batch = writeBatch(db);
+    for (const item of slice) {
+      if (item.type === 'set') {
+        const ref = doc(db, 'users', uid, 'backups', String(item.op.docId));
+        const body = {
+          uid,
+          id: String(item.op.docId),
+          updatedAt: nowIso,
+          data: item.op.value
+        };
+        if (item.op.timestamp) {
+          body.timestamp = item.op.timestamp;
+        }
+        batch.set(ref, body);
+      } else {
+        const ref = doc(db, 'users', uid, 'backups', String(item.docId));
+        batch.delete(ref);
+      }
+    }
+    await batch.commit();
+  }
+
+  return {
+    dateKey,
+    updatedAt: nowIso,
+    timestamp: nowIso,
+    totalBytes: plan.totalBytes,
+    partCount: plan.parts.length,
+    summary: plan.manifest.summary
+  };
+}
+
+/**
+ * Lists metadata of available daily cloud backups under `users/{uid}/backups`, newest first.
+ */
+export async function listDailyCloudBackups(uid) {
+  if (!db || !uid) return [];
+  const colRef = collection(db, 'users', uid, 'backups');
+  const snap = await getDocs(colRef);
+  const items = [];
+  snap.docs.forEach((docSnap) => {
+    if (isBackupPartDocId(docSnap.id)) return;
+    const d = docSnap.data();
+    const manifest = d?.data;
+    if (!manifest || manifest.__backupManifest !== true) return;
+    items.push({
+      dateKey: manifest.dateKey || docSnap.id,
+      updatedAt: d.updatedAt || d.timestamp || null,
+      timestamp: d.timestamp || d.updatedAt || null,
+      totalBytes: manifest.totalBytes || 0,
+      partCount: manifest.partCount || (manifest.partIds?.length || 0),
+      summary: manifest.summary || {}
+    });
+  });
+  items.sort((a, b) => String(b.dateKey).localeCompare(String(a.dateKey)));
+  return items;
+}
+
+/**
+ * Loads and reassembles a full daily cloud backup snapshot for `dateKey`.
+ */
+export async function loadDailyCloudBackup(uid, dateKey) {
+  if (!db || !uid || !dateKey) return null;
+  const manifestRef = doc(db, 'users', uid, 'backups', String(dateKey));
+  const manifestSnap = await getDoc(manifestRef);
+  if (!manifestSnap.exists()) return null;
+
+  const manifestData = manifestSnap.data();
+  const partIds = manifestData?.data?.partIds;
+  if (!Array.isArray(partIds) || partIds.length === 0) return null;
+
+  const rawDocMap = { [dateKey]: manifestData };
+  const partSnaps = await Promise.all(
+    partIds.map((pid) => getDoc(doc(db, 'users', uid, 'backups', String(pid))))
+  );
+  partSnaps.forEach((ps, idx) => {
+    if (ps.exists()) {
+      rawDocMap[partIds[idx]] = ps.data();
+    }
+  });
+
+  return reassembleBackupSnapshot(dateKey, rawDocMap);
 }

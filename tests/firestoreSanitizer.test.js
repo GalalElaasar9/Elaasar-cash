@@ -4,7 +4,10 @@ import {
   shouldApplyRemoteSlice,
   buildStoreWritePlan,
   reassembleStoreDocs,
-  buildSyncBatchChunks
+  buildSyncBatchChunks,
+  buildBackupSnapshotPlan,
+  reassembleBackupSnapshot,
+  computeBackupRetentionDeletes
 } from '../src/utils/firestoreSanitizer.js';
 
 describe('sanitizeForFirestore', () => {
@@ -247,5 +250,69 @@ describe('Firestore Store Sharding & Reassembly (1 MB Limit Protection)', () => 
     });
     expect(smallPlan.isSharded).toBe(false);
     expect(smallPlan.activeShardIds).toEqual([]);
+  });
+});
+
+describe('Automatic Rolling Cloud Backup Snapshots', () => {
+  it('chunks Arabic + emoji payloads cleanly under byte limit and reassembles identically', () => {
+    const bundle = {
+      version: '4.3',
+      clients: [
+        { id: 'c1', name: 'محمد دريقه 🟢', wallets: [{ id: 'w1', phoneNumber: '01037887482' }] },
+        { id: 'c2', name: 'عميل آخر للمراجعة', wallets: [] }
+      ],
+      transactions: Array.from({ length: 15 }, (_, i) => ({
+        id: `tx-${i}`,
+        amount: 1000 + i,
+        notes: 'شحن رصيد فودافون كاش 💰 والتحقق من الفواصل',
+        badUndef: undefined
+      }))
+    };
+
+    const plan = buildBackupSnapshotPlan(
+      '2026-12-11',
+      bundle,
+      { clientsCount: 2, transactionsCount: 15 },
+      { maxChunkBytes: 350 }
+    );
+
+    expect(plan.parts.length).toBeGreaterThanOrEqual(3);
+    const rawDocMap = {
+      '2026-12-11': { uid: 'u1', data: plan.manifest }
+    };
+    for (const p of plan.parts) {
+      expect(Buffer.byteLength(p.chunk, 'utf8')).toBeLessThanOrEqual(350);
+      rawDocMap[p.docId] = { uid: 'u1', data: p };
+    }
+
+    const restored = reassembleBackupSnapshot('2026-12-11', rawDocMap);
+    expect(restored.clients).toEqual(bundle.clients);
+    expect(restored.transactions).toHaveLength(15);
+    expect('badUndef' in restored.transactions[0]).toBe(false);
+
+    // Partial missing chunk must return null cleanly
+    const brokenMap = { ...rawDocMap };
+    delete brokenMap[plan.parts[1].docId];
+    expect(reassembleBackupSnapshot('2026-12-11', brokenMap)).toBeNull();
+  });
+
+  it('retains the newest 7 daily backup manifests and marks older days and parts for cleanup', () => {
+    const rawDocs = {};
+    for (let day = 1; day <= 9; day += 1) {
+      const dateKey = `2026-12-0${day}`;
+      rawDocs[dateKey] = { data: { __backupManifest: true, dateKey, partIds: [`${dateKey}__p0`] } };
+      rawDocs[`${dateKey}__p0`] = { data: { dateKey, partIndex: 0, chunk: '{}' } };
+    }
+    const { keptDateKeys, deleteDocIds } = computeBackupRetentionDeletes(rawDocs, 7);
+    expect(keptDateKeys).toHaveLength(7);
+    expect(keptDateKeys[0]).toBe('2026-12-09');
+    expect(keptDateKeys).not.toContain('2026-12-01');
+    expect(keptDateKeys).not.toContain('2026-12-02');
+    expect(deleteDocIds.sort()).toEqual([
+      '2026-12-01',
+      '2026-12-01__p0',
+      '2026-12-02',
+      '2026-12-02__p0'
+    ]);
   });
 });

@@ -1,7 +1,7 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useCash } from '../context/CashContext';
 import { useDialogPresence } from '../design-system';
-import { Database, Download, Upload, RefreshCw, Trash2, X, ShieldAlert, Lock } from 'lucide-react';
+import { Database, Download, Upload, RefreshCw, Trash2, X, ShieldAlert, Lock, Cloud, History, RotateCcw } from 'lucide-react';
 
 export default function BackupModal() {
   const { 
@@ -11,6 +11,13 @@ export default function BackupModal() {
     handleImport, 
     handleResetDemo, 
     handleClearAll,
+    cloudBackups,
+    cloudBackupsLoading,
+    lastAutoBackupAt,
+    refreshCloudBackups,
+    createCloudBackupNow,
+    restoreCloudBackup,
+    downloadCloudBackup,
     hasOwnerPin,
     verifyOwnerPin,
     showToast,
@@ -20,16 +27,52 @@ export default function BackupModal() {
   const dialogRef = useRef(null);
   const fileInputRef = useRef(null);
   const [pendingDangerAction, setPendingDangerAction] = useState(null); // null | 'reset_demo' | 'clear_all'
+  const [pendingRestoreDateKey, setPendingRestoreDateKey] = useState(null);
+  const [creatingBackup, setCreatingBackup] = useState(false);
+  const [restoringBackup, setRestoringBackup] = useState(false);
   const [confirmWord, setConfirmWord] = useState('');
   const [pinInput, setPinInput] = useState('');
   const [dangerError, setDangerError] = useState('');
 
+  useEffect(() => {
+    if (activeModal === 'backup' && refreshCloudBackups) {
+      refreshCloudBackups();
+    }
+  }, [activeModal]);
+
   const handleClose = () => {
     setPendingDangerAction(null);
+    setPendingRestoreDateKey(null);
     setConfirmWord('');
     setPinInput('');
     setDangerError('');
     setActiveModal(null);
+  };
+
+  const handleCreateCloudBackupNow = async () => {
+    if (creatingBackup || !createCloudBackupNow) return;
+    setCreatingBackup(true);
+    try {
+      await createCloudBackupNow();
+    } finally {
+      setCreatingBackup(false);
+    }
+  };
+
+  const handleConfirmRestoreCloudBackup = async (e) => {
+    e.preventDefault();
+    if (!pendingRestoreDateKey || restoringBackup) return;
+    if (hasOwnerPin && !verifyOwnerPin(pinInput)) {
+      setDangerError('الرمز السري للمدير (PIN) غير صحيح');
+      return;
+    }
+    setRestoringBackup(true);
+    try {
+      const ok = await restoreCloudBackup(pendingRestoreDateKey);
+      if (ok) handleClose();
+    } finally {
+      setRestoringBackup(false);
+    }
   };
 
   const openDangerConfirm = (action) => {
@@ -91,7 +134,7 @@ export default function BackupModal() {
       ref={dialogRef}
       onClick={(e) => e.target === dialogRef.current && handleClose()}
       aria-labelledby="backup-title"
-      className="fixed inset-0 m-auto z-50 w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
+      className="fixed inset-0 m-auto z-50 w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
     >
       <div className="p-5 bg-slate-900 text-white flex items-center justify-between">
         <div className="flex items-center gap-2.5">
@@ -117,8 +160,168 @@ export default function BackupModal() {
         </button>
       </div>
 
-      <div className="p-6 space-y-4">
+      <div className="p-5 sm:p-6 space-y-4 max-h-[75vh] overflow-y-auto">
         
+        {/* Automatic 7-Day Cloud Backup Snapshots */}
+        <div className="p-4 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/60 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="p-1.5 rounded-lg bg-indigo-600 text-white">
+                <Cloud className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <span>النسخ الاحتياطي التلقائي (السحابة)</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/70 dark:text-indigo-300">
+                    آخر 7 أيام
+                  </span>
+                </h4>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                  {lastAutoBackupAt
+                    ? `آخر حفظ تلقائي: ${new Date(lastAutoBackupAt).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' })}`
+                    : 'يتم حفظ نسخة يومية تلقائياً في الخلفية دون تدخل منك.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => refreshCloudBackups && refreshCloudBackups()}
+                disabled={cloudBackupsLoading}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-white dark:hover:bg-slate-800 transition-colors"
+                title="تحديث قائمة النسخ"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${cloudBackupsLoading ? 'animate-spin' : ''}`} />
+              </button>
+              <button
+                type="button"
+                onClick={handleCreateCloudBackupNow}
+                disabled={creatingBackup}
+                className="btn-interactive inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-[11px] font-bold shadow-xs"
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>{creatingBackup ? 'جاري الحفظ...' : 'حفظ لقطة الآن'}</span>
+              </button>
+            </div>
+          </div>
+
+          {cloudBackupsLoading && (!cloudBackups || cloudBackups.length === 0) ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400 py-2 text-center">
+              جاري تحميل النسخ السحابية...
+            </p>
+          ) : !cloudBackups || cloudBackups.length === 0 ? (
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 bg-white/70 dark:bg-slate-900/50 rounded-xl p-2.5 text-center">
+              لا توجد لقطات سحابية محفوظة بعد — اضغط «حفظ لقطة الآن» أو سيتم الحفظ تلقائياً خلال دقائق.
+            </p>
+          ) : (
+            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+              {cloudBackups.map((item) => {
+                const timeStr = item.updatedAt
+                  ? new Date(item.updatedAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
+                  : '';
+                return (
+                  <div
+                    key={item.dateKey}
+                    className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900/90 px-3 py-2 rounded-xl border border-indigo-100 dark:border-indigo-900/40"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-xs font-black text-slate-800 dark:text-slate-100">
+                          {item.dateKey}
+                        </span>
+                        {timeStr && (
+                          <span className="text-[10px] text-slate-400 font-mono">
+                            ({timeStr})
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                        {item.summary?.clientsCount || 0} عميل • {item.summary?.transactionsCount || 0} عملية
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => downloadCloudBackup && downloadCloudBackup(item.dateKey)}
+                        className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-bold inline-flex items-center gap-1"
+                        title="تنزيل ملف JSON"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>ملف</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPendingDangerAction(null);
+                          setPendingRestoreDateKey(item.dateKey);
+                          setPinInput('');
+                          setDangerError('');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>استعادة</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {pendingRestoreDateKey && (
+            <form
+              onSubmit={handleConfirmRestoreCloudBackup}
+              className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 space-y-2"
+            >
+              <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                تأكيد استعادة بيانات يوم <span className="font-mono underline">{pendingRestoreDateKey}</span> (سيستبدل البيانات الحالية بنسخة ذلك اليوم):
+              </p>
+              {hasOwnerPin && (
+                <div className="relative">
+                  <Lock className="w-3.5 h-3.5 text-amber-600 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    value={pinInput}
+                    onChange={(e) => {
+                      setPinInput(e.target.value);
+                      setDangerError('');
+                    }}
+                    placeholder="أدخل رمز PIN للمدير للتأكيد"
+                    className="w-full pr-8 pl-3 py-1.5 text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-lg text-slate-900 dark:text-white focus:outline-none"
+                    dir="ltr"
+                    autoFocus
+                  />
+                </div>
+              )}
+              {dangerError && (
+                <p className="text-[11px] font-black text-rose-600 dark:text-rose-400">{dangerError}</p>
+              )}
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingRestoreDateKey(null);
+                    setDangerError('');
+                  }}
+                  className="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-300"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={restoringBackup}
+                  className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-black"
+                >
+                  {restoringBackup ? 'جاري الاستعادة...' : 'تأكيد الاستعادة'}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+
         {/* Export Card */}
         <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 flex items-center justify-between gap-3">
           <div>
