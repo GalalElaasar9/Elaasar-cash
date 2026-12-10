@@ -9,7 +9,6 @@ export default function BackupModal() {
     setActiveModal, 
     handleExport, 
     handleImport, 
-    handleResetDemo, 
     handleClearAll,
     cloudBackups,
     cloudBackupsLoading,
@@ -26,7 +25,7 @@ export default function BackupModal() {
 
   const dialogRef = useRef(null);
   const fileInputRef = useRef(null);
-  const [pendingDangerAction, setPendingDangerAction] = useState(null); // null | 'reset_demo' | 'clear_all'
+  const [pendingDangerAction, setPendingDangerAction] = useState(null); // null | 'clear_all'
   const [pendingRestoreDateKey, setPendingRestoreDateKey] = useState(null);
   const [creatingBackup, setCreatingBackup] = useState(false);
   const [restoringBackup, setRestoringBackup] = useState(false);
@@ -84,9 +83,8 @@ export default function BackupModal() {
 
   const handleConfirmDangerAction = (e) => {
     e.preventDefault();
-    const expectedWord = pendingDangerAction === 'clear_all' ? 'مسح' : 'استعادة';
-    if (confirmWord.trim() !== expectedWord) {
-      setDangerError(`يرجى كتابة كلمة «${expectedWord}» للتأكيد`);
+    if (confirmWord.trim() !== 'مسح') {
+      setDangerError('يرجى كتابة كلمة «مسح» للتأكيد');
       return;
     }
     if (hasOwnerPin && !verifyOwnerPin(pinInput)) {
@@ -95,9 +93,6 @@ export default function BackupModal() {
     }
     if (pendingDangerAction === 'clear_all') {
       handleClearAll();
-      handleClose();
-    } else if (pendingDangerAction === 'reset_demo') {
-      handleResetDemo();
       handleClose();
     }
   };
@@ -160,10 +155,10 @@ export default function BackupModal() {
         </button>
       </div>
 
-      <div className="p-5 sm:p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+      <div className="p-4 sm:p-5 space-y-3 max-h-[78vh] overflow-y-auto">
         
-        {/* Automatic 5-Day Compressed Cloud Backup Snapshots */}
-        <div className="p-4 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/60 space-y-3">
+        {/* Automatic 5-Day Cloud Backup Snapshots */}
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/60 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <div className="p-1.5 rounded-lg bg-indigo-600 text-white">
@@ -173,7 +168,7 @@ export default function BackupModal() {
                 <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
                   <span>النسخ الاحتياطي التلقائي (السحابة)</span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/70 dark:text-indigo-300">
-                    آخر 5 أيام (مضغوطة)
+                    آخر 5 أيام
                   </span>
                 </h4>
                 <p className="text-[11px] text-slate-600 dark:text-slate-400">
@@ -323,13 +318,13 @@ export default function BackupModal() {
         </div>
 
         {/* Export Card */}
-        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 flex items-center justify-between gap-3">
+        <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 flex items-center justify-between gap-3">
           <div>
             <h4 className="text-sm font-bold text-slate-900 dark:text-white">
               تصدير نسخة احتياطية
             </h4>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              تنزيل ملف JSON يحتوي على كافة العملاء وأرقامهم وسجل التحويلات ومخزون الهواتف والإكسسوارات.
+              تنزيل ملف نسخة احتياطية كاملة للعملاء والعمليات والمخزون على جهازك.
             </p>
           </div>
           <button
@@ -342,13 +337,13 @@ export default function BackupModal() {
         </div>
 
         {/* Import Card */}
-        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 flex items-center justify-between gap-3">
+        <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 flex items-center justify-between gap-3">
           <div>
             <h4 className="text-sm font-bold text-slate-900 dark:text-white">
               استيراد نسخة سابقة
             </h4>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              رفع ملف JSON تم تصديره مسبقاً لاستعادة البيانات.
+              رفع ملف نسخة احتياطية محفوظة مسبقاً لاستعادة البيانات.
             </p>
           </div>
           <button
@@ -367,28 +362,8 @@ export default function BackupModal() {
           />
         </div>
 
-        {/* Demo reset Card */}
-        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 flex items-center justify-between gap-3">
-          <div>
-            <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-              استعادة البيانات التجريبية
-            </h4>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              إعادة تحميل بيانات واقعية تجريبية لمحافظ فودافون كاش.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => openDangerConfirm('reset_demo')}
-            className="btn-interactive flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0 shadow-sm"
-          >
-            <RefreshCw className="w-4 h-4" />
-            <span>استعادة</span>
-          </button>
-        </div>
-
         {/* Clear All Card */}
-        <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 flex items-center justify-between gap-3">
+        <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 flex items-center justify-between gap-3">
           <div>
             <h4 className="text-sm font-bold text-rose-800 dark:text-rose-300">
               مسح جميع البيانات
@@ -417,15 +392,11 @@ export default function BackupModal() {
               <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
               <div className="text-xs space-y-1">
                 <p className="font-black">
-                  {pendingDangerAction === 'clear_all'
-                    ? 'تأكيد مسح جميع البيانات نهائياً من الجهاز والسحابة'
-                    : 'تأكيد استبدال البيانات الحالية بالبيانات التجريبية'}
+                  تأكيد مسح جميع البيانات نهائياً من الجهاز والسحابة
                 </p>
                 <p className="text-[11px] opacity-90">
-                  يُنصح بتصدير نسخة احتياطية JSON أولاً. للمتابعة اكتب{' '}
-                  <strong className="font-black underline">
-                    {pendingDangerAction === 'clear_all' ? 'مسح' : 'استعادة'}
-                  </strong>
+                  يُنصح بتصدير نسخة احتياطية أولاً. للمتابعة اكتب{' '}
+                  <strong className="font-black underline">مسح</strong>
                   {hasOwnerPin ? ' ثم أدخل رمز أمان المدير (PIN).' : '.'}
                 </p>
               </div>
@@ -439,7 +410,7 @@ export default function BackupModal() {
                   setConfirmWord(e.target.value);
                   setDangerError('');
                 }}
-                placeholder={`اكتب "${pendingDangerAction === 'clear_all' ? 'مسح' : 'استعادة'}" للتأكيد`}
+                placeholder='اكتب "مسح" للتأكيد'
                 className="w-full px-3 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-700 rounded-xl text-slate-900 dark:text-white focus:outline-none"
                 autoFocus
               />
