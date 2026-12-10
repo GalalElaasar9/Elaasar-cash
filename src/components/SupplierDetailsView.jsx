@@ -304,36 +304,36 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
         </div>
 
         {/* Supplier Live Status KPI Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-3">
           <div className="min-w-0 p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60">
-            <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300 block truncate">إجمالي التوريدات/التحويلات</span>
-            <span className="font-mono font-black text-sm sm:text-lg text-blue-900 dark:text-white block truncate" dir="ltr">
+            <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300 block">إجمالي التوريدات/التحويلات</span>
+            <span className="font-mono font-black text-sm sm:text-lg text-blue-900 dark:text-white block break-words" dir="ltr">
               {formatCurrency(accountItem.allOwed || 0)}
             </span>
-            <span className="block text-[10px] text-blue-600 dark:text-blue-400 font-bold truncate">
+            <span className="block text-[10px] text-blue-600 dark:text-blue-400 font-bold">
               {(accountItem.operations || []).length} عملية مسجلة
             </span>
           </div>
 
           <div className="min-w-0 p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60">
-            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 block truncate">إجمالي المدفوعات</span>
-            <span className="font-mono font-black text-sm sm:text-lg text-emerald-700 dark:text-emerald-300 block truncate" dir="ltr">
+            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 block">إجمالي المدفوعات</span>
+            <span className="font-mono font-black text-sm sm:text-lg text-emerald-700 dark:text-emerald-300 block break-words" dir="ltr">
               {formatCurrency(accountItem.allPaid || 0)}
             </span>
           </div>
 
           <div className="min-w-0 p-3 rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-800/60">
-            <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300 block truncate">
+            <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300 block">
               {netBal > 0 ? 'المتبقي للمورد (دائن)' : netBal < 0 ? 'المتبقي على المورد (مدين)' : 'صافي الحساب'}
             </span>
-            <span className="font-mono font-black text-sm sm:text-lg text-rose-700 dark:text-rose-300 block truncate" dir="ltr">
+            <span className="font-mono font-black text-sm sm:text-lg text-rose-700 dark:text-rose-300 block break-words" dir="ltr">
               {formatCurrency(Math.abs(netBal))}
             </span>
           </div>
 
           <div className="min-w-0 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
-            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block truncate">اليوميات المحفوظة</span>
-            <span className="font-mono font-black text-sm sm:text-lg text-slate-900 dark:text-white block truncate">
+            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">اليوميات المحفوظة</span>
+            <span className="font-mono font-black text-sm sm:text-lg text-slate-900 dark:text-white block">
               {(supplier.dailyClosings || []).length} يومية مغلقة
             </span>
             {activeDailyShift && (

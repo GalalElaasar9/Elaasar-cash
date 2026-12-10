@@ -430,7 +430,7 @@ export default function CapitalView({ onNavigateToTab }) {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4 items-stretch">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-3 sm:gap-4 items-stretch">
           {[
             {
               id: 'drawerCash',

@@ -2332,7 +2332,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
               </div>
 
               {/* Balances Breakdown */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+              <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3">
                 <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
                   <span className="text-xs text-slate-400 block mb-1">كاش الدرج الفعلي</span>
                   <div className="text-base font-black text-slate-900 dark:text-white font-mono">

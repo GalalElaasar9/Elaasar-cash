@@ -349,17 +349,17 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
         </div>
 
         <div className="grid grid-cols-3 gap-1.5 sm:gap-2 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-center text-[11px] sm:text-xs">
-          <div>
+          <div className="min-w-0">
             <span className="text-[10px] text-slate-400 block">الإجمالي:</span>
-            <span className="font-bold text-slate-900 dark:text-slate-100 font-mono truncate block" dir="ltr">{formatCurrency(purchase.totalAmount)}</span>
+            <span className="font-bold text-slate-900 dark:text-slate-100 font-mono break-words block" dir="ltr">{formatCurrency(purchase.totalAmount)}</span>
           </div>
-          <div>
+          <div className="min-w-0">
             <span className="text-[10px] text-slate-400 block">المسدد:</span>
-            <span className="font-bold text-emerald-600 font-mono truncate block" dir="ltr">{formatCurrency(purchase.paidAmount)}</span>
+            <span className="font-bold text-emerald-600 font-mono break-words block" dir="ltr">{formatCurrency(purchase.paidAmount)}</span>
           </div>
-          <div>
+          <div className="min-w-0">
             <span className="text-[10px] text-slate-400 block">المتبقي:</span>
-            <span className={`font-black font-mono truncate block ${hasDebt ? 'text-red-600' : 'text-slate-400'}`} dir="ltr">
+            <span className={`font-black font-mono break-words block ${hasDebt ? 'text-red-600' : 'text-slate-400'}`} dir="ltr">
               {hasDebt ? formatCurrency(purchase.remainingAmount) : '0'}
             </span>
           </div>
@@ -466,7 +466,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
       </div>
 
       {/* 2. KPI Summary Cards Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-5 gap-2.5 sm:gap-4">
         
         {/* Card 1: Month Purchases */}
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm relative overflow-hidden group">

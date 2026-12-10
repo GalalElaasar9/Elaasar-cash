@@ -676,60 +676,60 @@ export default function ReportsView() {
       </div>
 
       {/* 2. Top 6 Financial KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-4">
+      <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-2.5 sm:gap-4">
         <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm min-w-0">
           <span className="text-[11px] text-slate-400 font-bold flex items-center gap-1 mb-1">
             <Coins className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-            <span className="truncate">صافي رأس المال</span>
+            <span>صافي رأس المال</span>
           </span>
-          <div className="text-sm sm:text-base xl:text-lg font-black text-slate-900 dark:text-white font-mono truncate" dir="ltr">
+          <div className="text-sm sm:text-base xl:text-lg font-black text-slate-900 dark:text-white font-mono break-words" dir="ltr">
             {formatCurrency(totalCapitalNetWorth)}
           </div>
-          <span className="text-[10px] text-slate-400 block mt-0.5 truncate">القيمة الفعلية الصافية</span>
+          <span className="text-[10px] text-slate-400 block mt-0.5">القيمة الفعلية الصافية</span>
         </div>
 
         <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm min-w-0">
           <span className="text-[11px] text-slate-400 font-bold flex items-center gap-1 mb-1">
             <Wallet className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-            <span className="truncate">السيولة النقدية</span>
+            <span>السيولة النقدية</span>
           </span>
-          <div className="text-sm sm:text-base xl:text-lg font-black text-emerald-600 dark:text-emerald-400 font-mono truncate" dir="ltr">
+          <div className="text-sm sm:text-base xl:text-lg font-black text-emerald-600 dark:text-emerald-400 font-mono break-words" dir="ltr">
             {formatCurrency(totalLiquidCash)}
           </div>
-          <span className="text-[10px] text-slate-400 block mt-0.5 truncate">درج + كاش + إنستاباي + بنك</span>
+          <span className="text-[10px] text-slate-400 block mt-0.5">درج + كاش + إنستاباي + بنك</span>
         </div>
 
         <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm min-w-0">
           <span className="text-[11px] text-slate-400 font-bold flex items-center gap-1 mb-1">
             <TrendingUp className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-            <span className="truncate">صافي الأرباح (الفترة)</span>
+            <span>صافي الأرباح (الفترة)</span>
           </span>
-          <div className={`text-sm sm:text-base xl:text-lg font-black font-mono truncate ${summary.netProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`} dir="ltr">
+          <div className={`text-sm sm:text-base xl:text-lg font-black font-mono break-words ${summary.netProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`} dir="ltr">
             {formatCurrency(summary.netProfit)}
           </div>
-          <span className="text-[10px] text-slate-400 block mt-0.5 truncate">بعد خصم المصروفات</span>
+          <span className="text-[10px] text-slate-400 block mt-0.5">بعد خصم المصروفات</span>
         </div>
 
         <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm min-w-0">
           <span className="text-[11px] text-slate-400 font-bold flex items-center gap-1 mb-1">
             <Smartphone className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-            <span className="truncate">حجم التحويلات</span>
+            <span>حجم التحويلات</span>
           </span>
-          <div className="text-sm sm:text-base xl:text-lg font-black text-rose-600 dark:text-rose-400 font-mono truncate" dir="ltr">
+          <div className="text-sm sm:text-base xl:text-lg font-black text-rose-600 dark:text-rose-400 font-mono break-words" dir="ltr">
             {formatCurrency(summary.totalTransfers)}
           </div>
-          <span className="text-[10px] text-slate-400 block mt-0.5 truncate">{summary.transferCount} عملية صادرة</span>
+          <span className="text-[10px] text-slate-400 block mt-0.5">{summary.transferCount} عملية صادرة</span>
         </div>
 
         <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm min-w-0">
           <span className="text-[11px] text-slate-400 font-bold flex items-center gap-1 mb-1">
             <ShoppingBag className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-            <span className="truncate">مبيعات المخزون</span>
+            <span>مبيعات المخزون</span>
           </span>
-          <div className="text-sm sm:text-base xl:text-lg font-black text-blue-600 dark:text-blue-400 font-mono truncate" dir="ltr">
+          <div className="text-sm sm:text-base xl:text-lg font-black text-blue-600 dark:text-blue-400 font-mono break-words" dir="ltr">
             {formatCurrency(summary.totalSalesRevenue)}
           </div>
-          <span className="text-[10px] text-slate-400 block mt-0.5 truncate">
+          <span className="text-[10px] text-slate-400 block mt-0.5">
             {summary.totalSoldUnits} قطعة (ربح {formatCurrency(summary.totalSalesProfit)})
           </span>
         </div>
@@ -737,12 +737,12 @@ export default function ReportsView() {
         <div className="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm min-w-0">
           <span className="text-[11px] text-slate-400 font-bold flex items-center gap-1 mb-1">
             <Package className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-            <span className="truncate">تكلفة البضاعة الحالية</span>
+            <span>تكلفة البضاعة الحالية</span>
           </span>
-          <div className="text-sm sm:text-base xl:text-lg font-black text-blue-600 dark:text-blue-400 font-mono truncate" dir="ltr">
+          <div className="text-sm sm:text-base xl:text-lg font-black text-blue-600 dark:text-blue-400 font-mono break-words" dir="ltr">
             {formatCurrency(totalInventoryCost)}
           </div>
-          <span className="text-[10px] text-slate-400 block mt-0.5 truncate">
+          <span className="text-[10px] text-slate-400 block mt-0.5">
             بيع متوقع: {formatCurrency(totalInventorySaleValue)}
           </span>
         </div>

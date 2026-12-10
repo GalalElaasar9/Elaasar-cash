@@ -143,7 +143,7 @@ export default function Sidebar({
       ========================================================================= */}
       <aside
         className={`hidden lg:flex fixed top-0 bottom-0 right-0 z-40 bg-white dark:bg-slate-900 border-l border-slate-200/90 dark:border-slate-800 flex-col justify-between transition-all duration-300 shadow-sm ${
-          isCollapsed ? 'w-20' : 'w-64 xl:w-72'
+          isCollapsed ? 'w-20' : 'w-60 xl:w-64'
         }`}
       >
         {/* Top Segment: Brand, Quick Actions, Search & Navigation */}
@@ -170,16 +170,18 @@ export default function Sidebar({
               </button>
             </div>
           ) : (
-            <div className="p-4 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between">
-              <ElaasarLogo 
-                size="md" 
-                showSubtitle={true} 
-                onClick={() => handleSelectTab('clients')} 
-              />
+            <div className="p-3.5 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <ElaasarLogo 
+                  size="md" 
+                  showSubtitle={true} 
+                  onClick={() => handleSelectTab('clients')} 
+                />
+              </div>
               <button
                 type="button"
                 onClick={onToggleCollapse}
-                className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
                 title="طي القائمة الجانبية"
               >
                 <ChevronRight className="w-4 h-4" />

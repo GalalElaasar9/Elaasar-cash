@@ -568,29 +568,29 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
         </div>
 
         {/* Live Status KPI Summary */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-3">
           <div className="min-w-0 p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60">
-            <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300 block truncate">شحن الدورة الحالية</span>
-            <span className="font-mono font-black text-sm sm:text-lg text-blue-900 dark:text-white block truncate" dir="ltr">
+            <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300 block">شحن الدورة الحالية</span>
+            <span className="font-mono font-black text-sm sm:text-lg text-blue-900 dark:text-white block break-words" dir="ltr">
               {formatCurrency(clientStatus.baseAmount)}
             </span>
-            <span className="block text-[10px] text-blue-600 dark:text-blue-400 font-bold truncate" dir="ltr">
+            <span className="block text-[10px] text-blue-600 dark:text-blue-400 font-bold break-words" dir="ltr">
               بعد العمولة: {formatCurrency(clientStatus.finalAmount)}
             </span>
           </div>
 
           <div className="min-w-0 p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60">
-            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 block truncate">المسدد في الدورة</span>
-            <span className="font-mono font-black text-sm sm:text-lg text-emerald-700 dark:text-emerald-300 block truncate" dir="ltr">
+            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 block">المسدد في الدورة</span>
+            <span className="font-mono font-black text-sm sm:text-lg text-emerald-700 dark:text-emerald-300 block break-words" dir="ltr">
               {formatCurrency(clientStatus.paidAmount)}
             </span>
           </div>
 
           <div className="min-w-0 p-3 rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-800/60">
-            <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300 block truncate">
+            <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300 block">
               {clientStatus.creditAmount > 0 ? 'رصيد دائن للعميل' : 'المتبقي المطلوب (الآجل)'}
             </span>
-            <span className="font-mono font-black text-sm sm:text-lg text-rose-700 dark:text-rose-300 block truncate" dir="ltr">
+            <span className="font-mono font-black text-sm sm:text-lg text-rose-700 dark:text-rose-300 block break-words" dir="ltr">
               {clientStatus.creditAmount > 0
                 ? `+${formatCurrency(clientStatus.creditAmount)}`
                 : formatCurrency(clientStatus.remainingDebt)}
@@ -598,8 +598,8 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
           </div>
 
           <div className="min-w-0 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
-            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block truncate">اليوميات المحفوظة</span>
-            <span className="font-mono font-black text-sm sm:text-lg text-slate-900 dark:text-white block truncate">
+            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">اليوميات المحفوظة</span>
+            <span className="font-mono font-black text-sm sm:text-lg text-slate-900 dark:text-white block">
               {(client.dailyClosings || []).length} يومية مغلقة
             </span>
             {activeDailyShift && (

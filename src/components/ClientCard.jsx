@@ -1378,7 +1378,7 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
       >
 
         {/* Row 1: Clean Identity & Action Controls */}
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 sm:gap-3.5">
+        <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3 sm:gap-3.5">
           <div className="flex items-start sm:items-center gap-3 min-w-0">
             <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-tr from-slate-900 to-slate-700 dark:from-red-600 dark:to-rose-700 text-white font-black text-base flex items-center justify-center shadow-xs shrink-0">
               {client.name.charAt(0)}
@@ -1559,7 +1559,7 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
           </div>
 
           {/* Clean Action Buttons Group */}
-          <div className="w-full xl:w-auto flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between xl:justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800/80 xl:pt-0 xl:border-t-0 shrink-0">
+          <div className="w-full 2xl:w-auto flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between 2xl:justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800/80 2xl:pt-0 2xl:border-t-0 shrink-0">
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2">
               {canClientPayment && (
                 <button
@@ -1888,25 +1888,25 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
             )}
           </div>
 
-          {/* Compact Architectural 4-Column Stat Strip (shrink-0 prevents horizontal overlapping/crushing) */}
-          <div className="w-full md:w-auto max-w-full shrink-0 grid grid-cols-2 md:inline-grid md:grid-cols-4 gap-1.5 md:gap-0 md:divide-x md:divide-x-reverse md:divide-slate-200/70 dark:md:divide-slate-800 md:rounded-xl md:bg-slate-50/70 dark:md:bg-slate-800/40 md:border md:border-slate-200/70 dark:md:border-slate-800 md:overflow-hidden">
+          {/* Compact Architectural 4-Column Stat Strip (full row below filters until 2xl to prevent cell clipping) */}
+          <div className="w-full 2xl:w-auto grid grid-cols-2 sm:grid-cols-4 2xl:inline-grid gap-1.5 sm:gap-0 sm:divide-x sm:divide-x-reverse sm:divide-slate-200/70 dark:sm:divide-slate-800 sm:rounded-xl sm:bg-slate-50/70 dark:sm:bg-slate-800/40 sm:border sm:border-slate-200/70 dark:sm:border-slate-800">
             {/* 1. قبل العمولة */}
-            <div className="min-w-0 p-2 md:px-3 md:py-1.5 rounded-xl md:rounded-none border border-slate-200/80 dark:border-slate-800 md:border-0 bg-slate-50/80 dark:bg-slate-800/40 md:bg-transparent flex flex-col md:flex-row md:items-center justify-between gap-0.5 md:gap-2">
-              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+            <div className="min-w-0 p-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-none border border-slate-200/80 dark:border-slate-800 sm:border-0 bg-slate-50/80 dark:bg-slate-800/40 sm:bg-transparent flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-0.5 2xl:gap-2">
+              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
                 {hasExcessDebt ? 'الأساسي' : 'قبل العمولة'}
               </span>
-              <span className="font-mono text-xs md:text-[11px] font-black text-slate-800 dark:text-slate-100 whitespace-nowrap" dir="ltr">
+              <span className="font-mono text-xs 2xl:text-[11px] font-black text-slate-800 dark:text-slate-100 tabular-nums" dir="ltr">
                 {formatCurrency(hasExcessDebt ? clientExcessDebt : baseAmount)}
               </span>
             </div>
 
             {/* 2. المطلوب */}
-            <div className="min-w-0 p-2 md:px-3 md:py-1.5 rounded-xl md:rounded-none border border-slate-200/80 dark:border-slate-800 md:border-0 bg-slate-50/80 dark:bg-slate-800/40 md:bg-transparent flex flex-col md:flex-row md:items-center justify-between gap-0.5 md:gap-2">
-              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+            <div className="min-w-0 p-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-none border border-slate-200/80 dark:border-slate-800 sm:border-0 bg-slate-50/80 dark:bg-slate-800/40 sm:bg-transparent flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-0.5 2xl:gap-2">
+              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
                 {hasExcessDebt ? 'المطلوب الأصلي' : 'المطلوب'}
               </span>
               <span
-                className={`font-mono text-xs md:text-[11px] font-black whitespace-nowrap ${
+                className={`font-mono text-xs 2xl:text-[11px] font-black tabular-nums ${
                   effectiveClientType === 'دائن' || creditExcess > 0 || (hasExcessDebt ? clientExcessDebt : finalAmount) === 0
                     ? 'text-slate-700 dark:text-slate-200'
                     : effectiveMode === 'add' && !hasExcessDebt
@@ -1920,15 +1920,15 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
             </div>
 
             {/* 3. المسدد */}
-            <div className="min-w-0 p-2 md:px-3 md:py-1.5 rounded-xl md:rounded-none border border-slate-200/80 dark:border-slate-800 md:border-0 bg-slate-50/80 dark:bg-slate-800/40 md:bg-transparent flex flex-col md:flex-row md:items-center justify-between gap-0.5 md:gap-2">
-              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">المسدد</span>
-              <span className="font-mono text-xs md:text-[11px] font-black text-emerald-600 dark:text-emerald-400 whitespace-nowrap" dir="ltr">
+            <div className="min-w-0 p-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-none border border-slate-200/80 dark:border-slate-800 sm:border-0 bg-slate-50/80 dark:bg-slate-800/40 sm:bg-transparent flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-0.5 2xl:gap-2">
+              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">المسدد</span>
+              <span className="font-mono text-xs 2xl:text-[11px] font-black text-emerald-600 dark:text-emerald-400 tabular-nums" dir="ltr">
                 {formatCurrency(hasExcessDebt ? (clientExcessDebt - remainingDebt) : paidAmount)}
               </span>
             </div>
 
             {/* 4. الصافي / الحالة */}
-            <div className={`min-w-0 p-2 md:px-3 md:py-1.5 rounded-xl md:rounded-none border md:border-0 flex flex-col md:flex-row md:items-center justify-between gap-0.5 md:gap-2 ${
+            <div className={`min-w-0 p-2 sm:px-3 sm:py-1.5 rounded-xl sm:rounded-none border sm:border-0 flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-0.5 2xl:gap-2 ${
               creditExcess > 0
                 ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200/80 dark:border-emerald-800/60'
                 : isSettled || (hasExcessDebt && remainingDebt === 0)
@@ -1937,25 +1937,25 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
             }`}>
               {creditExcess > 0 ? (
                 <>
-                  <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 whitespace-nowrap">دائن</span>
-                  <span className="font-mono text-xs md:text-[11px] font-black text-emerald-700 dark:text-emerald-300 whitespace-nowrap" dir="ltr">
+                  <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">دائن</span>
+                  <span className="font-mono text-xs 2xl:text-[11px] font-black text-emerald-700 dark:text-emerald-300 tabular-nums" dir="ltr">
                     {formatCurrency(creditExcess)}
                   </span>
                 </>
               ) : isSettled || (hasExcessDebt && remainingDebt === 0) ? (
                 <>
-                  <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1 whitespace-nowrap">
+                  <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
                     <CheckCircle2 className="w-3 h-3 shrink-0" />
                     <span>الحالة</span>
                   </span>
-                  <span className="text-xs md:text-[11px] font-black text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
+                  <span className="text-xs 2xl:text-[11px] font-black text-emerald-700 dark:text-emerald-300">
                     خالص (0 ج.م)
                   </span>
                 </>
               ) : (
                 <>
-                  <span className="text-[10px] font-bold text-rose-700 dark:text-rose-300 whitespace-nowrap">المتبقي</span>
-                  <span className="font-mono text-xs md:text-[11px] font-black text-rose-600 dark:text-rose-400 whitespace-nowrap" dir="ltr">
+                  <span className="text-[10px] font-bold text-rose-700 dark:text-rose-300">المتبقي</span>
+                  <span className="font-mono text-xs 2xl:text-[11px] font-black text-rose-600 dark:text-rose-400 tabular-nums" dir="ltr">
                     {formatCurrency(remainingDebt)}
                   </span>
                 </>
@@ -2360,7 +2360,7 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
                 </>
               ) : (
                 /* Grid Cards View Mode (طريقة عرض الكروت الحالية) */
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3.5 sm:gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3.5 sm:gap-4">
                   {paginatedWallets.map((wallet, index) => {
                     const isHistoryOpen = activeHistoryWalletId === wallet.id;
                     const walletTxList = transactions.filter(t => t.walletId === wallet.id);

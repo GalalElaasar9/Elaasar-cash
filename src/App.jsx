@@ -363,7 +363,7 @@ function MainApp() {
 
       {/* Main Content Area - Shifted in Desktop RTL for Sidebar */}
       <div className={`flex-1 min-w-0 overflow-x-hidden transition-all duration-300 ${
-        isSidebarCollapsed ? 'lg:mr-20' : 'lg:mr-64 xl:mr-72'
+        isSidebarCollapsed ? 'lg:mr-20' : 'lg:mr-60 xl:mr-64'
       } flex flex-col min-h-screen`}>
 
         {/* Main Content Container - Wide Table Comfort on Accounts Tab with Mobile Bottom Bar Clearance */}
@@ -371,7 +371,7 @@ function MainApp() {
           activeTab === 'accounts' || activeTab === 'supplierAccounts' || activeTab === 'clientDetails' || activeTab === 'supplierDetails'
             ? 'max-w-[1860px]'
             : 'max-w-[1550px]'
-        } mx-auto px-3 sm:px-6 lg:px-8 pt-16 lg:pt-6 pb-24 sm:pb-28 lg:pb-12 relative`}>
+        } mx-auto px-3 sm:px-5 lg:px-6 pt-16 lg:pt-6 pb-24 sm:pb-28 lg:pb-12 relative`}>
 
         {currentUser && (syncError || (syncStatus === 'offline' && pendingSyncCount > 0)) && (
           <div
@@ -404,7 +404,7 @@ function MainApp() {
           <section className="space-y-4 sm:space-y-6 animate-view-fade">
             
             {/* Action Bar */}
-            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5 sm:gap-4 bg-white dark:bg-slate-900 p-3.5 sm:p-5 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm">
+            <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3.5 sm:gap-4 bg-white dark:bg-slate-900 p-3.5 sm:p-5 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm">
               <div className="flex items-start sm:items-center gap-3 min-w-0">
                 <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 border border-red-100 dark:border-red-900/40 flex items-center justify-center shrink-0">
                   <Users className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -419,7 +419,7 @@ function MainApp() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 w-full xl:w-auto shrink-0">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 w-full 2xl:w-auto shrink-0">
                 <div className="col-span-2 flex items-center gap-2 sm:contents">
                   {/* View Mode Toggle Pill (Grid vs Table) */}
                   <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl sm:rounded-full border border-slate-200/90 dark:border-slate-700 shadow-2xs shrink-0">
