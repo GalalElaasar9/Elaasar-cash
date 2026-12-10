@@ -353,15 +353,66 @@ function splitStringByUtf8Bytes(str, maxChunkBytes = DEFAULT_SHARD_MAX_BYTES) {
   return chunks;
 }
 
+function uint8ArrayToBase64(bytes) {
+  if (!bytes || bytes.length === 0) return '';
+  let binary = '';
+  const step = 16384;
+  for (let i = 0; i < bytes.length; i += step) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + step));
+  }
+  return btoa(binary);
+}
+
+function base64ToUint8Array(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+export async function compressTextGzipBase64(plainText) {
+  if (typeof CompressionStream === 'undefined' || typeof Response === 'undefined' || typeof Blob === 'undefined') {
+    return null;
+  }
+  try {
+    const stream = new Blob([plainText]).stream().pipeThrough(new CompressionStream('gzip'));
+    const ab = await new Response(stream).arrayBuffer();
+    return uint8ArrayToBase64(new Uint8Array(ab));
+  } catch {
+    return null;
+  }
+}
+
+export async function decompressTextGzipBase64(base64Str) {
+  if (typeof DecompressionStream === 'undefined' || typeof Response === 'undefined' || typeof Blob === 'undefined') {
+    return null;
+  }
+  try {
+    const bytes = base64ToUint8Array(base64Str);
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return await new Response(stream).text();
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Builds a size-safe sharded Firestore backup plan under `users/{uid}/backups/{dateKey}`.
  */
 export function buildBackupSnapshotPlan(dateKey, backupPayload, summary = {}, options = {}) {
-  const { maxChunkBytes = 160 * 1024 } = options;
-  const sanitized = sanitizeForFirestore(backupPayload || {});
-  const json = JSON.stringify(sanitized);
-  const totalBytes = getUtf8ByteLength(json);
-  const rawChunks = splitStringByUtf8Bytes(json, maxChunkBytes);
+  const {
+    maxChunkBytes = 160 * 1024,
+    preEncodedPayload = null,
+    encoding = 'plain',
+    originalBytes = null,
+    version = null
+  } = options;
+  const sanitized = preEncodedPayload === null ? sanitizeForFirestore(backupPayload || {}) : null;
+  const payloadStr = preEncodedPayload !== null ? String(preEncodedPayload) : JSON.stringify(sanitized);
+  const totalBytes = getUtf8ByteLength(payloadStr);
+  const rawChunks = splitStringByUtf8Bytes(payloadStr, maxChunkBytes);
 
   const parts = rawChunks.map((chunk, idx) => ({
     docId: `${dateKey}__p${idx}`,
@@ -374,11 +425,15 @@ export function buildBackupSnapshotPlan(dateKey, backupPayload, summary = {}, op
   return {
     dateKey,
     totalBytes,
+    originalBytes: originalBytes ?? totalBytes,
+    encoding,
     partIds,
     manifest: {
       __backupManifest: true,
       dateKey,
-      version: sanitized?.version || '4.3',
+      version: version || sanitized?.version || '4.3',
+      encoding,
+      originalBytes: originalBytes ?? totalBytes,
       partCount: parts.length,
       partIds,
       totalBytes,
@@ -389,10 +444,34 @@ export function buildBackupSnapshotPlan(dateKey, backupPayload, summary = {}, op
 }
 
 /**
- * Reassembles a sharded daily cloud backup from raw `users/{uid}/backups` documents.
- * Returns null if any chunk is missing or invalid so partial snapshots are never restored.
+ * Compresses backup JSON via gzip when available (typically ~75-85% smaller) before chunking.
  */
-export function reassembleBackupSnapshot(dateKey, rawDocMap = {}) {
+export async function prepareBackupSnapshotPlan(dateKey, backupPayload, summary = {}, options = {}) {
+  const sanitized = sanitizeForFirestore(backupPayload || {});
+  const json = JSON.stringify(sanitized);
+  const originalBytes = getUtf8ByteLength(json);
+  const gzipped = await compressTextGzipBase64(json);
+
+  if (gzipped && getUtf8ByteLength(gzipped) < originalBytes * 0.92) {
+    return buildBackupSnapshotPlan(dateKey, null, summary, {
+      ...options,
+      preEncodedPayload: gzipped,
+      encoding: 'gzip-base64',
+      originalBytes,
+      version: sanitized?.version || '4.3'
+    });
+  }
+
+  return buildBackupSnapshotPlan(dateKey, null, summary, {
+    ...options,
+    preEncodedPayload: json,
+    encoding: 'plain',
+    originalBytes,
+    version: sanitized?.version || '4.3'
+  });
+}
+
+function extractJoinedBackupPayload(dateKey, rawDocMap = {}) {
   const manifestDoc = rawDocMap?.[dateKey];
   const manifest = manifestDoc?.data;
   if (!manifest || manifest.__backupManifest !== true || !Array.isArray(manifest.partIds)) {
@@ -409,8 +488,40 @@ export function reassembleBackupSnapshot(dateKey, rawDocMap = {}) {
     joinedChunks.push(chunk);
   }
 
+  return {
+    manifest,
+    joined: joinedChunks.join('')
+  };
+}
+
+/**
+ * Reassembles a sharded daily cloud backup from raw `users/{uid}/backups` documents (uncompressed).
+ * Returns null if any chunk is missing or invalid so partial snapshots are never restored.
+ */
+export function reassembleBackupSnapshot(dateKey, rawDocMap = {}) {
+  const extracted = extractJoinedBackupPayload(dateKey, rawDocMap);
+  if (!extracted || extracted.manifest.encoding === 'gzip-base64') return null;
+
   try {
-    return JSON.parse(joinedChunks.join(''));
+    return JSON.parse(extracted.joined);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reassembles both plain and gzip-compressed sharded daily cloud backups.
+ */
+export async function reassembleBackupSnapshotAsync(dateKey, rawDocMap = {}) {
+  const extracted = extractJoinedBackupPayload(dateKey, rawDocMap);
+  if (!extracted) return null;
+
+  try {
+    const jsonText = extracted.manifest.encoding === 'gzip-base64'
+      ? await decompressTextGzipBase64(extracted.joined)
+      : extracted.joined;
+    if (!jsonText) return null;
+    return JSON.parse(jsonText);
   } catch {
     return null;
   }
@@ -419,7 +530,7 @@ export function reassembleBackupSnapshot(dateKey, rawDocMap = {}) {
 /**
  * Computes which backup manifest and part doc IDs should be deleted to retain only `keepDays` days.
  */
-export function computeBackupRetentionDeletes(rawDocMap = {}, keepDays = 7) {
+export function computeBackupRetentionDeletes(rawDocMap = {}, keepDays = 5) {
   const entries = Object.entries(rawDocMap || {});
   const manifests = entries
     .filter(([docId, docData]) => !isBackupPartDocId(docId) && docData?.data?.__backupManifest === true)

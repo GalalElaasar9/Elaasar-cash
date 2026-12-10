@@ -162,7 +162,7 @@ export default function BackupModal() {
 
       <div className="p-5 sm:p-6 space-y-4 max-h-[75vh] overflow-y-auto">
         
-        {/* Automatic 7-Day Cloud Backup Snapshots */}
+        {/* Automatic 5-Day Compressed Cloud Backup Snapshots */}
         <div className="p-4 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/60 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -173,7 +173,7 @@ export default function BackupModal() {
                 <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
                   <span>النسخ الاحتياطي التلقائي (السحابة)</span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/70 dark:text-indigo-300">
-                    آخر 7 أيام
+                    آخر 5 أيام (مضغوطة)
                   </span>
                 </h4>
                 <p className="text-[11px] text-slate-600 dark:text-slate-400">

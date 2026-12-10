@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
 import { useDialogPresence } from '../design-system';
 import { formatCurrency } from '../utils/formatters';
+import { compressImageFileToDataUrl } from '../utils/imageCompression';
 import { 
   Package, 
   X, 
@@ -331,25 +332,26 @@ export default function AddProductModal() {
     }
   };
 
-  // Image Upload handler (supports multi-images via file picker)
-  const handleFileUpload = (e) => {
-    const files = Array.from(e.target.files || []);
+  // Image Upload handler (supports multi-images via file picker with automatic Canvas compression)
+  const handleFileUpload = async (e) => {
+    const files = Array.from(e.target.files || []).filter(f => f.type?.startsWith('image/'));
+    e.target.value = '';
     if (files.length === 0) return;
 
-    files.forEach(file => {
-      if (!file.type.startsWith('image/')) return;
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const dataUrl = event.target?.result;
-        if (dataUrl) {
-          setImages(prev => [...prev, dataUrl]);
-        }
-      };
-      reader.readAsDataURL(file);
-    });
+    const compressedUrls = [];
+    for (const file of files) {
+      try {
+        const dataUrl = await compressImageFileToDataUrl(file);
+        if (dataUrl) compressedUrls.push(dataUrl);
+      } catch {
+        // Ignore single broken file without breaking rest
+      }
+    }
 
-    e.target.value = '';
-    showToast(`تم رفع ${files.length} صورة للمنتج`);
+    if (compressedUrls.length > 0) {
+      setImages(prev => [...prev, ...compressedUrls]);
+      showToast(`تم رفع وضغط ${compressedUrls.length} صورة للمنتج بنجاح`);
+    }
   };
 
   // Add image via URL

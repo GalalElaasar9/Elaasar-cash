@@ -16,8 +16,8 @@ import {
   isShardStoreDocId,
   buildSyncBatchChunks,
   isBackupPartDocId,
-  buildBackupSnapshotPlan,
-  reassembleBackupSnapshot,
+  prepareBackupSnapshotPlan,
+  reassembleBackupSnapshotAsync,
   computeBackupRetentionDeletes
 } from '../utils/firestoreSanitizer';
 
@@ -369,7 +369,7 @@ export async function uploadAllLocalDataToCloud(uidOrShopId, dataBundle) {
  * Saves an automatic (or manual) daily rolling backup snapshot under `users/{uid}/backups`
  * in chunked size-safe documents (<= 160 KB per doc), retaining only the newest `keepDays` days.
  */
-export async function saveDailyCloudBackup(uid, dateKey, backupPayload, summary = {}, keepDays = 7) {
+export async function saveDailyCloudBackup(uid, dateKey, backupPayload, summary = {}, keepDays = 5) {
   if (!db || !uid || !dateKey || !backupPayload) return null;
 
   const colRef = collection(db, 'users', uid, 'backups');
@@ -380,7 +380,7 @@ export async function saveDailyCloudBackup(uid, dateKey, backupPayload, summary 
   });
 
   const nowIso = new Date().toISOString();
-  const plan = buildBackupSnapshotPlan(dateKey, backupPayload, summary);
+  const plan = await prepareBackupSnapshotPlan(dateKey, backupPayload, summary);
 
   // Clean up any leftover excess part docs for this dateKey if snapshot shrunk
   const activePartSet = new Set(plan.partIds);
@@ -509,5 +509,5 @@ export async function loadDailyCloudBackup(uid, dateKey) {
     }
   });
 
-  return reassembleBackupSnapshot(dateKey, rawDocMap);
+  return await reassembleBackupSnapshotAsync(dateKey, rawDocMap);
 }

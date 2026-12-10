@@ -6,7 +6,9 @@ import {
   reassembleStoreDocs,
   buildSyncBatchChunks,
   buildBackupSnapshotPlan,
+  prepareBackupSnapshotPlan,
   reassembleBackupSnapshot,
+  reassembleBackupSnapshotAsync,
   computeBackupRetentionDeletes
 } from '../src/utils/firestoreSanitizer.js';
 
@@ -314,5 +316,57 @@ describe('Automatic Rolling Cloud Backup Snapshots', () => {
       '2026-12-02',
       '2026-12-02__p0'
     ]);
+
+    // Default retention is 5 days
+    const defaultRetention = computeBackupRetentionDeletes(rawDocs);
+    expect(defaultRetention.keptDateKeys).toHaveLength(5);
+    expect(defaultRetention.keptDateKeys[0]).toBe('2026-12-09');
+    expect(defaultRetention.keptDateKeys[4]).toBe('2026-12-05');
+  });
+
+  it('compresses large repetitive backup bundles with gzip-base64 and restores both gzip and legacy plain backups', async () => {
+    const bundle = {
+      version: '4.3',
+      clients: [{ id: 'c1', name: 'محمد دريقه', wallets: [{ id: 'w1', phoneNumber: '01037887482' }] }],
+      transactions: Array.from({ length: 60 }, (_, i) => ({
+        id: `tx-${i}`,
+        clientId: 'c1',
+        customerName: 'محمد دريقه',
+        amount: 1000 + i,
+        notes: 'شحن رصيد فودافون كاش مكرر لضغط الحجم وتقليل استهلاك المساحة'
+      }))
+    };
+
+    const plan = await prepareBackupSnapshotPlan(
+      '2026-12-11',
+      bundle,
+      { clientsCount: 1, transactionsCount: 60 },
+      { maxChunkBytes: 500 }
+    );
+
+    expect(plan.manifest.encoding).toBe('gzip-base64');
+    expect(plan.totalBytes).toBeLessThan(plan.originalBytes);
+
+    const rawDocMap = {
+      '2026-12-11': { uid: 'u1', data: plan.manifest }
+    };
+    for (const p of plan.parts) {
+      rawDocMap[p.docId] = { uid: 'u1', data: p };
+    }
+
+    const restored = await reassembleBackupSnapshotAsync('2026-12-11', rawDocMap);
+    expect(restored.clients).toEqual(bundle.clients);
+    expect(restored.transactions).toHaveLength(60);
+
+    // Sync reassembleBackupSnapshot returns null on gzip payload cleanly, while async handles plain too
+    expect(reassembleBackupSnapshot('2026-12-11', rawDocMap)).toBeNull();
+
+    const plainPlan = buildBackupSnapshotPlan('2026-12-10', bundle, { clientsCount: 1 });
+    const plainDocMap = { '2026-12-10': { uid: 'u1', data: plainPlan.manifest } };
+    for (const p of plainPlan.parts) {
+      plainDocMap[p.docId] = { uid: 'u1', data: p };
+    }
+    const restoredPlain = await reassembleBackupSnapshotAsync('2026-12-10', plainDocMap);
+    expect(restoredPlain.transactions).toHaveLength(60);
   });
 });

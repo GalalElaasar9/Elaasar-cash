@@ -1496,7 +1496,7 @@ export function CashProvider({ children }) {
         const list = cloudBackupsFetchedRef.current ? cloudBackups : await refreshCloudBackups();
         const todayItem = (list || []).find(b => b.dateKey === dateKey);
         const ageMs = todayItem?.updatedAt ? (Date.now() - new Date(todayItem.updatedAt).getTime()) : Infinity;
-        if (todayItem && ageMs < 30 * 60 * 1000) {
+        if (todayItem && ageMs < 2 * 60 * 60 * 1000) {
           return todayItem;
         }
         if (lastAutoBackupSigByDayRef.current[dateKey] === sig) {
@@ -1504,7 +1504,7 @@ export function CashProvider({ children }) {
         }
       }
 
-      const saved = await saveDailyCloudBackup(uid, dateKey, bundle, summary, 7);
+      const saved = await saveDailyCloudBackup(uid, dateKey, bundle, summary, 5);
       if (saved) {
         lastAutoBackupSigByDayRef.current[dateKey] = sig;
         setLastAutoBackupAt(saved.updatedAt);
@@ -1528,7 +1528,7 @@ export function CashProvider({ children }) {
     }, 6000);
     const intervalId = setInterval(() => {
       runAutoBackupNow({ force: false });
-    }, 15 * 60 * 1000);
+    }, 30 * 60 * 1000);
     return () => {
       clearTimeout(startupTimer);
       clearInterval(intervalId);
