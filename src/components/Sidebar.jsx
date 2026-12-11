@@ -3,6 +3,8 @@ import { useCash } from '../context/CashContext';
 import { useAuth } from '../context/AuthContext';
 import { useOverlayPresence } from '../design-system';
 import ElaasarLogo from './ElaasarLogo';
+import PwaInstallModal from './PwaInstallModal';
+import { usePwaInstall } from '../utils/pwaInstall';
 import { 
   Sun, 
   Moon, 
@@ -30,7 +32,8 @@ import {
   ShieldCheck,
   Lock,
   Unlock,
-  Users
+  Users,
+  Download
 } from 'lucide-react';
 
 export default function Sidebar({
@@ -68,6 +71,17 @@ export default function Sidebar({
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [showInstallModal, setShowInstallModal] = useState(false);
+  const { isInstalled: isPwaInstalled, canPromptInstall, platform: pwaPlatform, triggerNativeInstall } = usePwaInstall();
+
+  const handleInstallAppClick = async () => {
+    setMobileDrawerOpen(false);
+    if (canPromptInstall) {
+      const res = await triggerNativeInstall();
+      if (res?.outcome === 'accepted') return;
+    }
+    setShowInstallModal(true);
+  };
   const { shouldRender: shouldRenderDrawer, isClosing: closingDrawer } = useOverlayPresence(mobileDrawerOpen);
 
   const navItems = [
@@ -418,7 +432,19 @@ export default function Sidebar({
             isCollapsed ? 'flex-col gap-2' : 'justify-between'
           } bg-slate-100/90 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/70 dark:border-slate-700/70`}>
             
-            {/* Theme Toggle */}
+            {/* Install App Button on Mobile Top Bar (hidden when already installed) */}
+          {!isPwaInstalled && (
+            <button
+              type="button"
+              onClick={handleInstallAppClick}
+              className="p-2 rounded-xl text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors"
+              title="تنزيل التطبيق على الهاتف"
+            >
+              <Download className="w-4 h-4" />
+            </button>
+          )}
+
+          {/* Theme Toggle */}
             <button
               type="button"
               onClick={toggleTheme}
@@ -473,6 +499,21 @@ export default function Sidebar({
               </button>
             )}
           </div>
+
+          {/* Install as Mobile/Desktop App (hidden automatically when already running as standalone PWA) */}
+          {!isPwaInstalled && (
+            <button
+              type="button"
+              onClick={handleInstallAppClick}
+              className={`w-full flex items-center ${
+                isCollapsed ? 'justify-center p-2' : 'justify-center gap-1.5 px-3 py-2'
+              } rounded-xl bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-950/70 border border-red-200/80 dark:border-red-800/70 text-red-700 dark:text-red-300 text-xs font-black transition-colors`}
+              title="تنزيل الأعصر كاش كتطبيق على الهاتف أو الجهاز"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              {!isCollapsed && <span>تثبيت كتطبيق على الهاتف</span>}
+            </button>
+          )}
 
         </div>
       </aside>
@@ -559,6 +600,18 @@ export default function Sidebar({
                   isSyncOfflineOrError ? 'bg-rose-500 animate-ping' : 'bg-amber-500 animate-pulse'
                 }`} />
               )}
+            </button>
+          )}
+
+          {/* Install App Button on Mobile Top Bar (hidden when already installed) */}
+          {!isPwaInstalled && (
+            <button
+              type="button"
+              onClick={handleInstallAppClick}
+              className="p-2 rounded-xl text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors"
+              title="تنزيل التطبيق على الهاتف"
+            >
+              <Download className="w-4 h-4" />
             </button>
           )}
 
@@ -804,6 +857,17 @@ export default function Sidebar({
                   <span>النسخ الاحتياطي وإدارة البيانات</span>
                 </button>
               )}
+
+              {!isPwaInstalled && (
+                <button
+                  type="button"
+                  onClick={handleInstallAppClick}
+                  className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-950/70 border border-red-200/80 dark:border-red-800/70 text-red-700 dark:text-red-300 text-xs font-black transition-colors"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>تثبيت كتطبيق على الهاتف</span>
+                </button>
+              )}
             </div>
 
           </div>
@@ -892,6 +956,14 @@ export default function Sidebar({
           );
         })()}
       </nav>
+
+      <PwaInstallModal
+        isOpen={showInstallModal}
+        onClose={() => setShowInstallModal(false)}
+        platform={pwaPlatform}
+        canPromptInstall={canPromptInstall}
+        onTriggerNativeInstall={triggerNativeInstall}
+      />
     </>
   );
 }

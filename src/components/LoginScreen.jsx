@@ -17,8 +17,11 @@ import {
   CheckCircle2,
   Loader2,
   Sun,
-  Moon
+  Moon,
+  Download
 } from 'lucide-react';
+import PwaInstallModal from './PwaInstallModal';
+import { usePwaInstall } from '../utils/pwaInstall';
 
 export default function LoginScreen() {
   const {
@@ -30,6 +33,16 @@ export default function LoginScreen() {
   } = useAuth();
 
   const { theme, toggleTheme } = useCash();
+  const { isInstalled: isPwaInstalled, canPromptInstall, platform: pwaPlatform, triggerNativeInstall } = usePwaInstall();
+  const [showInstallModal, setShowInstallModal] = useState(false);
+
+  const handleInstallClick = async () => {
+    if (canPromptInstall) {
+      const res = await triggerNativeInstall();
+      if (res?.outcome === 'accepted') return;
+    }
+    setShowInstallModal(true);
+  };
 
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
   const [fullName, setFullName] = useState('');
@@ -355,10 +368,30 @@ export default function LoginScreen() {
         </form>
       </div>
 
-      {/* Footer Note */}
-      <p className="relative z-10 mt-5 text-[11px] font-bold text-slate-400 dark:text-slate-500 text-center">
-        منظومة الأعصر كاش • محمي بآليات التشفير والمزامنة السحابية الخاصة بكل حساب
-      </p>
+      {/* Footer Note & Install CTA */}
+      <div className="relative z-10 mt-5 flex flex-col items-center gap-2.5 text-center">
+        {!isPwaInstalled && (
+          <button
+            type="button"
+            onClick={handleInstallClick}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/90 dark:bg-slate-900/90 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 text-red-600 dark:text-red-400 text-xs font-black shadow-xs transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>تنزيل المنظومة كتطبيق على الهاتف</span>
+          </button>
+        )}
+        <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500">
+          منظومة الأعصر كاش • محمي بآليات التشفير والمزامنة السحابية الخاصة بكل حساب
+        </p>
+      </div>
+
+      <PwaInstallModal
+        isOpen={showInstallModal}
+        onClose={() => setShowInstallModal(false)}
+        platform={pwaPlatform}
+        canPromptInstall={canPromptInstall}
+        onTriggerNativeInstall={triggerNativeInstall}
+      />
     </div>
   );
 }
