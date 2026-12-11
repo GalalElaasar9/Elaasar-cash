@@ -13,6 +13,7 @@ import {
   buildSupplierFullDayWhatsApp,
   buildClientShiftFilterOptions,
   filterClientWalletsByShift,
+  resolveClientStatStripSummary,
   applyMoveClientClosedShift,
   applyMoveSupplierClosedShift,
   rebaseInboundArchiveShift
@@ -614,5 +615,333 @@ describe('Entity Details & Multiple Daily Shifts', () => {
     expect(moved.updatedArchiveEntry.isPastMidnightEnd).toBe(true);
     expect(moved.updatedArchiveEntry.endedClockDate).toBe('2026-12-11');
     expect(getLocalDateString(moved.updatedArchiveEntry.items[0].date)).toBe('2026-12-10');
+  });
+
+  it('scopes ClientCard 4-column stat strip totals to the selected shift and preserves overall totals when all is selected', () => {
+    const client = {
+      id: 'c-stat-1',
+      name: 'عميل اليوميات',
+      commissionMode: 'deduct',
+      commissionPercent: '0.994',
+      dailyShift: {
+        isActive: true,
+        shiftId: 'cshift-open-2',
+        title: 'يومية 2',
+        businessDate: '2026-12-10',
+        startedAt: '2026-12-10T10:00:00.000Z'
+      },
+      dailyClosings: [
+        {
+          id: 'cdclose-1',
+          shiftId: 'cshift-closed-1',
+          title: 'يومية 1',
+          businessDate: '2026-12-09',
+          startedAt: '2026-12-09T09:00:00.000Z',
+          endedAt: '2026-12-09T20:00:00.000Z',
+          commissionMode: 'deduct',
+          commissionPercent: '0.994'
+        }
+      ],
+      wallets: [
+        { id: 'w-1', phoneNumber: '01011111111', label: 'رقم 1' },
+        { id: 'w-2', phoneNumber: '01022222222', label: 'رقم 2' }
+      ]
+    };
+
+    const transactions = [
+      // Closed shift 1: 100,000 raw -> 99,400 net, paid 20,000 -> remaining 79,400
+      {
+        id: 'tx-1',
+        clientId: 'c-stat-1',
+        walletId: 'w-1',
+        walletPhone: '01011111111',
+        type: 'recharge',
+        amount: 100000,
+        shiftId: 'cshift-closed-1',
+        date: '2026-12-09T11:00:00.000Z'
+      },
+      {
+        id: 'tx-pay-1',
+        clientId: 'c-stat-1',
+        type: 'client_payment',
+        amount: 20000,
+        shiftId: 'cshift-closed-1',
+        date: '2026-12-09T15:00:00.000Z'
+      },
+      // Open shift 2: 50,000 raw -> 49,700 net, paid 0 -> remaining 49,700
+      {
+        id: 'tx-2',
+        clientId: 'c-stat-1',
+        walletId: 'w-2',
+        walletPhone: '01022222222',
+        type: 'recharge',
+        amount: 50000,
+        shiftId: 'cshift-open-2',
+        date: '2026-12-10T11:00:00.000Z'
+      }
+    ];
+
+    const openShiftFilter = filterClientWalletsByShift({
+      client,
+      wallets: client.wallets,
+      transactions,
+      shiftFilterValue: 'cshift-open-2'
+    });
+
+    const openStrip = resolveClientStatStripSummary({
+      selectedShiftOption: openShiftFilter.selectedOption,
+      selectedShiftOps: openShiftFilter.shiftOps,
+      baseAmount: 150000,
+      finalAmount: 149100,
+      paidAmount: 20000,
+      remainingDebt: 129100,
+      effectiveClientType: 'مدين',
+      effectiveMode: 'deduct'
+    });
+
+    expect(openStrip.isShiftScoped).toBe(true);
+    expect(openStrip.baseAmount).toBe(50000);
+    expect(openStrip.requiredAmount).toBe(49700);
+    expect(openStrip.paidAmount).toBe(0);
+    expect(openStrip.remainingAmount).toBe(49700);
+    expect(openStrip.isSettled).toBe(false);
+    expect(openStrip.effectiveMode).toBe('deduct');
+
+    const closedShiftFilter = filterClientWalletsByShift({
+      client,
+      wallets: client.wallets,
+      transactions,
+      shiftFilterValue: 'cdclose-1'
+    });
+
+    const closedStrip = resolveClientStatStripSummary({
+      selectedShiftOption: closedShiftFilter.selectedOption,
+      selectedShiftOps: closedShiftFilter.shiftOps,
+      baseAmount: 150000,
+      finalAmount: 149100,
+      paidAmount: 20000,
+      remainingDebt: 129100,
+      effectiveClientType: 'مدين',
+      effectiveMode: 'deduct'
+    });
+
+    expect(closedStrip.isShiftScoped).toBe(true);
+    expect(closedStrip.baseAmount).toBe(100000);
+    expect(closedStrip.requiredAmount).toBe(99400);
+    expect(closedStrip.paidAmount).toBe(20000);
+    expect(closedStrip.remainingAmount).toBe(79400);
+
+    // When 'all' is selected, overall client cycle numbers are preserved (including excess debt / credit cases)
+    const allStrip = resolveClientStatStripSummary({
+      selectedShiftOption: null,
+      selectedShiftOps: null,
+      baseAmount: 150000,
+      finalAmount: 149100,
+      paidAmount: 20000,
+      remainingDebt: 129100,
+      effectiveClientType: 'مدين',
+      effectiveMode: 'deduct'
+    });
+
+    expect(allStrip.isShiftScoped).toBe(false);
+    expect(allStrip.baseAmount).toBe(150000);
+    expect(allStrip.requiredAmount).toBe(149100);
+    expect(allStrip.paidAmount).toBe(20000);
+    expect(allStrip.remainingAmount).toBe(129100);
+  });
+
+  it('handles shift overpayment (دائن), exact settlement (خالص), and legacy snapshot fallback', () => {
+    const overpaid = resolveClientStatStripSummary({
+      selectedShiftOption: { value: 's-1', title: 'يومية 1', isOpen: false },
+      selectedShiftOps: {
+        rawRechargesAmount: 10000,
+        netRechargesAmount: 9950,
+        paymentsAmount: 15000,
+        effectiveMode: 'deduct'
+      }
+    });
+    expect(overpaid.requiredAmount).toBe(9950);
+    expect(overpaid.paidAmount).toBe(15000);
+    expect(overpaid.remainingAmount).toBe(0);
+    expect(overpaid.creditExcess).toBe(5050);
+    expect(overpaid.isSettled).toBe(false);
+
+    const exactSettled = resolveClientStatStripSummary({
+      selectedShiftOption: { value: 's-2', title: 'يومية 2', isOpen: true },
+      selectedShiftOps: {
+        rawRechargesAmount: 10000,
+        netRechargesAmount: 10050,
+        paymentsAmount: 10050,
+        effectiveMode: 'add'
+      }
+    });
+    expect(exactSettled.isSettled).toBe(true);
+    expect(exactSettled.remainingAmount).toBe(0);
+    expect(exactSettled.creditExcess).toBe(0);
+    expect(exactSettled.effectiveMode).toBe('add');
+  });
+
+  it('strips timestamps, merges repeated phone numbers, and includes full shift total in WhatsApp messages', () => {
+    const client = {
+      id: 'c-wa-1',
+      name: 'محمد دريقه',
+      commissionMode: 'deduct',
+      commissionPercent: '0.994',
+      dailyShift: {
+        isActive: true,
+        shiftId: 'cshift-wa-1',
+        sequenceNumber: 1,
+        title: 'يومية 1',
+        businessDate: '2026-12-10',
+        businessDateLabel: 'الخميس، 10 ديسمبر 2026',
+        startedAt: '2026-12-10T08:00:00.000Z',
+        startedAtTimeStr: '10:00 ص'
+      },
+      dailyClosings: [],
+      wallets: [
+        { id: 'w-a', phoneNumber: '01011112222', label: 'رقم أ' },
+        { id: 'w-b', phoneNumber: '01033334444', label: 'رقم ب' }
+      ]
+    };
+
+    const transactions = [
+      {
+        id: 't1',
+        type: 'recharge',
+        customerId: 'c-wa-1',
+        walletId: 'w-a',
+        walletPhone: '01011112222',
+        rawAmount: 20000,
+        amount: 20000,
+        shiftId: 'cshift-wa-1',
+        date: '2026-12-10T09:15:00.000Z',
+        time: '11:15 ص'
+      },
+      {
+        id: 't2',
+        type: 'recharge',
+        customerId: 'c-wa-1',
+        walletId: 'w-b',
+        walletPhone: '01033334444',
+        rawAmount: 15000,
+        amount: 15000,
+        shiftId: 'cshift-wa-1',
+        date: '2026-12-10T10:30:00.000Z',
+        time: '12:30 م'
+      },
+      {
+        id: 't3',
+        type: 'recharge',
+        customerId: 'c-wa-1',
+        walletId: 'w-a',
+        walletPhone: '010 1111 2222',
+        rawAmount: 30000,
+        amount: 30000,
+        shiftId: 'cshift-wa-1',
+        date: '2026-12-10T11:45:00.000Z',
+        time: '01:45 م'
+      }
+    ];
+
+    const { shiftCards, unshiftedItems } = buildEntityDayShiftsAndUnshifted({
+      entity: client,
+      transactions,
+      dayKey: '2026-12-10',
+      kind: 'client',
+      commissionMode: 'deduct',
+      commissionPercent: '0.994'
+    });
+
+    const singleWa = buildClientSingleShiftWhatsApp({
+      clientName: client.name,
+      shiftCard: shiftCards[0],
+      currentRemainingDebt: 64610
+    });
+
+    // No clock timestamps anywhere
+    expect(singleWa).not.toContain('10:00 ص');
+    expect(singleWa).not.toContain('11:15 ص');
+    expect(singleWa).not.toContain('12:30 م');
+    expect(singleWa).not.toContain('01:45 م');
+    expect(singleWa).not.toContain('بدأت:');
+
+    // Repeated phone merged: 20,000 + 30,000 = 50,000 on line 1, and only 2 operation lines total
+    expect(singleWa).toContain('1. شحن \u2066010 1111 2222\u2069: 50,000 ج.م');
+    expect(singleWa).toContain('2. شحن \u2066010 3333 4444\u2069: 15,000 ج.م');
+    expect(singleWa).not.toContain('3. شحن');
+
+    // Full shift total & post-commission total clearly present
+    expect(singleWa).toContain('إجمالي مبلغ اليومية بالكامل');
+    expect(singleWa).toContain('65,000 ج.م');
+    expect(singleWa).toContain('64,610 ج.م');
+
+    const fullDayWa = buildClientFullDayWhatsApp({
+      clientName: client.name,
+      dayKey: '2026-12-10',
+      dayLabel: 'الخميس، 10 ديسمبر 2026',
+      shiftCards,
+      unshiftedItems,
+      currentRemainingDebt: 64610
+    });
+
+    expect(fullDayWa).not.toContain('10:00 ص');
+    expect(fullDayWa).not.toContain('11:15 ص');
+    expect(fullDayWa).toContain('1. شحن \u2066010 1111 2222\u2069: 50,000 ج.م');
+    expect(fullDayWa).toContain('إجمالي مبلغ اليومية بالكامل: 65,000 ج.م');
+    expect(fullDayWa).toContain('إجمالي مبالغ اليوم بالكامل (3 عملية): 65,000 ج.م');
+
+    // Supplier shift deduplication & timestamp removal
+    const sup = {
+      id: 'sup-wa-1',
+      name: 'جلال المنزلاوى',
+      dailyShift: {
+        isActive: true,
+        shiftId: 'sshift-wa-1',
+        sequenceNumber: 1,
+        title: 'يومية 1',
+        businessDate: '2026-12-10',
+        businessDateLabel: 'الخميس، 10 ديسمبر 2026',
+        startedAt: '2026-12-10T09:00:00.000Z',
+        startedAtTimeStr: '11:00 ص'
+      },
+      transfers: [
+        {
+          id: 'tr-a',
+          shiftId: 'sshift-wa-1',
+          shiftBusinessDate: '2026-12-10',
+          amount: 10000,
+          recipientName: 'محمد دريقه',
+          recipientPhone: '01039603583',
+          date: '2026-12-10T10:00:00.000Z',
+          time: '12:00 م'
+        },
+        {
+          id: 'tr-b',
+          shiftId: 'sshift-wa-1',
+          shiftBusinessDate: '2026-12-10',
+          amount: 20000,
+          recipientName: 'محمد دريقه',
+          recipientPhone: '01039603583',
+          date: '2026-12-10T11:00:00.000Z',
+          time: '01:00 م'
+        }
+      ],
+      payments: [],
+      dailyClosings: []
+    };
+    const supShifts = buildEntityDayShiftsAndUnshifted({
+      entity: sup,
+      dayKey: '2026-12-10',
+      kind: 'supplier'
+    }).shiftCards;
+    const supWa = buildSupplierSingleShiftWhatsApp({
+      supplierName: sup.name,
+      shiftCard: supShifts[0],
+      netBalance: 30000
+    });
+    expect(supWa).not.toContain('11:00 ص');
+    expect(supWa).not.toContain('12:00 م');
+    expect(supWa).toContain('1. تحويل إلى محمد دريقه (\u2066010 3960 3583\u2069): 30,000 ج.م');
+    expect(supWa).toContain('إجمالي مبلغ اليومية بالكامل (2 عملية): 30,000 ج.م');
   });
 });

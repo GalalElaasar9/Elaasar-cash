@@ -121,22 +121,45 @@ export function getClientShiftOperations({
   const recharges = items.filter(i => i.kind === 'recharge');
   const payments = items.filter(i => i.kind === 'payment' || i.kind === 'payout');
 
-  const rawRechargesAmount = recharges.reduce((s, r) => s + (Number(r.rawAmount ?? r.amount) || 0), 0);
-  const netRechargesAmount =
+  const rawRechargesAmount =
+    orderedLive.length > 0 || recharges.length > 0
+      ? recharges.reduce((s, r) => s + (Number(r.rawAmount ?? r.amount) || 0), 0)
+      : (closing?.dayRawRechargesAmount != null
+          ? Number(closing.dayRawRechargesAmount) || 0
+          : (closing?.dayRechargesAmount != null ? Number(closing.dayRechargesAmount) || 0 : 0));
+
+  const liveRechargeTxs = orderedLive.filter(t => t.type === 'recharge' || t.type === 'limit_reset');
+  const shiftCycleTotals =
     orderedLive.length > 0
       ? calculateClientCycleTotals(
-          orderedLive.filter(t => t.type === 'recharge' || t.type === 'limit_reset'),
+          liveRechargeTxs,
           closing?.commissionMode || commissionMode,
           closing?.commissionPercent || commissionPercent
-        ).finalAmount
+        )
+      : null;
+
+  const netRechargesAmount =
+    shiftCycleTotals
+      ? shiftCycleTotals.finalAmount
       : (closing?.dayRechargesAmount != null
           ? Number(closing.dayRechargesAmount) || 0
           : recharges.reduce((s, r) => s + (Number(r.amount) || 0), 0));
 
-  const paymentsAmount = payments.reduce(
-    (s, p) => s + (p.kind === 'payout' ? -(Number(p.amount) || 0) : (Number(p.amount) || 0)),
-    0
-  );
+  const effectiveMode = shiftCycleTotals
+    ? shiftCycleTotals.effectiveMode
+    : netRechargesAmount > rawRechargesAmount
+    ? 'add'
+    : netRechargesAmount < rawRechargesAmount
+    ? 'deduct'
+    : (closing?.commissionMode || commissionMode || 'none');
+
+  const paymentsAmount =
+    orderedLive.length > 0 || payments.length > 0
+      ? payments.reduce(
+          (s, p) => s + (p.kind === 'payout' ? -(Number(p.amount) || 0) : (Number(p.amount) || 0)),
+          0
+        )
+      : (closing?.dayPaymentsAmount != null ? Number(closing.dayPaymentsAmount) || 0 : 0);
 
   return {
     items,
@@ -145,7 +168,8 @@ export function getClientShiftOperations({
     rechargesCount: recharges.length || Number(closing?.dayRechargesCount) || 0,
     rawRechargesAmount: Number(rawRechargesAmount.toFixed(2)),
     netRechargesAmount: Number(netRechargesAmount.toFixed(2)),
-    paymentsAmount: Number(paymentsAmount.toFixed(2))
+    paymentsAmount: Number(paymentsAmount.toFixed(2)),
+    effectiveMode
   };
 }
 
@@ -516,38 +540,117 @@ export function buildEntityDayShiftsAndUnshifted({
   return { shiftCards, unshiftedItems, availableDayKeys };
 }
 
+function normalizeWhatsAppPhoneGroupKey(phone) {
+  if (!phone) return '';
+  const cleaned = cleanEgyptianPhone(phone);
+  if (cleaned) return cleaned;
+  return String(phone).replace(/\s+/g, '').trim();
+}
+
+/**
+ * Merges repeated recharge operations targeting the same phone number inside a single client shift,
+ * preserving chronological first-appearance order and keeping non-recharge items separate.
+ */
+function aggregateClientShiftItemsForWhatsApp(items = []) {
+  const result = [];
+  const rechargeByPhone = new Map();
+
+  for (const item of items) {
+    if (!item) continue;
+    if (item.kind === 'recharge') {
+      const key = normalizeWhatsAppPhoneGroupKey(item.phone);
+      const rawVal = Number(item.rawAmount ?? item.amount) || 0;
+      const netVal = Number(item.amount) || 0;
+      if (key && rechargeByPhone.has(key)) {
+        const existing = rechargeByPhone.get(key);
+        existing.rawAmount = Number((existing.rawAmount + rawVal).toFixed(2));
+        existing.amount = Number((existing.amount + netVal).toFixed(2));
+        existing.mergedCount += 1;
+      } else {
+        const entry = {
+          ...item,
+          rawAmount: Number(rawVal.toFixed(2)),
+          amount: Number(netVal.toFixed(2)),
+          mergedCount: 1
+        };
+        if (key) rechargeByPhone.set(key, entry);
+        result.push(entry);
+      }
+      continue;
+    }
+    result.push(item);
+  }
+
+  return result;
+}
+
+/**
+ * Merges repeated transfer operations targeting the same recipient phone number inside a supplier shift,
+ * preserving chronological first-appearance order.
+ */
+function aggregateSupplierShiftItemsForWhatsApp(items = []) {
+  const result = [];
+  const transferByPhone = new Map();
+
+  for (const item of items) {
+    if (!item) continue;
+    if (item.kind === 'transfer') {
+      const key = normalizeWhatsAppPhoneGroupKey(item.recipientPhone);
+      const amtVal = Number(item.amount) || 0;
+      const immVal = Number(item.immediatePaid) || 0;
+      if (key && transferByPhone.has(key)) {
+        const existing = transferByPhone.get(key);
+        existing.amount = Number((existing.amount + amtVal).toFixed(2));
+        existing.immediatePaid = Number((existing.immediatePaid + immVal).toFixed(2));
+        existing.mergedCount += 1;
+      } else {
+        const entry = {
+          ...item,
+          amount: Number(amtVal.toFixed(2)),
+          immediatePaid: Number(immVal.toFixed(2)),
+          mergedCount: 1
+        };
+        if (key) transferByPhone.set(key, entry);
+        result.push(entry);
+      }
+      continue;
+    }
+    result.push(item);
+  }
+
+  return result;
+}
+
 function formatClientOperationLine(item, idx) {
-  const timeTxt = item.time ? ` (${item.time})` : '';
   if (item.kind === 'recharge') {
     const phoneTxt = item.phone ? formatPhoneLtr(item.phone) : 'خط العميل';
     const raw = Number(item.rawAmount ?? item.amount) || 0;
     const net = Number(item.amount) || 0;
     const netNote = Math.abs(raw - net) > 0.01 ? ` [صافي: ${formatCurrency(net)}]` : '';
-    return `${idx + 1}. شحن ${phoneTxt}: ${formatCurrency(raw)}${netNote}${timeTxt}`;
+    return `${idx + 1}. شحن ${phoneTxt}: ${formatCurrency(raw)}${netNote}`;
   }
   if (item.kind === 'payout') {
-    return `${idx + 1}. صرف مستحقات (${getPaymentMethodLabel(item.paymentMethod || 'cash')}): ${formatCurrency(item.amount)}${timeTxt}`;
+    return `${idx + 1}. صرف مستحقات (${getPaymentMethodLabel(item.paymentMethod || 'cash')}): ${formatCurrency(item.amount)}`;
   }
   if (item.kind === 'assigned_debt') {
-    return `${idx + 1}. دين محوّل: ${formatCurrency(item.amount)}${timeTxt}`;
+    return `${idx + 1}. دين محوّل: ${formatCurrency(item.amount)}`;
   }
-  return `${idx + 1}. سداد (${getPaymentMethodLabel(item.paymentMethod || 'cash')}): ${formatCurrency(item.amount)}${timeTxt}`;
+  return `${idx + 1}. سداد (${getPaymentMethodLabel(item.paymentMethod || 'cash')}): ${formatCurrency(item.amount)}`;
 }
 
 function formatSupplierOperationLine(item, idx) {
-  const timeTxt = item.time ? ` (${item.time})` : '';
   if (item.kind === 'payment') {
-    return `${idx + 1}. سداد للمورد (${getPaymentMethodLabel(item.paymentMethod || 'cash')}): ${formatCurrency(item.amount)}${timeTxt}`;
+    return `${idx + 1}. سداد للمورد (${getPaymentMethodLabel(item.paymentMethod || 'cash')}): ${formatCurrency(item.amount)}`;
   }
   if (item.kind === 'collection') {
-    return `${idx + 1}. تحصيل من المورد (${getPaymentMethodLabel(item.paymentMethod || 'cash')}): ${formatCurrency(item.amount)}${timeTxt}`;
+    return `${idx + 1}. تحصيل من المورد (${getPaymentMethodLabel(item.paymentMethod || 'cash')}): ${formatCurrency(item.amount)}`;
   }
   if (item.kind === 'purchase') {
-    return `${idx + 1}. ${item.recipientName}: ${formatCurrency(item.amount)}${timeTxt}`;
+    return `${idx + 1}. ${item.recipientName}: ${formatCurrency(item.amount)}`;
   }
   const phoneTxt = item.recipientPhone ? ` (${formatPhoneLtr(item.recipientPhone)})` : '';
   const immTxt = item.immediatePaid > 0 ? ` [مدفوع فوراً: ${formatCurrency(item.immediatePaid)}]` : '';
-  return `${idx + 1}. تحويل إلى ${item.recipientName}${phoneTxt}: ${formatCurrency(item.amount)}${immTxt}${timeTxt}`;
+  return `${idx + 1}. تحويل إلى ${item.recipientName}${phoneTxt}: ${formatCurrency(item.amount)}${immTxt}`;
 }
 
 /**
@@ -560,33 +663,63 @@ export function buildClientSingleShiftWhatsApp({
   currentCreditExcess = 0
 } = {}) {
   if (!shiftCard) return '';
-  const opLines = (shiftCard.items || []).map(formatClientOperationLine);
-  const timeRangeStr = shiftCard.isOpen
-    ? `بدأت: ${shiftCard.startedAtTimeStr} (مفتوحة)`
-    : `من ${shiftCard.startedAtTimeStr} إلى ${shiftCard.endedAtTimeStr}`;
+  const aggregatedItems = aggregateClientShiftItemsForWhatsApp(shiftCard.items || []);
+  const opLines = aggregatedItems.map(formatClientOperationLine);
 
+  const rawAmt = Number((Number(shiftCard.rawRechargesAmount) || 0).toFixed(2));
+  const netAmt = Number((Number(shiftCard.netRechargesAmount) || 0).toFixed(2));
+  const paidAmt = Number((Number(shiftCard.paymentsAmount) || 0).toFixed(2));
+  const shiftNetRemaining = Number((netAmt - paidAmt).toFixed(2));
+  const hasCommissionDiff = Math.abs(rawAmt - netAmt) > 0.01;
+  const countLabel = `${shiftCard.rechargesCount || 0} عملية`;
+
+  const totalSummaryLines = [
+    hasCommissionDiff
+      ? `إجمالي مبلغ اليومية بالكامل (قبل العمولة — ${countLabel}): ${formatCurrency(rawAmt)}`
+      : `إجمالي مبلغ اليومية بالكامل (${countLabel}): ${formatCurrency(rawAmt)}`,
+    ...(hasCommissionDiff ? [`المطلوب لليومية (بعد العمولة): ${formatCurrency(netAmt)}`] : []),
+    `إجمالي السداد في اليومية: ${formatCurrency(paidAmt)}`
+  ];
+
+  const shiftBalanceLine =
+    shiftNetRemaining > 0.009
+      ? `صافي المتبقي في اليومية: ${formatCurrency(shiftNetRemaining)}`
+      : shiftNetRemaining < -0.009
+      ? `فائض السداد في اليومية: ${formatCurrency(Math.abs(shiftNetRemaining))}`
+      : netAmt > 0 || paidAmt > 0
+      ? 'حالة اليومية: خالصة (0 ج.م)'
+      : '';
+
+  const overallRemainingNum = Number(currentRemainingDebt) || 0;
+  const overallCreditNum = Number(currentCreditExcess) || 0;
   const endStatusLine = !shiftCard.isOpen && shiftCard.closingRemainingDebt != null
     ? (shiftCard.closingRemainingDebt > 0
         ? `المتبقي عند التقفيل: ${formatCurrency(shiftCard.closingRemainingDebt)}`
         : shiftCard.closingCreditExcess > 0
         ? `رصيد دائن للعميل عند التقفيل: ${formatCurrency(shiftCard.closingCreditExcess)}`
         : 'الحساب عند التقفيل: خالص (0 ج.م)')
-    : (currentRemainingDebt > 0
-        ? `المتبقي المطلوب حالياً: ${formatCurrency(currentRemainingDebt)}`
-        : currentCreditExcess > 0
-        ? `رصيد دائن لحضرتكم: ${formatCurrency(currentCreditExcess)}`
-        : 'الحساب خالص تماماً (0 ج.م)');
+    : (overallRemainingNum > 0
+        ? `إجمالي المتبقي المطلوب على الحساب: ${formatCurrency(overallRemainingNum)}`
+        : overallCreditNum > 0
+        ? `رصيد دائن لحضرتكم: ${formatCurrency(overallCreditNum)}`
+        : 'الحساب الإجمالي خالص تماماً (0 ج.م)');
+
+  const showBothBalances =
+    shiftBalanceLine &&
+    (shiftCard.isOpen
+      ? overallRemainingNum <= 0 || Math.abs(shiftNetRemaining - overallRemainingNum) > 0.01
+      : shiftCard.closingRemainingDebt == null || Math.abs(shiftNetRemaining - (Number(shiftCard.closingRemainingDebt) || 0)) > 0.01);
 
   return [
     'السلام عليكم ورحمة الله وبركاته،',
     `تفاصيل ${shiftCard.title} — محلات الأعصر`,
     `العميل: ${clientName}`,
-    `التاريخ: ${shiftCard.businessDateLabel} | ${timeRangeStr}`,
+    `التاريخ: ${shiftCard.businessDateLabel}${shiftCard.isOpen ? ' (مفتوحة)' : ''}`,
     '-----------------------------',
     ...(opLines.length > 0 ? opLines : ['لا توجد عمليات مسجلة في هذه اليومية.']),
     '-----------------------------',
-    `إجمالي الشحن (${shiftCard.rechargesCount} عملية): ${formatCurrency(shiftCard.rawRechargesAmount)} (المطلوب: ${formatCurrency(shiftCard.netRechargesAmount)})`,
-    `إجمالي السداد في اليومية: ${formatCurrency(shiftCard.paymentsAmount)}`,
+    ...totalSummaryLines,
+    ...(showBothBalances ? [shiftBalanceLine] : []),
     endStatusLine,
     '-----------------------------',
     'شاكرين لحضرتكم، نسعد دائماً بخدمتكم.'
@@ -609,11 +742,16 @@ export function buildClientFullDayWhatsApp({
   const sections = [];
 
   for (const sc of shiftCards) {
-    const timeStr = sc.isOpen ? `من ${sc.startedAtTimeStr} (مفتوحة)` : `من ${sc.startedAtTimeStr} إلى ${sc.endedAtTimeStr}`;
+    const aggregated = aggregateClientShiftItemsForWhatsApp(sc.items || []);
+    const rawAmt = Number((Number(sc.rawRechargesAmount) || 0).toFixed(2));
+    const netAmt = Number((Number(sc.netRechargesAmount) || 0).toFixed(2));
+    const hasDiff = Math.abs(rawAmt - netAmt) > 0.01;
     const lines = [
-      `📌 *${sc.title}* (${timeStr})`,
-      ...(sc.items || []).map(item => `  ${formatClientOperationLine(item, sc.items.indexOf(item))}`),
-      `  ← الشحن: ${formatCurrency(sc.netRechargesAmount)} (${sc.rechargesCount} شحنة) | السداد: ${formatCurrency(sc.paymentsAmount)}`
+      `📌 *${sc.title}*${sc.isOpen ? ' (مفتوحة)' : ''}`,
+      ...aggregated.map((item, idx) => `  ${formatClientOperationLine(item, idx)}`),
+      hasDiff
+        ? `  ← إجمالي مبلغ اليومية بالكامل: ${formatCurrency(rawAmt)} (المطلوب: ${formatCurrency(netAmt)}) | السداد: ${formatCurrency(sc.paymentsAmount)}`
+        : `  ← إجمالي مبلغ اليومية بالكامل: ${formatCurrency(rawAmt)} | السداد: ${formatCurrency(sc.paymentsAmount)}`
     ];
     if (!sc.isOpen && sc.closingRemainingDebt != null) {
       lines.push(`  ← رصيد نهاية ${sc.title}: ${sc.closingRemainingDebt > 0 ? formatCurrency(sc.closingRemainingDebt) : 'خالص (0 ج.م)'}`);
@@ -622,27 +760,39 @@ export function buildClientFullDayWhatsApp({
   }
 
   if (unshiftedItems.length > 0) {
+    const aggregatedUnshifted = aggregateClientShiftItemsForWhatsApp(unshiftedItems);
     sections.push(
       [
         '📌 *عمليات أخرى في نفس اليوم*',
-        ...unshiftedItems.map((it, idx) => `  ${formatClientOperationLine(it, idx)}`)
+        ...aggregatedUnshifted.map((it, idx) => `  ${formatClientOperationLine(it, idx)}`)
       ].join('\n')
     );
   }
 
-  const allRecharges = [
-    ...shiftCards.flatMap(s => s.recharges || []),
-    ...unshiftedItems.filter(i => i.kind === 'recharge')
-  ];
+  const allRechargesCount =
+    shiftCards.reduce((s, sc) => s + (Number(sc.rechargesCount) || (sc.recharges || []).length || 0), 0) +
+    unshiftedItems.filter(i => i.kind === 'recharge').length;
   const allPayments = [
     ...shiftCards.flatMap(s => s.payments || []),
     ...unshiftedItems.filter(i => i.kind === 'payment' || i.kind === 'payout')
   ];
-  const totalDayRaw = allRecharges.reduce((s, r) => s + (Number(r.rawAmount ?? r.amount) || 0), 0);
-  const totalDayNet =
+  const totalDayRaw = Number((
+    shiftCards.reduce((s, sc) => s + (Number(sc.rawRechargesAmount) || 0), 0) +
+    unshiftedItems.filter(i => i.kind === 'recharge').reduce((s, r) => s + (Number(r.rawAmount ?? r.amount) || 0), 0)
+  ).toFixed(2));
+  const totalDayNet = Number((
     shiftCards.reduce((s, sc) => s + (Number(sc.netRechargesAmount) || 0), 0) +
-    unshiftedItems.filter(i => i.kind === 'recharge').reduce((s, r) => s + (Number(r.amount) || 0), 0);
-  const totalDayPaid = allPayments.reduce((s, p) => s + (p.kind === 'payout' ? -(Number(p.amount) || 0) : (Number(p.amount) || 0)), 0);
+    unshiftedItems.filter(i => i.kind === 'recharge').reduce((s, r) => s + (Number(r.amount) || 0), 0)
+  ).toFixed(2));
+  const totalDayPaid = Number((
+    shiftCards.reduce((s, sc) => s + (Number(sc.paymentsAmount) || 0), 0) +
+    unshiftedItems
+      .filter(i => i.kind === 'payment' || i.kind === 'payout')
+      .reduce((s, p) => s + (p.kind === 'payout' ? -(Number(p.amount) || 0) : (Number(p.amount) || 0)), 0)
+  ).toFixed(2));
+  const fallbackPaid = allPayments.reduce((s, p) => s + (p.kind === 'payout' ? -(Number(p.amount) || 0) : (Number(p.amount) || 0)), 0);
+  const resolvedDayPaid = totalDayPaid !== 0 ? totalDayPaid : fallbackPaid;
+  const hasDayDiff = Math.abs(totalDayRaw - totalDayNet) > 0.01;
 
   const currentStatus = currentRemainingDebt > 0.009
     ? `إجمالي المتبقي المطلوب الآن: ${formatCurrency(currentRemainingDebt)}`
@@ -657,8 +807,10 @@ export function buildClientFullDayWhatsApp({
     '=============================',
     ...(sections.length > 0 ? [sections.join('\n\n')] : ['لا توجد عمليات مسجلة في هذا اليوم.']),
     '=============================',
-    `إجمالي شحن اليوم (${allRecharges.length} عملية): ${formatCurrency(totalDayRaw)} (المطلوب: ${formatCurrency(totalDayNet)})`,
-    `إجمالي سداد اليوم: ${formatCurrency(totalDayPaid)}`,
+    hasDayDiff
+      ? `إجمالي مبالغ اليوم بالكامل (${allRechargesCount} عملية): ${formatCurrency(totalDayRaw)} (المطلوب بعد العمولة: ${formatCurrency(totalDayNet)})`
+      : `إجمالي مبالغ اليوم بالكامل (${allRechargesCount} عملية): ${formatCurrency(totalDayRaw)}`,
+    `إجمالي سداد اليوم: ${formatCurrency(resolvedDayPaid)}`,
     currentStatus,
     '-----------------------------',
     'شاكرين لحضرتكم، نسعد دائماً بخدمتكم.'
@@ -674,10 +826,8 @@ export function buildSupplierSingleShiftWhatsApp({
   netBalance = 0
 } = {}) {
   if (!shiftCard) return '';
-  const opLines = (shiftCard.items || []).map(formatSupplierOperationLine);
-  const timeRangeStr = shiftCard.isOpen
-    ? `بدأت: ${shiftCard.startedAtTimeStr} (مفتوحة)`
-    : `من ${shiftCard.startedAtTimeStr} إلى ${shiftCard.endedAtTimeStr}`;
+  const aggregatedItems = aggregateSupplierShiftItemsForWhatsApp(shiftCard.items || []);
+  const opLines = aggregatedItems.map(formatSupplierOperationLine);
 
   const endNet = !shiftCard.isOpen && shiftCard.closingNetBalance != null
     ? Number(shiftCard.closingNetBalance) || 0
@@ -692,11 +842,11 @@ export function buildSupplierSingleShiftWhatsApp({
     'السلام عليكم ورحمة الله وبركاته،',
     `تفاصيل ${shiftCard.title} للمورد — محلات الأعصر`,
     `المورد: ${supplierName}`,
-    `التاريخ: ${shiftCard.businessDateLabel} | ${timeRangeStr}`,
+    `التاريخ: ${shiftCard.businessDateLabel}${shiftCard.isOpen ? ' (مفتوحة)' : ''}`,
     '-----------------------------',
     ...(opLines.length > 0 ? opLines : ['لا توجد عمليات مسجلة في هذه اليومية.']),
     '-----------------------------',
-    `إجمالي التوريدات/التحويلات (${shiftCard.operationsCount} عملية): ${formatCurrency(shiftCard.operationsAmount)}`,
+    `إجمالي مبلغ اليومية بالكامل (${shiftCard.operationsCount} عملية): ${formatCurrency(shiftCard.operationsAmount)}`,
     `إجمالي المدفوعات في اليومية: ${formatCurrency(shiftCard.paymentsAmount)}`,
     endLine,
     '-----------------------------',
@@ -719,11 +869,11 @@ export function buildSupplierFullDayWhatsApp({
   const sections = [];
 
   for (const sc of shiftCards) {
-    const timeStr = sc.isOpen ? `من ${sc.startedAtTimeStr} (مفتوحة)` : `من ${sc.startedAtTimeStr} إلى ${sc.endedAtTimeStr}`;
+    const aggregated = aggregateSupplierShiftItemsForWhatsApp(sc.items || []);
     const lines = [
-      `📌 *${sc.title}* (${timeStr})`,
-      ...(sc.items || []).map(item => `  ${formatSupplierOperationLine(item, sc.items.indexOf(item))}`),
-      `  ← التوريدات: ${formatCurrency(sc.operationsAmount)} (${sc.operationsCount} عملية) | السداد: ${formatCurrency(sc.paymentsAmount)}`
+      `📌 *${sc.title}*${sc.isOpen ? ' (مفتوحة)' : ''}`,
+      ...aggregated.map((item, idx) => `  ${formatSupplierOperationLine(item, idx)}`),
+      `  ← إجمالي مبلغ اليومية بالكامل: ${formatCurrency(sc.operationsAmount)} (${sc.operationsCount} عملية) | السداد: ${formatCurrency(sc.paymentsAmount)}`
     ];
     if (!sc.isOpen && sc.closingNetBalance != null) {
       const nb = Number(sc.closingNetBalance) || 0;
@@ -737,10 +887,11 @@ export function buildSupplierFullDayWhatsApp({
   }
 
   if (unshiftedItems.length > 0) {
+    const aggregatedUnshifted = aggregateSupplierShiftItemsForWhatsApp(unshiftedItems);
     sections.push(
       [
         '📌 *عمليات أخرى في نفس اليوم*',
-        ...unshiftedItems.map((it, idx) => `  ${formatSupplierOperationLine(it, idx)}`)
+        ...aggregatedUnshifted.map((it, idx) => `  ${formatSupplierOperationLine(it, idx)}`)
       ].join('\n')
     );
   }
@@ -770,7 +921,7 @@ export function buildSupplierFullDayWhatsApp({
     '=============================',
     ...(sections.length > 0 ? [sections.join('\n\n')] : ['لا توجد عمليات مسجلة في هذا اليوم.']),
     '=============================',
-    `إجمالي توريدات اليوم: ${formatCurrency(totalOpsAmt)}`,
+    `إجمالي مبالغ اليوم بالكامل: ${formatCurrency(totalOpsAmt)}`,
     `إجمالي مدفوعات اليوم: ${formatCurrency(totalPayAmt)}`,
     curStatus,
     '-----------------------------',
@@ -893,6 +1044,73 @@ export function filterClientWalletsByShift({
   });
 
   return { wallets: filteredWallets, selectedOption, shiftOps };
+}
+
+/**
+ * Resolves the 4-column financial stat strip numbers for ClientCard:
+ * when a specific shift is selected, returns totals scoped to that shift;
+ * otherwise preserves the client's overall active cycle / period summary.
+ */
+export function resolveClientStatStripSummary({
+  selectedShiftOption = null,
+  selectedShiftOps = null,
+  hasExcessDebt = false,
+  clientExcessDebt = 0,
+  baseAmount = 0,
+  finalAmount = 0,
+  paidAmount = 0,
+  remainingDebt = 0,
+  creditExcess = 0,
+  isSettled = false,
+  effectiveClientType = 'عادي',
+  effectiveMode = 'none'
+} = {}) {
+  if (selectedShiftOption && selectedShiftOps) {
+    const shiftBase = Number((Number(selectedShiftOps.rawRechargesAmount) || 0).toFixed(2));
+    const shiftRequired = Number((Number(selectedShiftOps.netRechargesAmount) || 0).toFixed(2));
+    const shiftPaid = Number((Number(selectedShiftOps.paymentsAmount) || 0).toFixed(2));
+    const shiftNet = Number((shiftRequired - shiftPaid).toFixed(2));
+    const shiftRemaining = shiftNet > 0 ? shiftNet : 0;
+    const shiftCredit = shiftNet < 0 ? Math.abs(shiftNet) : 0;
+    const shiftSettled = shiftNet === 0;
+    const shiftMode =
+      selectedShiftOps.effectiveMode ||
+      (shiftRequired > shiftBase ? 'add' : shiftRequired < shiftBase ? 'deduct' : 'none');
+
+    return {
+      isShiftScoped: true,
+      useExcessDebtLabels: false,
+      baseAmount: shiftBase,
+      requiredAmount: shiftRequired,
+      paidAmount: shiftPaid,
+      remainingAmount: shiftRemaining,
+      creditExcess: shiftCredit,
+      isSettled: shiftSettled,
+      effectiveMode: shiftMode
+    };
+  }
+
+  const normalizedRequired =
+    effectiveClientType === 'دائن' || creditExcess > 0
+      ? 0
+      : hasExcessDebt
+      ? Number(clientExcessDebt) || 0
+      : Number(finalAmount) || 0;
+  const normalizedPaid = hasExcessDebt
+    ? Number(((Number(clientExcessDebt) || 0) - (Number(remainingDebt) || 0)).toFixed(2))
+    : Number(paidAmount) || 0;
+
+  return {
+    isShiftScoped: false,
+    useExcessDebtLabels: Boolean(hasExcessDebt),
+    baseAmount: hasExcessDebt ? Number(clientExcessDebt) || 0 : Number(baseAmount) || 0,
+    requiredAmount: normalizedRequired,
+    paidAmount: normalizedPaid,
+    remainingAmount: Number(remainingDebt) || 0,
+    creditExcess: Number(creditExcess) || 0,
+    isSettled: Boolean(isSettled || (hasExcessDebt && Number(remainingDebt) === 0)),
+    effectiveMode
+  };
 }
 
 function parseDayKeyParts(dayKey) {
