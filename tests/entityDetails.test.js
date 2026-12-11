@@ -16,7 +16,10 @@ import {
   resolveClientStatStripSummary,
   applyMoveClientClosedShift,
   applyMoveSupplierClosedShift,
-  rebaseInboundArchiveShift
+  rebaseInboundArchiveShift,
+  normalizePinnedClientsOrder,
+  toggleClientPinInList,
+  moveClientOrderInList
 } from '../src/utils/entityDetails.js';
 import { canAccessTab } from '../src/utils/securityPermissions.js';
 
@@ -943,5 +946,57 @@ describe('Entity Details & Multiple Daily Shifts', () => {
     expect(supWa).not.toContain('12:00 م');
     expect(supWa).toContain('1. تحويل إلى محمد دريقه (\u2066010 3960 3583\u2069): 30,000 ج.م');
     expect(supWa).toContain('إجمالي مبلغ اليومية بالكامل (2 عملية): 30,000 ج.م');
+  });
+
+  it('pins client to top of list and allows moving clients up and down freely while keeping pinned anchored first', () => {
+    const baseList = [
+      { id: 'c1', name: 'عميل 1' },
+      { id: 'c2', name: 'عميل 2' },
+      { id: 'c3', name: 'عميل 3' },
+      { id: 'c4', name: 'عميل 4' }
+    ];
+
+    // Move c3 up twice -> reaches index 0 when nothing is pinned
+    let step = moveClientOrderInList(baseList, 'c3', 'up');
+    expect(step.map(c => c.id)).toEqual(['c1', 'c3', 'c2', 'c4']);
+    step = moveClientOrderInList(step, 'c3', 'up');
+    expect(step.map(c => c.id)).toEqual(['c3', 'c1', 'c2', 'c4']);
+
+    // Move c3 down once -> swaps back with c1
+    step = moveClientOrderInList(step, 'c3', 'down');
+    expect(step.map(c => c.id)).toEqual(['c1', 'c3', 'c2', 'c4']);
+
+    // Pin c4 -> jumps immediately to index 0 (first at top)
+    const pin1 = toggleClientPinInList(step, 'c4', new Date('2026-12-11T10:00:00.000Z'));
+    expect(pin1.isPinned).toBe(true);
+    expect(pin1.updatedClients.map(c => c.id)).toEqual(['c4', 'c1', 'c3', 'c2']);
+
+    // Pin c2 -> jumps to index 0 above c4; both remain pinned above unpinned clients
+    const pin2 = toggleClientPinInList(pin1.updatedClients, 'c2', new Date('2026-12-11T10:05:00.000Z'));
+    expect(pin2.updatedClients.map(c => c.id)).toEqual(['c2', 'c4', 'c1', 'c3']);
+
+    // Unpinned c1 cannot jump over pinned c4, while c3 can move up above c1
+    const blockedUp = moveClientOrderInList(pin2.updatedClients, 'c1', 'up');
+    expect(blockedUp.map(c => c.id)).toEqual(['c2', 'c4', 'c1', 'c3']);
+
+    const movedUnpinned = moveClientOrderInList(pin2.updatedClients, 'c3', 'up');
+    expect(movedUnpinned.map(c => c.id)).toEqual(['c2', 'c4', 'c3', 'c1']);
+
+    // Pinned clients can reorder among themselves
+    const movedPinned = moveClientOrderInList(movedUnpinned, 'c4', 'up');
+    expect(movedPinned.map(c => c.id)).toEqual(['c4', 'c2', 'c3', 'c1']);
+
+    // Unpin c4 -> drops immediately below remaining pinned client c2
+    const unpinned = toggleClientPinInList(movedPinned, 'c4');
+    expect(unpinned.isPinned).toBe(false);
+    expect(unpinned.updatedClients.map(c => c.id)).toEqual(['c2', 'c4', 'c3', 'c1']);
+
+    // Search-filtered movement swaps adjacent visible matches
+    const filteredMoved = moveClientOrderInList(unpinned.updatedClients, 'c1', 'up', ['c4', 'c1']);
+    expect(filteredMoved.map(c => c.id)).toEqual(['c2', 'c1', 'c3', 'c4']);
+
+    // normalizePinnedClientsOrder places newly added/restored unpinned item below pinned
+    const withNew = normalizePinnedClientsOrder([{ id: 'c-new', name: 'جديد' }, ...filteredMoved]);
+    expect(withNew.map(c => c.id)).toEqual(['c2', 'c-new', 'c1', 'c3', 'c4']);
   });
 });

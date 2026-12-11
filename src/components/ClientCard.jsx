@@ -75,10 +75,24 @@ import {
   ArrowLeftRight,
   FileText,
   Layers,
-  Search
+  Search,
+  Pin,
+  ArrowUp,
+  ArrowDown
 } from 'lucide-react';
 
-export default function ClientCard({ client, searchQuery = '', onOpenDetails = null }) {
+export default function ClientCard({
+  client,
+  searchQuery = '',
+  onOpenDetails = null,
+  canMoveUp = false,
+  canMoveDown = false,
+  pinBoundaryBlockedUp = false,
+  pinBoundaryBlockedDown = false,
+  onTogglePin = null,
+  onMoveUp = null,
+  onMoveDown = null
+}) {
   const {
     transactions,
     updateClient,
@@ -98,6 +112,7 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
     recordExistingSupplierTransferOnClient,
     startClientDailyShift,
     closeClientDailyShift,
+    toggleClientPin,
     hasPermission
   } = useCash();
 
@@ -1376,8 +1391,16 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
     </div>
   );
 
+  const isPinned = Boolean(client?.isPinned);
+
   return (
-    <div className="card-hover bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 max-lg:border-0 max-lg:border-b-[3px] max-lg:border-b-rose-400/85 dark:max-lg:border-b-rose-500/70 shadow-sm relative transition-all duration-300">
+    <div
+      className={`card-hover bg-white dark:bg-slate-900 rounded-2xl border max-lg:border-0 max-lg:border-b-[3px] shadow-sm relative transition-all duration-300 ${
+        isPinned
+          ? 'border-amber-300/90 dark:border-amber-700/70 ring-1 ring-amber-200/80 dark:ring-amber-800/40 max-lg:border-b-amber-400/90 dark:max-lg:border-b-amber-500/70'
+          : 'border-slate-200 dark:border-slate-800 max-lg:border-b-rose-400/85 dark:max-lg:border-b-rose-500/70'
+      }`}
+    >
 
       {/* Client Header */}
       <div
@@ -1404,6 +1427,15 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
                 <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white leading-tight truncate">
                   {client.name}
                 </h3>
+                {isPinned && (
+                  <span
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/70 shrink-0"
+                    title="عميل مثبت في أعلى القائمة"
+                  >
+                    <Pin className="w-2.5 h-2.5 fill-current rotate-45 shrink-0" />
+                    <span>مثبت</span>
+                  </span>
+                )}
 
                 {/* Compact Classification Pill */}
                 {effectiveClientType === 'دائن' ? (
@@ -1661,6 +1693,76 @@ export default function ClientCard({ client, searchQuery = '', onOpenDetails = n
               </div>
 
               <div className="flex items-center gap-1">
+                {/* Reorder Up / Down & Pin Controls */}
+                {(onMoveUp || onMoveDown) && (
+                  <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200/80 dark:border-slate-700">
+                    <button
+                      type="button"
+                      disabled={!canMoveUp}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onMoveUp?.();
+                      }}
+                      className={`p-1 rounded-md transition-colors ${
+                        canMoveUp
+                          ? 'text-slate-600 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white shadow-2xs'
+                          : 'text-slate-300 dark:text-slate-600 opacity-45 cursor-not-allowed'
+                      }`}
+                      title={
+                        canMoveUp
+                          ? 'تحريك العميل لأعلى'
+                          : pinBoundaryBlockedUp
+                          ? 'العملاء المثبتون يبقون في المقدمة دائماً'
+                          : 'العميل في أول القائمة بالفعل'
+                      }
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canMoveDown}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onMoveDown?.();
+                      }}
+                      className={`p-1 rounded-md transition-colors ${
+                        canMoveDown
+                          ? 'text-slate-600 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white shadow-2xs'
+                          : 'text-slate-300 dark:text-slate-600 opacity-45 cursor-not-allowed'
+                      }`}
+                      title={
+                        canMoveDown
+                          ? 'تحريك العميل لأسفل'
+                          : pinBoundaryBlockedDown
+                          ? 'آخر عميل في قائمة المثبتين'
+                          : 'العميل في آخر القائمة بالفعل'
+                      }
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (onTogglePin) {
+                      onTogglePin();
+                    } else {
+                      toggleClientPin?.(client.id);
+                    }
+                  }}
+                  className={`p-2 rounded-xl border transition-colors ${
+                    isPinned
+                      ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-700 hover:bg-amber-200/70 dark:hover:bg-amber-900/50'
+                      : 'border-transparent text-slate-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                  }`}
+                  title={isPinned ? 'إلغاء تثبيت العميل' : 'تثبيت العميل في أول القائمة'}
+                >
+                  <Pin className={`w-4 h-4 ${isPinned ? 'fill-current rotate-45' : ''}`} />
+                </button>
+
                 {onOpenDetails && (
                   <button
                     type="button"

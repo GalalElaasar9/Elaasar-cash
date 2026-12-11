@@ -1536,3 +1536,99 @@ export function rebaseInboundArchiveShift(archiveEntry, targetDateKey) {
     }
   };
 }
+
+/**
+ * Ensures pinned clients stay at the top of the client list while preserving relative order
+ * within both the pinned group and the unpinned group.
+ */
+export function normalizePinnedClientsOrder(clients = []) {
+  if (!Array.isArray(clients) || clients.length === 0) return Array.isArray(clients) ? clients : [];
+  const pinned = [];
+  const unpinned = [];
+  for (const client of clients) {
+    if (!client) continue;
+    if (client.isPinned) {
+      pinned.push(client);
+    } else {
+      unpinned.push(client);
+    }
+  }
+  return [...pinned, ...unpinned];
+}
+
+/**
+ * Toggles pin state on a client:
+ * - Pinning puts the client at index 0 (very top of the list).
+ * - Unpinning clears `isPinned`/`pinnedAt` and places the client immediately below remaining pinned clients.
+ */
+export function toggleClientPinInList(clients = [], clientId, now = new Date()) {
+  if (!Array.isArray(clients) || !clientId) {
+    return { updatedClients: clients || [], toggledClient: null, isPinned: false };
+  }
+  const normalized = normalizePinnedClientsOrder(clients);
+  const target = normalized.find(c => c.id === clientId);
+  if (!target) {
+    return { updatedClients: normalized, toggledClient: null, isPinned: false };
+  }
+
+  const nextPinned = !Boolean(target.isPinned);
+  const updatedTarget = {
+    ...target,
+    isPinned: nextPinned,
+    pinnedAt: nextPinned ? new Date(now).toISOString() : null
+  };
+
+  const remaining = normalized.filter(c => c.id !== clientId);
+  if (nextPinned) {
+    const pinnedOthers = remaining.filter(c => Boolean(c.isPinned));
+    const unpinnedOthers = remaining.filter(c => !c.isPinned);
+    const updatedClients = [updatedTarget, ...pinnedOthers, ...unpinnedOthers];
+    return { updatedClients, toggledClient: updatedTarget, isPinned: true };
+  }
+
+  const pinnedRemaining = remaining.filter(c => Boolean(c.isPinned));
+  const unpinnedRemaining = remaining.filter(c => !c.isPinned);
+  const updatedClients = [...pinnedRemaining, updatedTarget, ...unpinnedRemaining];
+  return { updatedClients, toggledClient: updatedTarget, isPinned: false };
+}
+
+/**
+ * Moves a client one step `'up'` or `'down'` within their pin group (pinned clients move among pinned,
+ * unpinned clients move among unpinned so pinned clients always stay at the top).
+ * Respects `visibleClientIds` when a search filter is active so visible neighbors swap intuitively.
+ */
+export function moveClientOrderInList(clients = [], clientId, direction = 'up', visibleClientIds = null) {
+  if (!Array.isArray(clients) || clients.length < 2 || !clientId) {
+    return Array.isArray(clients) ? clients : [];
+  }
+  const ordered = normalizePinnedClientsOrder(clients);
+  const targetIdx = ordered.findIndex(c => c.id === clientId);
+  if (targetIdx === -1) return ordered;
+  const target = ordered[targetIdx];
+
+  const activeSequence =
+    Array.isArray(visibleClientIds) && visibleClientIds.length > 0
+      ? visibleClientIds
+      : ordered.map(c => c.id);
+
+  const visibleIdx = activeSequence.indexOf(clientId);
+  if (visibleIdx === -1) return ordered;
+
+  const neighborIdxInVisible = direction === 'up' ? visibleIdx - 1 : visibleIdx + 1;
+  if (neighborIdxInVisible < 0 || neighborIdxInVisible >= activeSequence.length) {
+    return ordered;
+  }
+
+  const neighborId = activeSequence[neighborIdxInVisible];
+  const swapIdx = ordered.findIndex(c => c.id === neighborId);
+  if (swapIdx === -1) return ordered;
+
+  // Keep pinned clients anchored above unpinned clients
+  if (Boolean(ordered[swapIdx].isPinned) !== Boolean(target.isPinned)) {
+    return ordered;
+  }
+
+  const copy = [...ordered];
+  [copy[targetIdx], copy[swapIdx]] = [copy[swapIdx], copy[targetIdx]];
+  return copy;
+}

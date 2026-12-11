@@ -47,7 +47,10 @@ import {
   getSupplierShiftOperations,
   applyMoveClientClosedShift,
   applyMoveSupplierClosedShift,
-  rebaseInboundArchiveShift
+  rebaseInboundArchiveShift,
+  normalizePinnedClientsOrder,
+  toggleClientPinInList,
+  moveClientOrderInList
 } from '../utils/entityDetails';
 import {
   DEFAULT_SECURITY_CONFIG,
@@ -1769,10 +1772,36 @@ export function CashProvider({ children }) {
       }
     }
 
-    setClients(prev => [newClient, ...prev]);
+    setClients(prev => normalizePinnedClientsOrder([newClient, ...prev]));
     realtime.saveClient(newClient);
     showToast(`تمت إضافة العميل "${newClient.name}" بنجاح!`);
     return newClient;
+  };
+
+  const toggleClientPin = (clientId) => {
+    let toggledMeta = { toggledClient: null, isPinned: false };
+    setClients(prev => {
+      const res = toggleClientPinInList(prev, clientId);
+      toggledMeta = res;
+      if (res.toggledClient) {
+        realtime.saveClient(res.toggledClient);
+      }
+      return res.updatedClients;
+    });
+    if (toggledMeta.toggledClient) {
+      showToast(
+        toggledMeta.isPinned
+          ? `تم تثبيت العميل "${toggledMeta.toggledClient.name}" في أول القائمة`
+          : `تم إلغاء تثبيت العميل "${toggledMeta.toggledClient.name}"`,
+        toggledMeta.isPinned ? 'success' : 'info'
+      );
+    }
+    return Boolean(toggledMeta.toggledClient);
+  };
+
+  const moveClientOrder = (clientId, direction = 'up', visibleClientIds = null) => {
+    setClients(prev => moveClientOrderInList(prev, clientId, direction, visibleClientIds));
+    return true;
   };
 
   const updateClient = (clientId, updatedFields, options = {}) => {
@@ -6401,7 +6430,7 @@ export function CashProvider({ children }) {
           wallets: [cleanWallet]
         };
       }
-      setClients(prev => [clientToRestore, ...prev]);
+      setClients(prev => normalizePinnedClientsOrder([clientToRestore, ...prev]));
       realtime.saveClient(clientToRestore);
     }
 
@@ -6420,7 +6449,7 @@ export function CashProvider({ children }) {
     }));
 
     const { deletedAt, ...cleanClient } = client;
-    setClients(prev => [cleanClient, ...prev]);
+    setClients(prev => normalizePinnedClientsOrder([cleanClient, ...prev]));
     realtime.saveClient(cleanClient);
 
     triggerConfetti();
@@ -9110,6 +9139,8 @@ export function CashProvider({ children }) {
         // Actions
         addClient,
         updateClient,
+        toggleClientPin,
+        moveClientOrder,
         deleteClient,
         addWallet,
         updateWallet,

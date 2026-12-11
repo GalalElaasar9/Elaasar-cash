@@ -1,4 +1,4 @@
-import React, { useState, Suspense, lazy } from 'react';
+import React, { useState, useMemo, Suspense, lazy } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CashProvider, useCash } from './context/CashContext';
 import { getPersistedNavValue, setPersistedNavValue } from './utils/storage';
@@ -11,6 +11,7 @@ import RoleGateScreen from './components/RoleGateScreen';
 import Toast from './components/Toast';
 import { getFirstAllowedTab, shouldRequireRoleGate } from './utils/securityPermissions';
 import { matchesClientSearch } from './utils/formatters';
+import { normalizePinnedClientsOrder } from './utils/entityDetails';
 
 const DailyLogView = lazy(() => import('./components/DailyLogView'));
 const LimitMatrixView = lazy(() => import('./components/LimitMatrixView'));
@@ -218,6 +219,8 @@ function MainApp() {
   const {
     clients,
     setActiveModal,
+    toggleClientPin,
+    moveClientOrder,
     isCashierMode,
     isRoleVerified,
     cloudHydrated,
@@ -312,8 +315,13 @@ function MainApp() {
     }
   };
 
-  // Filter clients based on search query (name, notes, WhatsApp, or any wallet number)
-  const filteredClients = clients.filter(c => matchesClientSearch(c, searchQuery));
+  // Keep pinned clients first while preserving manual order, then filter by search query
+  const orderedClients = useMemo(() => normalizePinnedClientsOrder(clients), [clients]);
+  const filteredClients = useMemo(
+    () => orderedClients.filter(c => matchesClientSearch(c, searchQuery)),
+    [orderedClients, searchQuery]
+  );
+  const visibleClientIds = useMemo(() => filteredClients.map(c => c.id), [filteredClients]);
 
   // Mandatory Google Auth Gate: lock application until signed in with Google
   if (authLoading || !currentUser) {
@@ -538,14 +546,30 @@ function MainApp() {
               </div>
             ) : (
               <div className="space-y-4 sm:space-y-5">
-                {filteredClients.map((client) => (
-                  <ClientCard
-                    key={client.id}
-                    client={client}
-                    searchQuery={searchQuery}
-                    onOpenDetails={handleOpenClientDetails}
-                  />
-                ))}
+                {filteredClients.map((client, idx) => {
+                  const prevClient = filteredClients[idx - 1];
+                  const nextClient = filteredClients[idx + 1];
+                  const canMoveUp = Boolean(prevClient && Boolean(prevClient.isPinned) === Boolean(client.isPinned));
+                  const canMoveDown = Boolean(nextClient && Boolean(nextClient.isPinned) === Boolean(client.isPinned));
+                  const pinBoundaryBlockedUp = Boolean(prevClient && prevClient.isPinned && !client.isPinned);
+                  const pinBoundaryBlockedDown = Boolean(nextClient && !nextClient.isPinned && client.isPinned);
+
+                  return (
+                    <ClientCard
+                      key={client.id}
+                      client={client}
+                      searchQuery={searchQuery}
+                      onOpenDetails={handleOpenClientDetails}
+                      canMoveUp={canMoveUp}
+                      canMoveDown={canMoveDown}
+                      pinBoundaryBlockedUp={pinBoundaryBlockedUp}
+                      pinBoundaryBlockedDown={pinBoundaryBlockedDown}
+                      onTogglePin={() => toggleClientPin(client.id)}
+                      onMoveUp={() => moveClientOrder(client.id, 'up', visibleClientIds)}
+                      onMoveDown={() => moveClientOrder(client.id, 'down', visibleClientIds)}
+                    />
+                  );
+                })}
               </div>
             )}
 
