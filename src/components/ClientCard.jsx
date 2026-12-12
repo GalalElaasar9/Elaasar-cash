@@ -573,19 +573,35 @@ export default function ClientCard({
   const handleToggleMode = () => {
     const nextMode = commissionMode === 'add' ? 'deduct' : 'add';
     setCommissionMode(nextMode);
-    setCommissionPercent(prev => toggleCommissionFactor(prev, nextMode));
+    const nextPercent = toggleCommissionFactor(commissionPercent, nextMode);
+    setCommissionPercent(nextPercent);
+    updateClient(
+      client.id,
+      { commissionMode: nextMode, commissionPercent: Number(nextPercent) || 0 },
+      { silentToast: true }
+    );
   };
 
   const handleSelectMode = (nextMode) => {
     setCommissionMode(nextMode);
-    if (nextMode === 'none') {
-      setCommissionPercent('1');
-    } else {
-      setCommissionPercent(prev => toggleCommissionFactor(prev, nextMode));
+    const nextPercent = nextMode === 'none' ? '1' : toggleCommissionFactor(commissionPercent, nextMode);
+    setCommissionPercent(nextPercent);
+    updateClient(
+      client.id,
+      { commissionMode: nextMode, commissionPercent: Number(nextPercent) || 0 },
+      { silentToast: true }
+    );
+  };
+
+  const handleChangeCommissionFactor = (nextFactor) => {
+    setCommissionPercent(nextFactor);
+    const num = Number(nextFactor);
+    if (Number.isFinite(num) && num > 0 && client.commissionPercent !== num) {
+      updateClient(client.id, { commissionPercent: num }, { silentToast: true });
     }
   };
 
-  // Keep state in sync if client object is updated from ClientAccountsView
+  // Keep state in sync if client object is updated from ClientAccountsView or another device
   useEffect(() => {
     if (client.commissionMode && client.commissionMode !== commissionMode) {
       setCommissionMode(client.commissionMode);
@@ -605,19 +621,6 @@ export default function ClientCard({
       console.error(e);
     }
   }, [client.id, timeRange]);
-
-  useEffect(() => {
-    if (client.commissionMode !== commissionMode) {
-      updateClient(client.id, { commissionMode });
-    }
-  }, [client.id, commissionMode]);
-
-  useEffect(() => {
-    const num = Number(commissionPercent) || 0;
-    if (client.commissionPercent !== num) {
-      updateClient(client.id, { commissionPercent: num });
-    }
-  }, [client.id, commissionPercent]);
 
   // 1. Classification & Cutoff Tracking
   const wallets = client.wallets || [];
@@ -2000,7 +2003,7 @@ export default function ClientCard({
                   factor={commissionPercent}
                   onToggleMode={handleToggleMode}
                   onSelectMode={handleSelectMode}
-                  onChangeFactor={setCommissionPercent}
+                  onChangeFactor={handleChangeCommissionFactor}
                 />
               </div>
             )}

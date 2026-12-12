@@ -1632,3 +1632,60 @@ export function moveClientOrderInList(clients = [], clientId, direction = 'up', 
   [copy[targetIdx], copy[swapIdx]] = [copy[swapIdx], copy[targetIdx]];
   return copy;
 }
+
+/**
+ * Strips heavy `rawTx` and redundant empty fields from shift closing operation snapshots
+ * so individual client/supplier records stay safely below Firestore's 1 MB document ceiling.
+ */
+export function compactShiftOpsSnapshot(items = []) {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  return items.map((item) => {
+    if (!item || typeof item !== 'object') return item;
+    const { rawTx, ...rest } = item;
+    const out = {};
+    for (const [k, v] of Object.entries(rest)) {
+      if (v === undefined || v === null || v === '') continue;
+      if (k === 'notes' && typeof v === 'string' && v.length > 160) {
+        out[k] = `${v.slice(0, 157)}...`;
+      } else {
+        out[k] = v;
+      }
+    }
+    return out;
+  });
+}
+
+/**
+ * Keeps newest closings with their compacted `operationsSnapshot` intact while dropping
+ * `operationsSnapshot` from oldest historical closings only if cumulative size exceeds `maxBytes`.
+ * Financial summary totals (`dayRechargesCount`, `dayRechargesAmount`, etc.) are always preserved.
+ */
+export function boundEntityClosingsSize(closings = [], maxBytes = 350 * 1024) {
+  if (!Array.isArray(closings) || closings.length === 0) return [];
+  const cap = Math.max(4096, Number(maxBytes) || 350 * 1024);
+  const result = [];
+  let runningBytes = 2;
+
+  for (const closing of closings) {
+    if (!closing || typeof closing !== 'object') continue;
+    let serialized = '';
+    try {
+      serialized = JSON.stringify(closing);
+    } catch {
+      serialized = '';
+    }
+    const itemBytes = serialized.length + 2;
+
+    if (runningBytes + itemBytes <= cap || !Array.isArray(closing.operationsSnapshot)) {
+      result.push(closing);
+      runningBytes += itemBytes;
+    } else {
+      const { operationsSnapshot, ...summaryOnly } = closing;
+      result.push(summaryOnly);
+      try {
+        runningBytes += JSON.stringify(summaryOnly).length + 2;
+      } catch {}
+    }
+  }
+  return result;
+}

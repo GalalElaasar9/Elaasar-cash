@@ -19,7 +19,9 @@ import {
   rebaseInboundArchiveShift,
   normalizePinnedClientsOrder,
   toggleClientPinInList,
-  moveClientOrderInList
+  moveClientOrderInList,
+  compactShiftOpsSnapshot,
+  boundEntityClosingsSize
 } from '../src/utils/entityDetails.js';
 import { canAccessTab } from '../src/utils/securityPermissions.js';
 
@@ -998,5 +1000,46 @@ describe('Entity Details & Multiple Daily Shifts', () => {
     // normalizePinnedClientsOrder places newly added/restored unpinned item below pinned
     const withNew = normalizePinnedClientsOrder([{ id: 'c-new', name: 'جديد' }, ...filteredMoved]);
     expect(withNew.map(c => c.id)).toEqual(['c2', 'c-new', 'c1', 'c3', 'c4']);
+  });
+
+  it('compacts shift closing snapshots and bounds cumulative dailyClosings payload below Firestore 1 MB doc cap', () => {
+    const compacted = compactShiftOpsSnapshot([
+      {
+        id: 'op-1',
+        kind: 'recharge',
+        phone: '01012345678',
+        amount: 5000,
+        supplierName: '',
+        rerouteNote: null,
+        notes: 'ملاحظة طويلة '.repeat(30),
+        rawTx: { huge: 'should-be-stripped' }
+      }
+    ]);
+    expect(compacted).toHaveLength(1);
+    expect(compacted[0].rawTx).toBeUndefined();
+    expect(compacted[0].supplierName).toBeUndefined();
+    expect(compacted[0].rerouteNote).toBeUndefined();
+    expect(compacted[0].notes.length).toBeLessThanOrEqual(160);
+
+    const closings = Array.from({ length: 12 }, (_, idx) => ({
+      id: `cdclose-${idx}`,
+      title: `يومية ${idx + 1}`,
+      dayRechargesCount: 20,
+      dayRechargesAmount: 10000,
+      operationsSnapshot: Array.from({ length: 30 }, (__, j) => ({
+        id: `op-${idx}-${j}`,
+        kind: 'recharge',
+        phone: '01012345678',
+        amount: 500,
+        notes: 'بيان عملية شحن رصيد متكررة'
+      }))
+    }));
+
+    const bounded = boundEntityClosingsSize(closings, 8 * 1024);
+    expect(bounded).toHaveLength(12);
+    // Newest closings keep operationsSnapshot, oldest drop only heavy snapshot while preserving totals
+    expect(Array.isArray(bounded[0].operationsSnapshot)).toBe(true);
+    expect(bounded[11].operationsSnapshot).toBeUndefined();
+    expect(bounded[11].dayRechargesAmount).toBe(10000);
   });
 });

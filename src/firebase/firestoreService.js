@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
   setDoc,
   deleteDoc,
   onSnapshot,
@@ -123,6 +124,64 @@ export async function syncUserProfile(user) {
   }
 }
 
+function parseSnapshotStoreDocs(uid, snapshot) {
+  const rawDocMap = {};
+  const observedShards = new Map();
+  const sliceUpdatedAtByKey = {};
+
+  for (const k of Array.from(existingDocMetaByUserDoc.keys())) {
+    if (k.startsWith(`${uid}:`)) existingDocMetaByUserDoc.delete(k);
+  }
+
+  snapshot.docs.forEach((docSnap) => {
+    const d = docSnap.data();
+    if (!d) return;
+    rawDocMap[docSnap.id] = d;
+    existingDocMetaByUserDoc.set(`${uid}:${docSnap.id}`, {
+      hasUid: 'uid' in d,
+      ownerId: d.ownerId,
+      userId: d.userId,
+      createdAt: d.createdAt
+    });
+
+    if (Array.isArray(d.items)) {
+      lastDocPayloadByUserDoc.set(`${uid}:${docSnap.id}`, stableWriteSignature({ kind: 'items', value: d.items }));
+    } else if (d.data !== undefined) {
+      lastDocPayloadByUserDoc.set(`${uid}:${docSnap.id}`, stableWriteSignature({ kind: 'data', value: d.data }));
+    }
+
+    const shardMatch = docSnap.id.match(/^(.+?)__(?:s|h)\d+$/);
+    if (shardMatch) {
+      const sliceKey = shardMatch[1];
+      if (!observedShards.has(sliceKey)) observedShards.set(sliceKey, new Set());
+      observedShards.get(sliceKey).add(docSnap.id);
+    } else if (d.updatedAt) {
+      const parsedMs = typeof d.updatedAt === 'string'
+        ? Date.parse(d.updatedAt)
+        : typeof d.updatedAt?.toMillis === 'function'
+        ? d.updatedAt.toMillis()
+        : Number(d.updatedAt) || 0;
+      if (Number.isFinite(parsedMs) && parsedMs > 0) {
+        sliceUpdatedAtByKey[docSnap.id] = parsedMs;
+      }
+    }
+  });
+
+  for (const cacheKey of Array.from(knownShardsByUserSlice.keys())) {
+    if (cacheKey.startsWith(`${uid}:`)) {
+      knownShardsByUserSlice.delete(cacheKey);
+    }
+  }
+  observedShards.forEach((shardSet, sliceKey) => {
+    knownShardsByUserSlice.set(`${uid}:${sliceKey}`, shardSet);
+  });
+
+  return {
+    storeMap: reassembleStoreDocs(rawDocMap),
+    sliceUpdatedAtByKey
+  };
+}
+
 /**
  * Subscribe to ALL account-private data documents under users/{uid}/store.
  * Transparently reassembles both legacy single-doc slices and sharded multi-doc slices.
@@ -134,53 +193,11 @@ export function subscribeToUserStore(uid, onUpdate, onError) {
     colRef,
     { includeMetadataChanges: true },
     (snapshot) => {
-      const rawDocMap = {};
-      const observedShards = new Map();
-
-      // Clear stale metadata cache entries for this uid before rebuilding from live snapshot
-      for (const k of Array.from(existingDocMetaByUserDoc.keys())) {
-        if (k.startsWith(`${uid}:`)) existingDocMetaByUserDoc.delete(k);
-      }
-
-      snapshot.docs.forEach((docSnap) => {
-        const d = docSnap.data();
-        if (!d) return;
-        rawDocMap[docSnap.id] = d;
-        existingDocMetaByUserDoc.set(`${uid}:${docSnap.id}`, {
-          hasUid: 'uid' in d,
-          ownerId: d.ownerId,
-          userId: d.userId,
-          createdAt: d.createdAt
-        });
-
-        if (Array.isArray(d.items)) {
-          lastDocPayloadByUserDoc.set(`${uid}:${docSnap.id}`, stableWriteSignature({ kind: 'items', value: d.items }));
-        } else if (d.data !== undefined) {
-          lastDocPayloadByUserDoc.set(`${uid}:${docSnap.id}`, stableWriteSignature({ kind: 'data', value: d.data }));
-        }
-
-        const shardMatch = docSnap.id.match(/^(.+?)__(?:s|h)\d+$/);
-        if (shardMatch) {
-          const sliceKey = shardMatch[1];
-          if (!observedShards.has(sliceKey)) observedShards.set(sliceKey, new Set());
-          observedShards.get(sliceKey).add(docSnap.id);
-        }
-      });
-
-      // Refresh shard membership caches for this user
-      for (const cacheKey of Array.from(knownShardsByUserSlice.keys())) {
-        if (cacheKey.startsWith(`${uid}:`)) {
-          knownShardsByUserSlice.delete(cacheKey);
-        }
-      }
-      observedShards.forEach((shardSet, sliceKey) => {
-        knownShardsByUserSlice.set(`${uid}:${sliceKey}`, shardSet);
-      });
-
-      const storeMap = reassembleStoreDocs(rawDocMap);
+      const { storeMap, sliceUpdatedAtByKey } = parseSnapshotStoreDocs(uid, snapshot);
       onUpdate(storeMap, {
         hasPendingWrites: Boolean(snapshot.metadata?.hasPendingWrites),
-        fromCache: Boolean(snapshot.metadata?.fromCache)
+        fromCache: Boolean(snapshot.metadata?.fromCache),
+        sliceUpdatedAtByKey
       });
     },
     (err) => {
@@ -188,6 +205,17 @@ export function subscribeToUserStore(uid, onUpdate, onError) {
       if (onError) onError(err);
     }
   );
+}
+
+/**
+ * Forces a fresh read directly from the Cloud Firestore server (bypassing stalled
+ * mobile background WebChannel listeners or stale local cache).
+ */
+export async function fetchUserStoreFromServer(uid) {
+  if (!db || !uid) return null;
+  const colRef = collection(db, 'users', uid, 'store');
+  const snap = await getDocsFromServer(colRef);
+  return parseSnapshotStoreDocs(uid, snap);
 }
 
 /**

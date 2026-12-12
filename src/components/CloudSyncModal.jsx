@@ -44,7 +44,8 @@ export default function CloudSyncModal() {
     showAlert,
     pendingSyncCount,
     syncError,
-    retrySyncNow
+    retrySyncNow,
+    syncFromCloudNow
   } = useCash();
 
   const dialogRef = useRef(null);
@@ -54,6 +55,7 @@ export default function CloudSyncModal() {
   const [editingShopId, setEditingShopId] = useState(shopId);
   const [showConfigEditor, setShowConfigEditor] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [isRefreshingCloud, setIsRefreshingCloud] = useState(false);
   const [detectedLanIp, setDetectedLanIp] = useState('');
 
   useEffect(() => {
@@ -85,6 +87,21 @@ export default function CloudSyncModal() {
     setCopiedPhoneUrl(true);
     showToast('تم نسخ رابط فتح الموقع على الهاتف');
     setTimeout(() => setCopiedPhoneUrl(false), 2000);
+  };
+
+  const handlePullFromCloud = async () => {
+    if (isRefreshingCloud) return;
+    setIsRefreshingCloud(true);
+    try {
+      const ok = await syncFromCloudNow?.({ force: true });
+      if (ok) {
+        showToast('تم تحديث البيانات من السحابة بنجاح!', 'success');
+      } else {
+        showToast('تم التحقق من الاتصال بالسحابة', 'info');
+      }
+    } finally {
+      setIsRefreshingCloud(false);
+    }
   };
 
   // Raw Firebase Config JSON input
@@ -226,6 +243,19 @@ export default function CloudSyncModal() {
                 Cloud Live
               </span>
             </div>
+            {currentUser && (
+              <div className="pt-1 flex justify-end">
+                <button
+                  type="button"
+                  onClick={handlePullFromCloud}
+                  disabled={isRefreshingCloud}
+                  className="btn-interactive inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs disabled:opacity-60"
+                >
+                  <Cloud className="w-3.5 h-3.5" />
+                  <span>{isRefreshingCloud ? 'جاري التحديث...' : 'تحديث البيانات من السحابة الآن'}</span>
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="p-4 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 space-y-3">

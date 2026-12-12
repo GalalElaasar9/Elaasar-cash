@@ -54,7 +54,9 @@ import {
   rebaseInboundArchiveShift,
   normalizePinnedClientsOrder,
   toggleClientPinInList,
-  moveClientOrderInList
+  moveClientOrderInList,
+  compactShiftOpsSnapshot,
+  boundEntityClosingsSize
 } from '../utils/entityDetails';
 import {
   DEFAULT_SECURITY_CONFIG,
@@ -71,6 +73,7 @@ import { useAuth } from './AuthContext';
 import { realtime } from '../services/realtimeService';
 import { 
   subscribeToUserStore,
+  fetchUserStoreFromServer,
   saveUserStoreSlices,
   uploadAllUserStoreData,
   saveDailyCloudBackup,
@@ -274,6 +277,10 @@ export function CashProvider({ children }) {
   const listenerRetryTimerRef = useRef(null);
   const listenerRetryAttemptRef = useRef(0);
   const [listenerRestartTick, setListenerRestartTick] = useState(0);
+  const vaultRestoredUpdatedAtRef = useRef({});
+  const applyRemoteSnapshotRef = useRef(null);
+  const lastServerPullAtRef = useRef(0);
+  const serverPullInFlightRef = useRef(false);
   const [pendingSyncCount, setPendingSyncCount] = useState(() =>
     Object.keys(storage.getPendingSyncSlices()).length
   );
@@ -396,6 +403,9 @@ export function CashProvider({ children }) {
     snapshotPendingWritesRef.current = false;
     legacyStoragePurgedRef.current = false;
     listenerErrorRef.current = false;
+    vaultRestoredUpdatedAtRef.current = {};
+    applyRemoteSnapshotRef.current = null;
+    lastServerPullAtRef.current = 0;
     setSyncError(null);
     setSyncStatus(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'syncing');
 
@@ -434,6 +444,7 @@ export function CashProvider({ children }) {
         if (setter) {
           setter(entry.value);
           latestSlicesRef.current[key] = entry.value;
+          vaultRestoredUpdatedAtRef.current[key] = Number(entry.updatedAt) || 0;
           try {
             latestSerializedBySliceRef.current[key] = stableCanonicalStringify(entry.value);
           } catch {}
@@ -445,12 +456,13 @@ export function CashProvider({ children }) {
         setPendingSyncCount(Object.keys(nextP).length);
       }
 
-      unsub = subscribeToUserStore(
-        uid,
-        (storeMap, snapshotMeta = {}) => {
+      const processRemoteSnapshot = (storeMap, snapshotMeta = {}) => {
           const hasPendingWrites = Boolean(
             typeof snapshotMeta === 'boolean' ? snapshotMeta : snapshotMeta?.hasPendingWrites
           );
+          const fromCache = Boolean(typeof snapshotMeta === 'object' && snapshotMeta?.fromCache);
+          const sliceUpdatedAtByKey =
+            (typeof snapshotMeta === 'object' && snapshotMeta?.sliceUpdatedAtByKey) || {};
           snapshotPendingWritesRef.current = hasPendingWrites;
           const pendingMap = storage.getPendingSyncSlices();
 
@@ -471,11 +483,29 @@ export function CashProvider({ children }) {
               localSerialized = '';
             }
 
+            // Retire stale un-edited vault snapshots from previous sessions when live server has strictly newer data
+            const vaultTs = Number(vaultRestoredUpdatedAtRef.current[key]) || 0;
+            const remoteTs = Number(sliceUpdatedAtByKey[key]) || 0;
+            if (
+              pendingMap[key] &&
+              !hasPendingWrites &&
+              !fromCache &&
+              vaultTs > 0 &&
+              remoteTs > vaultTs + 2000 &&
+              (!lastDispatchedJsonRef.current[key] || lastDispatchedJsonRef.current[key] === localSerialized)
+            ) {
+              storage.clearPendingSyncSlices([key]);
+              clearPendingSlicesFromVault(uid, [key]);
+              delete pendingMap[key];
+              delete vaultRestoredUpdatedAtRef.current[key];
+            }
+
             // If this client had a pending change that is already confirmed on server (not only queued locally)
             if (pendingMap[key] && localSerialized && localSerialized === serialized && !hasPendingWrites) {
               storage.clearPendingSyncSlices([key]);
               clearPendingSlicesFromVault(uid, [key]);
               delete pendingMap[key];
+              delete vaultRestoredUpdatedAtRef.current[key];
             }
 
             const isEmptyArrayLocallyVsNonEmptyRemote =
@@ -584,6 +614,9 @@ export function CashProvider({ children }) {
             setSyncError(null);
             setSyncStatus('live');
           }
+          if (!fromCache && !hasPendingWrites) {
+            lastServerPullAtRef.current = Date.now();
+          }
 
           // Safe one-time cleanup of old plaintext sensitive localStorage keys AFTER server confirmation:
           // Only runs when no pending local edits exist and server has confirmed everything synced.
@@ -626,7 +659,13 @@ export function CashProvider({ children }) {
               storage.purgeSensitiveLocalStorage(uid);
             }
           }
-        },
+      };
+
+      applyRemoteSnapshotRef.current = processRemoteSnapshot;
+
+      unsub = subscribeToUserStore(
+        uid,
+        processRemoteSnapshot,
         (err) => {
           // Still allow local work if Firestore API is disabled or offline, and auto-resubscribe with backoff
           cloudHydratedRef.current = true;
@@ -1179,7 +1218,10 @@ export function CashProvider({ children }) {
       if (Array.isArray(val)) return val.length > 0;
       if (key === 'inboundSession') {
         return (val?.items?.length || 0) > 0 ||
-          Boolean(val?.shiftSession?.isActive && Number(val?.config?.targetAmount) > 0) ||
+          Boolean(val?.shiftSession?.isActive) ||
+          Boolean(val?.shiftSession?.lastClosedDate) ||
+          Boolean(val?.shiftSession?.lastEndedAt) ||
+          (Number(val?.config?.targetAmount) || 0) > 0 ||
           Number(val?.config?.commissionRate) !== 0.5;
       }
       if (key === 'securitySettings') {
@@ -1241,6 +1283,9 @@ export function CashProvider({ children }) {
 
     // Persist dirty snapshots immediately into encrypted IndexedDB vault BEFORE debounce
     // so tab close/crash inside 200ms never loses sensitive edits (zero plaintext localStorage writes).
+    for (const [key] of toDispatch) {
+      delete vaultRestoredUpdatedAtRef.current[key];
+    }
     const nextPending = storage.markPendingSyncSlices(
       toDispatch.map(([key, val]) => ({
         key,
@@ -1372,7 +1417,34 @@ export function CashProvider({ children }) {
     securityConfig
   ]);
 
-  // Network reconnect, tab-hide flush, unload guard
+  const syncFromCloudNow = async ({ force = false } = {}) => {
+    const uid = currentUser?.uid;
+    if (!uid || !applyRemoteSnapshotRef.current) return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+    const now = Date.now();
+    if (!force && (serverPullInFlightRef.current || now - lastServerPullAtRef.current < 4000)) {
+      return false;
+    }
+    serverPullInFlightRef.current = true;
+    try {
+      const serverData = await fetchUserStoreFromServer(uid);
+      if (serverData && applyRemoteSnapshotRef.current) {
+        applyRemoteSnapshotRef.current(serverData.storeMap, {
+          hasPendingWrites: false,
+          fromCache: false,
+          sliceUpdatedAtByKey: serverData.sliceUpdatedAtByKey
+        });
+      }
+      return true;
+    } catch (err) {
+      console.warn('Manual/resume server sync skipped:', err?.code || err?.message);
+      return false;
+    } finally {
+      serverPullInFlightRef.current = false;
+    }
+  };
+
+  // Network reconnect, tab-hide flush, resume server refresh, unload guard
   useEffect(() => {
     const handleOnline = () => {
       if (!currentUser?.uid) return;
@@ -1392,6 +1464,7 @@ export function CashProvider({ children }) {
         setSyncStatus('syncing');
       }
       setSyncRetryTick(t => t + 1);
+      syncFromCloudNow({ force: true });
     };
 
     const handleOffline = () => {
@@ -1400,9 +1473,17 @@ export function CashProvider({ children }) {
     };
 
     const handleVisibilityOrHide = () => {
-      if (document.visibilityState === 'hidden' && currentUser?.uid && flushPendingSyncRef.current) {
+      if (!currentUser?.uid) return;
+      if (document.visibilityState === 'hidden' && flushPendingSyncRef.current) {
         flushPendingSyncRef.current();
+      } else if (document.visibilityState === 'visible') {
+        syncFromCloudNow({ force: false });
       }
+    };
+
+    const handleWindowFocus = () => {
+      if (!currentUser?.uid) return;
+      syncFromCloudNow({ force: false });
     };
 
     const handleBeforeUnload = (e) => {
@@ -1424,6 +1505,7 @@ export function CashProvider({ children }) {
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener('focus', handleWindowFocus);
     window.addEventListener('pagehide', handleVisibilityOrHide);
     document.addEventListener('visibilitychange', handleVisibilityOrHide);
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -1431,13 +1513,14 @@ export function CashProvider({ children }) {
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('focus', handleWindowFocus);
       window.removeEventListener('pagehide', handleVisibilityOrHide);
       document.removeEventListener('visibilitychange', handleVisibilityOrHide);
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
   }, [currentUser?.uid, syncError]);
 
-  const retrySyncNow = () => {
+  const retrySyncNow = async () => {
     if (!currentUser?.uid) return;
     if (retryTimerRef.current) {
       clearTimeout(retryTimerRef.current);
@@ -1468,6 +1551,7 @@ export function CashProvider({ children }) {
       }
     }
     setSyncRetryTick(t => t + 1);
+    await syncFromCloudNow({ force: true });
   };
 
   // ✅ Automatic Daily Rolling Cloud Backup (last 7 days under users/{uid}/backups)
@@ -1914,9 +1998,11 @@ export function CashProvider({ children }) {
       commissionMode: commMode,
       commissionPercent: commFactor
     });
-    const opsSnapshot = Array.isArray(summary?.operationsSnapshot)
-      ? summary.operationsSnapshot
-      : shiftOps.items.map(({ rawTx, ...rest }) => rest);
+    const opsSnapshot = compactShiftOpsSnapshot(
+      Array.isArray(summary?.operationsSnapshot)
+        ? summary.operationsSnapshot
+        : shiftOps.items
+    );
 
     const { closedEntry, nextShiftState } = closeDailyShiftSession({
       activeShift,
@@ -1936,7 +2022,7 @@ export function CashProvider({ children }) {
       }
     });
 
-    const nextClosings = [closedEntry, ...(targetClient.dailyClosings || [])].slice(0, 90);
+    const nextClosings = boundEntityClosingsSize([closedEntry, ...(targetClient.dailyClosings || [])].slice(0, 90));
     updateClient(
       clientId,
       { dailyShift: nextShiftState, dailyClosings: nextClosings },
@@ -6887,9 +6973,11 @@ export function CashProvider({ children }) {
       purchases,
       activeShift
     });
-    const opsSnapshot = Array.isArray(summary?.operationsSnapshot)
-      ? summary.operationsSnapshot
-      : shiftOps.items;
+    const opsSnapshot = compactShiftOpsSnapshot(
+      Array.isArray(summary?.operationsSnapshot)
+        ? summary.operationsSnapshot
+        : shiftOps.items
+    );
 
     const closingNetBalance = Number(summary?.closingNetBalance) || 0;
     const { closedEntry, nextShiftState } = closeDailyShiftSession({
@@ -6908,7 +6996,7 @@ export function CashProvider({ children }) {
       }
     });
 
-    const nextClosings = [closedEntry, ...(targetSupplier.dailyClosings || [])].slice(0, 90);
+    const nextClosings = boundEntityClosingsSize([closedEntry, ...(targetSupplier.dailyClosings || [])].slice(0, 90));
     updateSupplier(
       supplierId,
       { dailyShift: nextShiftState, dailyClosings: nextClosings },
@@ -9360,6 +9448,7 @@ export function CashProvider({ children }) {
         pendingSyncCount,
         syncError,
         retrySyncNow,
+        syncFromCloudNow,
         isCashierMode,
         isOwnerMode,
         activeActorName,
