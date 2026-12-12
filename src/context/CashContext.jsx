@@ -278,6 +278,8 @@ export function CashProvider({ children }) {
   const listenerRetryAttemptRef = useRef(0);
   const [listenerRestartTick, setListenerRestartTick] = useState(0);
   const vaultRestoredUpdatedAtRef = useRef({});
+  const serverSyncedOnceRef = useRef(false);
+  const vaultWaitTimerRef = useRef(null);
   const applyRemoteSnapshotRef = useRef(null);
   const lastServerPullAtRef = useRef(0);
   const serverPullInFlightRef = useRef(false);
@@ -404,6 +406,11 @@ export function CashProvider({ children }) {
     legacyStoragePurgedRef.current = false;
     listenerErrorRef.current = false;
     vaultRestoredUpdatedAtRef.current = {};
+    serverSyncedOnceRef.current = false;
+    if (vaultWaitTimerRef.current) {
+      clearTimeout(vaultWaitTimerRef.current);
+      vaultWaitTimerRef.current = null;
+    }
     applyRemoteSnapshotRef.current = null;
     lastServerPullAtRef.current = 0;
     setSyncError(null);
@@ -461,6 +468,7 @@ export function CashProvider({ children }) {
             typeof snapshotMeta === 'boolean' ? snapshotMeta : snapshotMeta?.hasPendingWrites
           );
           const fromCache = Boolean(typeof snapshotMeta === 'object' && snapshotMeta?.fromCache);
+          const forceAcceptServer = Boolean(typeof snapshotMeta === 'object' && snapshotMeta?.forceAcceptServer);
           const sliceUpdatedAtByKey =
             (typeof snapshotMeta === 'object' && snapshotMeta?.sliceUpdatedAtByKey) || {};
           snapshotPendingWritesRef.current = hasPendingWrites;
@@ -483,16 +491,19 @@ export function CashProvider({ children }) {
               localSerialized = '';
             }
 
-            // Retire stale un-edited vault snapshots from previous sessions when live server has strictly newer data
+            // Explicit user-confirmed pull OR stale un-edited vault snapshot retired by strictly newer server data
             const vaultTs = Number(vaultRestoredUpdatedAtRef.current[key]) || 0;
             const remoteTs = Number(sliceUpdatedAtByKey[key]) || 0;
             if (
-              pendingMap[key] &&
-              !hasPendingWrites &&
-              !fromCache &&
-              vaultTs > 0 &&
-              remoteTs > vaultTs + 2000 &&
-              (!lastDispatchedJsonRef.current[key] || lastDispatchedJsonRef.current[key] === localSerialized)
+              forceAcceptServer ||
+              (
+                pendingMap[key] &&
+                !hasPendingWrites &&
+                !fromCache &&
+                vaultTs > 0 &&
+                remoteTs > vaultTs + 2000 &&
+                (!lastDispatchedJsonRef.current[key] || lastDispatchedJsonRef.current[key] === localSerialized)
+              )
             ) {
               storage.clearPendingSyncSlices([key]);
               clearPendingSlicesFromVault(uid, [key]);
@@ -514,13 +525,16 @@ export function CashProvider({ children }) {
               Array.isArray(finalVal) &&
               finalVal.length > 0;
             const hasPendingInStore =
+              !forceAcceptServer &&
               Boolean(pendingMap[key]) &&
               (!isEmptyArrayLocallyVsNonEmptyRemote || Boolean(pendingMap[key]?.allowEmpty));
-            const hasUndispatchedLocalEdit = Boolean(
-              cloudHydratedRef.current &&
-              latestSerializedBySliceRef.current[key] &&
-              latestSerializedBySliceRef.current[key] !== lastDispatchedJsonRef.current[key]
-            );
+            const hasUndispatchedLocalEdit =
+              !forceAcceptServer &&
+              Boolean(
+                cloudHydratedRef.current &&
+                latestSerializedBySliceRef.current[key] &&
+                latestSerializedBySliceRef.current[key] !== lastDispatchedJsonRef.current[key]
+              );
             const hasPendingLocalSync = hasPendingInStore || hasUndispatchedLocalEdit;
 
             if (!shouldApplyRemoteSlice({
@@ -617,6 +631,16 @@ export function CashProvider({ children }) {
           if (!fromCache && !hasPendingWrites) {
             lastServerPullAtRef.current = Date.now();
           }
+          if (!fromCache && !serverSyncedOnceRef.current) {
+            serverSyncedOnceRef.current = true;
+            if (vaultWaitTimerRef.current) {
+              clearTimeout(vaultWaitTimerRef.current);
+              vaultWaitTimerRef.current = null;
+            }
+            if (Object.keys(vaultRestoredUpdatedAtRef.current).length > 0) {
+              setSyncRetryTick(t => t + 1);
+            }
+          }
 
           // Safe one-time cleanup of old plaintext sensitive localStorage keys AFTER server confirmation:
           // Only runs when no pending local edits exist and server has confirmed everything synced.
@@ -696,6 +720,10 @@ export function CashProvider({ children }) {
       if (listenerRetryTimerRef.current) {
         clearTimeout(listenerRetryTimerRef.current);
         listenerRetryTimerRef.current = null;
+      }
+      if (vaultWaitTimerRef.current) {
+        clearTimeout(vaultWaitTimerRef.current);
+        vaultWaitTimerRef.current = null;
       }
       unsub();
     };
@@ -1239,7 +1267,9 @@ export function CashProvider({ children }) {
     };
 
     const toDispatch = [];
+    const deferredVaultKeys = [];
     const stalePendingKeysToClear = [];
+    const isBrowserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
     for (const [key, val] of Object.entries(slices)) {
       let serialized = '';
       try {
@@ -1249,7 +1279,15 @@ export function CashProvider({ children }) {
       }
       latestSerializedBySliceRef.current[key] = serialized;
       if (serialized !== lastDispatchedJsonRef.current[key] && isNonEmpty(key, val)) {
-        toDispatch.push([key, val, serialized]);
+        const isHeldVaultSlice =
+          Boolean(vaultRestoredUpdatedAtRef.current[key]) &&
+          !serverSyncedOnceRef.current &&
+          isBrowserOnline;
+        if (isHeldVaultSlice) {
+          deferredVaultKeys.push(key);
+        } else {
+          toDispatch.push([key, val, serialized]);
+        }
       } else if (
         existingPendingMap[key] &&
         serialized === lastSyncedJsonRef.current[key] &&
@@ -1258,6 +1296,16 @@ export function CashProvider({ children }) {
       ) {
         stalePendingKeysToClear.push(key);
       }
+    }
+
+    if (deferredVaultKeys.length > 0 && !vaultWaitTimerRef.current) {
+      vaultWaitTimerRef.current = setTimeout(() => {
+        vaultWaitTimerRef.current = null;
+        if (!serverSyncedOnceRef.current) {
+          serverSyncedOnceRef.current = true;
+          setSyncRetryTick(t => t + 1);
+        }
+      }, 4000);
     }
 
     if (stalePendingKeysToClear.length > 0) {
@@ -1417,7 +1465,7 @@ export function CashProvider({ children }) {
     securityConfig
   ]);
 
-  const syncFromCloudNow = async ({ force = false } = {}) => {
+  const syncFromCloudNow = async ({ force = false, overwriteLocalPending = false } = {}) => {
     const uid = currentUser?.uid;
     if (!uid || !applyRemoteSnapshotRef.current) return false;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
@@ -1429,9 +1477,17 @@ export function CashProvider({ children }) {
     try {
       const serverData = await fetchUserStoreFromServer(uid);
       if (serverData && applyRemoteSnapshotRef.current) {
+        if (overwriteLocalPending) {
+          const allKeys = Object.keys(latestSlicesRef.current || {});
+          storage.clearPendingSyncSlices(allKeys);
+          await clearPendingSlicesFromVault(uid, allKeys);
+          vaultRestoredUpdatedAtRef.current = {};
+          lastSyncedJsonRef.current = {};
+        }
         applyRemoteSnapshotRef.current(serverData.storeMap, {
           hasPendingWrites: false,
           fromCache: false,
+          forceAcceptServer: overwriteLocalPending,
           sliceUpdatedAtByKey: serverData.sliceUpdatedAtByKey
         });
       }
@@ -8738,13 +8794,14 @@ export function CashProvider({ children }) {
 
   // Automatically sync any unlinked deferred supplier-to-client transfers onto the shop client as 'مدين'
   useEffect(() => {
-    if (currentUser?.uid && !cloudHydrated) return;
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (currentUser?.uid && (!cloudHydrated || (!serverSyncedOnceRef.current && !isOffline))) return;
     if (!Array.isArray(suppliers) || suppliers.length === 0 || !Array.isArray(clients) || clients.length === 0) return;
 
     const toSync = [];
     for (const sup of suppliers) {
       for (const tr of (sup.transfers || [])) {
-        if (!tr || tr.clientPaymentType === 'immediate' || tr.clientSyncDismissed) continue;
+        if (!tr || tr.clientPaymentType === 'immediate' || tr.clientSyncDismissed || tr.alsoRecordedOnClient) continue;
         if (dismissedArchiveIds?.has(tr.id)) continue;
         if (autoLinkedSupplierTransfersRef.current.has(tr.id)) continue;
 

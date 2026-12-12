@@ -150,20 +150,24 @@ function parseSnapshotStoreDocs(uid, snapshot) {
       lastDocPayloadByUserDoc.set(`${uid}:${docSnap.id}`, stableWriteSignature({ kind: 'data', value: d.data }));
     }
 
+    const parsedMs = d.updatedAt
+      ? (typeof d.updatedAt === 'string'
+          ? Date.parse(d.updatedAt)
+          : typeof d.updatedAt?.toMillis === 'function'
+          ? d.updatedAt.toMillis()
+          : Number(d.updatedAt) || 0)
+      : 0;
+
     const shardMatch = docSnap.id.match(/^(.+?)__(?:s|h)\d+$/);
     if (shardMatch) {
       const sliceKey = shardMatch[1];
       if (!observedShards.has(sliceKey)) observedShards.set(sliceKey, new Set());
       observedShards.get(sliceKey).add(docSnap.id);
-    } else if (d.updatedAt) {
-      const parsedMs = typeof d.updatedAt === 'string'
-        ? Date.parse(d.updatedAt)
-        : typeof d.updatedAt?.toMillis === 'function'
-        ? d.updatedAt.toMillis()
-        : Number(d.updatedAt) || 0;
       if (Number.isFinite(parsedMs) && parsedMs > 0) {
-        sliceUpdatedAtByKey[docSnap.id] = parsedMs;
+        sliceUpdatedAtByKey[sliceKey] = Math.max(sliceUpdatedAtByKey[sliceKey] || 0, parsedMs);
       }
+    } else if (Number.isFinite(parsedMs) && parsedMs > 0) {
+      sliceUpdatedAtByKey[docSnap.id] = Math.max(sliceUpdatedAtByKey[docSnap.id] || 0, parsedMs);
     }
   });
 

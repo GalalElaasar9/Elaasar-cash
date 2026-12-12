@@ -389,7 +389,7 @@ function MainApp() {
             <div className="flex items-start sm:items-center gap-2.5 text-xs sm:text-sm font-bold">
               <AlertCircle className="w-4 h-4 sm:w-5 sm:h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5 sm:mt-0" />
               <span>
-                تنبيه مهم: تعذر رفع {pendingSyncCount > 0 ? `${pendingSyncCount} تعديلات` : 'بعض التعديلات'} للسحابة حتى الآن — بياناتك محفوظة مؤقتاً على هذا الجهاز، يُرجى عدم إغلاق المتصفح قبل تمام الحفظ.
+                تنبيه مهم: تعذر رفع {pendingSyncCount > 0 ? `${pendingSyncCount} تعديلات` : 'بعض التعديلات'} للسحابة حتى الآن{syncError ? ` (${syncError})` : ''} — بياناتك محفوظة مؤقتاً على هذا الجهاز، يُرجى عدم إغلاق المتصفح قبل تمام الحفظ.
               </span>
             </div>
             <button

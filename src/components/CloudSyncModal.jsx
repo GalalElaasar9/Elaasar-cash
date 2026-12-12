@@ -42,6 +42,7 @@ export default function CloudSyncModal() {
     backendStatus,
     showToast,
     showAlert,
+    askConfirm,
     pendingSyncCount,
     syncError,
     retrySyncNow,
@@ -91,11 +92,21 @@ export default function CloudSyncModal() {
 
   const handlePullFromCloud = async () => {
     if (isRefreshingCloud) return;
+    if (pendingSyncCount > 0) {
+      const confirmed = await askConfirm({
+        title: 'تحديث ومطابقة البيانات من السحابة',
+        message: `يوجد ${pendingSyncCount} تعديلات محلية معلقة على هذا الجهاز. إذا أردت اعتماد نسخة السحابة الكاملة (الجهاز الآخر)، اضغط تأكيد للمطابقة الفورية.`,
+        type: 'warning',
+        confirmText: 'اعتماد نسخة السحابة الآن',
+        cancelText: 'إلغاء'
+      });
+      if (!confirmed) return;
+    }
     setIsRefreshingCloud(true);
     try {
-      const ok = await syncFromCloudNow?.({ force: true });
+      const ok = await syncFromCloudNow?.({ force: true, overwriteLocalPending: true });
       if (ok) {
-        showToast('تم تحديث البيانات من السحابة بنجاح!', 'success');
+        showToast('تمت مطابقة وتحديث البيانات من السحابة بنجاح!', 'success');
       } else {
         showToast('تم التحقق من الاتصال بالسحابة', 'info');
       }

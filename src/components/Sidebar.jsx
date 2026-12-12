@@ -63,7 +63,9 @@ export default function Sidebar({
     lockToRoleGate,
     openPinUnlockModal,
     pendingSyncCount,
-    syncError
+    syncError,
+    syncFromCloudNow,
+    showToast
   } = useCash();
 
   const isSyncOfflineOrError = Boolean(currentUser) && (Boolean(syncError) || syncStatus === 'offline');
@@ -371,11 +373,16 @@ export default function Sidebar({
           {/* User Profile Card (when expanded and logged in) */}
           {!isCollapsed && currentUser && (
             <div 
-              onClick={() => hasPermission('allowBackupAndCloud') && setActiveModal('cloudSync')}
-              className={`p-2 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between transition-colors group ${
-                hasPermission('allowBackupAndCloud') ? 'cursor-pointer hover:border-emerald-400' : ''
-              }`}
-              title={hasPermission('allowBackupAndCloud') ? 'إدارة المزامنة السحابية والحساب' : 'حساب المتجر النشط'}
+              onClick={async () => {
+                if (hasPermission('allowBackupAndCloud')) {
+                  setActiveModal('cloudSync');
+                } else {
+                  const ok = await syncFromCloudNow?.({ force: true });
+                  if (ok) showToast?.('تم تحديث البيانات من السحابة بنجاح', 'success');
+                }
+              }}
+              className="p-2 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between transition-colors group cursor-pointer hover:border-emerald-400"
+              title={hasPermission('allowBackupAndCloud') ? 'إدارة المزامنة السحابية والحساب' : 'اضغط لتحديث البيانات من السحابة'}
             >
               <div className="flex items-center gap-2 min-w-0">
                 {currentUser.photoURL ? (

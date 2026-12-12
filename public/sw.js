@@ -1,4 +1,4 @@
-const CACHE_NAME = 'elaasar-cash-shell-v1';
+const CACHE_NAME = 'elaasar-cash-shell-v2';
 const APP_SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -59,10 +59,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Always prefer live HTML on page navigation so newly deployed releases load immediately
+  // Always prefer live HTML bypassing HTTP cache so newly deployed releases load immediately
   if (request.mode === 'navigate' || request.destination === 'document') {
     event.respondWith(
-      fetch(request)
+      fetch(new Request(request, { cache: 'no-store' }))
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
