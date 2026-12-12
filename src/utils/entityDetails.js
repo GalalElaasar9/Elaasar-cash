@@ -161,10 +161,31 @@ export function getClientShiftOperations({
         )
       : (closing?.dayPaymentsAmount != null ? Number(closing.dayPaymentsAmount) || 0 : 0);
 
+  const shiftWallets = (client?.wallets || [])
+    .filter(w => {
+      if (!w || !w.phoneNumber) return false;
+      if (shiftId && w.shiftId) {
+        return w.shiftId === shiftId;
+      }
+      if (shiftId && !w.shiftId && startedAt && w.createdAt) {
+        return doesTimestampFallInWindow(w.createdAt, startedAt, endedAt);
+      }
+      if (!shiftId && dayKey && w.shiftBusinessDate) {
+        return w.shiftBusinessDate === dayKey;
+      }
+      return false;
+    })
+    .map(w => ({
+      id: w.id,
+      phone: w.phoneNumber,
+      label: w.label || ''
+    }));
+
   return {
     items,
     recharges,
     payments,
+    shiftWallets,
     rechargesCount: recharges.length || Number(closing?.dayRechargesCount) || 0,
     rawRechargesAmount: Number(rawRechargesAmount.toFixed(2)),
     netRechargesAmount: Number(netRechargesAmount.toFixed(2)),
@@ -549,11 +570,13 @@ function normalizeWhatsAppPhoneGroupKey(phone) {
 
 /**
  * Merges repeated recharge operations targeting the same phone number inside a single client shift,
- * preserving chronological first-appearance order and keeping non-recharge items separate.
+ * preserving chronological first-appearance order, keeping non-recharge items separate, and
+ * appending any wallets registered in that shift with 0 recharges so every number appears in the invoice.
  */
-function aggregateClientShiftItemsForWhatsApp(items = []) {
+function aggregateClientShiftItemsForWhatsApp(items = [], shiftWallets = []) {
   const result = [];
   const rechargeByPhone = new Map();
+  let lastRechargeIdx = -1;
 
   for (const item of items) {
     if (!item) continue;
@@ -574,11 +597,37 @@ function aggregateClientShiftItemsForWhatsApp(items = []) {
           mergedCount: 1
         };
         if (key) rechargeByPhone.set(key, entry);
+        lastRechargeIdx = result.length;
         result.push(entry);
       }
       continue;
     }
     result.push(item);
+  }
+
+  const unrechargedEntries = [];
+  for (const w of shiftWallets || []) {
+    const rawPhone = w?.phone || w?.phoneNumber || '';
+    const key = normalizeWhatsAppPhoneGroupKey(rawPhone);
+    if (!key || rechargeByPhone.has(key)) continue;
+    const zeroEntry = {
+      id: w?.id ? `wallet-zero-${w.id}` : `wallet-zero-${key}`,
+      kind: 'recharge',
+      walletId: w?.id || '',
+      phone: rawPhone,
+      label: w?.label || '',
+      rawAmount: 0,
+      amount: 0,
+      mergedCount: 0,
+      isUnrecharged: true
+    };
+    rechargeByPhone.set(key, zeroEntry);
+    unrechargedEntries.push(zeroEntry);
+  }
+
+  if (unrechargedEntries.length > 0) {
+    const insertAt = lastRechargeIdx >= 0 ? lastRechargeIdx + 1 : 0;
+    result.splice(insertAt, 0, ...unrechargedEntries);
   }
 
   return result;
@@ -663,7 +712,7 @@ export function buildClientSingleShiftWhatsApp({
   currentCreditExcess = 0
 } = {}) {
   if (!shiftCard) return '';
-  const aggregatedItems = aggregateClientShiftItemsForWhatsApp(shiftCard.items || []);
+  const aggregatedItems = aggregateClientShiftItemsForWhatsApp(shiftCard.items || [], shiftCard.shiftWallets || []);
   const opLines = aggregatedItems.map(formatClientOperationLine);
 
   const rawAmt = Number((Number(shiftCard.rawRechargesAmount) || 0).toFixed(2));
@@ -742,7 +791,7 @@ export function buildClientFullDayWhatsApp({
   const sections = [];
 
   for (const sc of shiftCards) {
-    const aggregated = aggregateClientShiftItemsForWhatsApp(sc.items || []);
+    const aggregated = aggregateClientShiftItemsForWhatsApp(sc.items || [], sc.shiftWallets || []);
     const rawAmt = Number((Number(sc.rawRechargesAmount) || 0).toFixed(2));
     const netAmt = Number((Number(sc.netRechargesAmount) || 0).toFixed(2));
     const hasDiff = Math.abs(rawAmt - netAmt) > 0.01;
