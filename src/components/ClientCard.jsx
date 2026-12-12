@@ -112,6 +112,7 @@ export default function ClientCard({
     recordExistingSupplierTransferOnClient,
     startClientDailyShift,
     closeClientDailyShift,
+    deleteClientDailyShift,
     toggleClientPin,
     hasPermission
   } = useCash();
@@ -2115,16 +2116,50 @@ export default function ClientCard({
                   {selectedShiftOps && selectedShiftOps.paymentsAmount ? ` • سداد: ${formatCurrency(selectedShiftOps.paymentsAmount)}` : ''}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedShiftFilter('all');
-                  setWalletPage(1);
-                }}
-                className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 hover:bg-indigo-100 text-[10px] font-black transition-colors"
-              >
-                عرض كل الأرقام
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {canDelete && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const opsCount = (selectedShiftOps?.rechargesCount || 0) + (selectedShiftOps?.paymentsCount || 0);
+                      const detailsNote = opsCount > 0
+                        ? `\n\nملاحظة أمان مالية: هذه اليومية تحتوي على ${opsCount} عملية مسجلة. سيتم حذف اليومية كفترة فقط، وستظل جميع العمليات والأرصدة ومديونية العميل كما هي بالكامل دون أي حذف أو تغيير.`
+                        : '\n\nهذه اليومية فارغة ولا تحتوي على عمليات.';
+                      const confirmed = await askConfirm({
+                        title: `حذف ${selectedShiftOption.title || 'اليومية'}`,
+                        message: `هل تريد بالتأكيد حذف "${selectedShiftOption.title}" (${selectedShiftOption.businessDate || ''}) للعميل "${client.name}"؟${detailsNote}`,
+                        confirmText: 'تأكيد حذف اليومية',
+                        cancelText: 'إلغاء',
+                        isDanger: true
+                      });
+                      if (confirmed) {
+                        deleteClientDailyShift?.(
+                          client.id,
+                          selectedShiftOption.isOpen
+                            ? selectedShiftOption.shiftId
+                            : (selectedShiftOption.value || selectedShiftOption.shiftId),
+                          Boolean(selectedShiftOption.isOpen)
+                        );
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 text-[10px] font-black transition-colors"
+                    title="حذف هذه اليومية (مع الاحتفاظ بالعمليات والأرصدة)"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>حذف اليومية</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedShiftFilter('all');
+                    setWalletPage(1);
+                  }}
+                  className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 hover:bg-indigo-100 text-[10px] font-black transition-colors"
+                >
+                  عرض كل الأرقام
+                </button>
+              </div>
             </div>
           )}
           {searchQuery.trim() && displayedWallets.length > 0 && displayedWallets.length < wallets.length && (

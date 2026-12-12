@@ -49,12 +49,14 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
     renameSupplierDailyShiftOrClosing,
     reopenSupplierDailyShift,
     moveSupplierClosedDailyShift,
+    deleteSupplierDailyShift,
     hasPermission,
     setActiveModal,
     setModalData
   } = useCash();
 
   const canEdit = hasPermission ? hasPermission('allowEdit') : true;
+  const canDelete = hasPermission ? hasPermission('allowDelete') : true;
 
   const supplierAccounts = useMemo(
     () => computeSupplierAccounts({ suppliers, purchases, timeRange: 'all' }),
@@ -141,6 +143,28 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
     });
     if (confirmed) {
       reopenSupplierDailyShift?.(supplier.id, shiftCard.id || shiftCard.shiftId);
+    }
+  };
+
+  const handleDeleteShift = async (shiftCard) => {
+    if (!shiftCard) return;
+    const opsCount = (Array.isArray(shiftCard.items) ? shiftCard.items.length : 0) || (shiftCard.operationsCount || 0);
+    const detailsNote = opsCount > 0
+      ? `\n\nملاحظة أمان مالية: هذه اليومية تحتوي على ${opsCount} حركة مسجلة. سيتم حذف اليومية كفترة فقط، وستظل جميع الحركات ورصيد المورد كما هي بالكامل دون أي حذف أو تغيير.`
+      : '\n\nهذه اليومية فارغة ولا تحتوي على حركات.';
+    const confirmed = await askConfirm({
+      title: `حذف ${shiftCard.title || 'اليومية'}`,
+      message: `هل تريد بالتأكيد حذف "${shiftCard.title}" (${shiftCard.businessDateLabel || shiftCard.businessDate || ''}) للمورد "${supplier.name}"؟${detailsNote}`,
+      confirmText: 'تأكيد حذف اليومية',
+      cancelText: 'إلغاء',
+      isDanger: true
+    });
+    if (confirmed) {
+      deleteSupplierDailyShift?.(
+        supplier.id,
+        shiftCard.isOpen ? shiftCard.shiftId : (shiftCard.id || shiftCard.shiftId),
+        Boolean(shiftCard.isOpen)
+      );
     }
   };
 
@@ -457,6 +481,7 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
                 onMoveShift={!sc.isOpen && canEdit ? (card) => setMoveShiftTarget(card) : undefined}
                 onSendWhatsApp={handleSendShiftWhatsApp}
                 onCopyWhatsApp={handleCopyShiftWhatsApp}
+                onDeleteShift={canDelete ? handleDeleteShift : undefined}
               />
             ))}
           </div>

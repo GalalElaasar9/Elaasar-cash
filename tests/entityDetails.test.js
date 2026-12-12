@@ -16,6 +16,8 @@ import {
   resolveClientStatStripSummary,
   applyMoveClientClosedShift,
   applyMoveSupplierClosedShift,
+  applyDeleteClientDailyShift,
+  applyDeleteSupplierDailyShift,
   rebaseInboundArchiveShift,
   normalizePinnedClientsOrder,
   toggleClientPinInList,
@@ -1041,5 +1043,148 @@ describe('Entity Details & Multiple Daily Shifts', () => {
     expect(Array.isArray(bounded[0].operationsSnapshot)).toBe(true);
     expect(bounded[11].operationsSnapshot).toBeUndefined();
     expect(bounded[11].dayRechargesAmount).toBe(10000);
+  });
+
+  it('deletes an open or closed client daily shift while keeping all transactions and wallets intact', () => {
+    const client = {
+      id: 'c-del-1',
+      name: 'عميل تجربة الحذف',
+      dailyShift: {
+        isActive: true,
+        shiftId: 'cshift-open-1',
+        title: 'يومية 2',
+        businessDate: '2026-12-12',
+        businessDateLabel: 'السبت، 12 ديسمبر 2026'
+      },
+      dailyClosings: [
+        {
+          id: 'cdclose-1',
+          shiftId: 'cshift-closed-1',
+          title: 'يومية 1',
+          businessDate: '2026-12-11',
+          businessDateLabel: 'الجمعة، 11 ديسمبر 2026',
+          endedAt: '2026-12-11T22:00:00.000Z'
+        }
+      ],
+      wallets: [
+        { id: 'w-1', phoneNumber: '01011111111', shiftId: 'cshift-open-1', shiftBusinessDate: '2026-12-12' },
+        { id: 'w-2', phoneNumber: '01022222222', shiftId: 'cshift-closed-1', shiftBusinessDate: '2026-12-11' }
+      ]
+    };
+    const transactions = [
+      { id: 'tx-1', clientId: 'c-del-1', type: 'recharge', amount: 5000, shiftId: 'cshift-open-1', shiftBusinessDate: '2026-12-12' },
+      { id: 'tx-2', clientId: 'c-del-1', type: 'client_payment', amount: 2000, shiftId: 'cshift-closed-1', shiftBusinessDate: '2026-12-11' },
+      { id: 'tx-other', clientId: 'c-other', type: 'recharge', amount: 1000, shiftId: 'cshift-open-1' }
+    ];
+
+    // 1. Delete closed shift while open shift remains active
+    const closedRes = applyDeleteClientDailyShift({
+      client,
+      transactions,
+      targetId: 'cdclose-1',
+      isOpen: false
+    });
+    expect(closedRes.ok).toBe(true);
+    expect(closedRes.updatedClient.dailyClosings).toHaveLength(0);
+    expect(closedRes.updatedClient.dailyShift.isActive).toBe(true);
+    expect(closedRes.updatedClient.dailyShift.shiftId).toBe('cshift-open-1');
+    expect(closedRes.unlinkedTransactionsCount).toBe(1);
+    expect(closedRes.unlinkedTransactions[0]).toMatchObject({ id: 'tx-2', amount: 2000, shiftId: null, shiftBusinessDate: null });
+    expect(closedRes.updatedClient.wallets.find(w => w.id === 'w-2').shiftId).toBeNull();
+    expect(closedRes.updatedClient.wallets.find(w => w.id === 'w-1').shiftId).toBe('cshift-open-1');
+
+    // 2. Delete open shift on original client: reverts to idle metadata derived from remaining closing
+    const openRes = applyDeleteClientDailyShift({
+      client,
+      transactions,
+      targetId: 'cshift-open-1',
+      isOpen: true
+    });
+    expect(openRes.ok).toBe(true);
+    expect(openRes.updatedClient.dailyShift).toMatchObject({
+      isActive: false,
+      businessDate: '2026-12-11',
+      lastClosedDate: '2026-12-11'
+    });
+    expect(openRes.updatedClient.dailyClosings).toHaveLength(1);
+    expect(openRes.unlinkedTransactionsCount).toBe(1);
+    expect(openRes.unlinkedTransactions[0]).toMatchObject({ id: 'tx-1', amount: 5000, shiftId: null });
+    expect(openRes.updatedClient.wallets.find(w => w.id === 'w-1').shiftId).toBeNull();
+  });
+
+  it('deletes a supplier open or closed daily shift and unlinks transfers, payments, and purchases without deleting money', () => {
+    const supplier = {
+      id: 'sup-del-1',
+      name: 'مورد التجربة',
+      dailyShift: {
+        isActive: false,
+        businessDate: '2026-12-11'
+      },
+      dailyClosings: [
+        {
+          id: 'sdclose-2',
+          shiftId: 'sshift-2',
+          title: 'يومية 2',
+          businessDate: '2026-12-11',
+          businessDateLabel: 'الجمعة، 11 ديسمبر 2026',
+          endedAt: '2026-12-11T21:00:00.000Z'
+        },
+        {
+          id: 'sdclose-1',
+          shiftId: 'sshift-1',
+          title: 'يومية 1',
+          businessDate: '2026-12-10',
+          businessDateLabel: 'الخميس، 10 ديسمبر 2026',
+          endedAt: '2026-12-10T21:00:00.000Z'
+        }
+      ],
+      transfers: [
+        { id: 'tr-1', amount: 15000, shiftId: 'sshift-2', shiftBusinessDate: '2026-12-11' },
+        { id: 'tr-2', amount: 8000, shiftId: 'sshift-1', shiftBusinessDate: '2026-12-10' }
+      ],
+      payments: [
+        { id: 'pm-1', amount: 4000, shiftId: 'sshift-2', shiftBusinessDate: '2026-12-11' }
+      ]
+    };
+    const purchases = [
+      {
+        id: 'pur-1',
+        supplierId: 'sup-del-1',
+        totalAmount: 12000,
+        shiftId: 'sshift-2',
+        shiftBusinessDate: '2026-12-11',
+        payments: [{ id: 'pp-1', amount: 6000, shiftId: 'sshift-2', shiftBusinessDate: '2026-12-11' }]
+      }
+    ];
+
+    const res = applyDeleteSupplierDailyShift({
+      supplier,
+      purchases,
+      targetId: 'sshift-2',
+      isOpen: false
+    });
+    expect(res.ok).toBe(true);
+    expect(res.updatedSupplier.dailyClosings).toHaveLength(1);
+    expect(res.updatedSupplier.dailyClosings[0].id).toBe('sdclose-1');
+    expect(res.updatedSupplier.dailyShift).toMatchObject({
+      isActive: false,
+      businessDate: '2026-12-10',
+      lastClosedDate: '2026-12-10'
+    });
+    expect(res.updatedSupplier.transfers).toHaveLength(2);
+    expect(res.updatedSupplier.transfers.find(t => t.id === 'tr-1').shiftId).toBeNull();
+    expect(res.updatedSupplier.transfers.find(t => t.id === 'tr-2').shiftId).toBe('sshift-1');
+    expect(res.updatedSupplier.payments[0]).toMatchObject({ id: 'pm-1', amount: 4000, shiftId: null });
+    expect(res.unlinkedPurchasesList).toHaveLength(1);
+    expect(res.unlinkedPurchasesList[0].shiftId).toBeNull();
+    expect(res.unlinkedPurchasesList[0].payments[0].shiftId).toBeNull();
+
+    const missingRes = applyDeleteSupplierDailyShift({
+      supplier,
+      purchases,
+      targetId: 'non-existent',
+      isOpen: false
+    });
+    expect(missingRes.ok).toBe(false);
   });
 });

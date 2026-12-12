@@ -64,10 +64,12 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
     renameClientDailyShiftOrClosing,
     reopenClientDailyShift,
     moveClientClosedDailyShift,
+    deleteClientDailyShift,
     hasPermission
   } = useCash();
 
   const canEdit = hasPermission ? hasPermission('allowEdit') : true;
+  const canDelete = hasPermission ? hasPermission('allowDelete') : true;
   const canClientPayment = hasPermission ? hasPermission('allowClientPayment') : true;
   const canNewTransfer = hasPermission ? hasPermission('allowNewTransfer') : true;
 
@@ -275,6 +277,29 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
     });
     if (confirmed) {
       reopenClientDailyShift?.(client.id, shiftCard.id || shiftCard.shiftId);
+    }
+  };
+
+  const handleDeleteShift = async (shiftCard) => {
+    if (!shiftCard) return;
+    const opsCount = (Array.isArray(shiftCard.items) ? shiftCard.items.length : 0) ||
+      ((shiftCard.rechargesCount || 0) + (shiftCard.paymentsCount || 0));
+    const detailsNote = opsCount > 0
+      ? `\n\nملاحظة أمان مالية: هذه اليومية تحتوي على ${opsCount} عملية مسجلة. سيتم حذف اليومية كفترة فقط، وستظل جميع العمليات والأرصدة ومديونية العميل كما هي بالكامل دون أي حذف أو تغيير.`
+      : '\n\nهذه اليومية فارغة ولا تحتوي على عمليات.';
+    const confirmed = await askConfirm({
+      title: `حذف ${shiftCard.title || 'اليومية'}`,
+      message: `هل تريد بالتأكيد حذف "${shiftCard.title}" (${shiftCard.businessDateLabel || shiftCard.businessDate || ''}) للعميل "${client.name}"؟${detailsNote}`,
+      confirmText: 'تأكيد حذف اليومية',
+      cancelText: 'إلغاء',
+      isDanger: true
+    });
+    if (confirmed) {
+      deleteClientDailyShift?.(
+        client.id,
+        shiftCard.isOpen ? shiftCard.shiftId : (shiftCard.id || shiftCard.shiftId),
+        Boolean(shiftCard.isOpen)
+      );
     }
   };
 
@@ -726,6 +751,7 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                 onQuickAddPayment={sc.isOpen && canClientPayment ? handleOpenQuickPayment : undefined}
                 onSendWhatsApp={handleSendShiftWhatsApp}
                 onCopyWhatsApp={handleCopyShiftWhatsApp}
+                onDeleteShift={canDelete ? handleDeleteShift : undefined}
               />
             ))}
           </div>

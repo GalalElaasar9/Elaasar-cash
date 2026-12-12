@@ -1689,3 +1689,255 @@ export function boundEntityClosingsSize(closings = [], maxBytes = 350 * 1024) {
   }
   return result;
 }
+
+function buildIdleDailyShiftFromClosings(remainingClosings) {
+  const closings = Array.isArray(remainingClosings) ? remainingClosings.filter(Boolean) : [];
+  if (closings.length === 0) return null;
+  const latest = closings[0];
+  return {
+    isActive: false,
+    businessDate: latest.businessDate || latest.endedClockDate || '',
+    businessDateLabel: latest.businessDateLabel || '',
+    lastClosedDate: latest.businessDate || '',
+    lastClosedDateLabel: latest.businessDateLabel || '',
+    lastEndedAt: latest.endedAt || latest.closedAt || null
+  };
+}
+
+/**
+ * Purely deletes a client's open or closed daily shift without deleting any financial
+ * transactions or altering debts/balances. Any transactions/wallets referencing the
+ * deleted `shiftId` have their shift link cleared (`shiftId: null`).
+ */
+export function applyDeleteClientDailyShift({
+  client,
+  transactions = [],
+  targetId = null,
+  isOpen = false
+}) {
+  if (!client) return { ok: false, error: 'لم يتم العثور على العميل' };
+
+  const closings = Array.isArray(client.dailyClosings) ? client.dailyClosings.filter(Boolean) : [];
+  const openShift = client.dailyShift?.isActive ? client.dailyShift : null;
+  const deletingOpen = Boolean(
+    isOpen || (openShift && (!targetId || openShift.shiftId === targetId))
+  );
+
+  let deletedMeta = null;
+  let deletedShiftId = null;
+  let remainingClosings = closings;
+  let nextDailyShift = client.dailyShift || null;
+
+  if (deletingOpen) {
+    if (!openShift) {
+      return { ok: false, error: 'لا توجد يومية مفتوحة حالياً لهذا العميل' };
+    }
+    deletedShiftId = openShift.shiftId || targetId || null;
+    deletedMeta = {
+      id: deletedShiftId,
+      shiftId: deletedShiftId,
+      title: openShift.title || 'يومية مفتوحة',
+      businessDate: openShift.businessDate || '',
+      businessDateLabel: openShift.businessDateLabel || openShift.businessDate || '',
+      isOpen: true
+    };
+    nextDailyShift = buildIdleDailyShiftFromClosings(remainingClosings);
+  } else {
+    const targetClosing = closings.find(
+      c => c.id === targetId || (c.shiftId && c.shiftId === targetId)
+    );
+    if (!targetClosing) {
+      return { ok: false, error: 'لم يتم العثور على اليومية المطلوب حذفها' };
+    }
+    deletedShiftId = targetClosing.shiftId || null;
+    deletedMeta = {
+      id: targetClosing.id,
+      shiftId: deletedShiftId,
+      title: targetClosing.title || 'يومية مقفولة',
+      businessDate: targetClosing.businessDate || '',
+      businessDateLabel: targetClosing.businessDateLabel || targetClosing.businessDate || '',
+      isOpen: false
+    };
+    remainingClosings = closings.filter(
+      c => c.id !== targetClosing.id && (!deletedShiftId || c.shiftId !== deletedShiftId)
+    );
+    if (!openShift) {
+      nextDailyShift = buildIdleDailyShiftFromClosings(remainingClosings);
+    }
+  }
+
+  let unlinkedTransactionsCount = 0;
+  const unlinkedTransactions = [];
+  if (deletedShiftId) {
+    for (const t of transactions || []) {
+      if (!t || (t.clientId !== client.id && t.customerId !== client.id)) continue;
+      if (t.shiftId !== deletedShiftId) continue;
+      unlinkedTransactionsCount += 1;
+      unlinkedTransactions.push({
+        ...t,
+        shiftId: null,
+        shiftBusinessDate: null
+      });
+    }
+  }
+
+  let unlinkedWalletsCount = 0;
+  const updatedWallets = (client.wallets || []).map(w => {
+    if (!w || !deletedShiftId || w.shiftId !== deletedShiftId) return w;
+    unlinkedWalletsCount += 1;
+    return {
+      ...w,
+      shiftId: null,
+      shiftBusinessDate: null
+    };
+  });
+
+  const updatedClient = {
+    ...client,
+    dailyShift: nextDailyShift,
+    dailyClosings: remainingClosings,
+    wallets: updatedWallets
+  };
+
+  return {
+    ok: true,
+    error: null,
+    deletedMeta,
+    deletedShiftId,
+    updatedClient,
+    unlinkedTransactions,
+    unlinkedTransactionsCount,
+    unlinkedWalletsCount
+  };
+}
+
+/**
+ * Purely deletes a supplier's open or closed daily shift without deleting any financial
+ * transfers/payments or altering supplier balances. Linked records have `shiftId` cleared.
+ */
+export function applyDeleteSupplierDailyShift({
+  supplier,
+  purchases = [],
+  targetId = null,
+  isOpen = false
+}) {
+  if (!supplier) return { ok: false, error: 'لم يتم العثور على المورد' };
+
+  const closings = Array.isArray(supplier.dailyClosings) ? supplier.dailyClosings.filter(Boolean) : [];
+  const openShift = supplier.dailyShift?.isActive ? supplier.dailyShift : null;
+  const deletingOpen = Boolean(
+    isOpen || (openShift && (!targetId || openShift.shiftId === targetId))
+  );
+
+  let deletedMeta = null;
+  let deletedShiftId = null;
+  let remainingClosings = closings;
+  let nextDailyShift = supplier.dailyShift || null;
+
+  if (deletingOpen) {
+    if (!openShift) {
+      return { ok: false, error: 'لا توجد يومية مفتوحة حالياً لهذا المورد' };
+    }
+    deletedShiftId = openShift.shiftId || targetId || null;
+    deletedMeta = {
+      id: deletedShiftId,
+      shiftId: deletedShiftId,
+      title: openShift.title || 'يومية مفتوحة',
+      businessDate: openShift.businessDate || '',
+      businessDateLabel: openShift.businessDateLabel || openShift.businessDate || '',
+      isOpen: true
+    };
+    nextDailyShift = buildIdleDailyShiftFromClosings(remainingClosings);
+  } else {
+    const targetClosing = closings.find(
+      c => c.id === targetId || (c.shiftId && c.shiftId === targetId)
+    );
+    if (!targetClosing) {
+      return { ok: false, error: 'لم يتم العثور على يومية المورد المطلوب حذفها' };
+    }
+    deletedShiftId = targetClosing.shiftId || null;
+    deletedMeta = {
+      id: targetClosing.id,
+      shiftId: deletedShiftId,
+      title: targetClosing.title || 'يومية مقفولة',
+      businessDate: targetClosing.businessDate || '',
+      businessDateLabel: targetClosing.businessDateLabel || targetClosing.businessDate || '',
+      isOpen: false
+    };
+    remainingClosings = closings.filter(
+      c => c.id !== targetClosing.id && (!deletedShiftId || c.shiftId !== deletedShiftId)
+    );
+    if (!openShift) {
+      nextDailyShift = buildIdleDailyShiftFromClosings(remainingClosings);
+    }
+  }
+
+  let unlinkedTransfersCount = 0;
+  const updatedTransfers = (supplier.transfers || []).map(tr => {
+    if (!tr || !deletedShiftId || tr.shiftId !== deletedShiftId) return tr;
+    unlinkedTransfersCount += 1;
+    return {
+      ...tr,
+      shiftId: null,
+      shiftBusinessDate: null
+    };
+  });
+
+  let unlinkedPaymentsCount = 0;
+  const updatedPayments = (supplier.payments || []).map(pm => {
+    if (!pm || !deletedShiftId || pm.shiftId !== deletedShiftId) return pm;
+    unlinkedPaymentsCount += 1;
+    return {
+      ...pm,
+      shiftId: null,
+      shiftBusinessDate: null
+    };
+  });
+
+  const supNameClean = (supplier.name || '').trim().toLowerCase();
+  const unlinkedPurchasesList = [];
+  if (deletedShiftId) {
+    for (const p of purchases || []) {
+      if (!p) continue;
+      const belongsToSupplier =
+        p.supplierId === supplier.id ||
+        (supNameClean && (p.supplierName || '').trim().toLowerCase() === supNameClean);
+      if (!belongsToSupplier) continue;
+
+      const hasTopShift = p.shiftId === deletedShiftId;
+      const hasPaymentShift = Array.isArray(p.payments) && p.payments.some(pp => pp && pp.shiftId === deletedShiftId);
+      if (!hasTopShift && !hasPaymentShift) continue;
+
+      unlinkedPurchasesList.push({
+        ...p,
+        ...(hasTopShift ? { shiftId: null, shiftBusinessDate: null } : {}),
+        ...(hasPaymentShift
+          ? {
+              payments: p.payments.map(pp =>
+                pp && pp.shiftId === deletedShiftId ? { ...pp, shiftId: null, shiftBusinessDate: null } : pp
+              )
+            }
+          : {})
+      });
+    }
+  }
+
+  const updatedSupplier = {
+    ...supplier,
+    dailyShift: nextDailyShift,
+    dailyClosings: remainingClosings,
+    transfers: updatedTransfers,
+    payments: updatedPayments
+  };
+
+  return {
+    ok: true,
+    error: null,
+    deletedMeta,
+    deletedShiftId,
+    updatedSupplier,
+    unlinkedPurchasesList,
+    unlinkedTransfersCount,
+    unlinkedPaymentsCount
+  };
+}

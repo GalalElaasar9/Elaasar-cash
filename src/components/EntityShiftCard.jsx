@@ -23,7 +23,8 @@ import {
   Smartphone,
   UserCheck,
   RotateCcw,
-  Plus
+  Plus,
+  Trash2
 } from 'lucide-react';
 
 /**
@@ -40,7 +41,8 @@ export default function EntityShiftCard({
   onQuickAddRecharge,
   onQuickAddPayment,
   onSendWhatsApp,
-  onCopyWhatsApp
+  onCopyWhatsApp,
+  onDeleteShift
 }) {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(shiftCard.title || '');
@@ -252,6 +254,17 @@ export default function EntityShiftCard({
               title="نسخ تفاصيل اليومية"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>
+          )}
+
+          {onDeleteShift && (
+            <button
+              type="button"
+              onClick={() => onDeleteShift(shiftCard)}
+              className="p-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/70 transition-colors"
+              title="حذف اليومية (مع الاحتفاظ بالعمليات والأرصدة)"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
             </button>
           )}
 

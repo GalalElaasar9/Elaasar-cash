@@ -51,6 +51,8 @@ import {
   getSupplierShiftOperations,
   applyMoveClientClosedShift,
   applyMoveSupplierClosedShift,
+  applyDeleteClientDailyShift,
+  applyDeleteSupplierDailyShift,
   rebaseInboundArchiveShift,
   normalizePinnedClientsOrder,
   toggleClientPinInList,
@@ -2201,6 +2203,50 @@ export function CashProvider({ children }) {
       'success'
     );
     return result.movedClosing;
+  };
+
+  const deleteClientDailyShift = (clientId, targetId, isOpen = false) => {
+    if (!requirePermission('allowDelete', 'حذف اليومية')) return null;
+    const targetClient = clients.find(c => c.id === clientId);
+    if (!targetClient) {
+      showToast('لم يتم العثور على العميل', 'error');
+      return null;
+    }
+    const result = applyDeleteClientDailyShift({
+      client: targetClient,
+      transactions,
+      targetId,
+      isOpen
+    });
+    if (!result.ok) {
+      showToast(result.error || 'تعذر حذف اليومية', 'error');
+      return null;
+    }
+
+    updateClient(
+      clientId,
+      {
+        dailyShift: result.updatedClient.dailyShift,
+        dailyClosings: result.updatedClient.dailyClosings,
+        wallets: result.updatedClient.wallets
+      },
+      { internal: true, silentToast: true }
+    );
+    if (result.unlinkedTransactionsCount > 0) {
+      setTransactions(prev => {
+        const unlinkedById = new Map(result.unlinkedTransactions.map(tx => [tx.id, tx]));
+        return prev.map(tx => unlinkedById.get(tx.id) || tx);
+      });
+    }
+
+    const unlinkSuffix = result.unlinkedTransactionsCount > 0
+      ? ` (تم الاحتفاظ بـ ${result.unlinkedTransactionsCount} عملية مالية وفك ربطها باليومية دون المساس بالأرصدة)`
+      : '';
+    showToast(
+      `تم حذف "${result.deletedMeta.title}" للعميل "${targetClient.name}"${unlinkSuffix}`,
+      'success'
+    );
+    return result.deletedMeta;
   };
 
   const deleteClient = (clientId) => {
@@ -7169,6 +7215,52 @@ export function CashProvider({ children }) {
     return result.movedClosing;
   };
 
+  const deleteSupplierDailyShift = (supplierId, targetId, isOpen = false) => {
+    if (!requirePermission('allowDelete', 'حذف اليومية')) return null;
+    const targetSupplier = suppliers.find(s => s.id === supplierId);
+    if (!targetSupplier) {
+      showToast('لم يتم العثور على المورد', 'error');
+      return null;
+    }
+    const result = applyDeleteSupplierDailyShift({
+      supplier: targetSupplier,
+      purchases,
+      targetId,
+      isOpen
+    });
+    if (!result.ok) {
+      showToast(result.error || 'تعذر حذف يومية المورد', 'error');
+      return null;
+    }
+
+    updateSupplier(
+      supplierId,
+      {
+        dailyShift: result.updatedSupplier.dailyShift,
+        dailyClosings: result.updatedSupplier.dailyClosings,
+        transfers: result.updatedSupplier.transfers,
+        payments: result.updatedSupplier.payments
+      },
+      { internal: true, silentToast: true }
+    );
+    const unlinkedPurchasesById = new Map(
+      (result.unlinkedPurchasesList || []).filter(p => p?.id).map(p => [p.id, p])
+    );
+    if (unlinkedPurchasesById.size > 0) {
+      setPurchases(prev => prev.map(p => (p?.id && unlinkedPurchasesById.has(p.id) ? unlinkedPurchasesById.get(p.id) : p)));
+    }
+
+    const totalUnlinked = (result.unlinkedTransfersCount || 0) + (result.unlinkedPaymentsCount || 0);
+    const unlinkSuffix = totalUnlinked > 0
+      ? ` (تم الاحتفاظ بـ ${totalUnlinked} حركة مالية وفك ربطها باليومية دون المساس برصيد المورد)`
+      : '';
+    showToast(
+      `تم حذف "${result.deletedMeta.title}" للمورد "${targetSupplier.name}"${unlinkSuffix}`,
+      'success'
+    );
+    return result.deletedMeta;
+  };
+
   const moveInboundArchivedShift = (archiveId, targetDateKey) => {
     if (!requirePermission('allowEdit')) return null;
     const targetArchive = (inboundArchive || []).find(item => item && item.id === archiveId);
@@ -9527,11 +9619,13 @@ export function CashProvider({ children }) {
         renameClientDailyShiftOrClosing,
         reopenClientDailyShift,
         moveClientClosedDailyShift,
+        deleteClientDailyShift,
         startSupplierDailyShift,
         closeSupplierDailyShift,
         renameSupplierDailyShiftOrClosing,
         reopenSupplierDailyShift,
         moveSupplierClosedDailyShift,
+        deleteSupplierDailyShift,
         moveInboundArchivedShift
       }}
     >
