@@ -284,15 +284,18 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
     if (!shiftCard) return;
     const opsCount = (Array.isArray(shiftCard.items) ? shiftCard.items.length : 0) ||
       ((shiftCard.rechargesCount || 0) + (shiftCard.paymentsCount || 0));
+    const netAmt = Number(shiftCard.netRechargesAmount) || 0;
+    const paidAmt = Number(shiftCard.paymentsAmount) || 0;
     const detailsNote = opsCount > 0
-      ? `\n\nملاحظة أمان مالية: هذه اليومية تحتوي على ${opsCount} عملية مسجلة. سيتم حذف اليومية كفترة فقط، وستظل جميع العمليات والأرصدة ومديونية العميل كما هي بالكامل دون أي حذف أو تغيير.`
-      : '\n\nهذه اليومية فارغة ولا تحتوي على عمليات.';
+      ? `تحتوي هذه اليومية على ${opsCount} عملية مسجلة (شحنات صافي: ${formatCurrency(netAmt)} — سداد: ${formatCurrency(paidAmt)}). عند التأكيد سيتم حذف اليومية وحذف وعكس جميع مبالغها بالكامل من حساب العميل والخزينة والمحافظ والموردين المرتبطين.`
+      : 'هذه اليومية فارغة ولا تحتوي على أي عمليات أو مبالغ مسجلة.';
     const confirmed = await askConfirm({
-      title: `حذف ${shiftCard.title || 'اليومية'}`,
-      message: `هل تريد بالتأكيد حذف "${shiftCard.title}" (${shiftCard.businessDateLabel || shiftCard.businessDate || ''}) للعميل "${client.name}"؟${detailsNote}`,
-      confirmText: 'تأكيد حذف اليومية',
-      cancelText: 'إلغاء',
-      isDanger: true
+      title: `حذف ${shiftCard.title || 'اليومية'} وجميع مبالغها`,
+      message: `هل تريد بالتأكيد حذف "${shiftCard.title}" (${shiftCard.businessDateLabel || shiftCard.businessDate || ''}) للعميل "${client.name}"؟`,
+      details: detailsNote,
+      type: 'danger',
+      confirmText: 'حذف اليومية ومبالغها',
+      cancelText: 'إلغاء'
     });
     if (confirmed) {
       deleteClientDailyShift?.(

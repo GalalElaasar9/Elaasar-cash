@@ -149,15 +149,18 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
   const handleDeleteShift = async (shiftCard) => {
     if (!shiftCard) return;
     const opsCount = (Array.isArray(shiftCard.items) ? shiftCard.items.length : 0) || (shiftCard.operationsCount || 0);
+    const opsAmt = Number(shiftCard.operationsAmount) || 0;
+    const paidAmt = Number(shiftCard.paymentsAmount) || 0;
     const detailsNote = opsCount > 0
-      ? `\n\nملاحظة أمان مالية: هذه اليومية تحتوي على ${opsCount} حركة مسجلة. سيتم حذف اليومية كفترة فقط، وستظل جميع الحركات ورصيد المورد كما هي بالكامل دون أي حذف أو تغيير.`
-      : '\n\nهذه اليومية فارغة ولا تحتوي على حركات.';
+      ? `تحتوي هذه اليومية على ${opsCount} حركة مسجلة (تحويلات/فواتير: ${formatCurrency(opsAmt)} — مدفوعات: ${formatCurrency(paidAmt)}). عند التأكيد سيتم حذف اليومية وحذف وعكس جميع مبالغها بالكامل من حساب المورد والخزينة والمحافظ وحسابات العملاء المرتبطة.`
+      : 'هذه اليومية فارغة ولا تحتوي على أي حركات أو مبالغ مسجلة.';
     const confirmed = await askConfirm({
-      title: `حذف ${shiftCard.title || 'اليومية'}`,
-      message: `هل تريد بالتأكيد حذف "${shiftCard.title}" (${shiftCard.businessDateLabel || shiftCard.businessDate || ''}) للمورد "${supplier.name}"؟${detailsNote}`,
-      confirmText: 'تأكيد حذف اليومية',
-      cancelText: 'إلغاء',
-      isDanger: true
+      title: `حذف ${shiftCard.title || 'اليومية'} وجميع مبالغها`,
+      message: `هل تريد بالتأكيد حذف "${shiftCard.title}" (${shiftCard.businessDateLabel || shiftCard.businessDate || ''}) للمورد "${supplier.name}"؟`,
+      details: detailsNote,
+      type: 'danger',
+      confirmText: 'حذف اليومية ومبالغها',
+      cancelText: 'إلغاء'
     });
     if (confirmed) {
       deleteSupplierDailyShift?.(

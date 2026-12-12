@@ -161,16 +161,74 @@ export function getClientShiftOperations({
         )
       : (closing?.dayPaymentsAmount != null ? Number(closing.dayPaymentsAmount) || 0 : 0);
 
+  const shiftWallets = resolveClientShiftWallets({
+    client,
+    items,
+    shiftId,
+    startedAt,
+    endedAt: closing ? (closing.endedAt || null) : null
+  });
+
   return {
     items,
     recharges,
     payments,
+    shiftWallets,
     rechargesCount: recharges.length || Number(closing?.dayRechargesCount) || 0,
     rawRechargesAmount: Number(rawRechargesAmount.toFixed(2)),
     netRechargesAmount: Number(netRechargesAmount.toFixed(2)),
     paymentsAmount: Number(paymentsAmount.toFixed(2)),
     effectiveMode
   };
+}
+
+/**
+ * Resolves all client wallets/numbers belonging to a specific daily shift:
+ * - Any wallet matched by an operation in `items`
+ * - Any wallet explicitly tagged with `w.shiftId === shiftId`
+ * - Any untagged wallet (`!w.shiftId`) created inside `[startedAt, endedAt]`
+ */
+export function resolveClientShiftWallets({
+  client = null,
+  wallets = null,
+  items = [],
+  shiftId = null,
+  startedAt = null,
+  endedAt = null
+} = {}) {
+  const safeWallets = Array.isArray(wallets) ? wallets : (client?.wallets || []);
+  if (safeWallets.length === 0) return [];
+
+  const matchedIds = new Set();
+  const matchedPhones = new Set();
+  const phonesMatchedById = new Set();
+  for (const item of items || []) {
+    const wid = item?.walletId || item?.rawTx?.walletId;
+    const rawPhone = item?.phone || item?.rawTx?.walletPhone || '';
+    const cleaned = rawPhone ? cleanEgyptianPhone(rawPhone) : '';
+    if (wid) {
+      matchedIds.add(wid);
+      if (cleaned) phonesMatchedById.add(cleaned);
+    }
+    if (cleaned) matchedPhones.add(cleaned);
+  }
+
+  return safeWallets.filter(w => {
+    if (!w) return false;
+    // Direct wallet-level match: either explicitly operated on in this shift or registered inside this shift
+    if (matchedIds.has(w.id)) return true;
+    if (shiftId && w.shiftId === shiftId) return true;
+    if (!w.shiftId && startedAt && w.createdAt && doesTimestampFallInWindow(w.createdAt, startedAt, endedAt)) {
+      return true;
+    }
+    const cleanedWalletPhone = w.phoneNumber ? cleanEgyptianPhone(w.phoneNumber) : '';
+    if (!cleanedWalletPhone || !matchedPhones.has(cleanedWalletPhone)) return false;
+    // If this same phone was already matched to a specific walletId in this shift, or this wallet
+    // explicitly belongs to a different shiftId, don't leak duplicate-phone wallets across shifts.
+    if (w.shiftId && shiftId && w.shiftId !== shiftId) return false;
+    if (phonesMatchedById.has(cleanedWalletPhone)) return false;
+    return true;
+  });
 }
 
 /**
@@ -549,15 +607,19 @@ function normalizeWhatsAppPhoneGroupKey(phone) {
 
 /**
  * Merges repeated recharge operations targeting the same phone number inside a single client shift,
- * preserving chronological first-appearance order and keeping non-recharge items separate.
+ * preserving chronological first-appearance order, keeping non-recharge items separate, and appending
+ * any registered shift numbers (`shiftWallets`) that had 0 recharge balance so they still appear in invoices.
  */
-function aggregateClientShiftItemsForWhatsApp(items = []) {
+function aggregateClientShiftItemsForWhatsApp(items = [], shiftWallets = []) {
   const result = [];
   const rechargeByPhone = new Map();
+  const rechargedWalletIds = new Set();
 
   for (const item of items) {
     if (!item) continue;
     if (item.kind === 'recharge') {
+      const wid = item.walletId || item.rawTx?.walletId || '';
+      if (wid) rechargedWalletIds.add(wid);
       const key = normalizeWhatsAppPhoneGroupKey(item.phone);
       const rawVal = Number(item.rawAmount ?? item.amount) || 0;
       const netVal = Number(item.amount) || 0;
@@ -579,6 +641,26 @@ function aggregateClientShiftItemsForWhatsApp(items = []) {
       continue;
     }
     result.push(item);
+  }
+
+  const extraZeroKeys = new Set();
+  for (const w of shiftWallets || []) {
+    if (!w || !w.phoneNumber) continue;
+    if (w.id && rechargedWalletIds.has(w.id)) continue;
+    const key = normalizeWhatsAppPhoneGroupKey(w.phoneNumber);
+    if (key && (rechargeByPhone.has(key) || extraZeroKeys.has(key))) continue;
+    if (key) extraZeroKeys.add(key);
+    result.push({
+      id: `zero-wallet-${w.id || key || result.length}`,
+      kind: 'recharge',
+      walletId: w.id || '',
+      phone: w.phoneNumber,
+      label: w.label || '',
+      rawAmount: 0,
+      amount: 0,
+      mergedCount: 0,
+      isZeroPlaceholder: true
+    });
   }
 
   return result;
@@ -659,11 +741,15 @@ function formatSupplierOperationLine(item, idx) {
 export function buildClientSingleShiftWhatsApp({
   clientName = '',
   shiftCard,
+  clientWallets = null,
   currentRemainingDebt = 0,
   currentCreditExcess = 0
 } = {}) {
   if (!shiftCard) return '';
-  const aggregatedItems = aggregateClientShiftItemsForWhatsApp(shiftCard.items || []);
+  const aggregatedItems = aggregateClientShiftItemsForWhatsApp(
+    shiftCard.items || [],
+    shiftCard.shiftWallets || clientWallets || []
+  );
   const opLines = aggregatedItems.map(formatClientOperationLine);
 
   const rawAmt = Number((Number(shiftCard.rawRechargesAmount) || 0).toFixed(2));
@@ -742,7 +828,7 @@ export function buildClientFullDayWhatsApp({
   const sections = [];
 
   for (const sc of shiftCards) {
-    const aggregated = aggregateClientShiftItemsForWhatsApp(sc.items || []);
+    const aggregated = aggregateClientShiftItemsForWhatsApp(sc.items || [], sc.shiftWallets || []);
     const rawAmt = Number((Number(sc.rawRechargesAmount) || 0).toFixed(2));
     const netAmt = Number((Number(sc.netRechargesAmount) || 0).toFixed(2));
     const hasDiff = Math.abs(rawAmt - netAmt) > 0.01;
@@ -1014,33 +1100,20 @@ export function filterClientWalletsByShift({
   const selectedShiftId = selectedOption.isOpen
     ? (selectedOption.shift?.shiftId || null)
     : (selectedOption.closing?.shiftId || null);
+  const selectedStartedAt = selectedOption.isOpen
+    ? (selectedOption.shift?.startedAt || null)
+    : (selectedOption.closing?.startedAt || null);
+  const selectedEndedAt = !selectedOption.isOpen
+    ? (selectedOption.closing?.endedAt || null)
+    : null;
 
-  const matchedIds = new Set();
-  const matchedPhones = new Set();
-  const phonesMatchedById = new Set();
-  for (const item of shiftOps.items || []) {
-    const wid = item?.walletId || item?.rawTx?.walletId;
-    const rawPhone = item?.phone || item?.rawTx?.walletPhone || '';
-    const cleaned = rawPhone ? cleanEgyptianPhone(rawPhone) : '';
-    if (wid) {
-      matchedIds.add(wid);
-      if (cleaned) phonesMatchedById.add(cleaned);
-    }
-    if (cleaned) matchedPhones.add(cleaned);
-  }
-
-  const filteredWallets = safeWallets.filter(w => {
-    if (!w) return false;
-    // Direct wallet-level match: either explicitly operated on in this shift or created inside this shift
-    if (matchedIds.has(w.id)) return true;
-    if (selectedShiftId && w.shiftId === selectedShiftId) return true;
-    const cleanedWalletPhone = w.phoneNumber ? cleanEgyptianPhone(w.phoneNumber) : '';
-    if (!cleanedWalletPhone || !matchedPhones.has(cleanedWalletPhone)) return false;
-    // If this same phone was already matched to a specific walletId in this shift, or this wallet
-    // explicitly belongs to a different shiftId, don't leak duplicate-phone wallets across shifts.
-    if (w.shiftId && selectedShiftId && w.shiftId !== selectedShiftId) return false;
-    if (phonesMatchedById.has(cleanedWalletPhone)) return false;
-    return true;
+  const filteredWallets = resolveClientShiftWallets({
+    client,
+    wallets: safeWallets,
+    items: shiftOps.items || [],
+    shiftId: selectedShiftId,
+    startedAt: selectedStartedAt,
+    endedAt: selectedEndedAt
   });
 
   return { wallets: filteredWallets, selectedOption, shiftOps };
@@ -1704,10 +1777,21 @@ function buildIdleDailyShiftFromClosings(remainingClosings) {
   };
 }
 
+function doesRecordMatchDeletedShift(rec, { deletedShiftId = null, startedAt = null, endedAt = null }) {
+  if (!rec) return false;
+  if (deletedShiftId && rec.shiftId) {
+    return rec.shiftId === deletedShiftId;
+  }
+  if (deletedShiftId && !rec.shiftId && startedAt) {
+    return doesTimestampFallInWindow(rec.date || rec.createdAt || rec.startedAt, startedAt, endedAt);
+  }
+  return false;
+}
+
 /**
- * Purely deletes a client's open or closed daily shift without deleting any financial
- * transactions or altering debts/balances. Any transactions/wallets referencing the
- * deleted `shiftId` have their shift link cleared (`shiftId: null`).
+ * Deletes a client's open or closed daily shift and resolves every financial transaction belonging
+ * to that shift (`deletedTransactions`) so all amounts can be reversed from accounts and removed.
+ * Client phonebook wallets belonging to that shift have their `shiftId` cleared.
  */
 export function applyDeleteClientDailyShift({
   client,
@@ -1725,6 +1809,8 @@ export function applyDeleteClientDailyShift({
 
   let deletedMeta = null;
   let deletedShiftId = null;
+  let shiftStartedAt = null;
+  let shiftEndedAt = null;
   let remainingClosings = closings;
   let nextDailyShift = client.dailyShift || null;
 
@@ -1733,6 +1819,8 @@ export function applyDeleteClientDailyShift({
       return { ok: false, error: 'لا توجد يومية مفتوحة حالياً لهذا العميل' };
     }
     deletedShiftId = openShift.shiftId || targetId || null;
+    shiftStartedAt = openShift.startedAt || null;
+    shiftEndedAt = null;
     deletedMeta = {
       id: deletedShiftId,
       shiftId: deletedShiftId,
@@ -1750,6 +1838,8 @@ export function applyDeleteClientDailyShift({
       return { ok: false, error: 'لم يتم العثور على اليومية المطلوب حذفها' };
     }
     deletedShiftId = targetClosing.shiftId || null;
+    shiftStartedAt = targetClosing.startedAt || null;
+    shiftEndedAt = targetClosing.endedAt || null;
     deletedMeta = {
       id: targetClosing.id,
       shiftId: deletedShiftId,
@@ -1766,20 +1856,10 @@ export function applyDeleteClientDailyShift({
     }
   }
 
-  let unlinkedTransactionsCount = 0;
-  const unlinkedTransactions = [];
-  if (deletedShiftId) {
-    for (const t of transactions || []) {
-      if (!t || (t.clientId !== client.id && t.customerId !== client.id)) continue;
-      if (t.shiftId !== deletedShiftId) continue;
-      unlinkedTransactionsCount += 1;
-      unlinkedTransactions.push({
-        ...t,
-        shiftId: null,
-        shiftBusinessDate: null
-      });
-    }
-  }
+  const clientTxs = getAllClientTransactions(client, transactions);
+  const deletedTransactions = clientTxs.filter(t =>
+    doesRecordMatchDeletedShift(t, { deletedShiftId, startedAt: shiftStartedAt, endedAt: shiftEndedAt })
+  );
 
   let unlinkedWalletsCount = 0;
   const updatedWallets = (client.wallets || []).map(w => {
@@ -1805,15 +1885,15 @@ export function applyDeleteClientDailyShift({
     deletedMeta,
     deletedShiftId,
     updatedClient,
-    unlinkedTransactions,
-    unlinkedTransactionsCount,
+    deletedTransactions,
+    deletedTransactionsCount: deletedTransactions.length,
     unlinkedWalletsCount
   };
 }
 
 /**
- * Purely deletes a supplier's open or closed daily shift without deleting any financial
- * transfers/payments or altering supplier balances. Linked records have `shiftId` cleared.
+ * Deletes a supplier's open or closed daily shift and resolves all transfers, payments, and
+ * linked purchases belonging to that shift so every monetary effect can be reversed and removed.
  */
 export function applyDeleteSupplierDailyShift({
   supplier,
@@ -1831,6 +1911,8 @@ export function applyDeleteSupplierDailyShift({
 
   let deletedMeta = null;
   let deletedShiftId = null;
+  let shiftStartedAt = null;
+  let shiftEndedAt = null;
   let remainingClosings = closings;
   let nextDailyShift = supplier.dailyShift || null;
 
@@ -1839,6 +1921,8 @@ export function applyDeleteSupplierDailyShift({
       return { ok: false, error: 'لا توجد يومية مفتوحة حالياً لهذا المورد' };
     }
     deletedShiftId = openShift.shiftId || targetId || null;
+    shiftStartedAt = openShift.startedAt || null;
+    shiftEndedAt = null;
     deletedMeta = {
       id: deletedShiftId,
       shiftId: deletedShiftId,
@@ -1856,6 +1940,8 @@ export function applyDeleteSupplierDailyShift({
       return { ok: false, error: 'لم يتم العثور على يومية المورد المطلوب حذفها' };
     }
     deletedShiftId = targetClosing.shiftId || null;
+    shiftStartedAt = targetClosing.startedAt || null;
+    shiftEndedAt = targetClosing.endedAt || null;
     deletedMeta = {
       id: targetClosing.id,
       shiftId: deletedShiftId,
@@ -1872,53 +1958,73 @@ export function applyDeleteSupplierDailyShift({
     }
   }
 
-  let unlinkedTransfersCount = 0;
-  const updatedTransfers = (supplier.transfers || []).map(tr => {
-    if (!tr || !deletedShiftId || tr.shiftId !== deletedShiftId) return tr;
-    unlinkedTransfersCount += 1;
-    return {
-      ...tr,
-      shiftId: null,
-      shiftBusinessDate: null
-    };
-  });
+  const matchCtx = { deletedShiftId, startedAt: shiftStartedAt, endedAt: shiftEndedAt };
+  const deletedTransfers = [];
+  const remainingTransfers = [];
+  const linkedPurchaseIds = new Set();
+  for (const tr of supplier.transfers || []) {
+    if (!tr) continue;
+    if (doesRecordMatchDeletedShift(tr, matchCtx)) {
+      deletedTransfers.push(tr);
+      if (tr.purchaseId) linkedPurchaseIds.add(tr.purchaseId);
+    } else {
+      remainingTransfers.push(tr);
+    }
+  }
 
-  let unlinkedPaymentsCount = 0;
-  const updatedPayments = (supplier.payments || []).map(pm => {
-    if (!pm || !deletedShiftId || pm.shiftId !== deletedShiftId) return pm;
-    unlinkedPaymentsCount += 1;
-    return {
-      ...pm,
-      shiftId: null,
-      shiftBusinessDate: null
-    };
-  });
+  const deletedPayments = [];
+  const remainingPayments = [];
+  for (const pm of supplier.payments || []) {
+    if (!pm) continue;
+    if (doesRecordMatchDeletedShift(pm, matchCtx)) {
+      deletedPayments.push(pm);
+    } else {
+      remainingPayments.push(pm);
+    }
+  }
 
   const supNameClean = (supplier.name || '').trim().toLowerCase();
-  const unlinkedPurchasesList = [];
-  if (deletedShiftId) {
-    for (const p of purchases || []) {
-      if (!p) continue;
-      const belongsToSupplier =
-        p.supplierId === supplier.id ||
-        (supNameClean && (p.supplierName || '').trim().toLowerCase() === supNameClean);
-      if (!belongsToSupplier) continue;
+  const deletedPurchases = [];
+  const updatedPurchasesList = [];
+  const removedPurchasePayments = [];
 
-      const hasTopShift = p.shiftId === deletedShiftId;
-      const hasPaymentShift = Array.isArray(p.payments) && p.payments.some(pp => pp && pp.shiftId === deletedShiftId);
-      if (!hasTopShift && !hasPaymentShift) continue;
+  for (const p of purchases || []) {
+    if (!p) continue;
+    const belongsToSupplier =
+      p.supplierId === supplier.id ||
+      (supNameClean && (p.supplierName || '').trim().toLowerCase() === supNameClean);
+    if (!belongsToSupplier) continue;
 
-      unlinkedPurchasesList.push({
-        ...p,
-        ...(hasTopShift ? { shiftId: null, shiftBusinessDate: null } : {}),
-        ...(hasPaymentShift
-          ? {
-              payments: p.payments.map(pp =>
-                pp && pp.shiftId === deletedShiftId ? { ...pp, shiftId: null, shiftBusinessDate: null } : pp
-              )
-            }
-          : {})
-      });
+    if (linkedPurchaseIds.has(p.id) || doesRecordMatchDeletedShift(p, matchCtx)) {
+      deletedPurchases.push(p);
+      continue;
+    }
+
+    if (Array.isArray(p.payments) && p.payments.length > 0) {
+      const keptPays = [];
+      let removedPaidSum = 0;
+      let hadRemoved = false;
+      for (const pp of p.payments) {
+        if (pp && doesRecordMatchDeletedShift(pp, matchCtx)) {
+          hadRemoved = true;
+          removedPurchasePayments.push(pp);
+          removedPaidSum += Number(pp.amount) || 0;
+        } else {
+          keptPays.push(pp);
+        }
+      }
+      if (hadRemoved) {
+        const nextPaid = Math.max(0, Number(((Number(p.paidAmount) || 0) - removedPaidSum).toFixed(2)));
+        const nextRemaining = Math.max(0, Number(((Number(p.totalAmount) || 0) - nextPaid).toFixed(2)));
+        const nextStatus = nextRemaining <= 0 ? 'paid' : nextPaid > 0 ? 'partial' : 'credit';
+        updatedPurchasesList.push({
+          ...p,
+          paidAmount: nextPaid,
+          remainingAmount: nextRemaining,
+          paymentStatus: nextStatus,
+          payments: keptPays
+        });
+      }
     }
   }
 
@@ -1926,8 +2032,8 @@ export function applyDeleteSupplierDailyShift({
     ...supplier,
     dailyShift: nextDailyShift,
     dailyClosings: remainingClosings,
-    transfers: updatedTransfers,
-    payments: updatedPayments
+    transfers: remainingTransfers,
+    payments: remainingPayments
   };
 
   return {
@@ -1936,8 +2042,13 @@ export function applyDeleteSupplierDailyShift({
     deletedMeta,
     deletedShiftId,
     updatedSupplier,
-    unlinkedPurchasesList,
-    unlinkedTransfersCount,
-    unlinkedPaymentsCount
+    deletedTransfers,
+    deletedPayments,
+    deletedPurchases,
+    updatedPurchasesList,
+    removedPurchasePayments,
+    deletedTransfersCount: deletedTransfers.length,
+    deletedPaymentsCount: deletedPayments.length,
+    deletedPurchasesCount: deletedPurchases.length
   };
 }

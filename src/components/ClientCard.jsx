@@ -2121,16 +2121,19 @@ export default function ClientCard({
                   <button
                     type="button"
                     onClick={async () => {
-                      const opsCount = (selectedShiftOps?.rechargesCount || 0) + (selectedShiftOps?.paymentsCount || 0);
+                      const opsCount = (selectedShiftOps?.rechargesCount || 0) + ((selectedShiftOps?.payments || []).length || 0);
+                      const netAmt = Number(selectedShiftOps?.netRechargesAmount) || 0;
+                      const paidAmt = Number(selectedShiftOps?.paymentsAmount) || 0;
                       const detailsNote = opsCount > 0
-                        ? `\n\nملاحظة أمان مالية: هذه اليومية تحتوي على ${opsCount} عملية مسجلة. سيتم حذف اليومية كفترة فقط، وستظل جميع العمليات والأرصدة ومديونية العميل كما هي بالكامل دون أي حذف أو تغيير.`
-                        : '\n\nهذه اليومية فارغة ولا تحتوي على عمليات.';
+                        ? `تحتوي هذه اليومية على ${opsCount} عملية مسجلة (شحنات صافي: ${formatCurrency(netAmt)} — سداد: ${formatCurrency(paidAmt)}). عند التأكيد سيتم حذف اليومية وحذف وعكس جميع مبالغها بالكامل من حساب العميل والخزينة والمحافظ والموردين المرتبطين.`
+                        : 'هذه اليومية فارغة ولا تحتوي على أي عمليات أو مبالغ مسجلة.';
                       const confirmed = await askConfirm({
-                        title: `حذف ${selectedShiftOption.title || 'اليومية'}`,
-                        message: `هل تريد بالتأكيد حذف "${selectedShiftOption.title}" (${selectedShiftOption.businessDate || ''}) للعميل "${client.name}"؟${detailsNote}`,
-                        confirmText: 'تأكيد حذف اليومية',
-                        cancelText: 'إلغاء',
-                        isDanger: true
+                        title: `حذف ${selectedShiftOption.title || 'اليومية'} وجميع مبالغها`,
+                        message: `هل تريد بالتأكيد حذف "${selectedShiftOption.title}" (${selectedShiftOption.businessDate || ''}) للعميل "${client.name}"؟`,
+                        details: detailsNote,
+                        type: 'danger',
+                        confirmText: 'حذف اليومية ومبالغها',
+                        cancelText: 'إلغاء'
                       });
                       if (confirmed) {
                         deleteClientDailyShift?.(
@@ -2143,7 +2146,7 @@ export default function ClientCard({
                       }
                     }}
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 text-[10px] font-black transition-colors"
-                    title="حذف هذه اليومية (مع الاحتفاظ بالعمليات والأرصدة)"
+                    title="حذف هذه اليومية وجميع مبالغها من الحسابات"
                   >
                     <Trash2 className="w-3 h-3" />
                     <span>حذف اليومية</span>

@@ -262,7 +262,7 @@ export default function EntityShiftCard({
               type="button"
               onClick={() => onDeleteShift(shiftCard)}
               className="p-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/70 transition-colors"
-              title="حذف اليومية (مع الاحتفاظ بالعمليات والأرصدة)"
+              title="حذف اليومية وجميع مبالغها من الحسابات"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>

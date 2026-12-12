@@ -1088,8 +1088,8 @@ describe('Entity Details & Multiple Daily Shifts', () => {
     expect(closedRes.updatedClient.dailyClosings).toHaveLength(0);
     expect(closedRes.updatedClient.dailyShift.isActive).toBe(true);
     expect(closedRes.updatedClient.dailyShift.shiftId).toBe('cshift-open-1');
-    expect(closedRes.unlinkedTransactionsCount).toBe(1);
-    expect(closedRes.unlinkedTransactions[0]).toMatchObject({ id: 'tx-2', amount: 2000, shiftId: null, shiftBusinessDate: null });
+    expect(closedRes.deletedTransactionsCount).toBe(1);
+    expect(closedRes.deletedTransactions[0]).toMatchObject({ id: 'tx-2', amount: 2000, shiftId: 'cshift-closed-1' });
     expect(closedRes.updatedClient.wallets.find(w => w.id === 'w-2').shiftId).toBeNull();
     expect(closedRes.updatedClient.wallets.find(w => w.id === 'w-1').shiftId).toBe('cshift-open-1');
 
@@ -1107,12 +1107,12 @@ describe('Entity Details & Multiple Daily Shifts', () => {
       lastClosedDate: '2026-12-11'
     });
     expect(openRes.updatedClient.dailyClosings).toHaveLength(1);
-    expect(openRes.unlinkedTransactionsCount).toBe(1);
-    expect(openRes.unlinkedTransactions[0]).toMatchObject({ id: 'tx-1', amount: 5000, shiftId: null });
+    expect(openRes.deletedTransactionsCount).toBe(1);
+    expect(openRes.deletedTransactions[0]).toMatchObject({ id: 'tx-1', amount: 5000, shiftId: 'cshift-open-1' });
     expect(openRes.updatedClient.wallets.find(w => w.id === 'w-1').shiftId).toBeNull();
   });
 
-  it('deletes a supplier open or closed daily shift and unlinks transfers, payments, and purchases without deleting money', () => {
+  it('deletes a supplier open or closed daily shift and resolves all shift transfers, payments, and linked purchases for full financial reversal', () => {
     const supplier = {
       id: 'sup-del-1',
       name: 'مورد التجربة',
@@ -1143,7 +1143,8 @@ describe('Entity Details & Multiple Daily Shifts', () => {
         { id: 'tr-2', amount: 8000, shiftId: 'sshift-1', shiftBusinessDate: '2026-12-10' }
       ],
       payments: [
-        { id: 'pm-1', amount: 4000, shiftId: 'sshift-2', shiftBusinessDate: '2026-12-11' }
+        { id: 'pm-1', amount: 4000, shiftId: 'sshift-2', shiftBusinessDate: '2026-12-11' },
+        { id: 'pm-keep', amount: 1000, shiftId: 'sshift-1', shiftBusinessDate: '2026-12-10' }
       ]
     };
     const purchases = [
@@ -1151,9 +1152,23 @@ describe('Entity Details & Multiple Daily Shifts', () => {
         id: 'pur-1',
         supplierId: 'sup-del-1',
         totalAmount: 12000,
+        paidAmount: 6000,
         shiftId: 'sshift-2',
         shiftBusinessDate: '2026-12-11',
         payments: [{ id: 'pp-1', amount: 6000, shiftId: 'sshift-2', shiftBusinessDate: '2026-12-11' }]
+      },
+      {
+        id: 'pur-outside',
+        supplierId: 'sup-del-1',
+        totalAmount: 10000,
+        paidAmount: 7000,
+        remainingAmount: 3000,
+        paymentStatus: 'partial',
+        shiftId: 'sshift-1',
+        payments: [
+          { id: 'pp-old', amount: 4000, shiftId: 'sshift-1' },
+          { id: 'pp-del', amount: 3000, shiftId: 'sshift-2' }
+        ]
       }
     ];
 
@@ -1171,13 +1186,28 @@ describe('Entity Details & Multiple Daily Shifts', () => {
       businessDate: '2026-12-10',
       lastClosedDate: '2026-12-10'
     });
-    expect(res.updatedSupplier.transfers).toHaveLength(2);
-    expect(res.updatedSupplier.transfers.find(t => t.id === 'tr-1').shiftId).toBeNull();
-    expect(res.updatedSupplier.transfers.find(t => t.id === 'tr-2').shiftId).toBe('sshift-1');
-    expect(res.updatedSupplier.payments[0]).toMatchObject({ id: 'pm-1', amount: 4000, shiftId: null });
-    expect(res.unlinkedPurchasesList).toHaveLength(1);
-    expect(res.unlinkedPurchasesList[0].shiftId).toBeNull();
-    expect(res.unlinkedPurchasesList[0].payments[0].shiftId).toBeNull();
+    // Transfers & payments from sshift-2 removed; sshift-1 preserved
+    expect(res.deletedTransfersCount).toBe(1);
+    expect(res.deletedTransfers[0].id).toBe('tr-1');
+    expect(res.updatedSupplier.transfers).toHaveLength(1);
+    expect(res.updatedSupplier.transfers[0].id).toBe('tr-2');
+    expect(res.deletedPaymentsCount).toBe(1);
+    expect(res.deletedPayments[0].id).toBe('pm-1');
+    expect(res.updatedSupplier.payments).toHaveLength(1);
+    expect(res.updatedSupplier.payments[0].id).toBe('pm-keep');
+    // Shift purchase marked for full deletion & outside purchase only has sshift-2 installment stripped
+    expect(res.deletedPurchasesCount).toBe(1);
+    expect(res.deletedPurchases[0].id).toBe('pur-1');
+    expect(res.removedPurchasePayments).toHaveLength(1);
+    expect(res.removedPurchasePayments[0].id).toBe('pp-del');
+    expect(res.updatedPurchasesList).toHaveLength(1);
+    expect(res.updatedPurchasesList[0]).toMatchObject({
+      id: 'pur-outside',
+      paidAmount: 4000,
+      remainingAmount: 6000,
+      paymentStatus: 'partial'
+    });
+    expect(res.updatedPurchasesList[0].payments).toHaveLength(1);
 
     const missingRes = applyDeleteSupplierDailyShift({
       supplier,
@@ -1186,5 +1216,106 @@ describe('Entity Details & Multiple Daily Shifts', () => {
       isOpen: false
     });
     expect(missingRes.ok).toBe(false);
+  });
+
+  it('includes shift-registered numbers with 0 recharge balance in single-shift and full-day WhatsApp invoices without cross-shift leakage', () => {
+    const client = {
+      id: 'c-zero-wa',
+      name: 'محمد دريقه',
+      commissionMode: 'deduct',
+      commissionPercent: '0.994',
+      dailyShift: {
+        isActive: true,
+        shiftId: 'cshift-open-now',
+        sequenceNumber: 2,
+        title: 'يومية 2',
+        businessDate: '2026-12-11',
+        businessDateLabel: 'الجمعة، 11 ديسمبر 2026',
+        startedAt: '2026-12-11T10:00:00.000Z'
+      },
+      dailyClosings: [
+        {
+          id: 'cdclose-prev',
+          shiftId: 'cshift-closed-prev',
+          sequenceNumber: 1,
+          title: 'يومية 1',
+          businessDate: '2026-12-11',
+          businessDateLabel: 'الجمعة، 11 ديسمبر 2026',
+          startedAt: '2026-12-11T07:00:00.000Z',
+          endedAt: '2026-12-11T09:30:00.000Z',
+          commissionMode: 'deduct',
+          commissionPercent: '0.994'
+        }
+      ],
+      wallets: [
+        { id: 'w-recharged', phoneNumber: '01011112222', label: 'مشحون', shiftId: 'cshift-open-now', createdAt: '2026-12-11T10:05:00.000Z' },
+        { id: 'w-zero-1', phoneNumber: '01038172912', label: 'صبرين بدري', shiftId: 'cshift-open-now', createdAt: '2026-12-11T10:06:00.000Z' },
+        { id: 'w-zero-legacy', phoneNumber: '01029514136', label: 'وهيبة', createdAt: '2026-12-11T10:07:00.000Z' },
+        { id: 'w-other-shift-zero', phoneNumber: '01099990000', label: 'رقم يومية 1', shiftId: 'cshift-closed-prev', createdAt: '2026-12-11T07:10:00.000Z' }
+      ]
+    };
+
+    const transactions = [
+      {
+        id: 'tx-r-1',
+        type: 'recharge',
+        customerId: 'c-zero-wa',
+        walletId: 'w-recharged',
+        walletPhone: '01011112222',
+        rawAmount: 10000,
+        amount: 10000,
+        shiftId: 'cshift-open-now',
+        date: '2026-12-11T10:15:00.000Z'
+      }
+    ];
+
+    const { shiftCards, unshiftedItems } = buildEntityDayShiftsAndUnshifted({
+      entity: client,
+      transactions,
+      dayKey: '2026-12-11',
+      kind: 'client',
+      commissionMode: 'deduct',
+      commissionPercent: '0.994'
+    });
+
+    expect(shiftCards).toHaveLength(2);
+    const closedCard = shiftCards[0];
+    const openCard = shiftCards[1];
+
+    // Closed shift had 0 recharges but 1 registered number -> must list it with 0 ج.م instead of empty message
+    const closedWa = buildClientSingleShiftWhatsApp({
+      clientName: client.name,
+      shiftCard: closedCard,
+      currentRemainingDebt: 9940
+    });
+    expect(closedWa).toContain('1. شحن \u2066010 9999 0000\u2069: 0 ج.م');
+    expect(closedWa).not.toContain('لا توجد عمليات مسجلة في هذه اليومية');
+    expect(closedWa).not.toContain('010 3817 2912');
+
+    // Open shift lists recharged number + both zero-recharge numbers, without leaking shift 1's number
+    const openWa = buildClientSingleShiftWhatsApp({
+      clientName: client.name,
+      shiftCard: openCard,
+      currentRemainingDebt: 9940
+    });
+    expect(openWa).toContain('1. شحن \u2066010 1111 2222\u2069: 10,000 ج.م');
+    expect(openWa).toContain('2. شحن \u2066010 3817 2912\u2069: 0 ج.م');
+    expect(openWa).toContain('3. شحن \u2066010 2951 4136\u2069: 0 ج.م');
+    expect(openWa).not.toContain('4. شحن');
+    expect(openWa).not.toContain('010 9999 0000');
+    expect(openWa).toContain('إجمالي مبلغ اليومية بالكامل (قبل العمولة — 1 عملية): 10,000 ج.م');
+
+    // Full-day report includes zero-recharge numbers under their respective shifts
+    const fullDayWa = buildClientFullDayWhatsApp({
+      clientName: client.name,
+      dayKey: '2026-12-11',
+      dayLabel: 'الجمعة، 11 ديسمبر 2026',
+      shiftCards,
+      unshiftedItems,
+      currentRemainingDebt: 9940
+    });
+    expect(fullDayWa).toContain('1. شحن \u2066010 9999 0000\u2069: 0 ج.م');
+    expect(fullDayWa).toContain('2. شحن \u2066010 3817 2912\u2069: 0 ج.م');
+    expect(fullDayWa).toContain('3. شحن \u2066010 2951 4136\u2069: 0 ج.م');
   });
 });
