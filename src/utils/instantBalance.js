@@ -1,3 +1,7 @@
+import { calculateMultiplierCommission } from './formatters.js';
+
+export const DEFAULT_INSTANT_PURCHASE_COMMISSION_FACTOR = '0.999';
+
 export const INSTANT_PROVIDERS = {
   fawry: {
     id: 'fawry',
@@ -51,4 +55,81 @@ export function formatInstantAccountLabel(account) {
   const name = account.label?.trim();
   if (name) return `${name} — ${provider} (${type})`;
   return `${provider} • ${type}`;
+}
+
+/**
+ * Computes invoice cost & spread for purchasing Opay / Masary / Fawry instant balance
+ * using the unified multiplier commission (default ×0.999 deduct mode, user-editable).
+ */
+export function calculateInstantLiquidityCost(
+  purchasedAmount = 0,
+  commissionMode = 'deduct',
+  commissionFactor = DEFAULT_INSTANT_PURCHASE_COMMISSION_FACTOR
+) {
+  const receivedBalance = Math.max(0, Number(purchasedAmount) || 0);
+  const calc = calculateMultiplierCommission(receivedBalance, commissionMode, commissionFactor);
+  const totalCost = Number((Number(calc.finalAmount) || 0).toFixed(2));
+  const commissionAmount = Number((Number(calc.commissionAmount) || 0).toFixed(2));
+  const costRatePerUnit = receivedBalance > 0 ? Number((totalCost / receivedBalance).toFixed(6)) : 1;
+  const spreadProfit = Number((receivedBalance - totalCost).toFixed(2));
+
+  return {
+    receivedBalance,
+    totalCost,
+    commissionAmount,
+    effectiveMode: calc.effectiveMode,
+    factorNum: calc.factorNum,
+    isValid: calc.isValid,
+    costRatePerUnit,
+    spreadProfit
+  };
+}
+
+/**
+ * Applies a purchased instant balance top-up to an account record, maintaining proportional cost basis.
+ */
+export function creditInstantAccountBalance(account, receivedBalance = 0, purchaseCost = 0) {
+  if (!account) return account;
+  const creditAmt = Math.max(0, Number(receivedBalance) || 0);
+  const costAmt = Math.max(0, Number(purchaseCost) || 0);
+  const prevBal = Math.max(0, Number(account.balance) || 0);
+  const prevCostBal =
+    account.costBalance !== undefined && account.costBalance !== null
+      ? Math.max(0, Number(account.costBalance) || 0)
+      : prevBal;
+  const nextBal = Number((prevBal + creditAmt).toFixed(2));
+  const nextCostBal = Number((prevCostBal + costAmt).toFixed(2));
+  const nextRate = nextBal > 0 ? Number((nextCostBal / nextBal).toFixed(6)) : 1;
+
+  return {
+    ...account,
+    balance: nextBal,
+    costBalance: nextCostBal,
+    lastCostRate: nextRate,
+    hasTrackedCostBasis: true
+  };
+}
+
+/**
+ * Reverses a previously credited instant balance purchase (used on purchase / shift deletion).
+ */
+export function rollbackInstantAccountPurchase(account, receivedBalance = 0, purchaseCost = 0) {
+  if (!account) return account;
+  const creditAmt = Math.max(0, Number(receivedBalance) || 0);
+  const costAmt = Math.max(0, Number(purchaseCost) || 0);
+  const prevBal = Math.max(0, Number(account.balance) || 0);
+  const prevCostBal =
+    account.costBalance !== undefined && account.costBalance !== null
+      ? Math.max(0, Number(account.costBalance) || 0)
+      : prevBal;
+  const nextBal = Math.max(0, Number((prevBal - creditAmt).toFixed(2)));
+  const nextCostBal =
+    nextBal <= 0 ? 0 : Math.max(0, Number((prevCostBal - costAmt).toFixed(2)));
+
+  return {
+    ...account,
+    balance: nextBal,
+    costBalance: nextCostBal,
+    lastCostRate: nextBal > 0 ? Number((nextCostBal / nextBal).toFixed(6)) : (account.lastCostRate || 1)
+  };
 }

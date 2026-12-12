@@ -3,6 +3,7 @@ import { useCash } from '../context/CashContext';
 import { getPersistedNavValue, setPersistedNavValue } from '../utils/storage';
 import { computeSupplierAccounts, buildSupplierTransfersFeed } from '../utils/supplierAccounting';
 import { computePeriodProfitSummary, computeActiveInboundShiftFromSession } from '../utils/profitAnalytics';
+import { getInstantProvider } from '../utils/instantBalance';
 import { 
   formatCurrency, 
   formatDateArabic, 
@@ -67,6 +68,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
     inventoryPurchasesTotal,
     generalExpensesTotal,
     cashLiquidityPurchasesTotal,
+    instantLiquidityPurchasesTotal,
     showToast,
     askConfirm
   } = useCash();
@@ -261,7 +263,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
     const headers = ['رقم الفاتورة', 'النوع', 'المورد', 'رقم الهاتف', 'التاريخ', 'إجمالي الفاتورة', 'المدفوع', 'المتبقي (الآجل)', 'طريقة الدفع', 'ملاحظات'];
     const rows = filteredPurchases.map(p => [
       `"${p.invoiceNumber}"`,
-      `"${p.type === 'inventory_goods' ? 'بضاعة مخزون' : 'مصروف عام'}"`,
+      `"${p.type === 'inventory_goods' ? 'بضاعة مخزون' : p.type === 'cash_liquidity' ? 'شراء رصيد كاش' : p.type === 'instant_liquidity' ? `شراء رصيد ${getInstantProvider(p.instantProvider)?.label || 'فوري/أوباي/مصاري'}` : 'مصروف عام'}"`,
       `"${p.supplierName}"`,
       `"${p.supplierPhone || ''}"`,
       `"${p.date}"`,
@@ -286,6 +288,10 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
   const renderPurchaseCard = (purchase) => {
     const isGoods = purchase.type === 'inventory_goods';
     const isLiquidity = purchase.type === 'cash_liquidity';
+    const isInstantLiquidity = purchase.type === 'instant_liquidity';
+    const instantProvLabel = isInstantLiquidity
+      ? (getInstantProvider(purchase.instantProvider)?.label || 'فوري/أوباي/مصاري')
+      : '';
     const hasDebt = (purchase.remainingAmount || 0) > 0;
 
     return (
@@ -302,6 +308,10 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
             ) : isLiquidity ? (
               <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600">
                 <Coins className="w-4 h-4" />
+              </div>
+            ) : isInstantLiquidity ? (
+              <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600">
+                <Zap className="w-4 h-4" />
               </div>
             ) : (
               <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600">
@@ -338,6 +348,10 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
             {isLiquidity ? (
               <span className="text-amber-700 dark:text-amber-300 font-bold">
                 شحن خط: {formatPhone(purchase.targetWalletPhone || '')} (+{formatCurrency(purchase.purchasedCashAmount || purchase.totalAmount)})
+              </span>
+            ) : isInstantLiquidity ? (
+              <span className="text-emerald-700 dark:text-emerald-300 font-bold">
+                شحن {instantProvLabel}: {purchase.targetInstantAccountLabel || purchase.targetInstantAccountPhone || ''} (+{formatCurrency(purchase.purchasedCashAmount || purchase.totalAmount)})
               </span>
             ) : (
               <>
@@ -441,7 +455,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
             className="btn-interactive flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white text-xs sm:text-sm font-black shadow-md shadow-amber-500/25 transition-all whitespace-nowrap"
           >
             <Coins className="w-4 h-4 shrink-0" />
-            <span>+ شراء رصيد كاش</span>
+            <span>+ شراء أرصدة</span>
           </button>
 
           <button
@@ -487,23 +501,23 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
           </div>
         </div>
 
-        {/* Card 2: Cash Liquidity (شراء وتغذية رصيد فودافون كاش ومحافظ) */}
+        {/* Card 2: Cash & Instant Liquidity (شراء رصيد كاش وفوري/أوباي/مصاري) */}
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-amber-200/80 dark:border-amber-900/50 shadow-sm relative overflow-hidden group">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-              شراء رصيد فودافون كاش
+              شراء رصيد كاش وفوري
             </span>
             <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400">
               <Coins className="w-4 h-4" />
             </div>
           </div>
           <div className="text-lg sm:text-xl font-black text-amber-600 dark:text-amber-400">
-            {formatCurrency(cashLiquidityPurchasesTotal || 0)}
+            {formatCurrency((cashLiquidityPurchasesTotal || 0) + (instantLiquidityPurchasesTotal || 0))}
           </div>
-          <div className="mt-2 text-[11px] text-slate-500 flex items-center justify-between">
-            <span>رصيد مغذي للخطوط:</span>
-            <span className="font-bold text-amber-600">
-              {purchases.filter(p => p.type === 'cash_liquidity').length} عمليات توريد
+          <div className="mt-2 text-[11px] text-slate-500 flex items-center justify-between gap-1">
+            <span>توريدات الرصيد:</span>
+            <span className="font-bold text-amber-600 truncate">
+              {purchases.filter(p => p.type === 'cash_liquidity').length} كاش • {purchases.filter(p => p.type === 'instant_liquidity').length} فوري
             </span>
           </div>
         </div>
@@ -643,6 +657,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                   <option value="all">جميع الأنواع (بضاعة، كاش ومصروفات)</option>
                   <option value="inventory_goods">بضاعة ومخزون فقط</option>
                   <option value="cash_liquidity">شراء رصيد فودافون كاش ومحافظ</option>
+                  <option value="instant_liquidity">شراء رصيد أوباي / مصاري / فوري</option>
                   <option value="general_expense">مشتريات ومصروفات عامة</option>
                 </select>
               </div>
@@ -748,6 +763,10 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                     {paginatedPurchases.map((purchase) => {
                       const isGoods = purchase.type === 'inventory_goods';
                       const isLiquidity = purchase.type === 'cash_liquidity';
+                      const isInstantLiquidity = purchase.type === 'instant_liquidity';
+                      const instantProvLabel = isInstantLiquidity
+                        ? (getInstantProvider(purchase.instantProvider)?.label || 'فوري/أوباي/مصاري')
+                        : '';
                       const itemsCount = purchase.items?.length || 0;
                       const hasDebt = (purchase.remainingAmount || 0) > 0;
 
@@ -763,6 +782,8 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                                 <Package className="w-4 h-4 text-red-500 shrink-0" />
                               ) : isLiquidity ? (
                                 <Coins className="w-4 h-4 text-amber-500 shrink-0" />
+                              ) : isInstantLiquidity ? (
+                                <Zap className="w-4 h-4 text-emerald-500 shrink-0" />
                               ) : (
                                 <Zap className="w-4 h-4 text-amber-500 shrink-0" />
                               )}
@@ -791,9 +812,11 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                                 ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400' 
                                 : isLiquidity
                                 ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
+                                : isInstantLiquidity
+                                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
                                 : 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400'
                             }`}>
-                              {isGoods ? 'بضاعة مخزون' : isLiquidity ? 'شراء رصيد كاش' : 'مصروف عام'}
+                              {isGoods ? 'بضاعة مخزون' : isLiquidity ? 'شراء رصيد كاش' : isInstantLiquidity ? `شراء رصيد ${instantProvLabel}` : 'مصروف عام'}
                             </span>
                             <div className="text-[10px] text-slate-400 mt-0.5">
                               {formatDateArabic(purchase.date)}
@@ -807,11 +830,15 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                                 <span className="text-amber-700 dark:text-amber-300">
                                   شحن خط: {formatPhone(purchase.targetWalletPhone || '')} (+{formatCurrency(purchase.purchasedCashAmount || purchase.totalAmount)})
                                 </span>
+                              ) : isInstantLiquidity ? (
+                                <span className="text-emerald-700 dark:text-emerald-300">
+                                  شحن {instantProvLabel}: {purchase.targetInstantAccountLabel || purchase.targetInstantAccountPhone || ''} (+{formatCurrency(purchase.purchasedCashAmount || purchase.totalAmount)})
+                                </span>
                               ) : (
                                 purchase.items?.[0]?.name || 'بند عام'
                               )}
                             </div>
-                            {itemsCount > 1 && !isLiquidity && (
+                            {itemsCount > 1 && !isLiquidity && !isInstantLiquidity && (
                               <span className="text-[10px] text-red-600 dark:text-red-400 font-bold">
                                 + {itemsCount - 1} أصناف إضافية
                               </span>

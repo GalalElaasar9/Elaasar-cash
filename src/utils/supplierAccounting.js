@@ -123,6 +123,8 @@ export function computeSupplierAccounts({
         kind: 'purchase',
         label: inv.type === 'cash_liquidity'
           ? `تغذية كاش (${inv.invoiceNumber || 'فاتورة'})`
+          : inv.type === 'instant_liquidity'
+          ? `تغذية فوري/أوباي/مصاري (${inv.invoiceNumber || 'فاتورة'})`
           : `فاتورة مشتريات (${inv.invoiceNumber || 'بضاعة'})`,
         recipientPhone: inv.targetWalletPhone || '',
         amount: tot,

@@ -96,6 +96,8 @@ export default function PurchaseDetailsModal() {
             <div className="p-2.5 rounded-2xl bg-white/10">
               {purchase.type === 'cash_liquidity' ? (
                 <Coins className="w-5 h-5 sm:w-6 sm:h-6 text-amber-400" />
+              ) : purchase.type === 'instant_liquidity' ? (
+                <Zap className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-400" />
               ) : purchase.type === 'inventory_goods' ? (
                 <Package className="w-5 h-5 sm:w-6 sm:h-6 text-red-400" />
               ) : (
@@ -105,7 +107,11 @@ export default function PurchaseDetailsModal() {
             <div>
               <div className="flex items-center gap-2">
                 <h2 id="purchase-details-title" className="text-base sm:text-lg font-black leading-tight">
-                  {purchase.type === 'cash_liquidity' ? 'تفاصيل فاتورة شراء وتوريد رصيد كاش' : 'تفاصيل فاتورة المشتريات'}
+                  {purchase.type === 'cash_liquidity'
+                    ? 'تفاصيل فاتورة شراء وتوريد رصيد كاش'
+                    : purchase.type === 'instant_liquidity'
+                    ? 'تفاصيل فاتورة شراء رصيد أوباي / مصاري / فوري'
+                    : 'تفاصيل فاتورة المشتريات'}
                 </h2>
                 <span className="text-xs font-mono px-2 py-0.5 rounded-md bg-white/20 text-white">
                   {purchase.invoiceNumber}
@@ -114,6 +120,8 @@ export default function PurchaseDetailsModal() {
               <p className="text-xs text-slate-300 font-medium mt-0.5">
                 {purchase.type === 'cash_liquidity'
                   ? 'شراء وتغذية رصيد فودافون كاش ومحافظ المحمول وتحديث الخزينة'
+                  : purchase.type === 'instant_liquidity'
+                  ? 'شراء وتغذية رصيد حسابات أوباي / مصاري / فوري وتحديث رأس المال'
                   : purchase.type === 'inventory_goods' 
                   ? 'توريد بضاعة للمخزن' 
                   : 'مشتريات ومصروفات عامة للمحل'}

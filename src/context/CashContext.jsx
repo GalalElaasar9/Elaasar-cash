@@ -33,7 +33,13 @@ import {
   findClientSameShiftDuplicateWallet,
   isWalletInSameClientShift
 } from '../utils/formatters';
-import { isValidInstantType, getInstantProvider, getDefaultInstantType } from '../utils/instantBalance';
+import {
+  isValidInstantType,
+  getInstantProvider,
+  getDefaultInstantType,
+  creditInstantAccountBalance,
+  rollbackInstantAccountPurchase
+} from '../utils/instantBalance';
 import { computeTotalSupplierDebt } from '../utils/supplierAccounting';
 import {
   sanitizeForFirestore,
@@ -5356,6 +5362,8 @@ export function CashProvider({ children }) {
     if (!requirePermission('allowPurchasesAndSuppliers')) return null;
     const isGoods = purchaseData.type === 'inventory_goods';
     const isLiquidity = purchaseData.type === 'cash_liquidity';
+    const isInstantLiquidity = purchaseData.type === 'instant_liquidity';
+    const isBalanceTopUp = isLiquidity || isInstantLiquidity;
     const totalAmount = Number(purchaseData.totalAmount) || 0;
     const paidAmount = Number(purchaseData.paidAmount) || 0;
     const remainingAmount = Math.max(0, totalAmount - paidAmount);
@@ -5364,6 +5372,7 @@ export function CashProvider({ children }) {
     let defaultPrefix = 'EXP';
     if (isGoods) defaultPrefix = 'PUR';
     if (isLiquidity) defaultPrefix = 'CASH';
+    if (isInstantLiquidity) defaultPrefix = 'INST';
 
     const invoiceNumber = (purchaseData.invoiceNumber || '').trim() || `${defaultPrefix}-${Date.now().toString().slice(-6)}`;
 
@@ -5377,9 +5386,23 @@ export function CashProvider({ children }) {
       masary: 'instantBalance'
     };
     const paidChannel = purchaseData.paidChannel || channelMap[purchaseData.paymentMethod] || 'drawerCash';
-    const purchasedCashAmount = isLiquidity 
+    const purchasedCashAmount = isBalanceTopUp 
       ? (Number(purchaseData.purchasedCashAmount) || totalAmount) 
       : 0;
+
+    const targetInstantObj = isInstantLiquidity && purchaseData.targetInstantAccountId
+      ? instantBalanceAccounts.find(a => a.id === purchaseData.targetInstantAccountId)
+      : null;
+    if (isInstantLiquidity && !targetInstantObj) {
+      showToast('يرجى اختيار حساب فوري / أوباي / مصاري المراد شحنه وتغذيته', 'error');
+      return null;
+    }
+    const instantProviderId = isInstantLiquidity
+      ? (purchaseData.instantProvider || targetInstantObj?.provider || 'obay')
+      : null;
+    const instantProviderLabel = instantProviderId
+      ? (getInstantProvider(instantProviderId)?.label || instantProviderId)
+      : '';
 
     const paidWalletObj = purchaseData.paidFromWalletId
       ? shopWallets.find(w => w.id === purchaseData.paidFromWalletId)
@@ -5390,6 +5413,10 @@ export function CashProvider({ children }) {
     const paidInstantObj = purchaseData.paidFromInstantAccountId
       ? instantBalanceAccounts.find(a => a.id === purchaseData.paidFromInstantAccountId)
       : null;
+    if (isInstantLiquidity && paidAmount > 0 && paidChannel === 'instantBalance' && paidInstantObj?.id === targetInstantObj?.id) {
+      showToast('لا يمكن سداد تغذية الحساب من نفس الحساب المستهدف!', 'error');
+      return null;
+    }
 
     const instapayFeeRate = paidChannel === 'instapay' ? (Number(purchaseData.instapayFeeRate) || 0) : 0;
     const instapayFeeAmount = paidChannel === 'instapay' && paidAmount > 0
@@ -5460,17 +5487,17 @@ export function CashProvider({ children }) {
         instapayAccountName: paidInstapayObj?.accountName || null,
         instantBalanceAccountId: paidInstantObj?.id || null,
         instantBalanceAccountLabel: paidInstantObj ? (paidInstantObj.label || paidInstantObj.phoneNumber) : null,
-        notes: isLiquidity 
+        notes: isBalanceTopUp 
           ? (purchaseData.cashCommissionMode && purchaseData.cashCommissionMode !== 'none' && purchaseData.cashCommissionAmt > 0
-              ? `سداد قيمة شراء رصيد كاش — ${purchaseData.cashCommissionMode === 'add' ? 'إضافة' : 'خصم'} عمولة ${formatCurrency(purchaseData.cashCommissionAmt)} (التكلفة الأصلية: ${formatCurrency(purchaseData.rawCashCost || totalAmount)})`
+              ? `سداد قيمة شراء رصيد ${isInstantLiquidity ? instantProviderLabel : 'كاش'} — ${purchaseData.cashCommissionMode === 'add' ? 'إضافة' : 'خصم'} عمولة ${formatCurrency(purchaseData.cashCommissionAmt)} (الأصل: ${formatCurrency(purchaseData.rawCashCost || totalAmount)})`
               : instapayFeeAmount > 0
-              ? `سداد قيمة شراء رصيد كاش + رسوم إنستاباي (${instapayFeeRate}/1000 = ${formatCurrency(instapayFeeAmount)})`
-              : 'سداد قيمة شراء رصيد كاش')
+              ? `سداد قيمة شراء رصيد ${isInstantLiquidity ? instantProviderLabel : 'كاش'} + رسوم إنستاباي (${instapayFeeRate}/1000 = ${formatCurrency(instapayFeeAmount)})`
+              : `سداد قيمة شراء رصيد ${isInstantLiquidity ? instantProviderLabel : 'كاش'}`)
           : (isGoods ? 'دفعة أولى عند استلام فاتورة الشراء' : 'سداد قيمة المصروف')
       });
     }
 
-    const linkedSupplierObj = isLiquidity && purchaseData.supplierId
+    const linkedSupplierObj = isBalanceTopUp && purchaseData.supplierId
       ? suppliers.find(s => s.id === purchaseData.supplierId)
       : null;
     const purchaseShiftSupplier =
@@ -5484,18 +5511,22 @@ export function CashProvider({ children }) {
       id: `pur-${Date.now()}`,
       invoiceNumber,
       type: purchaseData.type || 'inventory_goods',
-      liquiditySourceType: isLiquidity ? (purchaseData.liquiditySourceType || 'supplier') : null,
+      liquiditySourceType: isBalanceTopUp ? (purchaseData.liquiditySourceType || 'supplier') : null,
       supplierId: linkedSupplierObj?.id || null,
       supplierTransferId: generatedSupplierTransferId,
       shiftId: purchaseShiftMeta.shiftId,
       shiftBusinessDate: purchaseShiftMeta.shiftBusinessDate,
       expenseCategory: purchaseData.expenseCategory || null,
       date: purchaseData.date || new Date().toISOString(),
-      supplierName: (purchaseData.supplierName || (isLiquidity ? 'موزع فودافون كاش' : (isGoods ? 'مورد عام' : 'مصروف عام للمحل'))).trim(),
+      supplierName: (purchaseData.supplierName || (isInstantLiquidity ? `موزع ${instantProviderLabel}` : isLiquidity ? 'موزع فودافون كاش' : (isGoods ? 'مورد عام' : 'مصروف عام للمحل'))).trim(),
       supplierPhone: (purchaseData.supplierPhone || '').trim(),
-      targetWalletId: purchaseData.targetWalletId || null,
-      targetWalletPhone: purchaseData.targetWalletPhone || null,
-      purchasedCashAmount: isLiquidity ? purchasedCashAmount : 0,
+      targetWalletId: isLiquidity ? (purchaseData.targetWalletId || null) : null,
+      targetWalletPhone: isLiquidity ? (purchaseData.targetWalletPhone || null) : null,
+      instantProvider: instantProviderId,
+      targetInstantAccountId: isInstantLiquidity ? (targetInstantObj?.id || null) : null,
+      targetInstantAccountLabel: isInstantLiquidity ? (targetInstantObj?.label?.trim() || targetInstantObj?.phoneNumber || '') : null,
+      targetInstantAccountPhone: isInstantLiquidity ? (targetInstantObj?.phoneNumber || '') : null,
+      purchasedCashAmount: isBalanceTopUp ? purchasedCashAmount : 0,
       applyVodafoneDiscount: isLiquidity ? Boolean(purchaseData.applyVodafoneDiscount) : false,
       instapayFeeRate,
       instapayFeeAmount,
@@ -5513,11 +5544,12 @@ export function CashProvider({ children }) {
       paidFromInstapayAccountName: paidInstapayObj?.accountName || null,
       paidFromInstantAccountId: paidInstantObj?.id || null,
       paidFromInstantAccountLabel: paidInstantObj ? (paidInstantObj.label || paidInstantObj.phoneNumber) : null,
-      cashCommissionMode: isLiquidity ? (purchaseData.cashCommissionMode || 'none') : 'none',
-      cashCommissionAmt: isLiquidity ? (Number(purchaseData.cashCommissionAmt) || 0) : 0,
-      rawCashCost: isLiquidity ? (Number(purchaseData.rawCashCost) || 0) : 0,
-      realizeProfitAtSale: isLiquidity ? true : false,
-      costRatePerUnit: isLiquidity && purchasedCashAmount > 0 ? Number((totalAmount / purchasedCashAmount).toFixed(6)) : 1,
+      cashCommissionMode: isBalanceTopUp ? (purchaseData.cashCommissionMode || 'none') : 'none',
+      cashCommissionValue: isBalanceTopUp ? (purchaseData.cashCommissionValue || '') : '',
+      cashCommissionAmt: isBalanceTopUp ? (Number(purchaseData.cashCommissionAmt) || 0) : 0,
+      rawCashCost: isBalanceTopUp ? (Number(purchaseData.rawCashCost) || 0) : 0,
+      realizeProfitAtSale: isBalanceTopUp ? true : false,
+      costRatePerUnit: isBalanceTopUp && purchasedCashAmount > 0 ? Number((totalAmount / purchasedCashAmount).toFixed(6)) : 1,
       notes: (purchaseData.notes || '').trim(),
       updateInventory: !!purchaseData.updateInventory,
       payments: initialPayments,
@@ -5612,13 +5644,20 @@ export function CashProvider({ children }) {
       ));
     }
 
-    // 2C. If paid via instant balance account (فوري/أوباي/مصاري), deduct from that account
-    if (paidAmount > 0 && paidChannel === 'instantBalance' && paidInstantObj) {
-      setInstantBalanceAccounts(prev => prev.map(acc =>
-        acc.id === paidInstantObj.id
-          ? { ...acc, balance: Math.max(0, (Number(acc.balance) || 0) - paidAmount) }
-          : acc
-      ));
+    // 2C & 3B. Update instantBalanceAccounts atomically (deduct paid source if any + credit purchased balance if instant_liquidity)
+    const shouldDebitInstant = paidAmount > 0 && paidChannel === 'instantBalance' && Boolean(paidInstantObj);
+    const shouldCreditInstant = isInstantLiquidity && purchasedCashAmount > 0 && Boolean(targetInstantObj);
+    if (shouldDebitInstant || shouldCreditInstant) {
+      setInstantBalanceAccounts(prev => prev.map(acc => {
+        let nextAcc = acc;
+        if (shouldDebitInstant && acc.id === paidInstantObj.id) {
+          nextAcc = { ...nextAcc, balance: Math.max(0, (Number(nextAcc.balance) || 0) - paidAmount) };
+        }
+        if (shouldCreditInstant && acc.id === targetInstantObj.id) {
+          nextAcc = creditInstantAccountBalance(nextAcc, purchasedCashAmount, totalAmount);
+        }
+        return nextAcc;
+      }));
     }
 
     // 3. If cash_liquidity, recharge target shop wallet so limit, balance & cost basis update proportionally
@@ -5682,7 +5721,7 @@ export function CashProvider({ children }) {
           channel: paidChannel,
           amount: deductAmount,
           isIncrease: false,
-          notes: `خصم سداد فاتورة ${isLiquidity ? 'شراء رصيد كاش' : (isGoods ? 'مشتريات بضاعة' : 'مصروف')}: ${invoiceNumber} من ${sourceDetail} (${newPurchase.supplierName})${paidChannel === 'instapay' && instapayFeeAmount > 0 ? ` — شامل رسوم إنستاباي +${formatCurrency(instapayFeeAmount)}` : ''}`
+          notes: `خصم سداد فاتورة ${isInstantLiquidity ? `شراء رصيد ${instantProviderLabel}` : isLiquidity ? 'شراء رصيد كاش' : (isGoods ? 'مشتريات بضاعة' : 'مصروف')}: ${invoiceNumber} من ${sourceDetail} (${newPurchase.supplierName})${paidChannel === 'instapay' && instapayFeeAmount > 0 ? ` — شامل رسوم إنستاباي +${formatCurrency(instapayFeeAmount)}` : ''}`
         });
       } else if (paidAmount > 0 && paidChannel === 'instantBalance') {
         // Log history only — balance tracked per instant account
@@ -5693,7 +5732,7 @@ export function CashProvider({ children }) {
           channel: paidChannel,
           amount: paidAmount,
           isIncrease: false,
-          notes: `خصم سداد فاتورة ${isLiquidity ? 'شراء رصيد كاش' : (isGoods ? 'مشتريات بضاعة' : 'مصروف')}: ${invoiceNumber} من ${sourceDetail} (${newPurchase.supplierName})`
+          notes: `خصم سداد فاتورة ${isInstantLiquidity ? `شراء رصيد ${instantProviderLabel}` : isLiquidity ? 'شراء رصيد كاش' : (isGoods ? 'مشتريات بضاعة' : 'مصروف')}: ${invoiceNumber} من ${sourceDetail} (${newPurchase.supplierName})`
         });
       }
 
@@ -5712,6 +5751,18 @@ export function CashProvider({ children }) {
         });
       }
 
+      if (isInstantLiquidity && purchasedCashAmount > 0) {
+        newHistory.unshift({
+          id: `mov-${Date.now()}-addinstant`,
+          date: purchaseData.date || new Date().toISOString(),
+          type: 'instant_stock_in',
+          channel: 'instantBalance',
+          amount: purchasedCashAmount,
+          isIncrease: true,
+          notes: `تغذية رصيد ${instantProviderLabel}: فاتورة ${invoiceNumber} بمبلغ +${formatCurrency(purchasedCashAmount)} (${targetInstantObj?.label?.trim() || targetInstantObj?.phoneNumber || ''})`
+        });
+      }
+
       nextTreasury.history = newHistory;
       nextTreasury.lastUpdated = new Date().toISOString();
       return nextTreasury;
@@ -5719,9 +5770,15 @@ export function CashProvider({ children }) {
 
     if (linkedSupplierObj && generatedSupplierTransferId) {
       const pDateObj = purchaseData.date ? new Date(purchaseData.date) : new Date();
-      const targetWalletObj = purchaseData.targetWalletId
+      const targetWalletObj = isLiquidity && purchaseData.targetWalletId
         ? shopWallets.find(w => w.id === purchaseData.targetWalletId)
         : null;
+      const recipientPhone = isInstantLiquidity
+        ? (targetInstantObj?.phoneNumber || '')
+        : (purchaseData.targetWalletPhone || '');
+      const recipientLabel = isInstantLiquidity
+        ? `شحن رصيد ${instantProviderLabel}: ${targetInstantObj?.label?.trim() || targetInstantObj?.phoneNumber || ''}`
+        : (targetWalletObj ? `شحن خط المحل: ${targetWalletObj.label}` : 'شحن خط المحل');
       const supplierTransferRec = {
         id: generatedSupplierTransferId,
         supplierId: linkedSupplierObj.id,
@@ -5731,10 +5788,12 @@ export function CashProvider({ children }) {
         commissionMode: 'none',
         commissionAmt: 0,
         clientId: 'shop',
-        clientName: targetWalletObj ? `خط المحل (${targetWalletObj.label})` : 'خطوط المحل',
-        walletId: purchaseData.targetWalletId || null,
-        recipientPhone: purchaseData.targetWalletPhone || '',
-        recipientName: targetWalletObj ? `شحن خط المحل: ${targetWalletObj.label}` : 'شحن خط المحل',
+        clientName: isInstantLiquidity
+          ? `${instantProviderLabel} (${targetInstantObj?.label?.trim() || targetInstantObj?.phoneNumber || ''})`
+          : (targetWalletObj ? `خط المحل (${targetWalletObj.label})` : 'خطوط المحل'),
+        walletId: isLiquidity ? (purchaseData.targetWalletId || null) : null,
+        recipientPhone,
+        recipientName: recipientLabel,
         transactionCode: invoiceNumber,
         paymentStatus: remainingAmount <= 0 ? 'paid' : (paidAmount > 0 ? 'partial' : 'deferred'),
         supplierPaidAmount: paidAmount,
@@ -5743,7 +5802,9 @@ export function CashProvider({ children }) {
         alsoRecordedOnClient: false,
         shiftId: purchaseShiftMeta.shiftId,
         shiftBusinessDate: purchaseShiftMeta.shiftBusinessDate,
-        notes: `شحن رصيد خط المحل (${purchaseData.targetWalletPhone || ''}) — فاتورة ${invoiceNumber}`,
+        notes: isInstantLiquidity
+          ? `شحن رصيد ${instantProviderLabel} (${recipientPhone}) — فاتورة ${invoiceNumber}`
+          : `شحن رصيد خط المحل (${purchaseData.targetWalletPhone || ''}) — فاتورة ${invoiceNumber}`,
         date: pDateObj.toISOString(),
         dateOnly: purchaseShiftMeta.shiftBusinessDate || getLocalDateString(pDateObj),
         time: formatTimeArabic(pDateObj),
@@ -5759,7 +5820,9 @@ export function CashProvider({ children }) {
     setPurchases(prev => [newPurchase, ...prev]);
 
     let toastMsg = `تم حفظ فاتورة المشتريات رقم ${invoiceNumber} بنجاح!`;
-    if (isLiquidity) {
+    if (isInstantLiquidity) {
+      toastMsg = `تم تسجيل شراء رصيد ${instantProviderLabel} بقيمة ${formatCurrency(purchasedCashAmount)} وتغذية الحساب بنجاح!`;
+    } else if (isLiquidity) {
       toastMsg = `تم تسجيل شراء رصيد كاش بقيمة ${formatCurrency(purchasedCashAmount)} وتغذية الخزينة ورأس المال بنجاح!${liquidityCapWarningMsg}`;
     } else if (!isGoods) {
       toastMsg = `تم تسجيل المصروف بقيمة ${formatCurrency(totalAmount)} وخصمه من الخزينة بنجاح!`;
@@ -5793,12 +5856,19 @@ export function CashProvider({ children }) {
     const purchase = purchases.find(p => p.id === purchaseId);
     if (!purchase) return;
 
-    if (purchase.paidAmount > 0 || (purchase.type === 'cash_liquidity' && purchase.purchasedCashAmount > 0)) {
+    if (
+      purchase.paidAmount > 0 ||
+      (purchase.type === 'cash_liquidity' && purchase.purchasedCashAmount > 0) ||
+      (purchase.type === 'instant_liquidity' && purchase.purchasedCashAmount > 0)
+    ) {
       const channelMap = {
         cash: 'drawerCash',
         wallet: 'vodafoneCash',
         instapay: 'instapay',
-        bank: 'bankAccounts'
+        bank: 'bankAccounts',
+        fawry: 'instantBalance',
+        obay: 'instantBalance',
+        masary: 'instantBalance'
       };
       const channel = purchase.paidChannel || channelMap[purchase.paymentMethod] || 'drawerCash';
 
@@ -5810,10 +5880,12 @@ export function CashProvider({ children }) {
                 amount: purchase.paidAmount,
                 channel,
                 walletId: purchase.paidFromWalletId || null,
-                instapayAccountId: purchase.paidFromInstapayAccountId || null
+                instapayAccountId: purchase.paidFromInstapayAccountId || null,
+                instantBalanceAccountId: purchase.paidFromInstantAccountId || null
               }]
             : []);
 
+      const instantCreditsToRefund = {};
       paymentsList.forEach(pay => {
         const amt = Number(pay.amount) || 0;
         const payCh = pay.channel || channelMap[pay.method] || channel;
@@ -5835,7 +5907,36 @@ export function CashProvider({ children }) {
               : w
           ));
         }
+
+        if (payCh === 'instantBalance' && pay.instantBalanceAccountId) {
+          instantCreditsToRefund[pay.instantBalanceAccountId] =
+            (instantCreditsToRefund[pay.instantBalanceAccountId] || 0) + revertAmt;
+        }
       });
+
+      const hasInstantRefunds = Object.keys(instantCreditsToRefund).length > 0;
+      const isInstantPurchaseStockOut = Boolean(
+        purchase.type === 'instant_liquidity' &&
+        purchase.purchasedCashAmount > 0 &&
+        purchase.targetInstantAccountId
+      );
+      if (hasInstantRefunds || isInstantPurchaseStockOut) {
+        setInstantBalanceAccounts(prev => prev.map(acc => {
+          let nextAcc = acc;
+          const refundAmt = instantCreditsToRefund[acc.id] || 0;
+          if (refundAmt > 0) {
+            nextAcc = { ...nextAcc, balance: Number(((Number(nextAcc.balance) || 0) + refundAmt).toFixed(2)) };
+          }
+          if (isInstantPurchaseStockOut && acc.id === purchase.targetInstantAccountId) {
+            nextAcc = rollbackInstantAccountPurchase(
+              nextAcc,
+              Number(purchase.purchasedCashAmount) || 0,
+              Number(purchase.totalAmount) || 0
+            );
+          }
+          return nextAcc;
+        }));
+      }
 
       if (purchase.type === 'cash_liquidity' && purchase.purchasedCashAmount > 0 && purchase.targetWalletId) {
         setShopWallets(prev => prev.map(w => {
@@ -5889,6 +5990,19 @@ export function CashProvider({ children }) {
             amount: purchase.purchasedCashAmount,
             isIncrease: false,
             notes: `إلغاء رصيد كاش المشترى لفاتورة محذوفة (${purchase.invoiceNumber}) بمبلغ -${formatCurrency(purchase.purchasedCashAmount)}`
+          });
+        }
+
+        if (purchase.type === 'instant_liquidity' && purchase.purchasedCashAmount > 0) {
+          const pLabel = getInstantProvider(purchase.instantProvider)?.label || 'فوري/أوباي/مصاري';
+          newHistory.unshift({
+            id: `mov-${Date.now()}-revinst`,
+            date: new Date().toISOString(),
+            type: 'instant_stock_out',
+            channel: 'instantBalance',
+            amount: purchase.purchasedCashAmount,
+            isIncrease: false,
+            notes: `إلغاء رصيد ${pLabel} المشترى لفاتورة محذوفة (${purchase.invoiceNumber}) بمبلغ -${formatCurrency(purchase.purchasedCashAmount)}`
           });
         }
 
@@ -7064,11 +7178,12 @@ export function CashProvider({ children }) {
   const inventoryPurchasesTotal = purchases.filter(p => p.type === 'inventory_goods').reduce((sum, p) => sum + (Number(p.totalAmount) || 0), 0);
   const generalExpensesTotal = purchases.filter(p => p.type === 'general_expense').reduce((sum, p) => sum + (Number(p.totalAmount) || 0), 0);
   const cashLiquidityPurchasesTotal = purchases.filter(p => p.type === 'cash_liquidity').reduce((sum, p) => sum + (Number(p.totalAmount) || 0), 0);
+  const instantLiquidityPurchasesTotal = purchases.filter(p => p.type === 'instant_liquidity').reduce((sum, p) => sum + (Number(p.totalAmount) || 0), 0);
 
   const uniqueSuppliers = useMemo(() => {
     const set = new Set();
     purchases.forEach(p => {
-      if (p.supplierName && (p.type === 'inventory_goods' || p.type === 'cash_liquidity')) set.add(p.supplierName.trim());
+      if (p.supplierName && (p.type === 'inventory_goods' || p.type === 'cash_liquidity' || p.type === 'instant_liquidity')) set.add(p.supplierName.trim());
     });
     return Array.from(set);
   }, [purchases]);
@@ -7636,6 +7751,21 @@ export function CashProvider({ children }) {
           amount: cashAmt,
           isIncrease: false,
           notes: `${actionLabel} — إلغاء رصيد كاش المشترى (${pur.invoiceNumber})`
+        });
+      }
+      if (pur.type === 'instant_liquidity' && pur.purchasedCashAmount > 0) {
+        const cashAmt = Number(pur.purchasedCashAmount) || 0;
+        if (pur.targetInstantAccountId) {
+          addInstantDelta(pur.targetInstantAccountId, -cashAmt);
+        }
+        newTreasuryHistory.push({
+          id: `mov-${Date.now()}-revinst`,
+          date: nowIso,
+          type: 'instant_stock_out',
+          channel: 'instantBalance',
+          amount: cashAmt,
+          isIncrease: false,
+          notes: `${actionLabel} — إلغاء رصيد ${getInstantProvider(pur.instantProvider)?.label || 'فوري/أوباي/مصاري'} (${pur.invoiceNumber})`
         });
       }
     }
@@ -9973,6 +10103,7 @@ export function CashProvider({ children }) {
         inventoryPurchasesTotal,
         generalExpensesTotal,
         cashLiquidityPurchasesTotal,
+        instantLiquidityPurchasesTotal,
         uniqueSuppliers,
 
         // Capital & Treasury Actions & Metrics
