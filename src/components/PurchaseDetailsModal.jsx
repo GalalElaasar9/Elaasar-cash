@@ -98,6 +98,8 @@ export default function PurchaseDetailsModal() {
                 <Coins className="w-5 h-5 sm:w-6 sm:h-6 text-amber-400" />
               ) : purchase.type === 'instant_liquidity' ? (
                 <Zap className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-400" />
+              ) : purchase.type === 'instapay_liquidity' ? (
+                <Smartphone className="w-5 h-5 sm:w-6 sm:h-6 text-blue-400" />
               ) : purchase.type === 'inventory_goods' ? (
                 <Package className="w-5 h-5 sm:w-6 sm:h-6 text-red-400" />
               ) : (
@@ -111,6 +113,8 @@ export default function PurchaseDetailsModal() {
                     ? 'تفاصيل فاتورة شراء وتوريد رصيد كاش'
                     : purchase.type === 'instant_liquidity'
                     ? 'تفاصيل فاتورة شراء رصيد أوباي / مصاري / فوري'
+                    : purchase.type === 'instapay_liquidity'
+                    ? 'تفاصيل فاتورة شراء وتغذية رصيد إنستاباي'
                     : 'تفاصيل فاتورة المشتريات'}
                 </h2>
                 <span className="text-xs font-mono px-2 py-0.5 rounded-md bg-white/20 text-white">
@@ -122,6 +126,8 @@ export default function PurchaseDetailsModal() {
                   ? 'شراء وتغذية رصيد فودافون كاش ومحافظ المحمول وتحديث الخزينة'
                   : purchase.type === 'instant_liquidity'
                   ? 'شراء وتغذية رصيد حسابات أوباي / مصاري / فوري وتحديث رأس المال'
+                  : purchase.type === 'instapay_liquidity'
+                  ? 'شراء وتغذية رصيد حساب إنستاباي وتحديث الخزينة ورأس المال'
                   : purchase.type === 'inventory_goods' 
                   ? 'توريد بضاعة للمخزن' 
                   : 'مشتريات ومصروفات عامة للمحل'}

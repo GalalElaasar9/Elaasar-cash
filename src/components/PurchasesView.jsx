@@ -69,6 +69,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
     generalExpensesTotal,
     cashLiquidityPurchasesTotal,
     instantLiquidityPurchasesTotal,
+    instapayLiquidityPurchasesTotal,
     showToast,
     askConfirm
   } = useCash();
@@ -263,7 +264,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
     const headers = ['رقم الفاتورة', 'النوع', 'المورد', 'رقم الهاتف', 'التاريخ', 'إجمالي الفاتورة', 'المدفوع', 'المتبقي (الآجل)', 'طريقة الدفع', 'ملاحظات'];
     const rows = filteredPurchases.map(p => [
       `"${p.invoiceNumber}"`,
-      `"${p.type === 'inventory_goods' ? 'بضاعة مخزون' : p.type === 'cash_liquidity' ? 'شراء رصيد كاش' : p.type === 'instant_liquidity' ? `شراء رصيد ${getInstantProvider(p.instantProvider)?.label || 'فوري/أوباي/مصاري'}` : 'مصروف عام'}"`,
+      `"${p.type === 'inventory_goods' ? 'بضاعة مخزون' : p.type === 'cash_liquidity' ? 'شراء رصيد كاش' : p.type === 'instant_liquidity' ? `شراء رصيد ${getInstantProvider(p.instantProvider)?.label || 'فوري/أوباي/مصاري'}` : p.type === 'instapay_liquidity' ? 'شراء رصيد إنستاباي' : 'مصروف عام'}"`,
       `"${p.supplierName}"`,
       `"${p.supplierPhone || ''}"`,
       `"${p.date}"`,
@@ -289,6 +290,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
     const isGoods = purchase.type === 'inventory_goods';
     const isLiquidity = purchase.type === 'cash_liquidity';
     const isInstantLiquidity = purchase.type === 'instant_liquidity';
+    const isInstapayLiquidity = purchase.type === 'instapay_liquidity';
     const instantProvLabel = isInstantLiquidity
       ? (getInstantProvider(purchase.instantProvider)?.label || 'فوري/أوباي/مصاري')
       : '';
@@ -312,6 +314,10 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
             ) : isInstantLiquidity ? (
               <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600">
                 <Zap className="w-4 h-4" />
+              </div>
+            ) : isInstapayLiquidity ? (
+              <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600">
+                <Smartphone className="w-4 h-4" />
               </div>
             ) : (
               <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600">
@@ -352,6 +358,10 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
             ) : isInstantLiquidity ? (
               <span className="text-emerald-700 dark:text-emerald-300 font-bold">
                 شحن {instantProvLabel}: {purchase.targetInstantAccountLabel || purchase.targetInstantAccountPhone || ''} (+{formatCurrency(purchase.purchasedCashAmount || purchase.totalAmount)})
+              </span>
+            ) : isInstapayLiquidity ? (
+              <span className="text-blue-700 dark:text-blue-300 font-bold">
+                شحن إنستاباي: {purchase.targetInstapayAccountName || 'إنستاباي'} (+{formatCurrency(purchase.purchasedCashAmount || purchase.totalAmount)})
               </span>
             ) : (
               <>
@@ -501,23 +511,23 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
           </div>
         </div>
 
-        {/* Card 2: Cash & Instant Liquidity (شراء رصيد كاش وفوري/أوباي/مصاري) */}
+        {/* Card 2: Cash, Instant & InstaPay Liquidity */}
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-amber-200/80 dark:border-amber-900/50 shadow-sm relative overflow-hidden group">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-              شراء رصيد كاش وفوري
+              شراء أرصدة (كاش وفوري وإنستاباي)
             </span>
             <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400">
               <Coins className="w-4 h-4" />
             </div>
           </div>
           <div className="text-lg sm:text-xl font-black text-amber-600 dark:text-amber-400">
-            {formatCurrency((cashLiquidityPurchasesTotal || 0) + (instantLiquidityPurchasesTotal || 0))}
+            {formatCurrency((cashLiquidityPurchasesTotal || 0) + (instantLiquidityPurchasesTotal || 0) + (instapayLiquidityPurchasesTotal || 0))}
           </div>
           <div className="mt-2 text-[11px] text-slate-500 flex items-center justify-between gap-1">
-            <span>توريدات الرصيد:</span>
+            <span>العمليات:</span>
             <span className="font-bold text-amber-600 truncate">
-              {purchases.filter(p => p.type === 'cash_liquidity').length} كاش • {purchases.filter(p => p.type === 'instant_liquidity').length} فوري
+              {purchases.filter(p => p.type === 'cash_liquidity').length} كاش • {purchases.filter(p => p.type === 'instant_liquidity').length} فوري • {purchases.filter(p => p.type === 'instapay_liquidity').length} إنستاباي
             </span>
           </div>
         </div>
@@ -654,10 +664,11 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                   onChange={(e) => { setTypeFilter(e.target.value); setCurrentPage(1); }}
                   className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold"
                 >
-                  <option value="all">جميع الأنواع (بضاعة، كاش ومصروفات)</option>
+                  <option value="all">جميع الأنواع (بضاعة، أرصدة ومصروفات)</option>
                   <option value="inventory_goods">بضاعة ومخزون فقط</option>
                   <option value="cash_liquidity">شراء رصيد فودافون كاش ومحافظ</option>
                   <option value="instant_liquidity">شراء رصيد أوباي / مصاري / فوري</option>
+                  <option value="instapay_liquidity">شراء رصيد إنستاباي (InstaPay)</option>
                   <option value="general_expense">مشتريات ومصروفات عامة</option>
                 </select>
               </div>
@@ -764,6 +775,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                       const isGoods = purchase.type === 'inventory_goods';
                       const isLiquidity = purchase.type === 'cash_liquidity';
                       const isInstantLiquidity = purchase.type === 'instant_liquidity';
+                      const isInstapayLiquidity = purchase.type === 'instapay_liquidity';
                       const instantProvLabel = isInstantLiquidity
                         ? (getInstantProvider(purchase.instantProvider)?.label || 'فوري/أوباي/مصاري')
                         : '';
@@ -784,6 +796,8 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                                 <Coins className="w-4 h-4 text-amber-500 shrink-0" />
                               ) : isInstantLiquidity ? (
                                 <Zap className="w-4 h-4 text-emerald-500 shrink-0" />
+                              ) : isInstapayLiquidity ? (
+                                <Smartphone className="w-4 h-4 text-blue-500 shrink-0" />
                               ) : (
                                 <Zap className="w-4 h-4 text-amber-500 shrink-0" />
                               )}
@@ -814,9 +828,11 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                                 ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800'
                                 : isInstantLiquidity
                                 ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
+                                : isInstapayLiquidity
+                                ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-300 dark:border-blue-800'
                                 : 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400'
                             }`}>
-                              {isGoods ? 'بضاعة مخزون' : isLiquidity ? 'شراء رصيد كاش' : isInstantLiquidity ? `شراء رصيد ${instantProvLabel}` : 'مصروف عام'}
+                              {isGoods ? 'بضاعة مخزون' : isLiquidity ? 'شراء رصيد كاش' : isInstantLiquidity ? `شراء رصيد ${instantProvLabel}` : isInstapayLiquidity ? 'شراء رصيد إنستاباي' : 'مصروف عام'}
                             </span>
                             <div className="text-[10px] text-slate-400 mt-0.5">
                               {formatDateArabic(purchase.date)}
@@ -834,11 +850,15 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                                 <span className="text-emerald-700 dark:text-emerald-300">
                                   شحن {instantProvLabel}: {purchase.targetInstantAccountLabel || purchase.targetInstantAccountPhone || ''} (+{formatCurrency(purchase.purchasedCashAmount || purchase.totalAmount)})
                                 </span>
+                              ) : isInstapayLiquidity ? (
+                                <span className="text-blue-700 dark:text-blue-300">
+                                  شحن إنستاباي: {purchase.targetInstapayAccountName || 'إنستاباي'} (+{formatCurrency(purchase.purchasedCashAmount || purchase.totalAmount)})
+                                </span>
                               ) : (
                                 purchase.items?.[0]?.name || 'بند عام'
                               )}
                             </div>
-                            {itemsCount > 1 && !isLiquidity && !isInstantLiquidity && (
+                            {itemsCount > 1 && !isLiquidity && !isInstantLiquidity && !isInstapayLiquidity && (
                               <span className="text-[10px] text-red-600 dark:text-red-400 font-bold">
                                 + {itemsCount - 1} أصناف إضافية
                               </span>

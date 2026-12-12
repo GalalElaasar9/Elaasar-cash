@@ -133,3 +133,7 @@ export function rollbackInstantAccountPurchase(account, receivedBalance = 0, pur
     lastCostRate: nextBal > 0 ? Number((nextCostBal / nextBal).toFixed(6)) : (account.lastCostRate || 1)
   };
 }
+
+export const calculateBalancePurchaseCost = calculateInstantLiquidityCost;
+export const creditInstapayAccountBalance = creditInstantAccountBalance;
+export const rollbackInstapayAccountPurchase = rollbackInstantAccountPurchase;

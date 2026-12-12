@@ -43,7 +43,8 @@ import {
   INSTANT_PROVIDERS,
   getInstantTypeLabel,
   DEFAULT_INSTANT_PURCHASE_COMMISSION_FACTOR,
-  calculateInstantLiquidityCost
+  calculateInstantLiquidityCost,
+  calculateBalancePurchaseCost
 } from '../utils/instantBalance';
 import { ClientCommissionControl, useClientCommission, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
 import SearchableSupplierSelect from './SearchableSupplierSelect';
@@ -145,6 +146,9 @@ export default function AddPurchaseModal() {
   const [targetInstantAccountId, setTargetInstantAccountId] = useState('');
   const [purchasedInstantAmount, setPurchasedInstantAmount] = useState('');
   const instantCommission = useClientCommission('deduct', DEFAULT_INSTANT_PURCHASE_COMMISSION_FACTOR);
+  const [targetInstapayAccountId, setTargetInstapayAccountId] = useState('');
+  const [purchasedInstapayAmount, setPurchasedInstapayAmount] = useState('');
+  const instapayBuyCommission = useClientCommission('none', '0.995');
   const walletPayCommission = useClientCommission('none', '0.995');
 
   // General Expense Specific State
@@ -165,7 +169,8 @@ export default function AddPurchaseModal() {
     activeModal === 'addPurchase' ||
     activeModal === 'addExpense' ||
     activeModal === 'addCashLiquidity' ||
-    activeModal === 'addInstantLiquidity';
+    activeModal === 'addInstantLiquidity' ||
+    activeModal === 'addInstapayLiquidity';
 
   const shouldRender = useDialogPresence(isOpen, dialogRef, {
     onRequestClose: () => setActiveModal(null),
@@ -179,6 +184,7 @@ export default function AddPurchaseModal() {
       if (activeModal === 'addExpense') defaultType = 'general_expense';
       else if (activeModal === 'addCashLiquidity' || modalData?.type === 'cash_liquidity') defaultType = 'cash_liquidity';
       else if (activeModal === 'addInstantLiquidity' || modalData?.type === 'instant_liquidity') defaultType = 'instant_liquidity';
+      else if (activeModal === 'addInstapayLiquidity' || modalData?.type === 'instapay_liquidity') defaultType = 'instapay_liquidity';
       else if (modalData?.type) defaultType = modalData.type;
 
       setPurchaseType(defaultType);
@@ -195,6 +201,7 @@ export default function AddPurchaseModal() {
       if (defaultType === 'general_expense') prefix = 'EXP';
       if (defaultType === 'cash_liquidity') prefix = 'CASH';
       if (defaultType === 'instant_liquidity') prefix = 'INST';
+      if (defaultType === 'instapay_liquidity') prefix = 'INSTA';
       setInvoiceNumber(`${prefix}-${yyyy}-${Math.floor(100 + Math.random() * 900)}`);
 
       const initProv =
@@ -207,12 +214,19 @@ export default function AddPurchaseModal() {
       setPurchasedInstantAmount(defaultType === 'instant_liquidity' && modalData?.amount ? String(modalData.amount) : '');
       instantCommission.reset('deduct', DEFAULT_INSTANT_PURCHASE_COMMISSION_FACTOR);
 
+      const defaultInstaAccId = modalData?.targetInstapayAccountId || instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '';
+      setTargetInstapayAccountId(defaultInstaAccId);
+      setPurchasedInstapayAmount(defaultType === 'instapay_liquidity' && modalData?.amount ? String(modalData.amount) : '');
+      instapayBuyCommission.reset('none', '0.995');
+
       setSupplierName(
         modalData?.supplierName ||
         (defaultType === 'cash_liquidity'
           ? 'موزع فودافون كاش المعتمد'
           : defaultType === 'instant_liquidity'
           ? `موزع ${INSTANT_PROVIDERS[initProv]?.label || 'أوباي / مصاري / فوري'}`
+          : defaultType === 'instapay_liquidity'
+          ? 'موزع إنستاباي'
           : '')
       );
       setSupplierPhone(modalData?.supplierPhone || '');
@@ -264,6 +278,7 @@ export default function AddPurchaseModal() {
     if (newType === 'general_expense') prefix = 'EXP';
     if (newType === 'cash_liquidity') prefix = 'CASH';
     if (newType === 'instant_liquidity') prefix = 'INST';
+    if (newType === 'instapay_liquidity') prefix = 'INSTA';
 
     const yyyy = new Date().getFullYear();
     setInvoiceNumber(`${prefix}-${yyyy}-${Math.floor(100 + Math.random() * 900)}`);
@@ -290,6 +305,25 @@ export default function AddPurchaseModal() {
       if (liquiditySourceType === 'walkin_client' && paymentMethod !== 'cash' && paymentMethod !== 'instapay') {
         setPaymentMethod('cash');
       }
+    } else if (newType === 'instapay_liquidity') {
+      if (!supplierName.trim() || supplierName.startsWith('موزع ')) {
+        setSupplierName(liquiditySourceType === 'walkin_client' ? 'عميل داخل المحل' : 'موزع إنستاباي');
+      }
+      const resolvedTargetInstaId = targetInstapayAccountId || instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '';
+      if (!targetInstapayAccountId && resolvedTargetInstaId) {
+        setTargetInstapayAccountId(resolvedTargetInstaId);
+      }
+      const otherInsta = (instapayAccounts || []).filter(a => a.id !== resolvedTargetInstaId);
+      if (paymentMethod === 'instapay') {
+        if (otherInsta.length === 0) setPaymentMethod('cash');
+        else if (!otherInsta.some(a => a.id === selectedInstapayAccountId)) setSelectedInstapayAccountId(otherInsta[0].id);
+      }
+      if (selectedPaidChannel === 'instapay' && otherInsta.length === 0) {
+        setSelectedPaidChannel('drawerCash');
+      }
+      if (liquiditySourceType === 'walkin_client' && paymentMethod !== 'cash') {
+        setPaymentMethod('cash');
+      }
     }
   };
 
@@ -312,12 +346,16 @@ export default function AddPurchaseModal() {
     ? (cashCommission.mode === 'none' ? rawCashCost : cashCommCalc.finalAmount)
     : 0;
 
-  // Commission calculation for instant_liquidity purchases (default × 0.999 editable)
+  // Commission calculation for instant_liquidity (default ×0.999) and instapay_liquidity (editable commission)
   const isInstantLiquidity = purchaseType === 'instant_liquidity';
-  const isBalanceTopUp = purchaseType === 'cash_liquidity' || isInstantLiquidity;
+  const isInstapayLiquidity = purchaseType === 'instapay_liquidity';
+  const isBalanceTopUp = purchaseType === 'cash_liquidity' || isInstantLiquidity || isInstapayLiquidity;
   const instantCostCalc = isInstantLiquidity
     ? calculateInstantLiquidityCost(purchasedInstantAmount, instantCommission.mode, instantCommission.factor)
     : { receivedBalance: 0, totalCost: 0, commissionAmount: 0, effectiveMode: 'deduct', factorNum: 0.999, spreadProfit: 0 };
+  const instapayBuyCostCalc = isInstapayLiquidity
+    ? calculateBalancePurchaseCost(purchasedInstapayAmount, instapayBuyCommission.mode, instapayBuyCommission.factor)
+    : { receivedBalance: 0, totalCost: 0, commissionAmount: 0, effectiveMode: 'none', factorNum: 1, spreadProfit: 0 };
 
   const totalInvoiceAmount = purchaseType === 'inventory_goods' 
     ? calculatedGoodsTotal 
@@ -325,6 +363,8 @@ export default function AddPurchaseModal() {
     ? effectiveCashCostAmount
     : isInstantLiquidity
     ? instantCostCalc.totalCost
+    : isInstapayLiquidity
+    ? instapayBuyCostCalc.totalCost
     : (Number(expenseAmount) || 0);
 
   // Calculate paid and remaining based on paymentMethod
@@ -535,6 +575,23 @@ export default function AddPurchaseModal() {
         showToast('لا يمكن السداد من نفس الحساب المستهدف شحنه!', 'error');
         return;
       }
+    } else if (isInstapayLiquidity) {
+      if (instapayAccounts.length > 0 && !targetInstapayAccountId) {
+        showToast('يرجى اختيار حساب إنستاباي المراد شحنه وتغذية رصيده', 'error');
+        return;
+      }
+      if (!purchasedInstapayAmount || Number(purchasedInstapayAmount) <= 0) {
+        showToast('يرجى إدخال قيمة رصيد إنستاباي المشترى بمبلغ صحيح أكبر من صفر', 'error');
+        return;
+      }
+      if (totalInvoiceAmount <= 0) {
+        showToast('إجمالي التكلفة المطلوب سدادها يجب أن يكون أكبر من صفر', 'error');
+        return;
+      }
+      if (isPayingViaInstapay && finalPaidAmount > 0 && (!targetInstapayAccountId || selectedInstapayAccountId === targetInstapayAccountId)) {
+        showToast('لا يمكن السداد من نفس حساب إنستاباي المستهدف شحنه!', 'error');
+        return;
+      }
     } else {
       // General expense validation
       if (!expenseStatement.trim()) {
@@ -604,10 +661,13 @@ export default function AddPurchaseModal() {
       }
     }
 
-    // Target wallet / instant account objects
+    // Target wallet / instant / instapay account objects
     const targetWalletObj = shopWallets.find(w => w.id === targetWalletId);
     const targetInstantObj = isInstantLiquidity
       ? instantBalanceAccounts.find(a => a.id === targetInstantAccountId)
+      : null;
+    const targetInstapayObj = isInstapayLiquidity
+      ? instapayAccounts.find(a => a.id === targetInstapayAccountId)
       : null;
     const instantProviderLabel = INSTANT_PROVIDERS[instantProvider]?.label || instantProvider;
 
@@ -646,6 +706,17 @@ export default function AddPurchaseModal() {
           purchasedCashAmount: Number(purchasedInstantAmount)
         }
       ];
+    } else if (isInstapayLiquidity) {
+      finalItems = [
+        {
+          name: `شحن وتغذية رصيد إنستاباي (${targetInstapayObj?.accountName || 'إجمالي إنستاباي العام'})`,
+          category: 'services',
+          quantity: 1,
+          unitCost: totalInvoiceAmount,
+          totalCost: totalInvoiceAmount,
+          purchasedCashAmount: Number(purchasedInstapayAmount)
+        }
+      ];
     } else {
       finalItems = [
         {
@@ -670,16 +741,21 @@ export default function AddPurchaseModal() {
             ? (supplierName.trim() || (liquiditySourceType === 'walkin_client' ? 'عميل داخل المحل' : 'موزع فودافون كاش معتمد'))
             : isInstantLiquidity
             ? (supplierName.trim() || (liquiditySourceType === 'walkin_client' ? 'عميل داخل المحل' : `موزع ${instantProviderLabel}`))
+            : isInstapayLiquidity
+            ? (supplierName.trim() || (liquiditySourceType === 'walkin_client' ? 'عميل داخل المحل' : 'موزع إنستاباي'))
             : (supplierName.trim() || 'مصروف عام للمحل')),
       supplierPhone: supplierPhone.trim(),
       targetWalletId: purchaseType === 'cash_liquidity' ? targetWalletId : null,
       targetWalletPhone: purchaseType === 'cash_liquidity' ? (targetWalletObj?.phoneNumber || '') : null,
       instantProvider: isInstantLiquidity ? instantProvider : null,
       targetInstantAccountId: isInstantLiquidity ? targetInstantAccountId : null,
+      targetInstapayAccountId: isInstapayLiquidity ? (targetInstapayAccountId || null) : null,
       purchasedCashAmount: purchaseType === 'cash_liquidity'
         ? Number(purchasedCashAmount)
         : isInstantLiquidity
         ? Number(purchasedInstantAmount)
+        : isInstapayLiquidity
+        ? Number(purchasedInstapayAmount)
         : 0,
       applyVodafoneDiscount: purchaseType === 'cash_liquidity' ? applyVodafoneDiscount : false,
       instapayFeeRate: isBalanceTopUp && isPayingViaInstapay ? instapayFeeCalc.rateNum : 0,
@@ -701,22 +777,30 @@ export default function AddPurchaseModal() {
         ? cashCommission.mode
         : isInstantLiquidity
         ? instantCommission.mode
+        : isInstapayLiquidity
+        ? instapayBuyCommission.mode
         : (isPayingViaWallet ? walletPayCommission.mode : 'none'),
       cashCommissionValue: purchaseType === 'cash_liquidity'
         ? cashCommission.factor
         : isInstantLiquidity
         ? instantCommission.factor
+        : isInstapayLiquidity
+        ? instapayBuyCommission.factor
         : (isPayingViaWallet ? walletPayCommission.factor : ''),
       cashCommissionType: 'multiplier',
       cashCommissionAmt: purchaseType === 'cash_liquidity'
         ? cashCommissionAmt
         : isInstantLiquidity
         ? instantCostCalc.commissionAmount
+        : isInstapayLiquidity
+        ? instapayBuyCostCalc.commissionAmount
         : (isPayingViaWallet ? walletCommCalc.commissionAmount : 0),
       rawCashCost: purchaseType === 'cash_liquidity'
         ? rawCashCost
         : isInstantLiquidity
         ? instantCostCalc.receivedBalance
+        : isInstapayLiquidity
+        ? instapayBuyCostCalc.receivedBalance
         : (isPayingViaWallet ? finalPaidAmount : 0),
       updateInventory: purchaseType === 'inventory_goods' ? updateInventory : false,
       notes: notes.trim()
@@ -761,6 +845,8 @@ export default function AddPurchaseModal() {
             <div className="p-2.5 rounded-2xl bg-white/20 backdrop-blur-xs">
               {purchaseType === 'cash_liquidity' ? (
                 <Coins className="w-5 h-5 sm:w-6 sm:h-6" />
+              ) : isInstapayLiquidity ? (
+                <Smartphone className="w-5 h-5 sm:w-6 sm:h-6" />
               ) : purchaseType === 'inventory_goods' ? (
                 <ShoppingBag className="w-5 h-5 sm:w-6 sm:h-6" />
               ) : (
@@ -775,6 +861,8 @@ export default function AddPurchaseModal() {
                   ? 'شراء وتغذية رصيد فودافون كاش ومحافظ'
                   : isInstantLiquidity
                   ? 'شراء رصيد أوباي ومصاري وفوري'
+                  : isInstapayLiquidity
+                  ? 'شراء وتغذية رصيد إنستاباي (InstaPay)'
                   : 'تسجيل مشتريات ومصروفات عامة للمحل'}
               </h2>
               <p className="text-xs text-rose-100 font-medium">
@@ -784,6 +872,8 @@ export default function AddPurchaseModal() {
                   ? 'شراء سيولة كاش لخطوط المحل وتغذية الخزينة مع خصم القيمة تلقائياً من رأس المال'
                   : isInstantLiquidity
                   ? 'شحن وتغذية حسابات أوباي / مصاري / فوري بعمولة افتراضية ×0.999 قابلة للتعديل'
+                  : isInstapayLiquidity
+                  ? 'شحن وتغذية رصيد حساب إنستاباي والخزينة مع إمكانية إضافة أو تغيير العمولة'
                   : 'متابعة مصاريف التشغيل (كهرباء، إيجار، دعاية، نثريات) لحساب صافي الربح'}
               </p>
             </div>
@@ -888,7 +978,7 @@ export default function AddPurchaseModal() {
                   <label className="block text-xs font-black text-slate-800 dark:text-slate-100 mb-1.5">
                     نوع الرصيد المراد شراؤه:
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <button
                       type="button"
                       onClick={() => handleSwitchTab('cash_liquidity')}
@@ -899,7 +989,7 @@ export default function AddPurchaseModal() {
                       }`}
                     >
                       <Coins className="w-4 h-4 shrink-0" />
-                      <span>فودافون كاش ومحافظ المحمول</span>
+                      <span>فودافون كاش ومحافظ</span>
                     </button>
 
                     <button
@@ -914,12 +1004,27 @@ export default function AddPurchaseModal() {
                       <Zap className="w-4 h-4 shrink-0" />
                       <span>أوباي / مصاري / فوري</span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchTab('instapay_liquidity')}
+                      className={`py-2.5 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                        isInstapayLiquidity
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <Smartphone className="w-4 h-4 shrink-0" />
+                      <span>إنستاباي (InstaPay)</span>
+                    </button>
                   </div>
                 </div>
 
                 <label className="block text-xs font-black text-slate-800 dark:text-slate-100">
                   {isInstantLiquidity
                     ? 'مصدر شراء الرصيد لحساب أوباي / مصاري / فوري:'
+                    : isInstapayLiquidity
+                    ? 'مصدر شراء رصيد إنستاباي:'
                     : 'مصدر شراء الرصيد لشحن خط المحل:'}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
@@ -1472,6 +1577,132 @@ export default function AddPurchaseModal() {
             );
           })()}
 
+          {/* SECTION A3: INSTAPAY LIQUIDITY PURCHASE (شراء رصيد إنستاباي) */}
+          {isInstapayLiquidity && (() => {
+            const selectedTargetInsta = instapayAccounts.find(a => a.id === targetInstapayAccountId) || null;
+            const numInstapayAmt = Number(purchasedInstapayAmount) || 0;
+            return (
+              <div className="space-y-4 bg-gradient-to-br from-blue-500/10 via-indigo-500/5 to-transparent dark:from-blue-950/30 p-4 sm:p-5 rounded-2xl border border-blue-300 dark:border-blue-800/60">
+                <div className="flex items-center justify-between border-b border-blue-200/80 dark:border-blue-800/60 pb-2.5">
+                  <h3 className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                    <Smartphone className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                    <span>تفاصيل شراء وتغذية رصيد إنستاباي (InstaPay)</span>
+                  </h3>
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/80 text-blue-800 dark:text-blue-300">
+                    تغذية حساب إنستاباي
+                  </span>
+                </div>
+
+                {/* Target InstaPay Account Selector */}
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      حساب إنستاباي المستلم للرصيد *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setActiveModal('addInstapayAccount')}
+                      className="text-[11px] font-black text-blue-700 dark:text-blue-300 hover:underline shrink-0"
+                    >
+                      + إضافة حساب إنستاباي
+                    </button>
+                  </div>
+
+                  {instapayAccounts.length === 0 ? (
+                    <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-xs font-bold text-blue-800 dark:text-blue-200">
+                      لا توجد حسابات إنستاباي فرعية مسجلة — سيتم إضافة الرصيد مباشرة إلى إجمالي رصيد إنستاباي العام في الخزينة ({formatCurrency(treasury?.instapay || 0)}).
+                    </div>
+                  ) : (
+                    <select
+                      value={targetInstapayAccountId}
+                      onChange={(e) => setTargetInstapayAccountId(e.target.value)}
+                      className="w-full px-3 py-2 text-xs sm:text-sm bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:outline-none font-bold"
+                      required
+                    >
+                      {instapayAccounts.map(acc => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.accountName} ({acc.bankName}) - {acc.handle} [المتاح: {formatCurrency(acc.balance || 0)}] {acc.isDefault ? '★ افتراضي' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  {numInstapayAmt > 0 && (
+                    <p className="text-[11px] text-blue-700 dark:text-blue-300 font-bold mt-1.5">
+                      💡 الرصيد بعد التغذية:{' '}
+                      <span className="font-mono">
+                        {formatCurrency((Number(selectedTargetInsta ? selectedTargetInsta.balance : treasury?.instapay) || 0) + numInstapayAmt)}
+                      </span>{' '}
+                      (يُضاف إلى رصيد إنستاباي ورأس المال فورياً)
+                    </p>
+                  )}
+                </div>
+
+                {/* Purchased InstaPay Balance Amount */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    قيمة رصيد إنستاباي المشترى (المستلم في الحساب) *
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      min="1"
+                      step="any"
+                      value={purchasedInstapayAmount}
+                      onChange={(e) => setPurchasedInstapayAmount(e.target.value)}
+                      placeholder="مثال: 10000"
+                      className="w-full pl-3 pr-9 py-2 text-xs sm:text-sm bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:outline-none font-black text-blue-700 dark:text-blue-400"
+                      required
+                    />
+                    <Smartphone className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-blue-500 pointer-events-none" />
+                  </div>
+
+                  {/* Quick Presets */}
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                    {[5000, 10000, 25000, 50000].map(amt => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => setPurchasedInstapayAmount(String(amt))}
+                        className="px-2 py-0.5 rounded-lg bg-blue-100/80 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 text-[10px] font-bold hover:bg-blue-200 transition-colors"
+                      >
+                        {formatCurrency(amt)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Commission Control (بدون | إضافة + | خصم - with editable multiplier) */}
+                <ClientCommissionControl
+                  compact={false}
+                  allowNone
+                  baseAmount={numInstapayAmt}
+                  commission={instapayBuyCommission}
+                  title="العمولة:"
+                  summaryLabel="التكلفة المطلوب سدادها"
+                />
+
+                {numInstapayAmt > 0 && instapayBuyCostCalc.totalCost > 0 && (
+                  <div className="text-[11px] font-bold">
+                    {instapayBuyCostCalc.spreadProfit > 0 ? (
+                      <span className="text-emerald-700 dark:text-emerald-300 flex flex-wrap items-center gap-1">
+                        <span>✓ معدل تكلفة الشراء: <strong className="font-mono" dir="ltr">×{instapayBuyCostCalc.costRatePerUnit}</strong></span>
+                        <span>• وفر / فرق عمولة الشراء: +{formatCurrency(instapayBuyCostCalc.spreadProfit)}</span>
+                      </span>
+                    ) : instapayBuyCostCalc.spreadProfit < 0 ? (
+                      <span className="text-rose-600 dark:text-rose-400 flex flex-wrap items-center gap-1">
+                        <span>معدل تكلفة الشراء: <strong className="font-mono" dir="ltr">×{instapayBuyCostCalc.costRatePerUnit}</strong></span>
+                        <span>• تكلفة إضافية: +{formatCurrency(Math.abs(instapayBuyCostCalc.spreadProfit))}</span>
+                      </span>
+                    ) : (
+                      <span className="text-slate-500">معدل التكلفة ×1.0000 (بدون عمولة شراء)</span>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* SECTION B: INVENTORY GOODS */}
           {purchaseType === 'inventory_goods' && (
             <div className="space-y-3">
@@ -1762,11 +1993,17 @@ export default function AddPurchaseModal() {
             </div>
 
             {/* Payment Method Selector Grid */}
+            {(() => {
+              const payingInstapayAccounts = isInstapayLiquidity
+                ? instapayAccounts.filter(a => a.id !== targetInstapayAccountId)
+                : instapayAccounts;
+              const canPayViaInstapayMethod = !isInstapayLiquidity || payingInstapayAccounts.length > 0;
+              return (
             <div
               className={`grid gap-2 ${
                 isCashWalkin
-                  ? 'grid-cols-2'
-                  : purchaseType === 'cash_liquidity'
+                  ? (canPayViaInstapayMethod ? 'grid-cols-2' : 'grid-cols-1')
+                  : (purchaseType === 'cash_liquidity' || !canPayViaInstapayMethod)
                   ? 'grid-cols-2 sm:grid-cols-5'
                   : 'grid-cols-2 sm:grid-cols-6'
               }`}
@@ -1785,19 +2022,21 @@ export default function AddPurchaseModal() {
                 <span className="text-[10px] font-mono opacity-80">{formatCurrency(treasury?.drawerCash || 0)}</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('instapay')}
-                className={`p-2.5 rounded-xl border text-center transition-all ${
-                  paymentMethod === 'instapay'
-                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-black shadow-xs ring-2 ring-blue-500/20'
-                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
-                }`}
-              >
-                <Smartphone className="w-4 h-4 mx-auto mb-1 text-blue-600" />
-                <span className="text-xs block">إنستاباي</span>
-                <span className="text-[10px] font-mono opacity-80">{formatCurrency(treasury?.instapay || 0)}</span>
-              </button>
+              {canPayViaInstapayMethod && (
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('instapay')}
+                  className={`p-2.5 rounded-xl border text-center transition-all ${
+                    paymentMethod === 'instapay'
+                      ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-black shadow-xs ring-2 ring-blue-500/20'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  <Smartphone className="w-4 h-4 mx-auto mb-1 text-blue-600" />
+                  <span className="text-xs block">إنستاباي</span>
+                  <span className="text-[10px] font-mono opacity-80">{formatCurrency(treasury?.instapay || 0)}</span>
+                </button>
+              )}
 
               {!isCashWalkin && (
                 <>
@@ -1861,6 +2100,8 @@ export default function AddPurchaseModal() {
                 </>
               )}
             </div>
+              );
+            })()}
 
             {/* Instant Balance picker (فوري / أوباي / مصاري) */}
             {!isCashWalkin && (
@@ -1928,7 +2169,9 @@ export default function AddPurchaseModal() {
                       className="w-full px-3 py-2 text-xs sm:text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold"
                     >
                       <option value="drawerCash">كاش الدرج والخزينة ({formatCurrency(treasury?.drawerCash || 0)})</option>
-                      <option value="instapay">حساب إنستاباي ({formatCurrency(treasury?.instapay || 0)})</option>
+                      {(!isInstapayLiquidity || instapayAccounts.some(a => a.id !== targetInstapayAccountId)) && (
+                        <option value="instapay">حساب إنستاباي ({formatCurrency(treasury?.instapay || 0)})</option>
+                      )}
                       <option value="bankAccounts">حساب بنكي ({formatCurrency(treasury?.bankAccounts || 0)})</option>
                       {purchaseType !== 'cash_liquidity' && (
                         <option value="vodafoneCash">فودافون كاش ومحافظ المحمول ({formatCurrency(treasury?.vodafoneCash || 0)})</option>
@@ -1996,26 +2239,30 @@ export default function AddPurchaseModal() {
                   </button>
                 </div>
 
-                {instapayAccounts.length === 0 ? (
-                  <div className="text-xs font-bold text-amber-600 dark:text-amber-400 py-1.5">
-                    لا توجد حسابات إنستاباي مسجلة حالياً — سيتم الخصم من إجمالي إنستاباي العام.
-                  </div>
-                ) : (
-                  <>
-                    <select
-                      value={selectedInstapayAccountId}
-                      onChange={(e) => setSelectedInstapayAccountId(e.target.value)}
-                      className="w-full px-3 py-2 text-xs sm:text-sm bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl focus:outline-none font-bold"
-                      required
-                    >
-                      {instapayAccounts.map(acc => (
-                        <option key={acc.id} value={acc.id}>
-                          {acc.accountName} ({acc.bankName}) - {acc.handle} [المتاح: {formatCurrency(acc.balance || 0)}] {acc.isDefault ? '★ افتراضي' : ''}
-                        </option>
-                      ))}
-                    </select>
-                    {(() => {
-                      const chosenAcc = instapayAccounts.find(a => a.id === selectedInstapayAccountId);
+                {(() => {
+                  const sourceInstapayList = isInstapayLiquidity
+                    ? instapayAccounts.filter(a => a.id !== targetInstapayAccountId)
+                    : instapayAccounts;
+                  return sourceInstapayList.length === 0 ? (
+                    <div className="text-xs font-bold text-amber-600 dark:text-amber-400 py-1.5">
+                      لا توجد حسابات إنستاباي أخرى مسجلة حالياً — سيتم الخصم من إجمالي إنستاباي العام.
+                    </div>
+                  ) : (
+                    <>
+                      <select
+                        value={selectedInstapayAccountId}
+                        onChange={(e) => setSelectedInstapayAccountId(e.target.value)}
+                        className="w-full px-3 py-2 text-xs sm:text-sm bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl focus:outline-none font-bold"
+                        required
+                      >
+                        {sourceInstapayList.map(acc => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.accountName} ({acc.bankName}) - {acc.handle} [المتاح: {formatCurrency(acc.balance || 0)}] {acc.isDefault ? '★ افتراضي' : ''}
+                          </option>
+                        ))}
+                      </select>
+                      {(() => {
+                        const chosenAcc = sourceInstapayList.find(a => a.id === selectedInstapayAccountId);
                       if (!chosenAcc) return null;
                       const bal = Number(chosenAcc.balance) || 0;
                       const after = bal - totalInstapayWithFee;
@@ -2031,7 +2278,8 @@ export default function AddPurchaseModal() {
                       );
                     })()}
                   </>
-                )}
+                  );
+                })()}
 
                 {isBalanceTopUp && (
                   <InstapayFeeControl
@@ -2190,6 +2438,8 @@ export default function AddPurchaseModal() {
                   ? 'تأكيد شراء وشحن رصيد الكاش'
                   : isInstantLiquidity
                   ? `تأكيد شراء وشحن رصيد ${INSTANT_PROVIDERS[instantProvider]?.label || 'فوري / أوباي / مصاري'}`
+                  : isInstapayLiquidity
+                  ? 'تأكيد شراء وشحن رصيد إنستاباي'
                   : 'تأكيد وحفظ الفاتورة'}
               </span>
             </button>

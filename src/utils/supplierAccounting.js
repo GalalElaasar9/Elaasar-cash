@@ -125,6 +125,8 @@ export function computeSupplierAccounts({
           ? `تغذية كاش (${inv.invoiceNumber || 'فاتورة'})`
           : inv.type === 'instant_liquidity'
           ? `تغذية فوري/أوباي/مصاري (${inv.invoiceNumber || 'فاتورة'})`
+          : inv.type === 'instapay_liquidity'
+          ? `تغذية إنستاباي (${inv.invoiceNumber || 'فاتورة'})`
           : `فاتورة مشتريات (${inv.invoiceNumber || 'بضاعة'})`,
         recipientPhone: inv.targetWalletPhone || '',
         amount: tot,

@@ -2,8 +2,11 @@ import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_INSTANT_PURCHASE_COMMISSION_FACTOR,
   calculateInstantLiquidityCost,
+  calculateBalancePurchaseCost,
   creditInstantAccountBalance,
-  rollbackInstantAccountPurchase
+  rollbackInstantAccountPurchase,
+  creditInstapayAccountBalance,
+  rollbackInstapayAccountPurchase
 } from '../src/utils/instantBalance.js';
 import { computeSupplierAccounts } from '../src/utils/supplierAccounting.js';
 
@@ -103,5 +106,54 @@ describe('Instant Balance Purchase (Opay / Masary / Fawry)', () => {
     expect(accounts[0].allPaid).toBe(10000);
     expect(accounts[0].netBalance).toBe(9980);
     expect(accounts[0].operations[0].label).toContain('INST-2026-101');
+  });
+
+  it('supports instapay_liquidity balance purchase with optional or custom commission, atomic credit/rollback, and supplier accounting', () => {
+    const ipa = {
+      id: 'ipa-1',
+      accountName: 'حساب إنستاباي الرئيسي',
+      bankName: 'CIB',
+      handle: 'elaasar@instapay',
+      balance: 50000
+    };
+
+    // 1. Add commission (+ mode, × 1.005)
+    const addCost = calculateBalancePurchaseCost(20000, 'add', '1.005');
+    expect(addCost).toMatchObject({
+      receivedBalance: 20000,
+      totalCost: 20100,
+      commissionAmount: 100,
+      effectiveMode: 'add'
+    });
+
+    // 2. Credit & rollback InstaPay account cleanly
+    const credited = creditInstapayAccountBalance(ipa, 20000, addCost.totalCost);
+    expect(credited.balance).toBe(70000);
+    expect(credited.costBalance).toBe(70100);
+
+    const rolledBack = rollbackInstapayAccountPurchase(credited, 20000, addCost.totalCost);
+    expect(rolledBack.balance).toBe(50000);
+    expect(rolledBack.costBalance).toBe(50000);
+
+    // 3. Supplier statement integration
+    const purchases = [
+      {
+        id: 'pur-insta-1',
+        invoiceNumber: 'INSTA-2026-205',
+        type: 'instapay_liquidity',
+        supplierName: 'موزع إنستاباي',
+        targetInstapayAccountId: 'ipa-1',
+        purchasedCashAmount: 20000,
+        totalAmount: 19960,
+        paidAmount: 19960,
+        remainingAmount: 0,
+        date: '2026-12-12T12:00:00.000Z'
+      }
+    ];
+    const supAccounts = computeSupplierAccounts({ suppliers: [], purchases });
+    expect(supAccounts).toHaveLength(1);
+    expect(supAccounts[0].allOwed).toBe(19960);
+    expect(supAccounts[0].netBalance).toBe(0);
+    expect(supAccounts[0].operations[0].label).toContain('INSTA-2026-205');
   });
 });
