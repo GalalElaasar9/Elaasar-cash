@@ -84,7 +84,13 @@ export function AuthProvider({ children }) {
           storage.setActiveUserScope(res.user.uid, res.user.email);
           setCurrentUser(res.user);
           setShopId(res.user.uid);
-          setSyncStatus('live');
+          setSyncStatus((prev) =>
+            typeof navigator !== 'undefined' && navigator.onLine === false
+              ? 'offline'
+              : prev === 'unconfigured' || prev === 'offline'
+              ? 'syncing'
+              : prev
+          );
           syncUserProfile(res.user);
         }
       })
@@ -97,7 +103,13 @@ export function AuthProvider({ children }) {
         storage.setActiveUserScope(user.uid, user.email);
         setCurrentUser(user);
         setShopId(user.uid);
-        setSyncStatus('live');
+        setSyncStatus((prev) =>
+          typeof navigator !== 'undefined' && navigator.onLine === false
+            ? 'offline'
+            : prev === 'unconfigured' || prev === 'offline'
+            ? 'syncing'
+            : prev
+        );
         syncUserProfile(user);
       } else {
         storage.setActiveUserScope(null, '');

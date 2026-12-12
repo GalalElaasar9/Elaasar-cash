@@ -35,7 +35,11 @@ import {
 } from '../utils/formatters';
 import { isValidInstantType, getInstantProvider, getDefaultInstantType } from '../utils/instantBalance';
 import { computeTotalSupplierDebt } from '../utils/supplierAccounting';
-import { sanitizeForFirestore, shouldApplyRemoteSlice } from '../utils/firestoreSanitizer';
+import {
+  sanitizeForFirestore,
+  shouldApplyRemoteSlice,
+  stableCanonicalStringify
+} from '../utils/firestoreSanitizer';
 import {
   resolveRechargeCurrentSource,
   findLinkedSupplierPayWalletTx,
@@ -266,6 +270,10 @@ export function CashProvider({ children }) {
   const retryAttemptRef = useRef(0);
   const flushPendingSyncRef = useRef(null);
   const [syncRetryTick, setSyncRetryTick] = useState(0);
+  const listenerErrorRef = useRef(false);
+  const listenerRetryTimerRef = useRef(null);
+  const listenerRetryAttemptRef = useRef(0);
+  const [listenerRestartTick, setListenerRestartTick] = useState(0);
   const [pendingSyncCount, setPendingSyncCount] = useState(() =>
     Object.keys(storage.getPendingSyncSlices()).length
   );
@@ -373,6 +381,9 @@ export function CashProvider({ children }) {
       cloudHydratedRef.current = false;
       setCloudHydrated(false);
       lastSyncedJsonRef.current = {};
+      lastDispatchedJsonRef.current = {};
+      latestSerializedBySliceRef.current = {};
+      listenerErrorRef.current = false;
       return;
     }
 
@@ -380,10 +391,13 @@ export function CashProvider({ children }) {
     setCloudHydrated(false);
     lastSyncedJsonRef.current = {};
     lastDispatchedJsonRef.current = {};
+    latestSerializedBySliceRef.current = {};
     pendingServerCommitsRef.current = 0;
     snapshotPendingWritesRef.current = false;
     legacyStoragePurgedRef.current = false;
-    setSyncStatus('syncing');
+    listenerErrorRef.current = false;
+    setSyncError(null);
+    setSyncStatus(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'syncing');
 
     let disposed = false;
     let unsub = () => {};
@@ -421,7 +435,7 @@ export function CashProvider({ children }) {
           setter(entry.value);
           latestSlicesRef.current[key] = entry.value;
           try {
-            latestSerializedBySliceRef.current[key] = JSON.stringify(entry.value);
+            latestSerializedBySliceRef.current[key] = stableCanonicalStringify(entry.value);
           } catch {}
           restoredEntries.push({ key, allowEmpty: Boolean(entry.allowEmpty) });
         }
@@ -444,7 +458,7 @@ export function CashProvider({ children }) {
             const finalVal = normalize ? normalize(rawVal) : rawVal;
             let serialized = '';
             try {
-              serialized = JSON.stringify(finalVal);
+              serialized = stableCanonicalStringify(finalVal);
             } catch {
               return;
             }
@@ -452,7 +466,7 @@ export function CashProvider({ children }) {
             const localVal = latestSlicesRef.current[key];
             let localSerialized = '';
             try {
-              localSerialized = JSON.stringify(localVal);
+              localSerialized = stableCanonicalStringify(localVal);
             } catch {
               localSerialized = '';
             }
@@ -553,6 +567,12 @@ export function CashProvider({ children }) {
             }
           }
 
+          listenerErrorRef.current = false;
+          listenerRetryAttemptRef.current = 0;
+          if (listenerRetryTimerRef.current) {
+            clearTimeout(listenerRetryTimerRef.current);
+            listenerRetryTimerRef.current = null;
+          }
           cloudHydratedRef.current = true;
           setCloudHydrated(true);
           const remainingPending = Object.keys(storage.getPendingSyncSlices()).length;
@@ -561,6 +581,7 @@ export function CashProvider({ children }) {
           if (remainingPending > 0 || hasPendingWrites || pendingServerCommitsRef.current > 0) {
             setSyncStatus(isOffline ? 'offline' : 'syncing');
           } else {
+            setSyncError(null);
             setSyncStatus('live');
           }
 
@@ -607,11 +628,24 @@ export function CashProvider({ children }) {
           }
         },
         (err) => {
-          // Still allow local work if Firestore API is disabled or offline
+          // Still allow local work if Firestore API is disabled or offline, and auto-resubscribe with backoff
           cloudHydratedRef.current = true;
           setCloudHydrated(true);
+          listenerErrorRef.current = true;
           setSyncError(err?.code || err?.message || 'تعذر الاتصال بالسحابة');
           setSyncStatus('offline');
+
+          if (!disposed && !listenerRetryTimerRef.current) {
+            const delays = [4000, 8000, 15000, 30000];
+            const delayMs = delays[Math.min(listenerRetryAttemptRef.current, delays.length - 1)];
+            listenerRetryAttemptRef.current += 1;
+            listenerRetryTimerRef.current = setTimeout(() => {
+              listenerRetryTimerRef.current = null;
+              if (!disposed) {
+                setListenerRestartTick(t => t + 1);
+              }
+            }, delayMs);
+          }
         }
       );
     };
@@ -620,9 +654,13 @@ export function CashProvider({ children }) {
 
     return () => {
       disposed = true;
+      if (listenerRetryTimerRef.current) {
+        clearTimeout(listenerRetryTimerRef.current);
+        listenerRetryTimerRef.current = null;
+      }
       unsub();
     };
-  }, [currentUser?.uid]);
+  }, [currentUser?.uid, listenerRestartTick]);
 
   const uploadToCloud = async () => {
     if (!requirePermission('allowBackupAndCloud', 'رفع البيانات للسحابة')) return;
@@ -1163,7 +1201,7 @@ export function CashProvider({ children }) {
     for (const [key, val] of Object.entries(slices)) {
       let serialized = '';
       try {
-        serialized = JSON.stringify(val);
+        serialized = stableCanonicalStringify(val);
       } catch {
         continue;
       }
@@ -1343,7 +1381,22 @@ export function CashProvider({ children }) {
         retryTimerRef.current = null;
       }
       retryAttemptRef.current = 0;
+      if (listenerErrorRef.current) {
+        listenerRetryAttemptRef.current = 0;
+        setListenerRestartTick(t => t + 1);
+      }
+      if (pendingServerCommitsRef.current === 0 && !snapshotPendingWritesRef.current && Object.keys(storage.getPendingSyncSlices()).length === 0) {
+        setSyncError(null);
+        setSyncStatus('live');
+      } else {
+        setSyncStatus('syncing');
+      }
       setSyncRetryTick(t => t + 1);
+    };
+
+    const handleOffline = () => {
+      if (!currentUser?.uid) return;
+      setSyncStatus('offline');
     };
 
     const handleVisibilityOrHide = () => {
@@ -1370,12 +1423,14 @@ export function CashProvider({ children }) {
     };
 
     window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
     window.addEventListener('pagehide', handleVisibilityOrHide);
     document.addEventListener('visibilitychange', handleVisibilityOrHide);
     window.addEventListener('beforeunload', handleBeforeUnload);
 
     return () => {
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
       window.removeEventListener('pagehide', handleVisibilityOrHide);
       document.removeEventListener('visibilitychange', handleVisibilityOrHide);
       window.removeEventListener('beforeunload', handleBeforeUnload);
@@ -1388,17 +1443,28 @@ export function CashProvider({ children }) {
       clearTimeout(retryTimerRef.current);
       retryTimerRef.current = null;
     }
+    if (listenerRetryTimerRef.current) {
+      clearTimeout(listenerRetryTimerRef.current);
+      listenerRetryTimerRef.current = null;
+    }
     retryAttemptRef.current = 0;
+    listenerRetryAttemptRef.current = 0;
+    if (listenerErrorRef.current) {
+      listenerErrorRef.current = false;
+      setListenerRestartTick(t => t + 1);
+    }
     if (flushPendingSyncRef.current) {
       flushPendingSyncRef.current();
     }
     // Reset dispatched baseline for any pending slice that isn't confirmed on server so retry re-sends it
-    const pendingKeys = Object.keys(storage.getPendingSyncSlices());
-    for (const k of pendingKeys) {
-      if (lastSyncedJsonRef.current[k] !== undefined) {
-        lastDispatchedJsonRef.current[k] = lastSyncedJsonRef.current[k];
-      } else {
-        delete lastDispatchedJsonRef.current[k];
+    if (pendingServerCommitsRef.current === 0) {
+      const pendingKeys = Object.keys(storage.getPendingSyncSlices());
+      for (const k of pendingKeys) {
+        if (lastSyncedJsonRef.current[k] !== undefined) {
+          lastDispatchedJsonRef.current[k] = lastSyncedJsonRef.current[k];
+        } else {
+          delete lastDispatchedJsonRef.current[k];
+        }
       }
     }
     setSyncRetryTick(t => t + 1);

@@ -205,54 +205,77 @@ export default function CloudSyncModal() {
 
       <div className="p-5 sm:p-6 space-y-5 max-h-[80vh] overflow-y-auto">
         
-        {/* 1. Realtime Local Backend & Database Card */}
-        <div className="p-4 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-xl bg-emerald-600 text-white shadow-sm">
-                <Database className="w-4 h-4" />
+        {/* 1. Connection Architecture Card (Cloud Firestore vs Local LAN Backend) */}
+        {realtime.isCloudHosted() ? (
+          <div className="p-4 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-emerald-600 text-white shadow-sm shrink-0">
+                  <Cloud className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <span>المزامنة السحابية المباشرة (Firebase Cloud)</span>
+                  </h4>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                    لمزامنة كل البيانات لحظياً بين الكمبيوتر والهاتف، سجّل الدخول بنفس الحساب على الجهازين وسيتم التحديث تلقائياً.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <span>الباك إند وقاعدة البيانات اللحظية</span>
-                  <span className={`w-2 h-2 rounded-full ${backendStatus === 'connected' ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
-                </h4>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  {backendStatus === 'connected' ? '🟢 متصل ويعمل - أي تعديل يسمع فوراً في نفس اللحظة' : '🟡 جاري الاتصال بالباك إند...'}
-                </p>
-              </div>
-            </div>
-
-            <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-bold bg-emerald-100 dark:bg-emerald-900/60 px-2 py-0.5 rounded-full">
-              Realtime WebSocket
-            </span>
-          </div>
-
-          <div className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-emerald-200/70 dark:border-emerald-900/40 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                <Smartphone className="w-4 h-4 text-emerald-600" />
-                <span>رابط فتح الموقع على الهاتف (شبكة الواي فاي):</span>
+              <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-bold bg-emerald-100 dark:bg-emerald-900/60 px-2 py-0.5 rounded-full shrink-0">
+                Cloud Live
               </span>
-              <button
-                onClick={handleCopyMobileUrl}
-                type="button"
-                className="btn-interactive inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
-              >
-                {copiedPhoneUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedPhoneUrl ? 'تم النسخ' : 'نسخ الرابط'}</span>
-              </button>
             </div>
-
-            <div className="font-mono text-xs text-emerald-700 dark:text-emerald-400 bg-emerald-50/60 dark:bg-emerald-950/40 p-2 rounded-lg break-all select-all">
-              {mobileWifiUrl}
-            </div>
-
-            <p className="text-[10px] text-slate-500 dark:text-slate-400">
-              💡 افتح هذا الرابط على متصفح هاتفك المحمول (متصلين على نفس شبكة الواي فاي) - أي تحويل أو بيع هاتف تسجله على الموبايل هيظهر على شاشة الكمبيوتر في نفس الثانية تلقائياً وبدون ريفريش!
-            </p>
           </div>
-        </div>
+        ) : (
+          <div className="p-4 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-emerald-600 text-white shadow-sm">
+                  <Database className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <span>الباك إند وقاعدة البيانات اللحظية</span>
+                    <span className={`w-2 h-2 rounded-full ${backendStatus === 'connected' ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+                  </h4>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    {backendStatus === 'connected' ? '🟢 متصل ويعمل - أي تعديل يسمع فوراً في نفس اللحظة' : '🟡 جاري الاتصال بالباك إند...'}
+                  </p>
+                </div>
+              </div>
+
+              <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-bold bg-emerald-100 dark:bg-emerald-900/60 px-2 py-0.5 rounded-full">
+                Realtime WebSocket
+              </span>
+            </div>
+
+            <div className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-emerald-200/70 dark:border-emerald-900/40 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <Smartphone className="w-4 h-4 text-emerald-600" />
+                  <span>رابط فتح الموقع على الهاتف (شبكة الواي فاي):</span>
+                </span>
+                <button
+                  onClick={handleCopyMobileUrl}
+                  type="button"
+                  className="btn-interactive inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+                >
+                  {copiedPhoneUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedPhoneUrl ? 'تم النسخ' : 'نسخ الرابط'}</span>
+                </button>
+              </div>
+
+              <div className="font-mono text-xs text-emerald-700 dark:text-emerald-400 bg-emerald-50/60 dark:bg-emerald-950/40 p-2 rounded-lg break-all select-all">
+                {mobileWifiUrl}
+              </div>
+
+              <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                💡 افتح هذا الرابط على متصفح هاتفك المحمول (متصلين على نفس شبكة الواي فاي) - أي تحويل أو بيع هاتف تسجله على الموبايل هيظهر على شاشة الكمبيوتر في نفس الثانية تلقائياً وبدون ريفريش!
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* 2. User Auth Status Card */}
         <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">

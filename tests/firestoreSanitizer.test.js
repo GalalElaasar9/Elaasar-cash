@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   sanitizeForFirestore,
+  stableCanonicalStringify,
   shouldApplyRemoteSlice,
   buildStoreWritePlan,
   reassembleStoreDocs,
@@ -368,5 +369,43 @@ describe('Automatic Rolling Cloud Backup Snapshots', () => {
     }
     const restoredPlain = await reassembleBackupSnapshotAsync('2026-12-10', plainDocMap);
     expect(restoredPlain.transactions).toHaveLength(60);
+  });
+
+  it('produces identical canonical strings regardless of Firestore map key ordering', () => {
+    const localTreasury = {
+      drawerCash: 50000,
+      vodafoneCash: 80000,
+      instapay: 10000,
+      bankAccounts: 0,
+      optionalField: undefined,
+      history: [
+        { id: 'h1', amount: 1000, notes: 'سحب', extra: NaN }
+      ]
+    };
+
+    // Simulate Firestore returning map keys in lexicographical order
+    const remoteTreasury = {
+      bankAccounts: 0,
+      drawerCash: 50000,
+      history: [
+        { amount: 1000, extra: null, id: 'h1', notes: 'سحب' }
+      ],
+      instapay: 10000,
+      vodafoneCash: 80000
+    };
+
+    const localSig = stableCanonicalStringify(localTreasury);
+    const remoteSig = stableCanonicalStringify(remoteTreasury);
+    expect(localSig).toBe(remoteSig);
+
+    // Confirm shouldApplyRemoteSlice does not false-trigger when only key order differs
+    expect(
+      shouldApplyRemoteSlice({
+        isHydrated: true,
+        cloudSerialized: remoteSig,
+        lastSyncedSerialized: localSig,
+        hasPendingLocalSync: false
+      })
+    ).toBe(false);
   });
 });

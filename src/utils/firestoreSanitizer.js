@@ -35,6 +35,44 @@ export function sanitizeForFirestore(value) {
 }
 
 /**
+ * Deterministic key-sorted JSON serializer matching `sanitizeForFirestore` semantics
+ * (`undefined` object keys omitted, non-finite numbers -> `null`, `Date` -> ISO string,
+ * object keys sorted alphabetically) so Firestore's lexicographical map key ordering never
+ * triggers false diffs or prevents pending-sync cleanup.
+ */
+export function stableCanonicalStringify(value) {
+  if (value === undefined || value === null || typeof value === 'boolean' || typeof value === 'string') {
+    return JSON.stringify(value ?? null);
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? JSON.stringify(value) : 'null';
+  }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? 'null' : JSON.stringify(value.toISOString());
+  }
+  if (Array.isArray(value)) {
+    const parts = [];
+    for (let i = 0; i < value.length; i++) {
+      const item = value[i];
+      parts.push(item === undefined ? 'null' : stableCanonicalStringify(item));
+    }
+    return `[${parts.join(',')}]`;
+  }
+  if (typeof value === 'object') {
+    const keys = Object.keys(value).sort();
+    const parts = [];
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const v = value[k];
+      if (v === undefined) continue;
+      parts.push(`${JSON.stringify(k)}:${stableCanonicalStringify(v)}`);
+    }
+    return `{${parts.join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+/**
  * Decides whether a Firestore collection-snapshot slice should overwrite the
  * current React state. If this client still has pending unsynced local changes
  * for this slice (`hasPendingLocalSync`), never overwrite them with older server data
