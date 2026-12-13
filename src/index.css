@@ -21,6 +21,18 @@
     font-variant-numeric: lining-nums tabular-nums;
   }
 
+  /* Hide browser up/down spinner arrows on all numeric amount inputs to prevent accidental edits */
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
   /* Modern Dialog styling adhering to modern-web-guidance (animate-to-from-top-layer) */
   dialog {
     opacity: 0;

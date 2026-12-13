@@ -4,11 +4,12 @@ import { formatCurrency, calculateMultiplierCommission, toggleCommissionFactor }
 /**
  * Shared React hook for the unified multiplier Commission Control (بدون | إضافة + | خصم - | × 0.995).
  */
-export function useClientCommission(defaultMode = 'none', defaultFactor = '0.995') {
+export function useClientCommission(defaultMode = 'none', defaultFactor = '0.995', { allowDeduct = true } = {}) {
   const [mode, setMode] = useState(defaultMode);
   const [factor, setFactor] = useState(defaultFactor);
 
   const selectMode = (nextMode) => {
+    if (!allowDeduct && nextMode === 'deduct') return;
     setMode(nextMode);
     if (nextMode !== 'none') {
       setFactor((prev) => toggleCommissionFactor(prev, nextMode));
@@ -25,9 +26,13 @@ export function useClientCommission(defaultMode = 'none', defaultFactor = '0.995
       return;
     }
     if (n >= 0.5) {
-      setMode(n < 1 ? 'deduct' : 'add');
+      if (!allowDeduct && n < 1) {
+        setMode('add');
+      } else {
+        setMode(n < 1 ? 'deduct' : 'add');
+      }
     } else if (mode === 'none') {
-      setMode('deduct');
+      setMode(allowDeduct ? 'deduct' : 'add');
     }
   };
 
@@ -52,6 +57,7 @@ export function ClientCommissionControl({
   onSelectMode,
   onChangeFactor,
   allowNone = false,
+  allowDeduct = true,
   compact = true,
   title = 'العمولة:',
   summaryLabel = 'المسجّل',
@@ -106,17 +112,19 @@ export function ClientCommissionControl({
               >
                 إضافة +
               </button>
-              <button
-                type="button"
-                onClick={() => handleSelectMode?.('deduct')}
-                className={`px-2 py-0.5 rounded-md text-[11px] font-black transition-all whitespace-nowrap ${
-                  isDeduct
-                    ? 'bg-rose-600 text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-rose-600'
-                }`}
-              >
-                خصم -
-              </button>
+              {allowDeduct && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectMode?.('deduct')}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-black transition-all whitespace-nowrap ${
+                    isDeduct
+                      ? 'bg-rose-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-rose-600'
+                  }`}
+                >
+                  خصم -
+                </button>
+              )}
             </div>
           ) : (
             <button

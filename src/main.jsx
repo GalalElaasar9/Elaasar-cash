@@ -8,6 +8,18 @@ import { initPwaInstallCapture, registerPwaServiceWorker } from './utils/pwaInst
 initPwaInstallCapture();
 registerPwaServiceWorker();
 
+// Prevent accidental mouse-wheel increments/decrements on focused numeric amount inputs
+document.addEventListener(
+  'wheel',
+  () => {
+    const active = document.activeElement;
+    if (active && active.tagName === 'INPUT' && active.type === 'number') {
+      active.blur();
+    }
+  },
+  { passive: true }
+);
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <App />

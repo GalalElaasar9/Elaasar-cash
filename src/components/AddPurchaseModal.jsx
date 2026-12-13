@@ -145,7 +145,7 @@ export default function AddPurchaseModal() {
   const [instantProvider, setInstantProvider] = useState('obay'); // 'obay' | 'masary' | 'fawry'
   const [targetInstantAccountId, setTargetInstantAccountId] = useState('');
   const [purchasedInstantAmount, setPurchasedInstantAmount] = useState('');
-  const instantCommission = useClientCommission('deduct', DEFAULT_INSTANT_PURCHASE_COMMISSION_FACTOR);
+  const instantCommission = useClientCommission('none', '1.001', { allowDeduct: false });
   const [targetInstapayAccountId, setTargetInstapayAccountId] = useState('');
   const [purchasedInstapayAmount, setPurchasedInstapayAmount] = useState('');
   const instapayBuyCommission = useClientCommission('none', '0.995');
@@ -212,7 +212,7 @@ export default function AddPurchaseModal() {
       const firstInitInst = instantBalanceAccounts.find(a => a.provider === initProv) || null;
       setTargetInstantAccountId(modalData?.targetInstantAccountId || firstInitInst?.id || '');
       setPurchasedInstantAmount(defaultType === 'instant_liquidity' && modalData?.amount ? String(modalData.amount) : '');
-      instantCommission.reset('deduct', DEFAULT_INSTANT_PURCHASE_COMMISSION_FACTOR);
+      instantCommission.reset('none', '1.001');
 
       const defaultInstaAccId = modalData?.targetInstapayAccountId || instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '';
       setTargetInstapayAccountId(defaultInstaAccId);
@@ -294,16 +294,14 @@ export default function AddPurchaseModal() {
       }
     } else if (newType === 'instant_liquidity') {
       const provLabel = INSTANT_PROVIDERS[instantProvider]?.label || 'أوباي / مصاري / فوري';
-      if (!supplierName.trim() || supplierName.startsWith('موزع ')) {
-        setSupplierName(liquiditySourceType === 'walkin_client' ? 'عميل داخل المحل' : `موزع ${provLabel}`);
+      setLiquiditySourceType('supplier');
+      if (!supplierName.trim() || supplierName.startsWith('موزع ') || supplierName === 'عميل داخل المحل') {
+        setSupplierName(`موزع ${provLabel}`);
       }
       const hasCurr = instantBalanceAccounts.some(a => a.id === targetInstantAccountId && a.provider === instantProvider);
       if (!hasCurr) {
         const firstAcc = instantBalanceAccounts.find(a => a.provider === instantProvider);
         setTargetInstantAccountId(firstAcc?.id || '');
-      }
-      if (liquiditySourceType === 'walkin_client' && paymentMethod !== 'cash' && paymentMethod !== 'instapay') {
-        setPaymentMethod('cash');
       }
     } else if (newType === 'instapay_liquidity') {
       if (!supplierName.trim() || supplierName.startsWith('موزع ')) {
@@ -871,7 +869,7 @@ export default function AddPurchaseModal() {
                   : purchaseType === 'cash_liquidity'
                   ? 'شراء سيولة كاش لخطوط المحل وتغذية الخزينة مع خصم القيمة تلقائياً من رأس المال'
                   : isInstantLiquidity
-                  ? 'شحن وتغذية حسابات أوباي / مصاري / فوري بعمولة افتراضية ×0.999 قابلة للتعديل'
+                  ? 'شحن وتغذية حسابات أوباي / مصاري / فوري من الموردين مع إمكانية إضافة عمولة'
                   : isInstapayLiquidity
                   ? 'شحن وتغذية رصيد حساب إنستاباي والخزينة مع إمكانية إضافة أو تغيير العمولة'
                   : 'متابعة مصاريف التشغيل (كهرباء، إيجار، دعاية، نثريات) لحساب صافي الربح'}
@@ -1022,52 +1020,54 @@ export default function AddPurchaseModal() {
 
                 <label className="block text-xs font-black text-slate-800 dark:text-slate-100">
                   {isInstantLiquidity
-                    ? 'مصدر شراء الرصيد لحساب أوباي / مصاري / فوري:'
+                    ? 'اختيار المورد لحساب أوباي / مصاري / فوري:'
                     : isInstapayLiquidity
                     ? 'مصدر شراء رصيد إنستاباي:'
                     : 'مصدر شراء الرصيد لشحن خط المحل:'}
                 </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLiquiditySourceType('supplier');
-                      if (supplierName === 'عميل داخل المحل') setSupplierName('');
-                    }}
-                    className={`py-2 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
-                      liquiditySourceType === 'supplier'
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    <Building2 className="w-4 h-4 shrink-0" />
-                    <span>من أحد الموردين</span>
-                  </button>
+                {!isInstantLiquidity && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLiquiditySourceType('supplier');
+                        if (supplierName === 'عميل داخل المحل') setSupplierName('');
+                      }}
+                      className={`py-2 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                        liquiditySourceType === 'supplier'
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <Building2 className="w-4 h-4 shrink-0" />
+                      <span>من أحد الموردين</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLiquiditySourceType('walkin_client');
-                      setSelectedSupplierId('');
-                      if (!supplierName.trim() || supplierName.startsWith('موزع ')) {
-                        setSupplierName('عميل داخل المحل');
-                      }
-                      if (paymentMethod !== 'cash' && paymentMethod !== 'instapay') {
-                        setPaymentMethod('cash');
-                      }
-                    }}
-                    className={`py-2 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
-                      liquiditySourceType === 'walkin_client'
-                        ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
-                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    <Phone className="w-4 h-4 shrink-0" />
-                    <span>عميل داخل المحل (غير دائم)</span>
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLiquiditySourceType('walkin_client');
+                        setSelectedSupplierId('');
+                        if (!supplierName.trim() || supplierName.startsWith('موزع ')) {
+                          setSupplierName('عميل داخل المحل');
+                        }
+                        if (paymentMethod !== 'cash' && paymentMethod !== 'instapay') {
+                          setPaymentMethod('cash');
+                        }
+                      }}
+                      className={`py-2 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                        liquiditySourceType === 'walkin_client'
+                          ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <Phone className="w-4 h-4 shrink-0" />
+                      <span>عميل داخل المحل (غير دائم)</span>
+                    </button>
+                  </div>
+                )}
 
-                {liquiditySourceType === 'supplier' && suppliers.length > 0 && (
+                {(isInstantLiquidity || liquiditySourceType === 'supplier') && suppliers.length > 0 && (
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1.5">
                       اختيار مورد مسجل من «حسابات الموردين» (اختياري):
@@ -1413,7 +1413,7 @@ export default function AddPurchaseModal() {
                     <span>تفاصيل شراء وتغذية رصيد أوباي / مصاري / فوري</span>
                   </h3>
                   <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300">
-                    عمولة افتراضية ×0.999 قابلة للتعديل
+                    بدون عمولة افتراضياً (إمكانية إضافة عمولة)
                   </span>
                 </div>
 
@@ -1546,10 +1546,11 @@ export default function AddPurchaseModal() {
                   </div>
                 </div>
 
-                {/* Commission Control (default ×0.999 deduct, freely editable) */}
+                {/* Commission Control (defaults to بدون with add-only option) */}
                 <ClientCommissionControl
                   compact={false}
                   allowNone
+                  allowDeduct={false}
                   baseAmount={numInstantAmt}
                   commission={instantCommission}
                   title="العمولة:"
