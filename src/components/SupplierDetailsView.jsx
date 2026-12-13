@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useCash } from '../context/CashContext';
 import {
   formatCurrency,
@@ -19,6 +19,7 @@ import {
   buildSupplierSingleShiftWhatsApp,
   buildSupplierFullDayWhatsApp
 } from '../utils/entityDetails';
+import { usePersistedEntityFilter } from '../hooks/usePersistedEntityFilter';
 import DailyShiftButton from './DailyShiftButton';
 import EntityShiftCard from './EntityShiftCard';
 import MoveShiftDateModal from './MoveShiftDateModal';
@@ -70,16 +71,13 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
   const supplier = accountItem?.supplier || suppliers.find(s => s.id === supplierId) || suppliers[0] || null;
 
   const todayKey = getTodayString();
-  const [selectedDayKey, setSelectedDayKey] = useState(
-    () => supplier?.dailyShift?.isActive ? supplier.dailyShift.businessDate : todayKey
+  const [selectedDayKey, setSelectedDayKey] = usePersistedEntityFilter(
+    'elaasar_supplier_details_day_',
+    supplier?.id,
+    () => (supplier?.dailyShift?.isActive ? supplier.dailyShift.businessDate : todayKey)
   );
   const [copiedDay, setCopiedDay] = useState(false);
   const [moveShiftTarget, setMoveShiftTarget] = useState(null);
-
-  useEffect(() => {
-    if (!supplier) return;
-    setSelectedDayKey(supplier?.dailyShift?.isActive ? supplier.dailyShift.businessDate : todayKey);
-  }, [supplier?.id]);
 
   const { shiftCards, unshiftedItems, availableDayKeys } = useMemo(() => {
     if (!supplier) {

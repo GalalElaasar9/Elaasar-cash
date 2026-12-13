@@ -23,6 +23,7 @@ import {
   getClientShiftOperations
 } from '../utils/entityDetails';
 import { formatRerouteNotesText } from '../utils/rechargeReroute';
+import { usePersistedEntityFilter } from '../hooks/usePersistedEntityFilter';
 import DailyShiftButton from './DailyShiftButton';
 import EntityShiftCard from './EntityShiftCard';
 import MoveShiftDateModal from './MoveShiftDateModal';
@@ -79,8 +80,10 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
   );
 
   const todayKey = getTodayString();
-  const [selectedDayKey, setSelectedDayKey] = useState(
-    () => client?.dailyShift?.isActive ? client.dailyShift.businessDate : todayKey
+  const [selectedDayKey, setSelectedDayKey] = usePersistedEntityFilter(
+    'elaasar_client_details_day_',
+    client?.id,
+    () => (client?.dailyShift?.isActive ? client.dailyShift.businessDate : todayKey)
   );
   const [copiedDay, setCopiedDay] = useState(false);
   const [isEditingWhatsapp, setIsEditingWhatsapp] = useState(false);
@@ -105,7 +108,6 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
     setWhatsappError('');
     setWalletPage(1);
     setWalletSearchQuery('');
-    setSelectedDayKey(client?.dailyShift?.isActive ? client.dailyShift.businessDate : todayKey);
   }, [client?.id]);
 
   // Compute live authoritative active-cycle balance for this client (consistent with ClientCard)

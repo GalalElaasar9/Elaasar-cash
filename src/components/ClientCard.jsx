@@ -35,6 +35,7 @@ import {
   filterClientWalletsByShift,
   resolveClientStatStripSummary
 } from '../utils/entityDetails';
+import { usePersistedEntityFilter } from '../hooks/usePersistedEntityFilter';
 import { Popover } from '../design-system';
 import ClientCommissionControl from './CommissionControl';
 import SupplierAttributionBadges from './SupplierAttributionBadges';
@@ -132,7 +133,13 @@ export default function ClientCard({
   const [copiedPhone, setCopiedPhone] = useState(null);
   const [activeHistoryWalletId, setActiveHistoryWalletId] = useState(null);
   const [walletPage, setWalletPage] = useState(1);
-  const [selectedShiftFilter, setSelectedShiftFilter] = useState('all');
+  const activeOpenShiftId = client?.dailyShift?.isActive ? client.dailyShift.shiftId : null;
+  const [selectedShiftFilter, setSelectedShiftFilter] = usePersistedEntityFilter(
+    'elaasar_client_shift_filter_',
+    client?.id,
+    () => activeOpenShiftId || 'all',
+    { scopeId: activeOpenShiftId, persistOnlyWhenScoped: true }
+  );
   const [shiftFilterSearch, setShiftFilterSearch] = useState('');
   const [showArchiveModal, setShowArchiveModal] = useState(false);
   const [closingArchiveModal, setClosingArchiveModal] = useState(false);
@@ -752,17 +759,25 @@ export default function ClientCard({
     [client]
   );
 
-  const prevActiveShiftIdForFilterRef = useRef(client?.dailyShift?.isActive ? client.dailyShift.shiftId : null);
+  const prevShiftTrackerRef = useRef({
+    clientId: client?.id,
+    openShiftId: client?.dailyShift?.isActive ? client.dailyShift.shiftId : null
+  });
 
   useEffect(() => {
+    const curClientId = client?.id;
     const curOpenShiftId = client?.dailyShift?.isActive ? client.dailyShift.shiftId : null;
-    if (curOpenShiftId && curOpenShiftId !== prevActiveShiftIdForFilterRef.current) {
+    if (curClientId !== prevShiftTrackerRef.current.clientId) {
+      prevShiftTrackerRef.current = { clientId: curClientId, openShiftId: curOpenShiftId };
+      return;
+    }
+    if (curOpenShiftId && curOpenShiftId !== prevShiftTrackerRef.current.openShiftId) {
       setSelectedShiftFilter(curOpenShiftId);
       setWalletPage(1);
       setIsExpanded(true);
     }
-    prevActiveShiftIdForFilterRef.current = curOpenShiftId;
-  }, [client?.dailyShift?.isActive, client?.dailyShift?.shiftId]);
+    prevShiftTrackerRef.current = { clientId: curClientId, openShiftId: curOpenShiftId };
+  }, [client?.id, client?.dailyShift?.isActive, client?.dailyShift?.shiftId, setSelectedShiftFilter]);
 
   useEffect(() => {
     if (selectedShiftFilter === 'all') return;
@@ -774,7 +789,7 @@ export default function ClientCard({
     } else if (matched.value !== selectedShiftFilter) {
       setSelectedShiftFilter(matched.value);
     }
-  }, [shiftFilterOptions, selectedShiftFilter]);
+  }, [shiftFilterOptions, selectedShiftFilter, setSelectedShiftFilter]);
 
   const {
     wallets: shiftFilteredWallets,

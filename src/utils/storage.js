@@ -2374,3 +2374,11 @@ export function setPersistedNavValue(key, value) {
     // ignore storage errors
   }
 }
+
+export function removePersistedNavValue(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // ignore storage errors
+  }
+}
