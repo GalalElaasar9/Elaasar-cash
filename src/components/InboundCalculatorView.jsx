@@ -65,6 +65,7 @@ export default function InboundCalculatorView() {
   const canEdit = hasPermission ? hasPermission('allowEdit') : true;
   const canDelete = hasPermission ? hasPermission('allowDelete') : true;
   const canViewPastDays = hasPermission ? hasPermission('viewPastDays') : true;
+  const canReopenAndMoveShifts = hasPermission ? hasPermission('allowReopenAndMoveShifts') : true;
 
   const shiftSession = inboundSession?.shiftSession || storage.getDefaultInboundSession().shiftSession;
   const items = Array.isArray(inboundSession?.items) ? inboundSession.items : [];
@@ -1392,11 +1393,11 @@ export default function InboundCalculatorView() {
                     </div>
 
                     <div className="w-full md:w-auto flex flex-wrap items-center justify-end gap-2">
-                      {canEdit && (
+                      {canReopenAndMoveShifts && (
                         <button
                           type="button"
                           onClick={() => setMoveArchiveTarget(selectedArchiveDay)}
-                          className="btn-interactive flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-bold"
+                          className="btn-interactive flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-bold"
                           title="نقل هذه اليومية بكامل بنودها إلى يوم آخر"
                         >
                           <ArrowLeftRight className="w-3.5 h-3.5" />
@@ -1545,11 +1546,11 @@ export default function InboundCalculatorView() {
                             <span>عرض البنود</span>
                           </button>
 
-                          {canEdit && (
+                          {canReopenAndMoveShifts && (
                             <button
                               type="button"
                               onClick={() => setMoveArchiveTarget(day)}
-                              className="btn-interactive p-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 border border-indigo-200 dark:border-indigo-800"
+                              className="btn-interactive p-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 hover:bg-blue-100 border border-blue-200 dark:border-blue-800"
                               title="نقل ليوم آخر"
                             >
                               <ArrowLeftRight className="w-4 h-4" />

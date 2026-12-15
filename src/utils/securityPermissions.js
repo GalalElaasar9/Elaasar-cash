@@ -7,63 +7,63 @@ export const TAB_PERMISSION_DEFINITIONS = [
   {
     id: 'clients',
     label: 'دليل العملاء',
-    description: 'عرض العملاء ومحافظهم وإجراء التحويلات',
+    description: 'عرض العملاء، صفحة تفاصيل العميل، اليوميات، وإجراء التحويلات',
     defaultCashier: true,
     sensitive: false
   },
   {
     id: 'accounts',
     label: 'حسابات العملاء',
-    description: 'كشوف حسابات العملاء الدائن والمدين والسدادات',
+    description: 'كشوف حسابات العملاء الدائن والمدين والسدادات والواتساب',
     defaultCashier: true,
     sensitive: false
   },
   {
     id: 'daily',
     label: 'دفتر اليومية الشامل',
-    description: 'متابعة عمليات اليوم والجرد اليومي',
+    description: 'متابعة عمليات اليوم والجرد اليومي وسجل التحويلات',
     defaultCashier: true,
     sensitive: false
   },
   {
     id: 'inventory',
-    label: 'مخزون الأجهزة',
-    description: 'عرض المنتجات والخطوط وإتمام البيع',
+    label: 'مخزون الأجهزة والحسابات',
+    description: 'عرض المنتجات والخطوط وحسابات أوباي ومصاري وفوري وإنستاباي',
     defaultCashier: true,
     sensitive: false
   },
   {
     id: 'matrix',
     label: 'مراقبة الليمت',
-    description: 'متابعة حدود الخطوط الشهرية واليومية',
+    description: 'متابعة حدود الخطوط الشهرية واليومية (مع ترحيل الرصيد)',
     defaultCashier: true,
     sensitive: false
   },
   {
     id: 'inbound',
     label: 'الوارد والعمولة (له)',
-    description: 'حاسبة الوارد والعمولات والورديات',
+    description: 'حاسبة الوارد والعمولات والورديات وأرشيفها',
     defaultCashier: true,
     sensitive: false
   },
   {
     id: 'suppliers',
     label: 'دليل الموردين',
-    description: 'عرض الموردين وتفاصيل الشحن باسم المورد',
+    description: 'عرض الموردين، صفحة تفاصيل المورد، ويوميات الموردين والشحن',
     defaultCashier: false,
     sensitive: true
   },
   {
     id: 'supplierAccounts',
     label: 'حسابات الموردين',
-    description: 'كشوف حسابات الموردين والمديونيات والأرشيف',
+    description: 'كشوف حسابات الموردين (دائن/مدين) والسدادات والأرشيف',
     defaultCashier: false,
     sensitive: true
   },
   {
     id: 'purchases',
-    label: 'سجل المشتريات',
-    description: 'فواتير الشراء والمصروفات وتكلفة السيولة',
+    label: 'سجل المشتريات والمصروفات',
+    description: 'فواتير البضاعة بالألوان والقطع، شراء أرصدة (كاش/فوري/إنستاباي)، والمصروفات',
     defaultCashier: false,
     sensitive: true
   },
@@ -161,33 +161,54 @@ export const ACTION_PERMISSION_DEFINITIONS = [
     description: 'تسجيل افتتاح اليومية أو جرد وإقفال الشفت',
     defaultCashier: true
   },
+  {
+    id: 'allowDailyShifts',
+    group: 'operational',
+    label: 'فتح وتقفيل يوميات العملاء',
+    description: 'بدء يومية عميل جديدة، تقفيل اليومية المفتوحة، وتعديل اسمها',
+    defaultCashier: true
+  },
   // Sensitive / administrative permissions (default OFF for cashier)
   {
     id: 'allowDelete',
     group: 'sensitive',
-    label: 'الحذف وإفراغ المحذوفات',
-    description: 'حذف تحويلات، عملاء، محافظ، منتجات، أو مسح من سلة المحذوفات',
+    label: 'الحذف وحذف اليوميات وإفراغ المحذوفات',
+    description: 'حذف تحويلات، عملاء، محافظ، منتجات، فواتير، أو حذف اليوميات بكامل مبالغها',
     defaultCashier: false
   },
   {
     id: 'allowEdit',
     group: 'sensitive',
-    label: 'تعديل السجلات والأسعار والحدود',
-    description: 'تعديل بيانات العملاء، ليميت الخطوط، أسعار المنتجات، أو المعاملات السابقة',
+    label: 'تعديل السجلات والأسعار والحدود والترتيب',
+    description: 'تعديل بيانات العملاء وترتيبهم، ليميت الخطوط، أسعار المنتجات، أو المعاملات السابقة',
+    defaultCashier: false
+  },
+  {
+    id: 'allowRerouteRecharge',
+    group: 'sensitive',
+    label: 'تعديل مسار الشحن والمبالغ',
+    description: 'تغيير مصدر/محفظة عملية شحن سابقة أو تعديل مبلغ الشحن بعد التنفيذ',
+    defaultCashier: false
+  },
+  {
+    id: 'allowReopenAndMoveShifts',
+    group: 'sensitive',
+    label: 'إعادة فتح ونقل تواريخ اليوميات',
+    description: 'إعادة فتح يومية مغلقة للعميل أو المورد، أو نقل يومية/أرشيف وارد ليوم آخر',
     defaultCashier: false
   },
   {
     id: 'allowPurchasesAndSuppliers',
     group: 'sensitive',
-    label: 'المشتريات والمصروفات والموردين',
-    description: 'تسجيل فواتير شراء، مصروفات محل، شحن موردين، أو سداد موردين',
+    label: 'المشتريات وشراء الأرصدة والموردين',
+    description: 'فواتير البضاعة (بالألوان والقطع)، شراء أرصدة كاش/فوري/إنستاباي، المصروفات، والموردين',
     defaultCashier: false
   },
   {
     id: 'allowManageWalletsAndTreasury',
     group: 'sensitive',
-    label: 'إدارة خطوط المحل والخزنة',
-    description: 'إضافة/تعديل خطوط المحل، إنستاباي، فوري، أو تعديل أرصدة الخزنة ورأس المال',
+    label: 'إدارة خطوط المحل وحسابات الدفع والخزنة',
+    description: 'إضافة/تعديل خطوط المحل، إنستاباي، وأوباي/مصاري/فوري، أو تعديل الخزنة ورأس المال',
     defaultCashier: false
   },
   {
@@ -229,8 +250,11 @@ export const PERMISSION_PRESETS = {
       allowAddClient: true,
       allowInbound: true,
       allowDailyAudit: true,
+      allowDailyShifts: true,
       allowDelete: false,
       allowEdit: false,
+      allowRerouteRecharge: false,
+      allowReopenAndMoveShifts: false,
       allowPurchasesAndSuppliers: false,
       allowManageWalletsAndTreasury: false,
       allowBackupAndCloud: false
@@ -239,7 +263,7 @@ export const PERMISSION_PRESETS = {
   standard: {
     id: 'standard',
     label: 'صلاحيات موسّعة للموظف',
-    description: 'يفتح الموردين وتصفح الأيام السابقة والتعديل البسيط مع إبقاء الأرباح والتكلفة ورأس المال والحذف والنسخ الاحتياطي مقفولين.',
+    description: 'يفتح الموردين وتصفح الأيام السابقة والتعديل البسيط مع إبقاء الأرباح والتكلفة ورأس المال والحذف وتعديل المسار ونقل اليوميات مقفولين.',
     tabs: {
       clients: true,
       accounts: true,
@@ -265,8 +289,11 @@ export const PERMISSION_PRESETS = {
       allowAddClient: true,
       allowInbound: true,
       allowDailyAudit: true,
+      allowDailyShifts: true,
       allowDelete: false,
       allowEdit: true,
+      allowRerouteRecharge: false,
+      allowReopenAndMoveShifts: false,
       allowPurchasesAndSuppliers: false,
       allowManageWalletsAndTreasury: false,
       allowBackupAndCloud: false

@@ -448,7 +448,7 @@ export default function RoleGateScreen() {
 
                 <button
                   type="submit"
-                  className="btn-interactive w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-sm font-black shadow-lg shadow-amber-500/25 flex items-center justify-center gap-2"
+                  className="btn-interactive w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-black shadow-lg shadow-amber-600/25 flex items-center justify-center gap-2"
                 >
                   <Lock className="w-4 h-4" />
                   <span>

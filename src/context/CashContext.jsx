@@ -43,6 +43,7 @@ import {
   rollbackInstapayAccountPurchase
 } from '../utils/instantBalance';
 import { computeTotalSupplierDebt } from '../utils/supplierAccounting';
+import { mergePurchaseItemIntoInventoryVariants } from '../utils/purchaseVariants';
 import {
   sanitizeForFirestore,
   shouldApplyRemoteSlice,
@@ -2038,6 +2039,7 @@ export function CashProvider({ children }) {
     resolveActiveEntityShiftMeta(targetClient, explicitDate);
 
   const startClientDailyShift = (clientId) => {
+    if (!requirePermission('allowDailyShifts', 'فتح يومية عميل')) return null;
     const targetClient = clients.find(c => c.id === clientId);
     if (!targetClient) return null;
     const nextShift = createDailyShiftSession(clientId, 'cshift', new Date(), targetClient.dailyClosings || []);
@@ -2047,6 +2049,7 @@ export function CashProvider({ children }) {
   };
 
   const closeClientDailyShift = (clientId, summary = {}) => {
+    if (!requirePermission('allowDailyShifts', 'تقفيل يومية العميل')) return null;
     const targetClient = clients.find(c => c.id === clientId);
     if (!targetClient) return null;
     const activeShift = targetClient.dailyShift;
@@ -2103,6 +2106,7 @@ export function CashProvider({ children }) {
   };
 
   const renameClientDailyShiftOrClosing = (clientId, targetId, newTitle, isOpen = false) => {
+    if (!requirePermission('allowDailyShifts', 'تعديل اسم يومية العميل')) return false;
     const cleanTitle = String(newTitle || '').trim();
     if (!cleanTitle) {
       showToast('يرجى كتابة اسم صحيح لليومية', 'error');
@@ -2128,6 +2132,7 @@ export function CashProvider({ children }) {
   };
 
   const reopenClientDailyShift = (clientId, closingId) => {
+    if (!requirePermission('allowReopenAndMoveShifts', 'إعادة فتح يومية مغلقة')) return null;
     const targetClient = clients.find(c => c.id === clientId);
     if (!targetClient) return null;
     if (targetClient.dailyShift?.isActive) {
@@ -2165,7 +2170,7 @@ export function CashProvider({ children }) {
   };
 
   const moveClientClosedDailyShift = (clientId, closingId, targetDateKey) => {
-    if (!requirePermission('allowEdit')) return null;
+    if (!requirePermission('allowReopenAndMoveShifts', 'نقل تاريخ اليومية')) return null;
     const targetClient = clients.find(c => c.id === clientId);
     if (!targetClient) {
       showToast('لم يتم العثور على العميل', 'error');
@@ -5585,26 +5590,16 @@ export function CashProvider({ children }) {
       setInventory(prev => {
         let updatedList = [...prev];
         purchaseData.items.forEach(item => {
-          const qty = Number(item.quantity) || 0;
-          if (qty <= 0) return;
+          const itemFallbackTotal = Number(item.quantity) || 0;
+          const hasVariants = Array.isArray(item.variants) && item.variants.some(v => (Number(v.quantity) || 0) > 0);
+          if (itemFallbackTotal <= 0 && !hasVariants) return;
 
           const existingIdx = updatedList.findIndex(p => (item.productId && p.id === item.productId) || (p.name && item.name && p.name.trim().toLowerCase() === item.name.trim().toLowerCase()));
 
           if (existingIdx !== -1) {
             const prod = updatedList[existingIdx];
-            const targetColor = item.color || prod.variants?.[0]?.color || 'افتراضي';
-            let colorFound = false;
-            const updatedVariants = (prod.variants || []).map(v => {
-              if (v.color === targetColor) {
-                colorFound = true;
-                return { ...v, quantity: (Number(v.quantity) || 0) + qty };
-              }
-              return v;
-            });
-            if (!colorFound) {
-              updatedVariants.push({ color: targetColor, quantity: qty });
-            }
-            const newTotalQty = updatedVariants.reduce((sum, v) => sum + (Number(v.quantity) || 0), 0);
+            const { variants: updatedVariants, totalQuantity: newTotalQty } =
+              mergePurchaseItemIntoInventoryVariants(prod.variants || [], item, prod.variants?.[0]?.color || 'افتراضي');
             const updatedProd = {
               ...prod,
               costPrice: Number(item.unitCost) > 0 ? Number(item.unitCost) : prod.costPrice,
@@ -5615,7 +5610,9 @@ export function CashProvider({ children }) {
             updatedList[existingIdx] = updatedProd;
             realtime.saveProduct(updatedProd);
           } else {
-            const targetColor = item.color || 'افتراضي';
+            const { variants: newVariants, totalQuantity: newTotalQty } =
+              mergePurchaseItemIntoInventoryVariants([], item, 'افتراضي');
+            if (newTotalQty <= 0) return;
             const brandNewProd = {
               id: `prod-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
               category: item.category || 'accessories',
@@ -5628,8 +5625,8 @@ export function CashProvider({ children }) {
               notes: `تمت الإضافة تلقائياً من فاتورة شراء ${invoiceNumber}`,
               createdAt: new Date().toISOString(),
               images: [],
-              variants: [{ color: targetColor, quantity: qty }],
-              totalQuantity: qty
+              variants: newVariants,
+              totalQuantity: newTotalQty
             };
             updatedList.unshift(brandNewProd);
             realtime.saveProduct(brandNewProd);
@@ -7494,6 +7491,7 @@ export function CashProvider({ children }) {
   };
 
   const startSupplierDailyShift = (supplierId) => {
+    if (!requirePermission('allowPurchasesAndSuppliers', 'بدء يومية المورد')) return null;
     const targetSupplier = suppliers.find(s => s.id === supplierId);
     if (!targetSupplier) return null;
     const nextShift = createDailyShiftSession(supplierId, 'sshift', new Date(), targetSupplier.dailyClosings || []);
@@ -7503,6 +7501,7 @@ export function CashProvider({ children }) {
   };
 
   const closeSupplierDailyShift = (supplierId, summary = {}) => {
+    if (!requirePermission('allowPurchasesAndSuppliers', 'تقفيل يومية المورد')) return null;
     const targetSupplier = suppliers.find(s => s.id === supplierId);
     if (!targetSupplier) return null;
     const activeShift = targetSupplier.dailyShift;
@@ -7554,6 +7553,7 @@ export function CashProvider({ children }) {
   };
 
   const renameSupplierDailyShiftOrClosing = (supplierId, targetId, newTitle, isOpen = false) => {
+    if (!requirePermission('allowPurchasesAndSuppliers', 'تعديل اسم يومية المورد')) return false;
     const cleanTitle = String(newTitle || '').trim();
     if (!cleanTitle) {
       showToast('يرجى كتابة اسم صحيح لليومية', 'error');
@@ -7579,6 +7579,7 @@ export function CashProvider({ children }) {
   };
 
   const reopenSupplierDailyShift = (supplierId, closingId) => {
+    if (!requirePermission('allowReopenAndMoveShifts', 'إعادة فتح يومية المورد')) return null;
     const targetSupplier = suppliers.find(s => s.id === supplierId);
     if (!targetSupplier) return null;
     if (targetSupplier.dailyShift?.isActive) {
@@ -7616,7 +7617,7 @@ export function CashProvider({ children }) {
   };
 
   const moveSupplierClosedDailyShift = (supplierId, closingId, targetDateKey) => {
-    if (!requirePermission('allowEdit')) return null;
+    if (!requirePermission('allowReopenAndMoveShifts', 'نقل تاريخ يومية المورد')) return null;
     const targetSupplier = suppliers.find(s => s.id === supplierId);
     if (!targetSupplier) {
       showToast('لم يتم العثور على المورد', 'error');
@@ -7956,7 +7957,7 @@ export function CashProvider({ children }) {
   };
 
   const moveInboundArchivedShift = (archiveId, targetDateKey) => {
-    if (!requirePermission('allowEdit')) return null;
+    if (!requirePermission('allowReopenAndMoveShifts', 'نقل يومية الوارد')) return null;
     const targetArchive = (inboundArchive || []).find(item => item && item.id === archiveId);
     if (!targetArchive) {
       showToast('لم يتم العثور على يومية الوارد المطلوب نقلها', 'error');
@@ -8644,7 +8645,7 @@ export function CashProvider({ children }) {
    * treasury/wallet/supplier deductions and applying the new source's accounting rules.
    */
   const rerouteClientRecharge = (txId, rerouteConfig = {}) => {
-    if (!requirePermission('allowEdit', 'تعديل مسار عملية الشحن')) return null;
+    if (!requirePermission('allowRerouteRecharge', 'تعديل مسار عملية الشحن')) return null;
     const tx = transactions.find(t => t.id === txId);
     if (!tx || tx.type !== 'recharge' || tx.isShopWallet) {
       showToast('هذه العملية غير قابلة لتعديل المسار', 'error');

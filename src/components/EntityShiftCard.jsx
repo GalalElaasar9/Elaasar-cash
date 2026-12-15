@@ -89,7 +89,7 @@ export default function EntityShiftCard({
                   }}
                   autoFocus
                   placeholder="اسم اليومية..."
-                  className="px-2.5 py-1 text-xs font-black rounded-lg bg-white dark:bg-slate-800 border border-indigo-400 text-slate-900 dark:text-white focus:outline-none"
+                  className="px-2.5 py-1 text-xs font-black rounded-lg bg-white dark:bg-slate-800 border border-blue-400 text-slate-900 dark:text-white focus:outline-none"
                 />
                 <button
                   type="button"
@@ -117,7 +117,7 @@ export default function EntityShiftCard({
                   className={`px-2.5 py-1 rounded-xl text-xs font-black border ${
                     shiftCard.isOpen
                       ? 'bg-emerald-600 text-white border-emerald-600'
-                      : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-800'
+                      : 'bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-200 border-blue-200 dark:border-blue-800'
                   }`}
                 >
                   {shiftCard.title}
@@ -129,7 +129,7 @@ export default function EntityShiftCard({
                       setTitleDraft(shiftCard.title || '');
                       setIsEditingTitle(true);
                     }}
-                    className="p-1 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors"
+                    className="p-1 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition-colors"
                     title="تعديل اسم اليومية"
                   >
                     <Edit2 className="w-3.5 h-3.5" />
@@ -156,7 +156,7 @@ export default function EntityShiftCard({
 
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
             <span className="inline-flex items-center gap-1 font-mono">
-              <Clock className="w-3 h-3 text-indigo-500" />
+              <Clock className="w-3 h-3 text-blue-500" />
               <span>
                 {shiftCard.isOpen
                   ? `بدأت: ${shiftCard.startedAtTimeStr}`
@@ -191,7 +191,7 @@ export default function EntityShiftCard({
             <button
               type="button"
               onClick={onQuickAddPayment}
-              className="btn-interactive inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shadow-xs whitespace-nowrap"
+              className="btn-interactive inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-xs whitespace-nowrap"
               title="تسجيل سداد داخل هذه اليومية المفتوحة"
             >
               <Wallet className="w-3.5 h-3.5" />
@@ -226,7 +226,7 @@ export default function EntityShiftCard({
             <button
               type="button"
               onClick={() => onMoveShift(shiftCard)}
-              className="btn-interactive flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 text-xs font-black shadow-xs whitespace-nowrap"
+              className="btn-interactive flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700 text-xs font-black shadow-xs whitespace-nowrap"
               title="نقل هذه اليومية بكامل عملياتها إلى يوم آخر"
             >
               <ArrowLeftRight className="w-3.5 h-3.5" />
@@ -394,7 +394,7 @@ export default function EntityShiftCard({
                             <span>تحويل</span>
                           </span>
                         ) : item.kind === 'purchase' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
                             <ShoppingBag className="w-3 h-3" />
                             <span>فاتورة مشتريات</span>
                           </span>
@@ -450,7 +450,7 @@ export default function EntityShiftCard({
                           </span>
                         )}
                         {item.rerouteNote && (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black">
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
                             <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
                             <span>{formatCompactRerouteText(item.rerouteNote)}</span>
                           </span>
@@ -512,7 +512,7 @@ export default function EntityShiftCard({
                             <span>تحويل</span>
                           </span>
                         ) : item.kind === 'purchase' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
                             <ShoppingBag className="w-3 h-3" />
                             <span>فاتورة مشتريات</span>
                           </span>
@@ -531,7 +531,7 @@ export default function EntityShiftCard({
                         )}
 
                         {item.rerouteNote && (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black">
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
                             <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
                             <span title={item.rerouteNote}>{formatCompactRerouteText(item.rerouteNote)}</span>
                           </span>

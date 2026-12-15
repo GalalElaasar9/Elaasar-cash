@@ -47,7 +47,7 @@ export default function SupplierAttributionBadges({
         <span
           className={`inline-flex items-center gap-1 ${
             compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[10px]'
-          } rounded-md font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 max-w-[165px] sm:max-w-[190px]`}
+          } rounded-md font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 max-w-[165px] sm:max-w-[190px]`}
           title={primaryReroute}
         >
           <ArrowLeftRight className={`${compact ? 'w-2.5 h-2.5' : 'w-3 h-3'} shrink-0`} />
@@ -105,10 +105,10 @@ export default function SupplierAttributionBadges({
                 {safeReroutes.map((auditText, idx) => (
                   <div
                     key={`rr-pop-${idx}`}
-                    className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-bold bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 border border-indigo-200/80 dark:border-indigo-800/70"
+                    className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-bold bg-blue-50/70 dark:bg-blue-950/40 text-blue-800 dark:text-blue-200 border border-blue-200/80 dark:border-blue-800/70"
                     title={auditText}
                   >
-                    <ArrowLeftRight className="w-3 h-3 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                    <ArrowLeftRight className="w-3 h-3 shrink-0 text-blue-600 dark:text-blue-400" />
                     <span className="break-words">{formatCompactRerouteText(auditText)}</span>
                   </div>
                 ))}

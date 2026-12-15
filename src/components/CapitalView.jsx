@@ -185,7 +185,7 @@ export default function CapitalView({ onNavigateToTab }) {
         {/* Top Row: Title Identity + Primary Daily Closing CTA */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 shrink-0 rounded-2xl bg-gradient-to-tr from-amber-500 via-amber-600 to-red-600 text-white shadow-md shadow-amber-500/25 flex items-center justify-center">
+            <div className="w-12 h-12 shrink-0 rounded-2xl bg-amber-600 text-white shadow-md shadow-amber-600/25 flex items-center justify-center">
               <Coins className="w-6 h-6" />
             </div>
             <div className="min-w-0 flex-1">

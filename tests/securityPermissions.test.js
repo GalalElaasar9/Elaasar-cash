@@ -3,6 +3,8 @@ import {
   DEFAULT_SECURITY_CONFIG,
   PERMISSION_PRESETS,
   TAB_PERMISSION_DEFINITIONS,
+  DATA_VISIBILITY_DEFINITIONS,
+  ACTION_PERMISSION_DEFINITIONS,
   sanitizeSecurityConfig,
   hashPin,
   verifyPinHash,
@@ -58,11 +60,14 @@ describe('Security, Cashier Mode & Granular Permissions', () => {
     expect(canPerformRule('allowPurchasesAndSuppliers', true, cfg)).toBe(false);
     expect(canPerformRule('allowManageWalletsAndTreasury', true, cfg)).toBe(false);
     expect(canPerformRule('allowBackupAndCloud', true, cfg)).toBe(false);
+    expect(canPerformRule('allowRerouteRecharge', true, cfg)).toBe(false);
+    expect(canPerformRule('allowReopenAndMoveShifts', true, cfg)).toBe(false);
 
     // Daily operational actions allowed by default
     expect(canPerformRule('allowNewTransfer', true, cfg)).toBe(true);
     expect(canPerformRule('allowProductSale', true, cfg)).toBe(true);
     expect(canPerformRule('allowClientPayment', true, cfg)).toBe(true);
+    expect(canPerformRule('allowDailyShifts', true, cfg)).toBe(true);
   });
 
   it('grants full access to every tab and rule in Owner Mode regardless of cashier toggles', () => {
@@ -197,5 +202,24 @@ describe('Security, Cashier Mode & Granular Permissions', () => {
     const withPin = sanitizeSecurityConfig({ ownerPinHash: hashPin('4321') });
     expect(shouldRequireRoleGate({ securityConfig: withPin, isRoleVerified: false })).toBe(true);
     expect(shouldRequireRoleGate({ securityConfig: withPin, isRoleVerified: true })).toBe(false);
+  });
+
+  it('keeps presets synchronized with all defined tabs and action rules and upgrades legacy configs safely', () => {
+    const allTabIds = TAB_PERMISSION_DEFINITIONS.map((t) => t.id).sort();
+    const allRuleIds = [...DATA_VISIBILITY_DEFINITIONS, ...ACTION_PERMISSION_DEFINITIONS]
+      .map((r) => r.id)
+      .sort();
+
+    for (const preset of Object.values(PERMISSION_PRESETS)) {
+      expect(Object.keys(preset.tabs).sort()).toEqual(allTabIds);
+      expect(Object.keys(preset.rules).sort()).toEqual(allRuleIds);
+    }
+
+    const legacyCfg = sanitizeSecurityConfig({
+      cashierRules: { allowNewTransfer: true, allowEdit: true }
+    });
+    expect(legacyCfg.cashierRules.allowDailyShifts).toBe(true);
+    expect(legacyCfg.cashierRules.allowRerouteRecharge).toBe(false);
+    expect(legacyCfg.cashierRules.allowReopenAndMoveShifts).toBe(false);
   });
 });

@@ -1,7 +1,47 @@
 /**
- * Elaasar Cash — Fixed Color Palette & Design System Tokens (JS Single Source of Truth)
- * Aligned with CSS custom properties in src/design-system/tokens.css
+ * Elaasar Cash — Fixed 5-Family Color Palette & Design System Tokens (JS Single Source of Truth)
+ * Strictly enforces 5 color families across the entire app:
+ *  1. brand   (red / rose)  — Primary brand actions, Vodafone Cash, unpaid/overdue debt, danger
+ *  2. neutral (slate)       — Surfaces, borders, text hierarchy, secondary buttons, bank accounts
+ *  3. success (emerald)     — Cash drawer, settled/paid balances, Etisalat, Obay, net profits
+ *  4. warning (amber)       — Partial settlements, warnings, Orange Cash, Fawry, credit alerts
+ *  5. info    (blue)        — Daily shifts, date filters, InstaPay, Masary, WE Pay, sync & analytics
+ *
+ * Aligned with CSS custom properties in src/design-system/tokens.css and tailwind.config.js.
  */
+
+export const ALLOWED_TAILWIND_FAMILIES = [
+  'slate',
+  'neutral',
+  'red',
+  'rose',
+  'brand',
+  'danger',
+  'emerald',
+  'success',
+  'amber',
+  'warning',
+  'blue',
+  'info',
+  'vodafone'
+];
+
+export const FORBIDDEN_OFF_PALETTE_FAMILIES = [
+  'indigo',
+  'purple',
+  'violet',
+  'fuchsia',
+  'pink',
+  'orange',
+  'teal',
+  'cyan',
+  'lime',
+  'yellow',
+  'sky',
+  'gray',
+  'zinc',
+  'stone'
+];
 
 export const PALETTE = {
   brand: {
@@ -75,13 +115,20 @@ export const PALETTE = {
   },
   /** Fixed domain-specific channel colors (strictly within the 5-color site palette) */
   channels: {
-    drawerCash: '#059669',     // Emerald 600 (Success / Cash)
+    drawerCash: '#059669',     // Success Emerald 600
     vodafoneCash: '#e60000',   // Brand Red
-    instapay: '#2563eb',       // Info Blue
+    instapay: '#2563eb',       // Info Blue 600
     bankAccounts: '#475569',   // Neutral Slate 600
     fawry: '#d97706',          // Warning Amber 600
     obay: '#059669',           // Success Emerald 600
     masary: '#2563eb',         // Info Blue 600
+  },
+  /** Fixed carrier palette keys */
+  carriers: {
+    vodafone: 'rose',
+    etisalat: 'emerald',
+    orange: 'amber',
+    we: 'blue',
   },
 };
 

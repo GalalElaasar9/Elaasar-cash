@@ -103,6 +103,8 @@ export default function DailyLogView({ onNavigateToInbound }) {
   const canEdit = hasPermission ? hasPermission('allowEdit') : true;
   const canDailyAudit = hasPermission ? hasPermission('allowDailyAudit') : true;
   const canManageTreasury = hasPermission ? hasPermission('allowManageWalletsAndTreasury') : true;
+  const canRerouteRecharge = hasPermission ? hasPermission('allowRerouteRecharge') : true;
+  const canReopenAndMoveShifts = hasPermission ? hasPermission('allowReopenAndMoveShifts') : true;
   const canViewPurchasesTab = hasTabAccess ? hasTabAccess('purchases') : true;
 
   const [searchDaily, setSearchDaily] = useState('');
@@ -414,7 +416,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
       <span
         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${
           info.isCashier
-            ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/70'
+            ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/70'
             : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60'
         }`}
         title={info.isCashier ? `نفذها الموظف: ${info.name}` : `نفذها المدير/المسؤول: ${info.name}`}
@@ -1232,7 +1234,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
 
           {!isCashierMode && (
             <div className="flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-3 py-2 shadow-xs shrink-0">
-              <UserCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <UserCheck className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
               <span className="text-xs font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">
                 القائم بالحركة:
               </span>
@@ -1257,9 +1259,9 @@ export default function DailyLogView({ onNavigateToInbound }) {
 
         {/* Live Employee / Actor Filtered Summary Strip */}
         {actorFilteredStats && (
-          <div className="p-3 sm:p-3.5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/70 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 font-bold text-indigo-900 dark:text-indigo-200">
-              <UserCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+          <div className="p-3 sm:p-3.5 rounded-2xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 font-bold text-blue-900 dark:text-blue-200">
+              <UserCheck className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
               <span>
                 عرض حركات:{' '}
                 {actorFilter === 'cashiers'
@@ -1270,7 +1272,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
                   ? 'السجلات القديمة غير المنسوبة'
                   : actorFilter}
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-indigo-600 text-white font-mono text-[11px]">
+              <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white font-mono text-[11px]">
                 {actorFilteredStats.count} حركة
               </span>
             </div>
@@ -1285,7 +1287,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
               <button
                 type="button"
                 onClick={() => setActorFilter('all')}
-                className="text-indigo-700 dark:text-indigo-300 hover:underline font-sans text-[11px]"
+                className="text-blue-700 dark:text-blue-300 hover:underline font-sans text-[11px]"
               >
                 إلغاء الفلتر
               </button>
@@ -1374,7 +1376,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
                             clientName: item.raw?.customerName
                           });
                           return rerouteAudit ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
                               <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
                               <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
                             </span>
@@ -1407,14 +1409,14 @@ export default function DailyLogView({ onNavigateToInbound }) {
 
                     {item.raw && item.stream === 'transfers' && (
                       <div className="flex flex-wrap items-center gap-1">
-                        {item.raw.type === 'recharge' && !item.raw.isShopWallet && canEdit && (
+                        {item.raw.type === 'recharge' && !item.raw.isShopWallet && canRerouteRecharge && (
                           <button
                             type="button"
                             onClick={() => {
                               setModalData({ tx: item.raw });
                               setActiveModal('rerouteRecharge');
                             }}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 transition-colors whitespace-nowrap"
                             title="تعديل مسار ومصدر الشحن"
                           >
                             <ArrowLeftRight className="w-3.5 h-3.5" />
@@ -2202,11 +2204,11 @@ export default function DailyLogView({ onNavigateToInbound }) {
                           {formatCurrency(shift.amountAfterCommission)}
                         </div>
                       </div>
-                      {canEdit && (
+                      {canReopenAndMoveShifts && (
                         <button
                           type="button"
                           onClick={() => setMoveInboundShiftTarget(shift)}
-                          className="btn-interactive inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-bold shadow-2xs"
+                          className="btn-interactive inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-bold shadow-2xs"
                           title="نقل هذه الوردية بكامل بنودها إلى يوم آخر"
                         >
                           <ArrowLeftRight className="w-3.5 h-3.5" />

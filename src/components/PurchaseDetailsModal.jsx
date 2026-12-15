@@ -239,9 +239,25 @@ export default function PurchaseDetailsModal() {
                         <td className="py-2.5 px-3 font-mono text-slate-400">{idx + 1}</td>
                         <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-slate-100">
                           <div>{item.name}</div>
-                          {item.color && (
+                          {Array.isArray(item.variants) && item.variants.length > 0 ? (
+                            <div className="flex flex-wrap items-center gap-1 mt-1">
+                              {item.variants.map((v, vIdx) => (
+                                <span
+                                  key={vIdx}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300"
+                                >
+                                  <span
+                                    className="w-2 h-2 rounded-full border border-black/15 shrink-0"
+                                    style={{ backgroundColor: v.hex || '#1e293b' }}
+                                  />
+                                  <span>{v.color || 'افتراضي'}:</span>
+                                  <span className="font-mono text-slate-800 dark:text-slate-100">{v.quantity}</span>
+                                </span>
+                              ))}
+                            </div>
+                          ) : item.color ? (
                             <span className="text-[10px] text-slate-400 font-normal">اللون: {item.color}</span>
-                          )}
+                          ) : null}
                         </td>
                         <td className="py-2.5 px-3 text-center font-bold">{item.quantity}</td>
                         <td className="py-2.5 px-3 text-center text-slate-600 dark:text-slate-400">

@@ -12,7 +12,6 @@ export default function ActiveDaysFilterBar({
   availableDayKeys = [],
   selectedDayKey = '',
   onSelectDay,
-  accent = 'indigo', // 'indigo' | 'blue'
   maxInlineChips = 4
 }) {
   const [daySearch, setDaySearch] = useState('');
@@ -43,13 +42,8 @@ export default function ActiveDaysFilterBar({
 
   const hasOverflow = safeDays.length > maxInlineChips;
   const activeChipClasses =
-    accent === 'blue'
-      ? 'bg-blue-100 dark:bg-blue-950/70 text-blue-800 dark:text-blue-200 border border-blue-300 dark:border-blue-700 font-black'
-      : 'bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-200 border border-indigo-300 dark:border-indigo-700 font-black';
-  const hoverChipClasses =
-    accent === 'blue'
-      ? 'hover:border-blue-300 dark:hover:border-blue-700'
-      : 'hover:border-indigo-300 dark:hover:border-indigo-700';
+    'bg-blue-100 dark:bg-blue-950/70 text-blue-800 dark:text-blue-200 border border-blue-300 dark:border-blue-700 font-black';
+  const hoverChipClasses = 'hover:border-blue-300 dark:hover:border-blue-700';
 
   return (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800">
@@ -97,7 +91,7 @@ export default function ActiveDaysFilterBar({
               className="btn-interactive w-full sm:w-auto inline-flex items-center justify-between sm:justify-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-black bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shrink-0 whitespace-nowrap"
             >
               <span className="inline-flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                <Calendar className="w-3.5 h-3.5 text-blue-500 shrink-0" />
                 <span>كل الأيام ({safeDays.length})</span>
               </span>
               <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
@@ -114,7 +108,7 @@ export default function ActiveDaysFilterBar({
                     value={daySearch}
                     onChange={(e) => setDaySearch(e.target.value)}
                     placeholder="ابحث بالتاريخ..."
-                    className="w-full pr-8 pl-2.5 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="w-full pr-8 pl-2.5 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
                   />
                 </div>
               )}

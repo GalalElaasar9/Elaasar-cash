@@ -1,6 +1,7 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { useCash } from '../context/CashContext';
 import { getPersistedNavValue, setPersistedNavValue } from '../utils/storage';
+import PALETTE from '../design-system/tokens/palette';
 import {
   formatCurrency,
   formatNumber,
@@ -368,11 +369,11 @@ export default function ReportsView() {
 
   const activeTrendConfig = useMemo(() => {
     const map = {
-      profit: { title: 'صافي الأرباح اليومية', color: '#10b981', countKey: 'salesCount', showZeroLine: true },
-      transfers: { title: 'حجم التحويلات اليومي', color: '#e11d48', countKey: 'transfersCount', showZeroLine: false },
-      sales: { title: 'مبيعات الأجهزة والإكسسوارات', color: '#2563eb', countKey: 'salesCount', showZeroLine: false },
-      collections: { title: 'التحصيلات من العملاء', color: '#475569', countKey: 'collectionsCount', showZeroLine: false },
-      expenses: { title: 'المشتريات والمصروفات', color: '#f59e0b', countKey: 'expensesCount', showZeroLine: false }
+      profit: { title: 'صافي الأرباح اليومية', color: PALETTE.semantic.success[500], countKey: 'salesCount', showZeroLine: true },
+      transfers: { title: 'حجم التحويلات اليومي', color: PALETTE.semantic.danger[600], countKey: 'transfersCount', showZeroLine: false },
+      sales: { title: 'مبيعات الأجهزة والإكسسوارات', color: PALETTE.semantic.info[600], countKey: 'salesCount', showZeroLine: false },
+      collections: { title: 'التحصيلات من العملاء', color: PALETTE.neutral[600], countKey: 'collectionsCount', showZeroLine: false },
+      expenses: { title: 'المشتريات والمصروفات', color: PALETTE.semantic.warning[500], countKey: 'expensesCount', showZeroLine: false }
     };
     const cfg = map[trendMetric] || map.profit;
     return {
@@ -388,10 +389,10 @@ export default function ReportsView() {
 
   // Graph 2: Treasury Liquidity Donut Data
   const liquidityDonutData = useMemo(() => [
-    { key: 'cash', label: 'كاش الدرج (الخزينة)', value: Number(treasury.cash) || 0, color: '#10b981' },
-    { key: 'vf', label: 'فودافون كاش والمحافظ', value: Number(treasury.vodafoneCash) || 0, color: '#e11d48' },
-    { key: 'insta', label: 'إنستاباي (InstaPay)', value: Number(treasury.instapay) || 0, color: '#2563eb' },
-    { key: 'bank', label: 'الحسابات البنكية والفيزا', value: Number(treasury.bank) || 0, color: '#3b82f6' }
+    { key: 'cash', label: 'كاش الدرج (الخزينة)', value: Number(treasury.cash) || 0, color: PALETTE.semantic.success[500] },
+    { key: 'vf', label: 'فودافون كاش والمحافظ', value: Number(treasury.vodafoneCash) || 0, color: PALETTE.semantic.danger[600] },
+    { key: 'insta', label: 'إنستاباي (InstaPay)', value: Number(treasury.instapay) || 0, color: PALETTE.semantic.info[600] },
+    { key: 'bank', label: 'الحسابات البنكية والفيزا', value: Number(treasury.bank) || 0, color: PALETTE.semantic.info[500] }
   ], [treasury]);
 
   // Graph 3: Net Worth Composition Bars
@@ -433,18 +434,18 @@ export default function ReportsView() {
 
   // Graph 4: Profit Sources Donut & Expense Comparison
   const profitSourcesDonut = useMemo(() => [
-    { key: 'salesProf', label: 'أرباح مبيعات المنتجات', value: Math.max(0, summary.totalSalesProfit), color: '#10b981' },
-    { key: 'fees', label: 'رسوم وعمولات التحويل', value: Math.max(0, summary.totalFees), color: '#3b82f6' },
-    { key: 'inbound', label: 'عمولات حاسبة الوارد', value: Math.max(0, summary.totalInboundCommissions), color: '#2563eb' },
-    { key: 'supTransfer', label: 'أرباح تحويلات الموردين', value: Math.max(0, summary.totalSupplierTransferProfit), color: '#06b6d4' },
-    { key: 'liq', label: 'ربح بيع رصيد كاش', value: Math.max(0, summary.totalLiquidityMargin), color: '#f59e0b' }
+    { key: 'salesProf', label: 'أرباح مبيعات المنتجات', value: Math.max(0, summary.totalSalesProfit), color: PALETTE.semantic.success[500] },
+    { key: 'fees', label: 'رسوم وعمولات التحويل', value: Math.max(0, summary.totalFees), color: PALETTE.semantic.info[500] },
+    { key: 'inbound', label: 'عمولات حاسبة الوارد', value: Math.max(0, summary.totalInboundCommissions), color: PALETTE.semantic.info[600] },
+    { key: 'supTransfer', label: 'أرباح تحويلات الموردين', value: Math.max(0, summary.totalSupplierTransferProfit), color: PALETTE.semantic.success[700] },
+    { key: 'liq', label: 'ربح بيع رصيد كاش', value: Math.max(0, summary.totalLiquidityMargin), color: PALETTE.semantic.warning[500] }
   ], [summary]);
 
   // Graph 5: Transfer Channels Donut + Shop Wallets Limit Usage
   const channelsDonut = useMemo(() => [
-    { key: 'shop', label: 'خطوط المحل (فودافون كاش)', value: summary.shopWalletTransfers, color: '#e11d48' },
-    { key: 'insta', label: 'تحويلات إنستاباي', value: summary.instapayTransfers, color: '#2563eb' },
-    { key: 'client', label: 'محافظ العملاء المسجلة', value: summary.clientWalletTransfers, color: '#475569' }
+    { key: 'shop', label: 'خطوط المحل (فودافون كاش)', value: summary.shopWalletTransfers, color: PALETTE.semantic.danger[600] },
+    { key: 'insta', label: 'تحويلات إنستاباي', value: summary.instapayTransfers, color: PALETTE.semantic.info[600] },
+    { key: 'client', label: 'محافظ العملاء المسجلة', value: summary.clientWalletTransfers, color: PALETTE.neutral[600] }
   ], [summary]);
 
   const shopWalletsLimitGroups = useMemo(() => {
@@ -597,7 +598,7 @@ export default function ReportsView() {
       <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-4">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="w-11 h-11 sm:w-12 sm:h-12 shrink-0 rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-500 text-white shadow-md shadow-red-600/25 flex items-center justify-center">
+            <div className="w-11 h-11 sm:w-12 sm:h-12 shrink-0 rounded-2xl bg-gradient-to-tr from-red-600 to-rose-600 text-white shadow-md shadow-red-600/25 flex items-center justify-center">
               <BarChart3 className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
             <div className="min-w-0">

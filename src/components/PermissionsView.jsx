@@ -338,11 +338,11 @@ export default function PermissionsView() {
             </span>
           </div>
           <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60">
-            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">الحذف وتعديل السجلات</span>
+            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">الحذف والتعديل والمسار</span>
             <span className={`text-sm sm:text-base font-black mt-0.5 block ${
-              !cashierRules.allowDelete && !cashierRules.allowEdit ? 'text-emerald-600' : 'text-rose-600'
+              !cashierRules.allowDelete && !cashierRules.allowEdit && !cashierRules.allowRerouteRecharge && !cashierRules.allowReopenAndMoveShifts ? 'text-emerald-600' : 'text-rose-600'
             }`}>
-              {!cashierRules.allowDelete && !cashierRules.allowEdit ? 'مقفول 🔒' : 'مفتوح جزئياً'}
+              {!cashierRules.allowDelete && !cashierRules.allowEdit && !cashierRules.allowRerouteRecharge && !cashierRules.allowReopenAndMoveShifts ? 'مقفول 🔒' : 'مفتوح جزئياً'}
             </span>
           </div>
           <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60">

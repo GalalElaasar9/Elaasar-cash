@@ -91,8 +91,11 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
     startSupplierDailyShift,
     closeSupplierDailyShift,
     showToast,
-    askConfirm
+    askConfirm,
+    hasPermission
   } = useCash();
+
+  const canPurchasesAndSuppliers = hasPermission ? hasPermission('allowPurchasesAndSuppliers') : true;
 
   const [activeSubTab, setActiveSubTab] = useState('suppliers'); // 'suppliers' | 'archive'
   const [viewMode, setViewMode] = useState(() => {
@@ -1069,11 +1072,13 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
                     >
                       {sup.name}
                     </button>
-                    <DailyShiftButton
-                      entity={sup}
-                      labelPrefix="يومية المورد"
-                      onToggle={handleToggleSupplierDailyShift}
-                    />
+                    {canPurchasesAndSuppliers && (
+                      <DailyShiftButton
+                        entity={sup}
+                        labelPrefix="يومية المورد"
+                        onToggle={handleToggleSupplierDailyShift}
+                      />
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-slate-500 dark:text-slate-400">
                     {sup.phone && (
@@ -1204,7 +1209,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
                   <button
                     type="button"
                     onClick={() => onOpenSupplierDetails(sup.id)}
-                    className="btn-interactive p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 transition-colors shrink-0"
+                    className="btn-interactive p-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 transition-colors shrink-0"
                     title={`صفحة تفاصيل المورد واليوميات (${sup.name})`}
                   >
                     <FileText className="w-4 h-4" />
@@ -1300,11 +1305,13 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
                                 >
                                   {sup.name}
                                 </button>
-                                <DailyShiftButton
-                                  entity={sup}
-                                  labelPrefix="يومية المورد"
-                                  onToggle={handleToggleSupplierDailyShift}
-                                />
+                                {canPurchasesAndSuppliers && (
+                                  <DailyShiftButton
+                                    entity={sup}
+                                    labelPrefix="يومية المورد"
+                                    onToggle={handleToggleSupplierDailyShift}
+                                  />
+                                )}
                               </div>
                               {(sup.phone || sup.whatsappPhone) && (
                                 <span className="text-[11px] font-mono text-slate-400 block" dir="ltr">
@@ -1376,7 +1383,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
                               <button
                                 type="button"
                                 onClick={() => onOpenSupplierDetails(sup.id)}
-                                className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100"
+                                className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 hover:bg-blue-100"
                                 title="تفاصيل المورد واليوميات"
                               >
                                 <FileText className="w-4 h-4" />
@@ -2312,10 +2319,10 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
               {/* Header */}
               <div className={`p-5 bg-gradient-to-r text-white flex items-center justify-between shrink-0 ${
                 (paySupplier.netBalance || 0) < 0
-                  ? 'from-emerald-600 to-teal-700'
+                  ? 'from-emerald-600 to-emerald-700'
                   : (paySupplier.netBalance || 0) > 0
                   ? 'from-rose-600 to-rose-700'
-                  : 'from-blue-600 to-indigo-700'
+                  : 'from-blue-600 to-blue-700'
               }`}>
                 <div>
                   <h3 className="text-base font-black">

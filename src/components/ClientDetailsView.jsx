@@ -73,6 +73,8 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
   const canDelete = hasPermission ? hasPermission('allowDelete') : true;
   const canClientPayment = hasPermission ? hasPermission('allowClientPayment') : true;
   const canNewTransfer = hasPermission ? hasPermission('allowNewTransfer') : true;
+  const canDailyShifts = hasPermission ? hasPermission('allowDailyShifts') : true;
+  const canReopenAndMoveShifts = hasPermission ? hasPermission('allowReopenAndMoveShifts') : true;
 
   const client = useMemo(
     () => clients.find(c => c.id === clientId) || clients[0] || null,
@@ -501,11 +503,13 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                   >
                     {clientStatus.effectiveType}
                   </span>
-                  <DailyShiftButton entity={client} labelPrefix="يومية العميل" onToggle={handleToggleShift} />
+                  {canDailyShifts && (
+                    <DailyShiftButton entity={client} labelPrefix="يومية العميل" onToggle={handleToggleShift} />
+                  )}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-2 mt-0.5">
                   <span className="inline-flex items-center gap-1">
-                    <Percent className="w-3 h-3 text-indigo-500" />
+                    <Percent className="w-3 h-3 text-blue-500" />
                     <span>
                       {clientStatus.commissionMode === 'add' ? 'إضافة' : 'خصم'} × {clientStatus.commissionPercent}
                     </span>
@@ -646,7 +650,7 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="inline-flex items-center gap-1.5 text-xs font-black text-slate-800 dark:text-white">
-              <Calendar className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+              <Calendar className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
               <span>التحكم في العرض حسب اليوم:</span>
             </span>
 
@@ -662,7 +666,7 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
               onClick={() => setSelectedDayKey(todayKey)}
               className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-xl text-xs font-black transition-all truncate max-w-full sm:max-w-none ${
                 selectedDayKey === todayKey
-                  ? 'bg-indigo-600 text-white shadow-xs'
+                  ? 'bg-blue-600 text-white shadow-xs'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
               }`}
               title={`اليوم (${formatDateArabic(new Date())})`}
@@ -675,7 +679,7 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
               onClick={() => setSelectedDayKey('all')}
               className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-xl text-xs font-black transition-all whitespace-nowrap ${
                 selectedDayKey === 'all'
-                  ? 'bg-indigo-600 text-white shadow-xs'
+                  ? 'bg-blue-600 text-white shadow-xs'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
               }`}
             >
@@ -708,7 +712,6 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
           availableDayKeys={availableDayKeys}
           selectedDayKey={selectedDayKey}
           onSelectDay={setSelectedDayKey}
-          accent="indigo"
         />
       </div>
 
@@ -716,11 +719,11 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
       <div className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <h3 className="text-sm font-black text-slate-800 dark:text-white flex items-center gap-2">
-            <Layers className="w-4 h-4 text-indigo-600" />
+            <Layers className="w-4 h-4 text-blue-600" />
             <span>
               اليوميات المسجلة ({selectedDayKey === 'all' ? 'كل الأيام' : formatBusinessDayArabic(selectedDayKey)})
             </span>
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300">
               {shiftCards.length}
             </span>
           </h3>
@@ -731,7 +734,7 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
             <p className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400">
               لا توجد يوميات مفتوحة أو مغلقة في هذا التاريخ للعميل &quot;{client.name}&quot;.
             </p>
-            {!activeDailyShift && (
+            {!activeDailyShift && canDailyShifts && (
               <button
                 type="button"
                 onClick={() => startClientDailyShift?.(client.id)}
@@ -748,10 +751,10 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                 key={sc.id}
                 shiftCard={sc}
                 kind="client"
-                onRenameShift={handleRenameShift}
-                onCloseOpenShift={sc.isOpen ? handleToggleShift : undefined}
-                onReopenShift={!sc.isOpen ? handleReopenShift : undefined}
-                onMoveShift={!sc.isOpen && canEdit ? (card) => setMoveShiftTarget(card) : undefined}
+                onRenameShift={canDailyShifts ? handleRenameShift : undefined}
+                onCloseOpenShift={sc.isOpen && canDailyShifts ? handleToggleShift : undefined}
+                onReopenShift={!sc.isOpen && canReopenAndMoveShifts ? handleReopenShift : undefined}
+                onMoveShift={!sc.isOpen && canReopenAndMoveShifts ? (card) => setMoveShiftTarget(card) : undefined}
                 onQuickAddRecharge={sc.isOpen && canNewTransfer && clientStatus.wallets[0] ? handleOpenQuickRecharge : undefined}
                 onQuickAddPayment={sc.isOpen && canClientPayment ? handleOpenQuickPayment : undefined}
                 onSendWhatsApp={handleSendShiftWhatsApp}

@@ -530,7 +530,7 @@ export default function RechargeWalletModal() {
       ref={dialogRef}
       onClick={handleDialogClick}
       aria-labelledby="recharge-modal-title"
-      className="fixed inset-0 m-auto z-50 w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
+      className="fixed inset-0 m-auto z-50 w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
     >
       {/* Header */}
       <div className="p-5 sm:p-6 bg-gradient-to-r from-emerald-600 to-emerald-700 text-white flex items-center justify-between">
@@ -677,17 +677,27 @@ export default function RechargeWalletModal() {
         {/* Quick Amount Buttons */}
         <div className="space-y-1.5">
           <span className="text-[10px] text-slate-400 font-bold block">مبالغ سريعة:</span>
-          <div className="flex flex-wrap gap-1.5">
-            {(isClientWallet ? [1000, 2000, 5000, 10000, 20000, 60000] : [10000, 20000, 30000, 50000, 100000, 200000]).map(val => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => setAmount(String(val))}
-                className="btn-interactive px-2.5 py-1 rounded-xl text-xs font-bold border transition-all bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700"
-              >
-                <span className="font-mono">+{formatCurrency(val)}</span>
-              </button>
-            ))}
+          <div className={`grid gap-1.5 ${isClientWallet ? 'grid-cols-3 sm:grid-cols-6' : 'grid-cols-3 sm:grid-cols-7'}`}>
+            {(isClientWallet
+              ? [1000, 2000, 3000, 4000, 5000, 10000, 15000, 20000, 30000, 40000, 50000, 60000]
+              : [1000, 2000, 3000, 4000, 5000, 10000, 15000, 20000, 30000, 40000, 50000, 60000, 100000, 200000]
+            ).map(val => {
+              const isSelectedPreset = Number(amount) === val;
+              return (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setAmount(String(val))}
+                  className={`btn-interactive px-1.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all whitespace-nowrap flex items-center justify-center ${
+                    isSelectedPreset
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : 'bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <span className="font-mono">+{formatCurrency(val)}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 

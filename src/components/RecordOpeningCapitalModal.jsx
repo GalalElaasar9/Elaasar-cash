@@ -208,9 +208,9 @@ export default function RecordOpeningCapitalModal() {
         onClick={e => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="p-4 sm:p-6 bg-gradient-to-r from-amber-500/10 via-red-500/10 to-rose-500/10 dark:from-amber-950/30 dark:via-red-950/20 dark:to-rose-950/30 border-b border-slate-200/90 dark:border-slate-800 flex items-center justify-between shrink-0">
+        <div className="p-4 sm:p-6 bg-amber-50/70 dark:bg-amber-950/25 border-b border-slate-200/90 dark:border-slate-800 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-red-600 text-white flex items-center justify-center shadow-lg shadow-amber-500/25">
+            <div className="w-12 h-12 rounded-2xl bg-amber-600 text-white flex items-center justify-center shadow-lg shadow-amber-600/25">
               <Sun className="w-6 h-6 animate-pulse" />
             </div>
             <div>
@@ -457,7 +457,7 @@ export default function RecordOpeningCapitalModal() {
           </div>
 
           {/* Master Summary Card */}
-          <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-amber-500/10 via-red-500/10 to-blue-500/10 dark:from-amber-950/40 dark:via-red-950/30 dark:to-blue-950/40 border-2 border-amber-500/30 dark:border-amber-500/20">
+          <div className="p-4 sm:p-5 rounded-3xl bg-amber-50/60 dark:bg-amber-950/30 border-2 border-amber-500/30 dark:border-amber-500/20">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
@@ -540,7 +540,7 @@ export default function RecordOpeningCapitalModal() {
             </button>
             <button
               type="submit"
-              className="btn-interactive flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 via-red-600 to-rose-600 hover:from-amber-600 hover:to-rose-700 text-white text-xs sm:text-sm font-black shadow-lg shadow-amber-500/25 transition-all"
+              className="btn-interactive flex items-center gap-2 px-6 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-black shadow-lg shadow-red-600/25 transition-all"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>تثبيت رصيد بداية اليومية والافتتاح</span>

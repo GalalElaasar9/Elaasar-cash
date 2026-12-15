@@ -3,6 +3,7 @@ import { useCash } from '../context/CashContext';
 import { useDialogPresence } from '../design-system';
 import { formatCurrency } from '../utils/formatters';
 import { compressImageFileToDataUrl } from '../utils/imageCompression';
+import { PALETTE_SWATCHES } from '../utils/purchaseVariants';
 import { 
   Package, 
   X, 
@@ -22,23 +23,6 @@ import {
   Check,
   Link
 } from 'lucide-react';
-
-const PALETTE_SWATCHES = [
-  { name: 'أسود', hex: '#1e293b' },
-  { name: 'أبيض', hex: '#ffffff' },
-  { name: 'أزرق ثلجي', hex: '#38bdf8' },
-  { name: 'أزرق سماوي', hex: '#60a5fa' },
-  { name: 'كحلي داكن', hex: '#1e3a8a' },
-  { name: 'أحمر', hex: '#dc2626' },
-  { name: 'أخضر نعناعي', hex: '#10b981' },
-  { name: 'أخضر زيتي', hex: '#15803d' },
-  { name: 'ذهبي / تيتانيوم', hex: '#eab308' },
-  { name: 'فضي معدني', hex: '#94a3b8' },
-  { name: 'بنفسجي عميق', hex: '#9333ea' },
-  { name: 'وردي هادئ', hex: '#f472b6' },
-  { name: 'رمادي غامق', hex: '#475569' },
-  { name: 'تيتانيوم صحراوي', hex: '#d97706' },
-];
 
 const ACCESSORY_CATEGORIES = [
   { id: 'accessories', label: 'إكسسوارات عامة' },

@@ -158,16 +158,16 @@ export default function BackupModal() {
       <div className="p-4 sm:p-5 space-y-3 max-h-[78vh] overflow-y-auto">
         
         {/* Automatic 5-Day Cloud Backup Snapshots */}
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/60 space-y-3">
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-900/60 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <div className="p-1.5 rounded-lg bg-indigo-600 text-white">
+              <div className="p-1.5 rounded-lg bg-blue-600 text-white">
                 <Cloud className="w-4 h-4" />
               </div>
               <div>
                 <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
                   <span>النسخ الاحتياطي التلقائي (السحابة)</span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/70 dark:text-indigo-300">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/70 dark:text-blue-300">
                     آخر 5 أيام
                   </span>
                 </h4>
@@ -184,7 +184,7 @@ export default function BackupModal() {
                 type="button"
                 onClick={() => refreshCloudBackups && refreshCloudBackups()}
                 disabled={cloudBackupsLoading}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-white dark:hover:bg-slate-800 transition-colors"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-white dark:hover:bg-slate-800 transition-colors"
                 title="تحديث قائمة النسخ"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${cloudBackupsLoading ? 'animate-spin' : ''}`} />
@@ -193,7 +193,7 @@ export default function BackupModal() {
                 type="button"
                 onClick={handleCreateCloudBackupNow}
                 disabled={creatingBackup}
-                className="btn-interactive inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-[11px] font-bold shadow-xs"
+                className="btn-interactive inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-[11px] font-bold shadow-xs"
               >
                 <History className="w-3.5 h-3.5" />
                 <span>{creatingBackup ? 'جاري الحفظ...' : 'حفظ لقطة الآن'}</span>
@@ -218,7 +218,7 @@ export default function BackupModal() {
                 return (
                   <div
                     key={item.dateKey}
-                    className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900/90 px-3 py-2 rounded-xl border border-indigo-100 dark:border-indigo-900/40"
+                    className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900/90 px-3 py-2 rounded-xl border border-blue-100 dark:border-blue-900/40"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
@@ -253,7 +253,7 @@ export default function BackupModal() {
                           setPinInput('');
                           setDangerError('');
                         }}
-                        className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                        className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold inline-flex items-center gap-1"
                       >
                         <RotateCcw className="w-3 h-3" />
                         <span>استعادة</span>

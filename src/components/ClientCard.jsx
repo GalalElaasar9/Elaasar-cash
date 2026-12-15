@@ -123,6 +123,8 @@ export default function ClientCard({
   const canAddClient = hasPermission ? hasPermission('allowAddClient') : true;
   const canClientPayment = hasPermission ? hasPermission('allowClientPayment') : true;
   const canNewTransfer = hasPermission ? hasPermission('allowNewTransfer') : true;
+  const canDailyShifts = hasPermission ? hasPermission('allowDailyShifts') : true;
+  const canRerouteRecharge = hasPermission ? hasPermission('allowRerouteRecharge') : true;
 
   const transactionsById = useMemo(
     () => new Map((transactions || []).map(t => [t.id, t])),
@@ -1303,7 +1305,7 @@ export default function ClientCard({
                     </span>
                   )}
                   {rerouteAudit && (
-                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold">
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-bold">
                       <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
                       <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
                     </span>
@@ -1325,7 +1327,7 @@ export default function ClientCard({
 
         {showActions && (
           <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1.5 border-t border-emerald-200/70 dark:border-emerald-800/50">
-            {canEdit && (
+            {canRerouteRecharge && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -1334,7 +1336,7 @@ export default function ClientCard({
                   setModalData({ tx });
                   setActiveModal('rerouteRecharge');
                 }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 transition-colors whitespace-nowrap"
                 title="تعديل مسار ومصدر الشحن"
               >
                 <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
@@ -1497,6 +1499,7 @@ export default function ClientCard({
                 )}
 
                 {/* Compact Green Per-Client Daily Shift Button */}
+                {canDailyShifts && (
                 <button
                   type="button"
                   onClick={handleToggleDailyShift}
@@ -1525,6 +1528,7 @@ export default function ClientCard({
                     </>
                   )}
                 </button>
+                )}
               </div>
 
               {/* Clean Subtle Meta Line: Wallets count + Notes + Inline WhatsApp */}
@@ -1789,7 +1793,7 @@ export default function ClientCard({
                       e.stopPropagation();
                       onOpenDetails(client.id);
                     }}
-                    className="p-2 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 rounded-xl transition-colors"
+                    className="p-2 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 rounded-xl transition-colors"
                     title="صفحة تفاصيل العميل واليوميات"
                   >
                     <FileText className="w-4 h-4" />
@@ -1886,7 +1890,7 @@ export default function ClientCard({
             {/* Daily Shift Filter Dropdown (custom Popover with max-h scrollable options list) */}
             <div className="flex items-center gap-1.5 w-full sm:w-auto">
               <span className="text-[11px] font-bold text-slate-400 shrink-0 inline-flex items-center gap-1">
-                <Layers className="w-3.5 h-3.5 text-indigo-500" />
+                <Layers className="w-3.5 h-3.5 text-blue-500" />
                 <span className="sm:hidden lg:inline">اليومية:</span>
               </span>
               <Popover
@@ -1904,7 +1908,7 @@ export default function ClientCard({
                     }}
                     className={`w-full sm:w-auto sm:max-w-[220px] inline-flex items-center justify-between gap-2 px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-[11px] font-bold border transition-colors focus:outline-none ${
                       selectedShiftFilter !== 'all'
-                        ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700 text-indigo-800 dark:text-indigo-200 font-black'
+                        ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 font-black'
                         : 'bg-slate-100 dark:bg-slate-800 border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700/70'
                     }`}
                     title="تصفية أرقام العميل حسب اليومية"
@@ -1939,7 +1943,7 @@ export default function ClientCard({
                             onChange={(e) => setShiftFilterSearch(e.target.value)}
                             placeholder="ابحث باليومية أو التاريخ..."
                             autoFocus
-                            className="w-full pr-8 pl-2.5 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                            className="w-full pr-8 pl-2.5 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
                           />
                         </div>
                       )}
@@ -1956,14 +1960,14 @@ export default function ClientCard({
                             }}
                             className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-right text-xs font-bold transition-colors ${
                               selectedShiftFilter === 'all'
-                                ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-black'
+                                ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-black'
                                 : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                             }`}
                           >
                             <span className="truncate">
                               كل اليوميات ({wallets.length} {wallets.length === 1 ? 'رقم' : 'أرقام'})
                             </span>
-                            {selectedShiftFilter === 'all' && <Check className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />}
+                            {selectedShiftFilter === 'all' && <Check className="w-3.5 h-3.5 shrink-0 text-blue-600 dark:text-blue-400" />}
                           </button>
                         )}
 
@@ -1991,13 +1995,13 @@ export default function ClientCard({
                                 }}
                                 className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-right text-xs transition-colors ${
                                   isSelected
-                                    ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-black'
+                                    ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-black'
                                     : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold'
                                 }`}
                                 title={opt.label}
                               >
                                 <span className="leading-snug break-words">{opt.label}</span>
-                                {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />}
+                                {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-blue-600 dark:text-blue-400" />}
                               </button>
                             );
                           })
@@ -2114,13 +2118,13 @@ export default function ClientCard({
             <div className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border text-[11px] font-black ${
               selectedShiftOption.isOpen
                 ? 'bg-emerald-50/80 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
-                : 'bg-indigo-50/80 dark:bg-indigo-950/40 border-indigo-200 dark:border-indigo-800 text-indigo-800 dark:text-indigo-200'
+                : 'bg-blue-50/80 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200'
             }`}>
               <div className="flex flex-wrap items-center gap-1.5">
                 {selectedShiftOption.isOpen ? (
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
                 ) : (
-                  <Layers className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <Layers className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                 )}
                 <span>
                   {selectedShiftOption.isOpen ? 'اليومية المفتوحة الآن:' : 'تصفية حسب:'} {selectedShiftOption.title} ({selectedShiftOption.businessDate})
@@ -2173,7 +2177,7 @@ export default function ClientCard({
                     setSelectedShiftFilter('all');
                     setWalletPage(1);
                   }}
-                  className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700 hover:bg-indigo-100 text-[10px] font-black transition-colors"
+                  className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700 hover:bg-blue-100 text-[10px] font-black transition-colors"
                 >
                   عرض كل الأرقام
                 </button>
@@ -2213,7 +2217,7 @@ export default function ClientCard({
                     setSelectedShiftFilter('all');
                     setWalletPage(1);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-black rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-black rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs"
                 >
                   عرض كل الأرقام
                 </button>
@@ -3122,7 +3126,7 @@ export default function ClientCard({
                                               </span>
                                             )}
                                             {rerouteAudit && (
-                                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black">
+                                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
                                                 <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
                                                 <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
                                               </span>
@@ -3305,7 +3309,7 @@ export default function ClientCard({
                                           </span>
                                         )}
                                         {rerouteAudit && (
-                                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black">
+                                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
                                             <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
                                             <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
                                           </span>

@@ -93,7 +93,7 @@ export default function OwnerPinModal() {
     >
       <div className={`p-5 text-white flex items-center justify-between ${
         isSetupMode
-          ? 'bg-gradient-to-r from-amber-600 to-orange-600'
+          ? 'bg-amber-600'
           : 'bg-gradient-to-r from-slate-900 to-slate-800'
       }`}>
         <div className="flex items-center gap-3">
@@ -219,7 +219,7 @@ export default function OwnerPinModal() {
             type="submit"
             className={`px-5 py-2.5 rounded-xl text-xs sm:text-sm font-black text-white shadow-md transition-all flex items-center gap-2 ${
               isSetupMode
-                ? 'bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700'
+                ? 'bg-amber-600 hover:bg-amber-700'
                 : 'bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700'
             }`}
           >

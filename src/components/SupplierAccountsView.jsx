@@ -893,7 +893,7 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
                         <button
                           type="button"
                           onClick={() => onOpenSupplierDetails(item.supplier.id)}
-                          className="btn-interactive p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300"
+                          className="btn-interactive p-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300"
                           title="صفحة تفاصيل المورد واليوميات"
                         >
                           <FileText className="w-4 h-4" />
@@ -1071,7 +1071,7 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
                               <button
                                 type="button"
                                 onClick={() => onOpenSupplierDetails(item.supplier.id)}
-                                className="btn-interactive p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300"
+                                className="btn-interactive p-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 text-blue-700 dark:text-blue-300"
                                 title="صفحة تفاصيل المورد واليوميات"
                               >
                                 <FileText className="w-4 h-4" />
@@ -1326,8 +1326,8 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
             payTarget.effectiveType === 'مدين'
               ? 'from-rose-600 to-rose-700'
               : payTarget.effectiveType === 'دائن'
-              ? 'from-emerald-600 to-teal-700'
-              : 'from-blue-600 to-indigo-700'
+              ? 'from-emerald-600 to-emerald-700'
+              : 'from-blue-600 to-blue-700'
           }`}>
             <div>
               <h3 className="text-base sm:text-lg font-black">

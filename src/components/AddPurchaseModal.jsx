@@ -36,7 +36,9 @@ import {
   Landmark,
   ShieldCheck,
   Percent,
-  Edit2
+  Edit2,
+  Minus,
+  Palette
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import {
@@ -48,6 +50,14 @@ import {
 } from '../utils/instantBalance';
 import { ClientCommissionControl, useClientCommission, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
 import SearchableSupplierSelect from './SearchableSupplierSelect';
+import {
+  PALETTE_SWATCHES,
+  createDefaultVariantRow,
+  resolveInitialItemVariants,
+  getPurchaseItemVariants,
+  getPurchaseItemTotalQuantity,
+  validateAndNormalizeItemVariants
+} from '../utils/purchaseVariants';
 
 const GOODS_CATEGORIES = [
   { id: 'phones', label: 'أجهزة هواتف ذكية' },
@@ -115,18 +125,23 @@ export default function AddPurchaseModal() {
 
   // Goods Specific State
   const [updateInventory, setUpdateInventory] = useState(true);
-  const [items, setItems] = useState([
-    {
-      id: `item-${Date.now()}-1`,
-      productId: '',
-      name: '',
-      category: 'accessories',
-      color: '',
-      quantity: 1,
-      unitCost: '',
-      suggestedSalePrice: ''
-    }
-  ]);
+  const [items, setItems] = useState(() => {
+    const firstId = `item-${Date.now()}-1`;
+    return [
+      {
+        id: firstId,
+        productId: '',
+        name: '',
+        category: 'accessories',
+        color: '',
+        quantity: 1,
+        variants: [createDefaultVariantRow()],
+        unitCost: '',
+        suggestedSalePrice: ''
+      }
+    ];
+  });
+  const [expandedItemIds, setExpandedItemIds] = useState({});
 
   // Cash & Instant Liquidity Specific State (شراء رصيد فودافون كاش + أوباي/مصاري/فوري)
   const [liquiditySourceType, setLiquiditySourceType] = useState('supplier'); // 'supplier' | 'walkin_client'
@@ -233,18 +248,27 @@ export default function AddPurchaseModal() {
       setNotes('');
       setUpdateInventory(true);
 
+      const initVariants = resolveInitialItemVariants(
+        modalData?.product,
+        modalData?.color || '',
+        modalData?.quantity || 1
+      );
+      const initTotalQty = initVariants.reduce((s, v) => s + (Number(v.quantity) || 0), 0);
+      const initItemId = `item-${Date.now()}-1`;
       setItems([
         {
-          id: `item-${Date.now()}-1`,
+          id: initItemId,
           productId: modalData?.product?.id || '',
           name: modalData?.product?.name || '',
           category: modalData?.product?.category || 'accessories',
-          color: modalData?.color || '',
-          quantity: modalData?.quantity || 1,
+          color: initVariants[0]?.color || modalData?.color || '',
+          quantity: initTotalQty,
+          variants: initVariants,
           unitCost: modalData?.product?.costPrice || '',
           suggestedSalePrice: modalData?.product?.salePrice || ''
         }
       ]);
+      setExpandedItemIds({ [initItemId]: true });
 
       // Cash liquidity reset
       setLiquiditySourceType('supplier');
@@ -327,7 +351,7 @@ export default function AddPurchaseModal() {
 
   // Calculate live total
   const calculatedGoodsTotal = items.reduce((sum, item) => {
-    const q = Number(item.quantity) || 0;
+    const q = getPurchaseItemTotalQuantity(item);
     const c = Number(item.unitCost) || 0;
     return sum + (q * c);
   }, 0);
@@ -455,21 +479,34 @@ export default function AddPurchaseModal() {
   const isPurchaseLimitExceeded = Boolean(isPayingViaWallet && chosenWalletStats && finalPaidAmount > 0 && (finalPaidAmount > chosenWalletStats.remainingLimit || isPurchaseDailyExceeded));
   const isPurchaseBlocked = isPurchaseInsufficient || isPurchaseLimitExceeded;
 
-  // Handle adding an item to the invoice
+  // Handle adding an item to the invoice (auto-collapses previous items and opens the new one)
   const handleAddItem = () => {
+    const newItemId = `item-${Date.now()}-${items.length + 1}`;
     setItems(prev => [
       ...prev,
       {
-        id: `item-${Date.now()}-${prev.length + 1}`,
+        id: newItemId,
         productId: '',
         name: '',
         category: 'accessories',
         color: '',
         quantity: 1,
+        variants: [createDefaultVariantRow()],
         unitCost: '',
         suggestedSalePrice: ''
       }
     ]);
+    setExpandedItemIds({ [newItemId]: true });
+  };
+
+  const toggleItemAccordion = (itemId) => {
+    setExpandedItemIds(prev => {
+      const hasAnyExplicit = Object.keys(prev).length > 0;
+      const currentlyExpanded = prev[itemId] !== undefined
+        ? Boolean(prev[itemId])
+        : (!hasAnyExplicit && items[0]?.id === itemId);
+      return { ...prev, [itemId]: !currentlyExpanded };
+    });
   };
 
   // Handle updating an item
@@ -481,12 +518,15 @@ export default function AddPurchaseModal() {
       if (field === 'productId') {
         const prod = inventory.find(p => p.id === value);
         if (prod) {
+          const nextVariants = resolveInitialItemVariants(prod, '', 1);
           return {
             ...item,
             productId: prod.id,
             name: prod.name,
             category: prod.category || 'accessories',
-            color: prod.variants?.[0]?.color || '',
+            color: nextVariants[0]?.color || '',
+            quantity: 1,
+            variants: nextVariants,
             unitCost: prod.costPrice || '',
             suggestedSalePrice: prod.salePrice || ''
           };
@@ -498,13 +538,95 @@ export default function AddPurchaseModal() {
     }));
   };
 
+  const updateItemVariants = (itemId, updater) => {
+    setItems(prev => prev.map(item => {
+      if (item.id !== itemId) return item;
+      const curVariants = getPurchaseItemVariants(item);
+      const nextVariants = updater(curVariants);
+      const nextQty = nextVariants.reduce((sum, v) => sum + Math.max(0, Number(v.quantity) || 0), 0);
+      return {
+        ...item,
+        variants: nextVariants,
+        quantity: nextQty,
+        color: nextVariants[0]?.color || ''
+      };
+    }));
+  };
+
+  const handleAddItemVariant = (itemId) => {
+    updateItemVariants(itemId, (vars) => [
+      ...vars,
+      createDefaultVariantRow({ hex: '#2563eb', quantity: 1 })
+    ]);
+  };
+
+  const handleUpdateItemVariant = (itemId, vIdx, field, value) => {
+    updateItemVariants(itemId, (vars) =>
+      vars.map((v, i) =>
+        i === vIdx
+          ? { ...v, [field]: field === 'quantity' ? Math.max(0, Number(value) || 0) : value }
+          : v
+      )
+    );
+  };
+
+  const handleStepItemVariantQty = (itemId, vIdx, delta) => {
+    updateItemVariants(itemId, (vars) =>
+      vars.map((v, i) =>
+        i === vIdx
+          ? { ...v, quantity: Math.max(0, (Number(v.quantity) || 0) + delta) }
+          : v
+      )
+    );
+  };
+
+  const handlePickItemVariantSwatch = (itemId, vIdx, swatch) => {
+    updateItemVariants(itemId, (vars) =>
+      vars.map((v, i) =>
+        i === vIdx ? { ...v, color: swatch.name, hex: swatch.hex } : v
+      )
+    );
+  };
+
+  const handleQuickAddProductColor = (itemId, prodVar) => {
+    const cleanName = (prodVar?.color || '').trim();
+    if (!cleanName) return;
+    updateItemVariants(itemId, (vars) => {
+      const targetKey = cleanName.toLowerCase();
+      const existingIdx = vars.findIndex(v => (v.color || '').trim().toLowerCase() === targetKey);
+      if (existingIdx !== -1) {
+        return vars.map((v, i) =>
+          i === existingIdx ? { ...v, quantity: (Number(v.quantity) || 0) + 1 } : v
+        );
+      }
+      if (vars.length === 1 && !(vars[0].color || '').trim()) {
+        return [{ color: cleanName, hex: prodVar.hex || '#1e293b', quantity: Math.max(1, Number(vars[0].quantity) || 1) }];
+      }
+      return [...vars, createDefaultVariantRow({ color: cleanName, hex: prodVar.hex || '#1e293b', quantity: 1 })];
+    });
+  };
+
+  const handleRemoveItemVariant = (itemId, vIdx) => {
+    updateItemVariants(itemId, (vars) => (vars.length <= 1 ? vars : vars.filter((_, i) => i !== vIdx)));
+  };
+
   // Handle removing an item
   const handleRemoveItem = (id) => {
     if (items.length <= 1) {
       showToast('يجب أن تحتوي فاتورة المشتريات على صنف واحد على الأقل', 'error');
       return;
     }
-    setItems(prev => prev.filter(item => item.id !== id));
+    setItems(prev => {
+      const next = prev.filter(item => item.id !== id);
+      setExpandedItemIds(exp => {
+        const nextExp = { ...exp };
+        delete nextExp[id];
+        const hasOpen = next.some(it => nextExp[it.id]);
+        if (!hasOpen && next[0]) nextExp[next[0].id] = true;
+        return nextExp;
+      });
+      return next;
+    });
   };
 
   const handleClose = () => {
@@ -524,15 +646,23 @@ export default function AddPurchaseModal() {
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
         if (!it.name.trim()) {
+          setExpandedItemIds(prev => ({ ...prev, [it.id]: true }));
           showToast(`يرجى كتابة اسم الصنف رقم (${i + 1})`, 'error');
           return;
         }
         if (!it.unitCost || Number(it.unitCost) <= 0) {
+          setExpandedItemIds(prev => ({ ...prev, [it.id]: true }));
           showToast(`يرجى تحديد سعر الشراء/التكلفة للصنف (${it.name})`, 'error');
           return;
         }
-        if (!it.quantity || Number(it.quantity) <= 0) {
-          showToast(`يرجى تحديد كمية صحيحة للصنف (${it.name})`, 'error');
+        const variantCheck = validateAndNormalizeItemVariants(it);
+        if (!variantCheck.ok) {
+          setExpandedItemIds(prev => ({ ...prev, [it.id]: true }));
+          if (variantCheck.error === 'missing_color_name') {
+            showToast(`يرجى كتابة أسماء الألوان للصنف (${it.name}) عند إضافة أكثر من لون`, 'error');
+          } else {
+            showToast(`يرجى تحديد عدد القطع (1 على الأقل) للصنف (${it.name})`, 'error');
+          }
           return;
         }
       }
@@ -672,16 +802,22 @@ export default function AddPurchaseModal() {
     // Construct final items payload
     let finalItems = [];
     if (purchaseType === 'inventory_goods') {
-      finalItems = items.map(it => ({
-        productId: it.productId || null,
-        name: it.name.trim(),
-        category: it.category,
-        color: it.color.trim(),
-        quantity: Number(it.quantity),
-        unitCost: Number(it.unitCost),
-        totalCost: Number(it.quantity) * Number(it.unitCost),
-        suggestedSalePrice: Number(it.suggestedSalePrice) || 0
-      }));
+      finalItems = items.map(it => {
+        const normalized = validateAndNormalizeItemVariants(it);
+        const totalQty = normalized.totalQuantity;
+        const unitCost = Number(it.unitCost);
+        return {
+          productId: it.productId || null,
+          name: it.name.trim(),
+          category: it.category,
+          color: normalized.colorSummary,
+          variants: normalized.variants,
+          quantity: totalQty,
+          unitCost,
+          totalCost: totalQty * unitCost,
+          suggestedSalePrice: Number(it.suggestedSalePrice) || 0
+        };
+      });
     } else if (purchaseType === 'cash_liquidity') {
       finalItems = [
         {
@@ -838,7 +974,7 @@ export default function AddPurchaseModal() {
       <div className="flex flex-col max-h-[90vh]">
         
         {/* Header */}
-        <div className="p-4 sm:p-5 bg-gradient-to-r from-red-600 via-rose-600 to-amber-600 text-white flex items-center justify-between shrink-0">
+        <div className="p-4 sm:p-5 bg-gradient-to-r from-red-600 to-rose-600 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-2xl bg-white/20 backdrop-blur-xs">
               {purchaseType === 'cash_liquidity' ? (
@@ -1162,7 +1298,7 @@ export default function AddPurchaseModal() {
 
           {/* SECTION A: CASH LIQUIDITY (شراء رصيد فودافون كاش) */}
           {purchaseType === 'cash_liquidity' && (
-            <div className="space-y-4 bg-gradient-to-br from-amber-500/10 via-rose-500/5 to-transparent dark:from-amber-950/30 p-4 sm:p-5 rounded-2xl border border-amber-300 dark:border-amber-800/60">
+            <div className="space-y-4 bg-amber-50/70 dark:bg-amber-950/25 p-4 sm:p-5 rounded-2xl border border-amber-300 dark:border-amber-800/60">
               <div className="flex items-center justify-between border-b border-amber-200/80 dark:border-amber-800/60 pb-2.5">
                 <h3 className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                   <Coins className="w-4 h-4 text-amber-600 dark:text-amber-400" />
@@ -1406,7 +1542,7 @@ export default function AddPurchaseModal() {
             const provMeta = INSTANT_PROVIDERS[instantProvider] || INSTANT_PROVIDERS.obay;
             const numInstantAmt = Number(purchasedInstantAmount) || 0;
             return (
-              <div className="space-y-4 bg-gradient-to-br from-emerald-500/10 via-blue-500/5 to-transparent dark:from-emerald-950/30 p-4 sm:p-5 rounded-2xl border border-emerald-300 dark:border-emerald-800/60">
+              <div className="space-y-4 bg-emerald-50/60 dark:bg-emerald-950/25 p-4 sm:p-5 rounded-2xl border border-emerald-300 dark:border-emerald-800/60">
                 <div className="flex items-center justify-between border-b border-emerald-200/80 dark:border-emerald-800/60 pb-2.5">
                   <h3 className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                     <Zap className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
@@ -1583,7 +1719,7 @@ export default function AddPurchaseModal() {
             const selectedTargetInsta = instapayAccounts.find(a => a.id === targetInstapayAccountId) || null;
             const numInstapayAmt = Number(purchasedInstapayAmount) || 0;
             return (
-              <div className="space-y-4 bg-gradient-to-br from-blue-500/10 via-indigo-500/5 to-transparent dark:from-blue-950/30 p-4 sm:p-5 rounded-2xl border border-blue-300 dark:border-blue-800/60">
+              <div className="space-y-4 bg-blue-50/60 dark:bg-blue-950/25 p-4 sm:p-5 rounded-2xl border border-blue-300 dark:border-blue-800/60">
                 <div className="flex items-center justify-between border-b border-blue-200/80 dark:border-blue-800/60 pb-2.5">
                   <h3 className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                     <Smartphone className="w-4 h-4 text-blue-600 dark:text-blue-400" />
@@ -1728,36 +1864,101 @@ export default function AddPurchaseModal() {
                 </button>
               </div>
 
-              {/* Items Card List */}
-              <div className="space-y-3">
+              {/* Items Accordion List */}
+              <div className="space-y-2.5">
                 {items.map((item, index) => {
-                  const itemTotal = (Number(item.quantity) || 0) * (Number(item.unitCost) || 0);
+                  const itemVariants = getPurchaseItemVariants(item);
+                  const totalPieces = getPurchaseItemTotalQuantity(item);
+                  const itemTotal = totalPieces * (Number(item.unitCost) || 0);
                   const margin = (Number(item.suggestedSalePrice) || 0) - (Number(item.unitCost) || 0);
+                  const linkedProduct = item.productId ? inventory.find(p => p.id === item.productId) : null;
+                  const hasExplicitExpanded = Object.keys(expandedItemIds).length > 0;
+                  const isItemExpanded = expandedItemIds[item.id] !== undefined
+                    ? Boolean(expandedItemIds[item.id])
+                    : (!hasExplicitExpanded && index === 0);
+                  const activeColorsPreview = itemVariants.filter(v => (Number(v.quantity) || 0) > 0 && (v.color || '').trim());
 
                   return (
                     <div 
                       key={item.id} 
-                      className="p-3.5 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-3 relative group transition-all hover:border-red-300 dark:hover:border-red-900/50 shadow-xs"
+                      className={`rounded-2xl bg-white dark:bg-slate-800 border transition-all shadow-xs overflow-hidden ${
+                        isItemExpanded
+                          ? 'border-red-300/80 dark:border-red-900/60'
+                          : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                      }`}
                     >
-                      <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-700/60 pb-2">
-                        <span className="text-xs font-black text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                          <span className="w-5 h-5 rounded-full bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 text-[10px] flex items-center justify-center font-bold">
+                      {/* Accordion Header */}
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => toggleItemAccordion(item.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            toggleItemAccordion(item.id);
+                          }
+                        }}
+                        className="w-full p-3 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none hover:bg-slate-50/70 dark:hover:bg-slate-800/70 transition-colors"
+                      >
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <span className="w-5 h-5 rounded-full bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 text-[10px] flex items-center justify-center font-black shrink-0">
                             {index + 1}
                           </span>
-                          <span>بيانات الصنف #{index + 1}</span>
-                        </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-100 truncate">
+                                {item.name.trim() || `صنف جديد #${index + 1}`}
+                              </span>
+                            </div>
+                            {!isItemExpanded && activeColorsPreview.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1 mt-1">
+                                {activeColorsPreview.map((v, vIdx) => (
+                                  <span
+                                    key={vIdx}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-900 text-[10px] font-bold text-slate-600 dark:text-slate-300"
+                                  >
+                                    <span
+                                      className="w-2 h-2 rounded-full border border-black/15 shrink-0"
+                                      style={{ backgroundColor: v.hex || '#1e293b' }}
+                                    />
+                                    <span>{v.color}:</span>
+                                    <span className="font-mono">{v.quantity}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
 
-                        {items.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveItem(item.id)}
-                            className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
-                            title="حذف هذا الصنف من الفاتورة"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-900 text-[11px] font-bold text-slate-700 dark:text-slate-200 font-mono">
+                            {totalPieces} قطعة • {formatCurrency(itemTotal)}
+                          </span>
+                          {items.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemoveItem(item.id);
+                              }}
+                              className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                              title="حذف هذا الصنف من الفاتورة"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <ChevronDown
+                            className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+                              isItemExpanded ? 'rotate-180 text-red-500' : ''
+                            }`}
+                          />
+                        </div>
                       </div>
+
+                      {/* Accordion Body */}
+                      <div className={`accordion-wrapper ${isItemExpanded ? 'expanded' : 'collapsed'}`}>
+                        <div className="accordion-inner">
+                          <div className="px-3.5 pb-3.5 sm:px-4 sm:pb-4 pt-2 border-t border-slate-100 dark:border-slate-700/60 space-y-3">
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         {/* Quick pick from existing inventory */}
@@ -1797,9 +1998,9 @@ export default function AddPurchaseModal() {
                         </div>
                       </div>
 
-                      {/* Product Name & Color */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div className="sm:col-span-2">
+                      {/* Product Name + Cost + Sale Price */}
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                        <div className="sm:col-span-6">
                           <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
                             اسم الصنف بالكامل *
                           </label>
@@ -1813,80 +2014,188 @@ export default function AddPurchaseModal() {
                           />
                         </div>
 
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                            اللون / المتغير
-                          </label>
-                          <input
-                            type="text"
-                            value={item.color}
-                            onChange={(e) => handleItemChange(item.id, 'color', e.target.value)}
-                            placeholder="مثال: أسود، أزرق ثلجي"
-                            className="w-full px-3 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
-                          />
+                        <div className="grid grid-cols-2 sm:col-span-6 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                              سعر الشراء للقطعة *
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={item.unitCost}
+                              onChange={(e) => handleItemChange(item.id, 'unitCost', e.target.value)}
+                              placeholder="ج.م"
+                              className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold text-red-600 dark:text-red-400 text-center"
+                              required
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                              سعر البيع المقترح
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={item.suggestedSalePrice}
+                              onChange={(e) => handleItemChange(item.id, 'suggestedSalePrice', e.target.value)}
+                              placeholder="ج.م"
+                              className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold text-emerald-600 text-center"
+                            />
+                          </div>
                         </div>
                       </div>
 
-                      {/* Quantity, Cost, Suggested Sale Price */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                            الكمية الواردة *
-                          </label>
-                          <input
-                            type="number"
-                            min="1"
-                            value={item.quantity}
-                            onChange={(e) => handleItemChange(item.id, 'quantity', e.target.value)}
-                            className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold text-center"
-                            required
-                          />
+                      {/* Colors & Piece Counts Controller */}
+                      <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <Palette className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                            <span className="text-[11px] font-black text-slate-800 dark:text-slate-200">
+                              الألوان وعدد القطع
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-black font-mono text-slate-700 dark:text-slate-200">
+                              الإجمالي: {totalPieces} {totalPieces === 1 ? 'قطعة' : 'قطع'}
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleAddItemVariant(item.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400 border border-slate-200 dark:border-slate-700 text-[11px] font-black transition-colors"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>إضافة لون آخر</span>
+                          </button>
                         </div>
 
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                            سعر الشراء للقطعة *
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={item.unitCost}
-                            onChange={(e) => handleItemChange(item.id, 'unitCost', e.target.value)}
-                            placeholder="ج.م"
-                            className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold text-red-600 dark:text-red-400 text-center"
-                            required
-                          />
-                        </div>
+                        {/* Existing product stock colors quick-pick */}
+                        {linkedProduct?.variants?.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-bold text-slate-400">ألوانه بالمخزون:</span>
+                            {linkedProduct.variants.map((pv, pvIdx) => (
+                              <button
+                                key={`${pv.color}-${pvIdx}`}
+                                type="button"
+                                onClick={() => handleQuickAddProductColor(item.id, pv)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-red-300 dark:hover:border-red-700 text-[10px] font-bold text-slate-700 dark:text-slate-200 transition-colors"
+                                title="اضغط لإضافة قطعة من هذا اللون"
+                              >
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full border border-black/15 shrink-0"
+                                  style={{ backgroundColor: pv.hex || '#1e293b' }}
+                                />
+                                <span>{pv.color}</span>
+                                <span className="text-slate-400 font-mono">({pv.quantity})</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
 
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                            سعر البيع المقترح
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={item.suggestedSalePrice}
-                            onChange={(e) => handleItemChange(item.id, 'suggestedSalePrice', e.target.value)}
-                            placeholder="ج.م"
-                            className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold text-emerald-600 text-center"
-                          />
-                        </div>
+                        {/* Variant Rows */}
+                        <div className="space-y-2">
+                          {itemVariants.map((variant, vIdx) => (
+                            <div
+                              key={vIdx}
+                              className="p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 space-y-2"
+                            >
+                              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                                {/* Color Picker + Color Name */}
+                                <div className="flex items-center gap-2 flex-1 min-w-0">
+                                  <input
+                                    type="color"
+                                    value={variant.hex || '#1e293b'}
+                                    onChange={(e) => handleUpdateItemVariant(item.id, vIdx, 'hex', e.target.value)}
+                                    className="w-8 h-8 p-0.5 rounded-lg border border-slate-300 dark:border-slate-600 cursor-pointer bg-white dark:bg-slate-900 shrink-0"
+                                    title="اختيار درجة اللون"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={variant.color}
+                                    onChange={(e) => handleUpdateItemVariant(item.id, vIdx, 'color', e.target.value)}
+                                    placeholder={itemVariants.length > 1 ? 'اسم اللون * (مثال: أسود، أزرق...)' : 'اسم اللون (اختياري، مثال: أسود)'}
+                                    className="w-full px-2.5 py-1.5 text-xs font-bold bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500/20"
+                                  />
+                                </div>
 
-                        <div className="flex flex-col justify-center bg-slate-50 dark:bg-slate-900/60 p-2 rounded-xl border border-slate-200/60 dark:border-slate-800 text-center">
-                          <span className="text-[10px] text-slate-400">إجمالي الصنف</span>
-                          <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100">
-                            {formatCurrency(itemTotal)}
-                          </span>
+                                {/* Piece Count Stepper + Delete */}
+                                <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                                  <div className="flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 overflow-hidden">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleStepItemVariantQty(item.id, vIdx, -1)}
+                                      className="w-8 h-8 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition-colors"
+                                      title="تقليل قطعة"
+                                    >
+                                      <Minus className="w-3.5 h-3.5" />
+                                    </button>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      value={variant.quantity}
+                                      onChange={(e) => handleUpdateItemVariant(item.id, vIdx, 'quantity', e.target.value)}
+                                      className="w-14 h-8 text-xs font-black font-mono text-center bg-transparent text-slate-900 dark:text-white focus:outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => handleStepItemVariantQty(item.id, vIdx, 1)}
+                                      className="w-8 h-8 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition-colors"
+                                      title="زيادة قطعة"
+                                    >
+                                      <Plus className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+
+                                  {itemVariants.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveItemVariant(item.id, vIdx)}
+                                      className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                      title="حذف هذا اللون"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Quick Color Swatches */}
+                              <div className="flex items-center gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                                <span className="text-[10px] text-slate-400 shrink-0">ألوان سريعة:</span>
+                                {PALETTE_SWATCHES.map((sw) => {
+                                  const isPicked = (variant.color || '').trim() === sw.name;
+                                  return (
+                                    <button
+                                      key={sw.name}
+                                      type="button"
+                                      onClick={() => handlePickItemVariantSwatch(item.id, vIdx, sw)}
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold shrink-0 border transition-colors ${
+                                        isPicked
+                                          ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
+                                          : 'bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      <span
+                                        className="w-2 h-2 rounded-full border border-black/15 shrink-0"
+                                        style={{ backgroundColor: sw.hex }}
+                                      />
+                                      <span>{sw.name}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       </div>
 
                       {/* Profit Margin / Loss Warning Preview if sale price provided */}
                       {margin > 0 && (
-                        <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1 bg-emerald-50 dark:bg-emerald-950/30 px-2.5 py-1 rounded-lg">
-                          <span>هامش الربح المتوقع للقطعة: +{formatCurrency(margin)}</span>
-                          <span className="text-[10px] text-slate-400">({Math.round((margin / (Number(item.unitCost) || 1)) * 100)}% ربح)</span>
+                        <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center justify-between gap-2 bg-emerald-50 dark:bg-emerald-950/30 px-2.5 py-1 rounded-lg">
+                          <span>هامش الربح المتوقع للقطعة: +{formatCurrency(margin)} ({Math.round((margin / (Number(item.unitCost) || 1)) * 100)}%)</span>
+                          <span className="font-mono">إجمالي الصنف: {formatCurrency(itemTotal)}</span>
                         </div>
                       )}
                       {item.suggestedSalePrice !== '' && (Number(item.unitCost) || 0) > 0 && margin < 0 && (
@@ -1895,6 +2204,9 @@ export default function AddPurchaseModal() {
                           <span className="font-mono">خسارة: -{formatCurrency(Math.abs(margin))}/قطعة</span>
                         </div>
                       )}
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   );
                 })}

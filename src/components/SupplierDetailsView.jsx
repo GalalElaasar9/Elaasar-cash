@@ -56,8 +56,9 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
     setModalData
   } = useCash();
 
-  const canEdit = hasPermission ? hasPermission('allowEdit') : true;
   const canDelete = hasPermission ? hasPermission('allowDelete') : true;
+  const canPurchasesAndSuppliers = hasPermission ? hasPermission('allowPurchasesAndSuppliers') : true;
+  const canReopenAndMoveShifts = hasPermission ? hasPermission('allowReopenAndMoveShifts') : true;
 
   const supplierAccounts = useMemo(
     () => computeSupplierAccounts({ suppliers, purchases, timeRange: 'all' }),
@@ -280,7 +281,9 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
                   >
                     {netBal > 0.009 ? 'دائن (له مستحقات)' : netBal < -0.009 ? 'مدين (عليه للمحل)' : 'خالص (0 ج.م)'}
                   </span>
-                  <DailyShiftButton entity={supplier} labelPrefix="يومية المورد" onToggle={handleToggleShift} />
+                  {canPurchasesAndSuppliers && (
+                    <DailyShiftButton entity={supplier} labelPrefix="يومية المورد" onToggle={handleToggleShift} />
+                  )}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-2 mt-0.5">
                   {supplier.phone && (
@@ -459,7 +462,7 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
             <p className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400">
               لا توجد يوميات مفتوحة أو مغلقة في هذا التاريخ للمورد &quot;{supplier.name}&quot;.
             </p>
-            {!activeDailyShift && (
+            {!activeDailyShift && canPurchasesAndSuppliers && (
               <button
                 type="button"
                 onClick={() => startSupplierDailyShift?.(supplier.id)}
@@ -476,10 +479,10 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
                 key={sc.id}
                 shiftCard={sc}
                 kind="supplier"
-                onRenameShift={handleRenameShift}
-                onCloseOpenShift={sc.isOpen ? handleToggleShift : undefined}
-                onReopenShift={!sc.isOpen ? handleReopenShift : undefined}
-                onMoveShift={!sc.isOpen && canEdit ? (card) => setMoveShiftTarget(card) : undefined}
+                onRenameShift={canPurchasesAndSuppliers ? handleRenameShift : undefined}
+                onCloseOpenShift={sc.isOpen && canPurchasesAndSuppliers ? handleToggleShift : undefined}
+                onReopenShift={!sc.isOpen && canReopenAndMoveShifts ? handleReopenShift : undefined}
+                onMoveShift={!sc.isOpen && canReopenAndMoveShifts ? (card) => setMoveShiftTarget(card) : undefined}
                 onSendWhatsApp={handleSendShiftWhatsApp}
                 onCopyWhatsApp={handleCopyShiftWhatsApp}
                 onDeleteShift={canDelete ? handleDeleteShift : undefined}

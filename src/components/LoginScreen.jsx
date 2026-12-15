@@ -155,7 +155,7 @@ export default function LoginScreen() {
 
         {/* Top Emblem + Title + Badge */}
         <div className="flex flex-col items-center text-center space-y-3">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-emerald-500 via-emerald-500 to-blue-400 text-slate-950 flex items-center justify-center shadow-lg shadow-emerald-500/25">
+          <div className="w-16 h-16 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-lg shadow-emerald-600/25">
             <Wallet className="w-8 h-8 stroke-[2.2]" />
           </div>
 

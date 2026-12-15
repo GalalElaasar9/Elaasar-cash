@@ -80,7 +80,7 @@ export default function MoveShiftDateModal({
     >
       <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-800/50 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-950/70 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
             <ArrowLeftRight className="w-4 h-4" />
           </div>
           <div className="min-w-0">
@@ -117,12 +117,12 @@ export default function MoveShiftDateModal({
             </span>
           </div>
 
-          <div className="p-3 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800">
-            <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 block mb-0.5">التاريخ الجديد بعد النقل</span>
-            <strong className="font-black text-indigo-900 dark:text-indigo-200 block">
+          <div className="p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800">
+            <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 block mb-0.5">التاريخ الجديد بعد النقل</span>
+            <strong className="font-black text-blue-900 dark:text-blue-200 block">
               {targetDateLabel || 'اختر يوماً'}
             </strong>
-            <span className="font-mono text-[10px] text-indigo-500 dark:text-indigo-300" dir="ltr">
+            <span className="font-mono text-[10px] text-blue-500 dark:text-blue-300" dir="ltr">
               {targetDate || '—'}
             </span>
           </div>
@@ -131,7 +131,7 @@ export default function MoveShiftDateModal({
         {/* Quick Preset Chips + Date Picker */}
         <div className="space-y-2">
           <label className="text-xs font-black text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-            <CalendarDays className="w-4 h-4 text-indigo-500" />
+            <CalendarDays className="w-4 h-4 text-blue-500" />
             <span>اختر اليوم الجديد</span>
           </label>
 
@@ -153,8 +153,8 @@ export default function MoveShiftDateModal({
                     disabled
                       ? 'opacity-40 cursor-not-allowed bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
                       : selected
-                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-blue-400'
                   }`}
                 >
                   {preset.label}
@@ -168,7 +168,7 @@ export default function MoveShiftDateModal({
             value={targetDate}
             onChange={(e) => setTargetDate(e.target.value)}
             required
-            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             dir="ltr"
           />
 
@@ -202,7 +202,7 @@ export default function MoveShiftDateModal({
           <button
             type="submit"
             disabled={!isValidTarget}
-            className="btn-interactive inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-black shadow-sm"
+            className="btn-interactive inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-black shadow-sm"
           >
             <Check className="w-3.5 h-3.5" />
             <span>تأكيد نقل اليومية</span>

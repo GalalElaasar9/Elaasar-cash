@@ -4,8 +4,8 @@ import { EGYPTIAN_CARRIERS, getEgyptianCarrier } from '../utils/formatters';
 const ACTIVE_PILL_STYLES = {
   rose: 'bg-rose-600 text-white border-rose-600 shadow-xs',
   emerald: 'bg-emerald-600 text-white border-emerald-600 shadow-xs',
-  orange: 'bg-orange-500 text-white border-orange-500 shadow-xs',
-  purple: 'bg-purple-600 text-white border-purple-600 shadow-xs'
+  amber: 'bg-amber-600 text-white border-amber-600 shadow-xs',
+  blue: 'bg-blue-600 text-white border-blue-600 shadow-xs'
 };
 
 /**

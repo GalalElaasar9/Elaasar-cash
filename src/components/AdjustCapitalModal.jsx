@@ -224,7 +224,7 @@ export default function AdjustCapitalModal() {
     >
       <div className="flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="p-4 sm:p-5 bg-gradient-to-r from-amber-600 via-amber-600 to-red-600 text-white flex items-center justify-between shrink-0">
+        <div className="p-4 sm:p-5 bg-gradient-to-r from-amber-600 to-amber-700 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-2xl bg-white/20 backdrop-blur-xs">
               <Coins className="w-5 h-5 sm:w-6 sm:h-6" />

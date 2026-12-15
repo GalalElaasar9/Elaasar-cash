@@ -2082,7 +2082,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                                 {group.rerouteAttributions.map((auditText, rIdx) => (
                                   <span
                                     key={`arch-rr-m-${rIdx}`}
-                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black"
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black"
                                   >
                                     <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
                                     <span title={auditText}>{formatCompactRerouteText(auditText)}</span>
@@ -2204,7 +2204,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                                 {group.rerouteAttributions.map((auditText, rIdx) => (
                                   <span
                                     key={`arch-rr-d-${rIdx}`}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black"
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black"
                                   >
                                     <ArrowLeftRight className="w-3 h-3 shrink-0" />
                                     <span title={auditText}>{formatCompactRerouteText(auditText)}</span>
@@ -2564,7 +2564,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                         <button
                           type="button"
                           onClick={() => onOpenClientDetails(client.id)}
-                          className="btn-interactive p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300"
+                          className="btn-interactive p-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300"
                           title="صفحة تفاصيل العميل واليوميات"
                         >
                           <FileText className="w-4 h-4" />
@@ -2931,7 +2931,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                             <button
                               type="button"
                               onClick={() => onOpenClientDetails(client.id)}
-                              className="btn-interactive p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 transition-colors"
+                              className="btn-interactive p-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 text-blue-700 dark:text-blue-300 transition-colors"
                               title="صفحة تفاصيل العميل واليوميات"
                             >
                               <FileText className="w-4 h-4" />
@@ -3310,7 +3310,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                                           </span>
                                         )}
                                         {rerouteAudit && (
-                                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
                                             <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
                                             <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
                                           </span>
@@ -3439,7 +3439,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                                         </span>
                                       )}
                                       {rerouteAudit && (
-                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
                                           <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
                                           <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
                                         </span>
@@ -3481,7 +3481,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                                             setModalData({ tx: liveTx });
                                             setActiveModal('rerouteRecharge');
                                           }}
-                                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors"
+                                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 transition-colors"
                                           title="تعديل مسار ومصدر الشحن"
                                         >
                                           <ArrowLeftRight className="w-3 h-3" />
@@ -3908,7 +3908,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                                         </span>
                                       )}
                                       {rerouteAudit && (
-                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black">
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
                                           <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
                                           <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
                                         </span>
@@ -4100,7 +4100,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                                         </span>
                                       )}
                                       {rerouteAudit && (
-                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-black">
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
                                           <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
                                           <span title={rerouteAudit}>{formatCompactRerouteText(rerouteAudit)}</span>
                                         </span>

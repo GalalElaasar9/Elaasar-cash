@@ -112,7 +112,7 @@ export default function ClientWalletsCompactList({
                 setWalletSearch('');
                 triggerProps.onClick?.(e);
               }}
-              className="btn-interactive w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/70 text-[11px] font-black transition-colors"
+              className="btn-interactive w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/70 text-[11px] font-black transition-colors"
             >
               <span className="inline-flex items-center gap-1.5">
                 <Smartphone className="w-3.5 h-3.5 shrink-0" />
@@ -140,7 +140,7 @@ export default function ClientWalletsCompactList({
                     onChange={(e) => setWalletSearch(e.target.value)}
                     placeholder="ابحث برقم الهاتف أو الشبكة..."
                     autoFocus
-                    className="w-full pr-8 pl-2.5 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="w-full pr-8 pl-2.5 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
                   />
                 </div>
               )}

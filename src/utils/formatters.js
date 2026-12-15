@@ -146,8 +146,8 @@ export function getEgyptianPhoneError(phone) {
 export const EGYPTIAN_CARRIERS = [
   { id: 'vodafone', name: 'فودافون كاش', shortName: 'فودافون', code: '010', color: 'rose' },
   { id: 'etisalat', name: 'اتصالات كاش', shortName: 'اتصالات', code: '011', color: 'emerald' },
-  { id: 'orange', name: 'أورنج كاش', shortName: 'أورنج', code: '012', color: 'orange' },
-  { id: 'we', name: 'وي باي (WE)', shortName: 'وي (WE)', code: '015', color: 'purple' }
+  { id: 'orange', name: 'أورنج كاش', shortName: 'أورنج', code: '012', color: 'amber' },
+  { id: 'we', name: 'وي باي (WE)', shortName: 'وي (WE)', code: '015', color: 'blue' }
 ];
 
 function getPrefixCarrier(phone) {
