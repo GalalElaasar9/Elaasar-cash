@@ -1,4 +1,4 @@
-import React, { useState, useMemo, Suspense, lazy } from 'react';
+import React, { useState, useMemo, useRef, useLayoutEffect, useEffect, Suspense, lazy } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CashProvider, useCash } from './context/CashContext';
 import { getPersistedNavValue, setPersistedNavValue } from './utils/storage';
@@ -322,6 +322,121 @@ function MainApp() {
     [orderedClients, searchQuery]
   );
   const visibleClientIds = useMemo(() => filteredClients.map(c => c.id), [filteredClients]);
+  const visibleClientOrderKey = visibleClientIds.join('|');
+  const clientCardRefs = useRef(new Map());
+  const pendingFlipRef = useRef(null);
+  const flipCleanupTimersRef = useRef([]);
+
+  const triggerClientReorderWithTransition = (movedId, actionFn) => {
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+
+    if (!prefersReducedMotion) {
+      const prevTops = new Map();
+      clientCardRefs.current.forEach((node, id) => {
+        if (node) {
+          prevTops.set(id, node.getBoundingClientRect().top);
+        }
+      });
+      pendingFlipRef.current = { movedId, prevTops };
+    } else {
+      pendingFlipRef.current = null;
+    }
+
+    actionFn?.();
+  };
+
+  useLayoutEffect(() => {
+    const pending = pendingFlipRef.current;
+    if (!pending) return;
+    pendingFlipRef.current = null;
+
+    flipCleanupTimersRef.current.forEach((t) => clearTimeout(t));
+    flipCleanupTimersRef.current = [];
+
+    const animatedNodes = [];
+    let movedNode = null;
+    let movedFinalRect = null;
+
+    clientCardRefs.current.forEach((node, id) => {
+      if (!node) return;
+      const oldTop = pending.prevTops.get(id);
+      if (oldTop === undefined) return;
+      const newRect = node.getBoundingClientRect();
+      const deltaY = oldTop - newRect.top;
+
+      if (id === pending.movedId) {
+        movedNode = node;
+        movedFinalRect = newRect;
+      }
+
+      if (Math.abs(deltaY) < 1) {
+        node.style.transition = '';
+        node.style.transform = '';
+        node.style.willChange = '';
+        node.style.position = '';
+        node.style.zIndex = '';
+        return;
+      }
+
+      node.style.transition = 'none';
+      node.style.transform = `translate3d(0, ${deltaY}px, 0)`;
+      node.style.willChange = 'transform';
+      node.style.position = 'relative';
+      node.style.zIndex = id === pending.movedId ? '20' : '1';
+      animatedNodes.push(node);
+    });
+
+    if (animatedNodes.length === 0) return;
+
+    // Force single layout flush so inverted starting transform commits before transition plays
+    void document.body.offsetHeight;
+
+    animatedNodes.forEach((node) => {
+      const cleanup = () => {
+        node.style.transition = '';
+        node.style.transform = '';
+        node.style.willChange = '';
+        node.style.position = '';
+        node.style.zIndex = '';
+      };
+
+      const onEnd = (e) => {
+        if (e.target !== node || e.propertyName !== 'transform') return;
+        node.removeEventListener('transitionend', onEnd);
+        cleanup();
+      };
+
+      node.addEventListener('transitionend', onEnd);
+      const fallbackTimer = setTimeout(() => {
+        node.removeEventListener('transitionend', onEnd);
+        cleanup();
+      }, 380);
+      flipCleanupTimersRef.current.push(fallbackTimer);
+
+      node.style.transition = 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1)';
+      node.style.transform = 'translate3d(0, 0, 0)';
+    });
+
+    if (
+      movedNode &&
+      movedFinalRect &&
+      typeof window !== 'undefined' &&
+      (movedFinalRect.top < 16 || movedFinalRect.bottom > window.innerHeight - 16)
+    ) {
+      const scrollTimer = setTimeout(() => {
+        movedNode.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 330);
+      flipCleanupTimersRef.current.push(scrollTimer);
+    }
+  }, [visibleClientOrderKey]);
+
+  useEffect(() => {
+    return () => {
+      flipCleanupTimersRef.current.forEach((t) => clearTimeout(t));
+    };
+  }, []);
 
   // Mandatory Google Auth Gate: lock application until signed in with Google
   if (authLoading || !currentUser) {
@@ -555,19 +670,29 @@ function MainApp() {
                   const pinBoundaryBlockedDown = Boolean(nextClient && !nextClient.isPinned && client.isPinned);
 
                   return (
-                    <ClientCard
+                    <div
                       key={client.id}
-                      client={client}
-                      searchQuery={searchQuery}
-                      onOpenDetails={handleOpenClientDetails}
-                      canMoveUp={canMoveUp}
-                      canMoveDown={canMoveDown}
-                      pinBoundaryBlockedUp={pinBoundaryBlockedUp}
-                      pinBoundaryBlockedDown={pinBoundaryBlockedDown}
-                      onTogglePin={() => toggleClientPin(client.id)}
-                      onMoveUp={() => moveClientOrder(client.id, 'up', visibleClientIds)}
-                      onMoveDown={() => moveClientOrder(client.id, 'down', visibleClientIds)}
-                    />
+                      ref={(el) => {
+                        if (el) {
+                          clientCardRefs.current.set(client.id, el);
+                        } else {
+                          clientCardRefs.current.delete(client.id);
+                        }
+                      }}
+                    >
+                      <ClientCard
+                        client={client}
+                        searchQuery={searchQuery}
+                        onOpenDetails={handleOpenClientDetails}
+                        canMoveUp={canMoveUp}
+                        canMoveDown={canMoveDown}
+                        pinBoundaryBlockedUp={pinBoundaryBlockedUp}
+                        pinBoundaryBlockedDown={pinBoundaryBlockedDown}
+                        onTogglePin={() => triggerClientReorderWithTransition(client.id, () => toggleClientPin(client.id))}
+                        onMoveUp={() => triggerClientReorderWithTransition(client.id, () => moveClientOrder(client.id, 'up', visibleClientIds))}
+                        onMoveDown={() => triggerClientReorderWithTransition(client.id, () => moveClientOrder(client.id, 'down', visibleClientIds))}
+                      />
+                    </div>
                   );
                 })}
               </div>
