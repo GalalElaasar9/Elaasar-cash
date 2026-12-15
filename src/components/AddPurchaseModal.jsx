@@ -139,6 +139,7 @@ export default function AddPurchaseModal() {
   } = useCash();
 
   const dialogRef = useRef(null);
+  const submitLockRef = useRef(false);
 
   // Tab: 'inventory_goods' (بضاعة ومخزون) vs 'cash_liquidity' (شراء رصيد فودافون كاش) vs 'instant_liquidity' (أوباي/مصاري/فوري) vs 'general_expense' (مصروفات عامة)
   const [purchaseType, setPurchaseType] = useState('inventory_goods');
@@ -218,6 +219,7 @@ export default function AddPurchaseModal() {
   // Initialize or reset when opening
   useEffect(() => {
     if (isOpen) {
+      submitLockRef.current = false;
 
       let defaultType = 'inventory_goods';
       if (activeModal === 'addExpense') defaultType = 'general_expense';
@@ -847,6 +849,10 @@ export default function AddPurchaseModal() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
+    let didComplete = false;
+    try {
 
     if (purchaseType === 'inventory_goods') {
       if (!supplierName.trim()) {
@@ -1182,8 +1188,14 @@ export default function AddPurchaseModal() {
       }
     }
 
-    addPurchase(purchasePayload);
-    handleClose();
+      const saved = addPurchase(purchasePayload);
+      if (saved) {
+        didComplete = true;
+        handleClose();
+      }
+    } finally {
+      if (!didComplete) submitLockRef.current = false;
+    }
   };
 
   if (!shouldRender) return null;

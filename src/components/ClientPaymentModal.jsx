@@ -73,6 +73,7 @@ export default function ClientPaymentModal() {
   const [selectedInstantAccountId, setSelectedInstantAccountId] = useState('');
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
   const [paymentDestination, setPaymentDestination] = useState('shop'); // 'shop' | 'other_client'
   const [selectedPayToClientId, setSelectedPayToClientId] = useState('');
   const [payToSearch, setPayToSearch] = useState('');
@@ -80,6 +81,7 @@ export default function ClientPaymentModal() {
   const resetForm = () => {
     setAmount('');
     setNotes('');
+    submitLockRef.current = false;
   };
 
   const handleClose = () => {
@@ -210,7 +212,11 @@ export default function ClientPaymentModal() {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!client || !isValidAmount) return;
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
+    let didComplete = false;
+    try {
+      if (!client || !isValidAmount) return;
 
     if (isMissingMasterAccount) {
       showToast(`لا يوجد رقم ماستر مسجل لـ ${instantProviderLabel}. أضف رقم ماستر أولاً.`, 'error');
@@ -578,9 +584,13 @@ export default function ClientPaymentModal() {
         }
       }
 
+      didComplete = true;
       handleClose();
     } finally {
       setIsSubmitting(false);
+    }
+    } finally {
+      if (!didComplete) submitLockRef.current = false;
     }
   };
 

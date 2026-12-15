@@ -6,6 +6,7 @@ import { PackagePlus, X, Plus, Palette } from 'lucide-react';
 export default function RestockModal() {
   const { activeModal, setActiveModal, modalData, restockProductVariant, showToast } = useCash();
   const dialogRef = useRef(null);
+  const submitLockRef = useRef(false);
 
   const product = modalData?.product;
 
@@ -25,6 +26,7 @@ export default function RestockModal() {
 
   useEffect(() => {
     if (isOpen && product) {
+      submitLockRef.current = false;
       setSelectedColor(product.variants?.[0]?.color || '');
       setNewColorName('');
       setQuantity(5);
@@ -36,20 +38,28 @@ export default function RestockModal() {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    const colorToUse = isAddingNewColor ? newColorName.trim() : selectedColor;
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
+    let didComplete = false;
+    try {
+      const colorToUse = isAddingNewColor ? newColorName.trim() : selectedColor;
 
-    if (!colorToUse) {
-      showToast('يرجى تحديد أو كتابة اسم اللون المراد توريده', 'error');
-      return;
+      if (!colorToUse) {
+        showToast('يرجى تحديد أو كتابة اسم اللون المراد توريده', 'error');
+        return;
+      }
+
+      if (quantity <= 0) {
+        showToast('يرجى إدخال كمية أكبر من صفر', 'error');
+        return;
+      }
+
+      restockProductVariant(product.id, colorToUse, Number(quantity));
+      didComplete = true;
+      handleClose();
+    } finally {
+      if (!didComplete) submitLockRef.current = false;
     }
-
-    if (quantity <= 0) {
-      showToast('يرجى إدخال كمية أكبر من صفر', 'error');
-      return;
-    }
-
-    restockProductVariant(product.id, colorToUse, Number(quantity));
-    handleClose();
   };
 
   return (

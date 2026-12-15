@@ -37,6 +37,7 @@ export default function SellProductModal() {
   const canViewCosts = hasPermission ? hasPermission('viewCostPrices') : true;
   const canViewProfits = hasPermission ? hasPermission('viewProfits') : true;
   const dialogRef = useRef(null);
+  const submitLockRef = useRef(false);
 
   const product = modalData?.product;
 
@@ -60,6 +61,7 @@ export default function SellProductModal() {
 
   useEffect(() => {
     if (isOpen && product) {
+      submitLockRef.current = false;
       const availableVariant = product.variants?.find(v => v.quantity > 0);
       setSelectedColor(availableVariant ? availableVariant.color : product.variants?.[0]?.color || '');
       setQuantity(1);
@@ -87,60 +89,68 @@ export default function SellProductModal() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!selectedColor) {
-      showToast('يرجى اختيار اللون المباع', 'error');
-      return;
-    }
-
-    if (quantity > availableInColor) {
-      showToast(`الكمية المتاحة من اللون (${selectedColor}) هي ${availableInColor} فقط!`, 'error');
-      return;
-    }
-
-    if (paymentMethod === 'vodafone_cash' && shopWallets.length > 0 && !selectedWalletId) {
-      showToast('يرجى اختيار خط فودافون كاش الذي سيتم استلام المبلغ عليه', 'error');
-      return;
-    }
-
-    if (paymentMethod === 'instapay' && instapayAccounts.length > 0 && !selectedInstapayId) {
-      showToast('يرجى اختيار حساب إنستاباي الذي سيتم التحويل إليه', 'error');
-      return;
-    }
-
-    const isInstant = isInstantMethodKey(paymentMethod);
-    if (isInstant && getMasterAccountsForProvider(instantBalanceAccounts, paymentMethod).length > 0 && !selectedInstantAccountId) {
-      showToast('يرجى اختيار حساب ماستر لاستلام المبلغ', 'error');
-      return;
-    }
-
-    if (isLossSale) {
-      const confirmed = await askConfirm({
-        title: '⚠️ تحذير: البيع بأقل من سعر الشراء (خسارة)',
-        message: `أنت على وشك بيع "${product.name}" بسعر (${formatCurrency(effectiveUnitPrice)}) وهو أقل من سعر الشراء (${formatCurrency(unitCost)})!`,
-        details: `ستتحمل خسارة قدرها ${formatCurrency(Math.abs(unitMargin))} للقطعة الواحدة (إجمالي خسارة: ${formatCurrency(Math.abs(totalMargin))} لعدد ${quantity} قطعة). هل تريد الاستمرار وتأكيد البيع بالخسارة؟`,
-        type: 'danger',
-        confirmText: 'نعم، تأكيد البيع رغم الخسارة',
-        cancelText: 'تراجع وتعديل السعر'
-      });
-      if (!confirmed) return;
-    }
-
-    const ok = sellProductVariant(
-      product.id,
-      selectedColor,
-      Number(quantity),
-      customerName.trim(),
-      effectiveUnitPrice,
-      {
-        paymentMethod,
-        shopWalletId: paymentMethod === 'vodafone_cash' ? selectedWalletId : null,
-        instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayId : null,
-        instantBalanceAccountId: isInstantMethodKey(paymentMethod) ? selectedInstantAccountId : null
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
+    let didComplete = false;
+    try {
+      if (!selectedColor) {
+        showToast('يرجى اختيار اللون المباع', 'error');
+        return;
       }
-    );
 
-    if (ok) {
-      handleClose();
+      if (quantity > availableInColor) {
+        showToast(`الكمية المتاحة من اللون (${selectedColor}) هي ${availableInColor} فقط!`, 'error');
+        return;
+      }
+
+      if (paymentMethod === 'vodafone_cash' && shopWallets.length > 0 && !selectedWalletId) {
+        showToast('يرجى اختيار خط فودافون كاش الذي سيتم استلام المبلغ عليه', 'error');
+        return;
+      }
+
+      if (paymentMethod === 'instapay' && instapayAccounts.length > 0 && !selectedInstapayId) {
+        showToast('يرجى اختيار حساب إنستاباي الذي سيتم التحويل إليه', 'error');
+        return;
+      }
+
+      const isInstant = isInstantMethodKey(paymentMethod);
+      if (isInstant && getMasterAccountsForProvider(instantBalanceAccounts, paymentMethod).length > 0 && !selectedInstantAccountId) {
+        showToast('يرجى اختيار حساب ماستر لاستلام المبلغ', 'error');
+        return;
+      }
+
+      if (isLossSale) {
+        const confirmed = await askConfirm({
+          title: '⚠️ تحذير: البيع بأقل من سعر الشراء (خسارة)',
+          message: `أنت على وشك بيع "${product.name}" بسعر (${formatCurrency(effectiveUnitPrice)}) وهو أقل من سعر الشراء (${formatCurrency(unitCost)})!`,
+          details: `ستتحمل خسارة قدرها ${formatCurrency(Math.abs(unitMargin))} للقطعة الواحدة (إجمالي خسارة: ${formatCurrency(Math.abs(totalMargin))} لعدد ${quantity} قطعة). هل تريد الاستمرار وتأكيد البيع بالخسارة؟`,
+          type: 'danger',
+          confirmText: 'نعم، تأكيد البيع رغم الخسارة',
+          cancelText: 'تراجع وتعديل السعر'
+        });
+        if (!confirmed) return;
+      }
+
+      const ok = sellProductVariant(
+        product.id,
+        selectedColor,
+        Number(quantity),
+        customerName.trim(),
+        effectiveUnitPrice,
+        {
+          paymentMethod,
+          shopWalletId: paymentMethod === 'vodafone_cash' ? selectedWalletId : null,
+          instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayId : null,
+          instantBalanceAccountId: isInstantMethodKey(paymentMethod) ? selectedInstantAccountId : null
+        }
+      );
+
+      if (ok) {
+        didComplete = true;
+        handleClose();
+      }
+    } finally {
+      if (!didComplete) submitLockRef.current = false;
     }
   };
 

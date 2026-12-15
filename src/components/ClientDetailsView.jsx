@@ -20,7 +20,9 @@ import {
   buildEntityDayShiftsAndUnshifted,
   buildClientSingleShiftWhatsApp,
   buildClientFullDayWhatsApp,
-  getClientShiftOperations
+  getClientShiftOperations,
+  auditClientShiftWhatsApp,
+  auditClientFullDayWhatsApp
 } from '../utils/entityDetails';
 import { formatRerouteNotesText } from '../utils/rechargeReroute';
 import { usePersistedEntityFilter } from '../hooks/usePersistedEntityFilter';
@@ -337,15 +339,31 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
 
   const targetWhatsAppPhone = client?.whatsappPhone || client?.wallets?.[0]?.phoneNumber || '';
 
-  const handleSendShiftWhatsApp = (shiftCard) => {
+  const handleSendShiftWhatsApp = async (shiftCard) => {
     if (!client || !clientStatus) return;
     if (!targetWhatsAppPhone) {
       showToast('يرجى إضافة رقم واتساب أو رقم محفظة للعميل أولاً', 'warning');
       return;
     }
+    const audit = auditClientShiftWhatsApp({ shiftCard, clientWallets: client.wallets });
+    let targetCard = audit.verifiedShiftCard || shiftCard;
+    if (!audit.isValid) {
+      const foreignText = audit.extraneousPhones.length > 0
+        ? `أرقام غير موجودة في هذه اليومية: ${audit.extraneousPhones.join('، ')}`
+        : 'عدم تطابق مجموع العمليات مع أرقام اليومية';
+      const confirmed = await askConfirm({
+        title: `⚠️ تنبيه: التحقق من أرقام ${shiftCard.title}`,
+        message: `تم اكتشاف رقم أو عملية غير تابعة لأرقام هذه اليومية قبل الإرسال (${foreignText}).`,
+        details: `المجموع قبل الاستبعاد: ${formatCurrency(audit.expectedRawTotal)} | المجموع الصحيح لأرقام اليومية فقط: ${formatCurrency(audit.verifiedRawTotal)}`,
+        type: 'danger',
+        confirmText: 'إرسال أرقام اليومية الصحيحة فقط',
+        cancelText: 'إلغاء للمراجعة'
+      });
+      if (!confirmed) return;
+    }
     const text = buildClientSingleShiftWhatsApp({
       clientName: client.name,
-      shiftCard,
+      shiftCard: targetCard,
       currentRemainingDebt: clientStatus.remainingDebt,
       currentCreditExcess: clientStatus.creditAmount
     });
@@ -353,17 +371,38 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
     showToast(`جاري إرسال تفاصيل ${shiftCard.title} إلى ${client.name}`);
   };
 
-  const handleCopyShiftWhatsApp = (shiftCard) => {
+  const handleCopyShiftWhatsApp = async (shiftCard) => {
     if (!client || !clientStatus) return;
+    const audit = auditClientShiftWhatsApp({ shiftCard, clientWallets: client.wallets });
+    const targetCard = audit.verifiedShiftCard || shiftCard;
+    if (!audit.isValid) {
+      const foreignText = audit.extraneousPhones.length > 0
+        ? `أرقام غير موجودة في هذه اليومية: ${audit.extraneousPhones.join('، ')}`
+        : 'عدم تطابق مجموع العمليات مع أرقام اليومية';
+      const confirmed = await askConfirm({
+        title: `⚠️ تنبيه: تم اكتشاف خطأ في أرقام ${shiftCard.title}`,
+        message: `يوجد رقم غير موجود في أرقام هذه اليومية (${foreignText}) وقد يؤثر على المجموع النهائي!`,
+        details: `المجموع المسجل: ${formatCurrency(audit.expectedRawTotal)} | مجموع أرقام اليومية الصحيحة فقط: ${formatCurrency(audit.verifiedRawTotal)}`,
+        type: 'danger',
+        confirmText: 'نسخ أرقام اليومية الصحيحة فقط',
+        cancelText: 'إلغاء للمراجعة'
+      });
+      if (!confirmed) return;
+    }
     const text = buildClientSingleShiftWhatsApp({
       clientName: client.name,
-      shiftCard,
+      shiftCard: targetCard,
       currentRemainingDebt: clientStatus.remainingDebt,
       currentCreditExcess: clientStatus.creditAmount
     });
     navigator.clipboard.writeText(text);
-    showToast(`تم نسخ تفاصيل ${shiftCard.title}`);
+    showToast(`تم التحقق من أرقام وترتيب ${shiftCard.title} ونسخ الرسالة بنجاح`);
   };
+
+  const fullDayAudit = useMemo(() => {
+    if (!client) return { isValid: true, issues: [], verifiedShiftCards: shiftCards };
+    return auditClientFullDayWhatsApp({ shiftCards, clientWallets: client.wallets });
+  }, [client, shiftCards]);
 
   const fullDayWhatsAppText = useMemo(() => {
     if (!client || !clientStatus) return '';
@@ -371,27 +410,55 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
       clientName: client.name,
       dayKey: selectedDayKey,
       dayLabel: selectedDayKey === 'all' ? 'كل الأيام' : formatBusinessDayArabic(selectedDayKey),
-      shiftCards,
+      shiftCards: fullDayAudit.verifiedShiftCards,
       unshiftedItems,
       currentRemainingDebt: clientStatus.remainingDebt,
       currentCreditExcess: clientStatus.creditAmount
     });
-  }, [client, clientStatus, selectedDayKey, shiftCards, unshiftedItems]);
+  }, [client, clientStatus, selectedDayKey, fullDayAudit.verifiedShiftCards, unshiftedItems]);
 
-  const handleSendFullDayWhatsApp = () => {
+  const handleSendFullDayWhatsApp = async () => {
     if (!client) return;
     if (!targetWhatsAppPhone) {
       showToast('يرجى إضافة رقم واتساب أو رقم محفظة للعميل أولاً', 'warning');
       return;
     }
+    if (!fullDayAudit.isValid) {
+      const issuesSummary = fullDayAudit.issues
+        .map(iss => `${iss.shiftTitle}: (${iss.extraneousPhones.join('، ') || 'عدم تطابق المجموع'})`)
+        .join(' | ');
+      const confirmed = await askConfirm({
+        title: '⚠️ تنبيه: يوجد رقم غير موجود في يومية التقرير',
+        message: `تم اكتشاف رقم خارج أرقام اليومية: ${issuesSummary}.`,
+        details: 'سيتم استبعاد أي رقم غير مسجل داخل اليومية من الفاتورة عند الإرسال.',
+        type: 'danger',
+        confirmText: 'إرسال الأرقام الصحيحة فقط',
+        cancelText: 'إلغاء للمراجعة'
+      });
+      if (!confirmed) return;
+    }
     window.open(buildWhatsAppUrl(targetWhatsAppPhone, fullDayWhatsAppText), '_blank');
     showToast(`جاري إرسال تقرير اليوم بالكامل إلى ${client.name}`);
   };
 
-  const handleCopyFullDay = () => {
+  const handleCopyFullDay = async () => {
+    if (!fullDayAudit.isValid) {
+      const issuesSummary = fullDayAudit.issues
+        .map(iss => `${iss.shiftTitle}: (${iss.extraneousPhones.join('، ') || 'عدم تطابق المجموع'})`)
+        .join(' | ');
+      const confirmed = await askConfirm({
+        title: '⚠️ تنبيه: يوجد رقم غير موجود في يومية التقرير',
+        message: `تم اكتشاف رقم غير تابع لأرقام اليومية قبل النسخ: ${issuesSummary}.`,
+        details: 'تم تنقيح الرسالة لتشمل فقط الأرقام المسجلة فعلياً داخل كل يومية وبترتيبها.',
+        type: 'danger',
+        confirmText: 'نسخ التقرير المنقّح بالترتيب الصحيح',
+        cancelText: 'إلغاء للمراجعة'
+      });
+      if (!confirmed) return;
+    }
     navigator.clipboard.writeText(fullDayWhatsAppText);
     setCopiedDay(true);
-    showToast('تم نسخ تقرير اليوم بالكامل');
+    showToast('تم التحقق من أرقام اليوميات ونسخ التقرير بالترتيب الصحيح');
     setTimeout(() => setCopiedDay(false), 2000);
   };
 

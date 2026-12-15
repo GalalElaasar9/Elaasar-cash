@@ -15,6 +15,8 @@ import {
   filterClientWalletsByShift,
   resolveClientSearchWalletsAndShifts,
   resolveClientStatStripSummary,
+  auditClientShiftWhatsApp,
+  auditClientFullDayWhatsApp,
   applyMoveClientClosedShift,
   applyMoveSupplierClosedShift,
   applyDeleteClientDailyShift,
@@ -27,6 +29,11 @@ import {
   boundEntityClosingsSize
 } from '../src/utils/entityDetails.js';
 import { canAccessTab } from '../src/utils/securityPermissions.js';
+import {
+  buildOperationSignature,
+  tryClaimOperation,
+  createUniqueId
+} from '../src/utils/operationGuard.js';
 
 describe('Entity Details & Multiple Daily Shifts', () => {
   it('numbers same-day shifts sequentially (يومية 1, يومية 2) and supports custom titles', () => {
@@ -1432,5 +1439,230 @@ describe('Entity Details & Multiple Daily Shifts', () => {
     });
     expect(nameOnly.hasWalletMatches).toBe(false);
     expect(nameOnly.autoShiftValue).toBeNull();
+  });
+
+  it('orders shift WhatsApp lines strictly according to shiftWallets order (رقم 1, رقم 2, رقم 3) including zero wallets in-place', () => {
+    const client = {
+      id: 'c-order',
+      name: 'أحمد الترتيب',
+      wallets: [
+        { id: 'w-1', phoneNumber: '01011110001', shiftId: 's-1', createdAt: '2026-12-10T09:05:00.000Z' },
+        { id: 'w-2', phoneNumber: '01011110002', shiftId: 's-1', createdAt: '2026-12-10T09:06:00.000Z' },
+        { id: 'w-3', phoneNumber: '01011110003', shiftId: 's-1', createdAt: '2026-12-10T09:07:00.000Z' }
+      ],
+      dailyShift: {
+        isActive: true,
+        shiftId: 's-1',
+        sequenceNumber: 1,
+        title: 'يومية 1',
+        businessDate: '2026-12-10',
+        startedAt: '2026-12-10T09:00:00.000Z'
+      },
+      dailyClosings: []
+    };
+
+    const transactions = [
+      // First recharge happens on w-3, then w-2, while w-1 has 0 EGP
+      {
+        id: 'tx-r1',
+        type: 'recharge',
+        customerId: 'c-order',
+        walletId: 'w-3',
+        walletPhone: '01011110003',
+        shiftId: 's-1',
+        amount: 3000,
+        rawAmount: 3000,
+        date: '2026-12-10T10:00:00.000Z'
+      },
+      {
+        id: 'tx-r2',
+        type: 'recharge',
+        customerId: 'c-order',
+        walletId: 'w-2',
+        walletPhone: '01011110002',
+        shiftId: 's-1',
+        amount: 5000,
+        rawAmount: 5000,
+        date: '2026-12-10T11:00:00.000Z'
+      },
+      {
+        id: 'tx-r3',
+        type: 'recharge',
+        customerId: 'c-order',
+        walletId: 'w-3',
+        walletPhone: '01011110003',
+        shiftId: 's-1',
+        amount: 2000,
+        rawAmount: 2000,
+        date: '2026-12-10T12:00:00.000Z'
+      }
+    ];
+
+    const summary = buildEntityDayShiftsAndUnshifted({
+      entity: client,
+      kind: 'client',
+      transactions,
+      dayKey: '2026-12-10'
+    });
+
+    const msg = buildClientSingleShiftWhatsApp({
+      clientName: client.name,
+      shiftCard: summary.shiftCards[0],
+      clientWallets: client.wallets
+    });
+
+    const idx1 = msg.indexOf('010 1111 0001');
+    const idx2 = msg.indexOf('010 1111 0002');
+    const idx3 = msg.indexOf('010 1111 0003');
+    expect(idx1).toBeGreaterThan(-1);
+    expect(idx2).toBeGreaterThan(idx1);
+    expect(idx3).toBeGreaterThan(idx2);
+    expect(msg).toContain('1. شحن \u2066010 1111 0001\u2069: 0 ج.م');
+    expect(msg).toContain('2. شحن \u2066010 1111 0002\u2069: 5,000 ج.م');
+    expect(msg).toContain('3. شحن \u2066010 1111 0003\u2069: 5,000 ج.م');
+    expect(msg).toContain('10,000');
+  });
+
+  it('audits shift WhatsApp payloads and flags + strips foreign numbers not belonging to shiftWallets', () => {
+    const cleanShiftCard = {
+      shiftId: 's-audit',
+      title: 'يومية 1',
+      businessDate: '2026-12-10',
+      shiftWallets: [
+        { id: 'w-a', phoneNumber: '01022220001', shiftId: 's-audit' },
+        { id: 'w-b', phoneNumber: '01022220002', shiftId: 's-audit' }
+      ],
+      items: [
+        {
+          id: 'tx-ok',
+          kind: 'recharge',
+          walletId: 'w-a',
+          phone: '01022220001',
+          rawAmount: 4000,
+          amount: 4000,
+          date: '2026-12-10T10:00:00.000Z'
+        },
+        {
+          id: 'tx-stray',
+          kind: 'recharge',
+          walletId: 'w-foreign',
+          phone: '01099998888',
+          rawAmount: 7500,
+          amount: 7500,
+          date: '2026-12-10T11:00:00.000Z'
+        }
+      ],
+      rawRechargesAmount: 11500,
+      netRechargesAmount: 11500,
+      rechargesCount: 2,
+      paymentsCount: 0,
+      paymentsTotal: 0
+    };
+
+    const audit = auditClientShiftWhatsApp({ shiftCard: cleanShiftCard });
+    expect(audit.isValid).toBe(false);
+    expect(audit.extraneousPhones).toEqual(['01099998888']);
+    expect(audit.expectedRawTotal).toBe(11500);
+    expect(audit.verifiedRawTotal).toBe(4000);
+    expect(audit.verifiedShiftCard.rawRechargesAmount).toBe(4000);
+    expect(audit.verifiedShiftCard.items).toHaveLength(1);
+
+    const verifiedMsg = buildClientSingleShiftWhatsApp({
+      clientName: 'عميل تدقيق',
+      shiftCard: audit.verifiedShiftCard
+    });
+    expect(verifiedMsg).toContain('1. شحن \u2066010 2222 0001\u2069: 4,000 ج.م');
+    expect(verifiedMsg).toContain('2. شحن \u2066010 2222 0002\u2069: 0 ج.م');
+    expect(verifiedMsg).not.toContain('010 9999 8888');
+    expect(verifiedMsg).not.toContain('01099998888');
+
+    const fullDayAudit = auditClientFullDayWhatsApp({
+      shiftCards: [audit.verifiedShiftCard]
+    });
+    expect(fullDayAudit.isValid).toBe(true);
+    expect(fullDayAudit.issues).toEqual([]);
+  });
+
+  it('prevents reopened shift from sweeping post-close unshifted wallets or transactions', () => {
+    const client = {
+      id: 'c-reopen',
+      name: 'عميل إعادة فتح',
+      wallets: [
+        { id: 'w-orig', phoneNumber: '01033330001', shiftId: 's-1', createdAt: '2026-12-10T09:10:00.000Z' },
+        // Wallet created AFTER original closing time without shiftId should stay unshifted
+        { id: 'w-later', phoneNumber: '01044440002', shiftId: null, createdAt: '2026-12-10T14:00:00.000Z' }
+      ],
+      dailyShift: {
+        isActive: true,
+        shiftId: 's-1',
+        sequenceNumber: 1,
+        title: 'يومية 1',
+        businessDate: '2026-12-10',
+        startedAt: '2026-12-10T09:00:00.000Z',
+        reopenedFromEndedAt: '2026-12-10T12:00:00.000Z'
+      },
+      dailyClosings: []
+    };
+
+    const transactions = [
+      {
+        id: 'tx-inside',
+        type: 'recharge',
+        customerId: 'c-reopen',
+        walletId: 'w-orig',
+        walletPhone: '01033330001',
+        shiftId: 's-1',
+        amount: 2000,
+        rawAmount: 2000,
+        date: '2026-12-10T10:00:00.000Z'
+      },
+      {
+        id: 'tx-after-close',
+        type: 'recharge',
+        customerId: 'c-reopen',
+        walletId: 'w-later',
+        walletPhone: '01044440002',
+        shiftId: null,
+        amount: 9000,
+        rawAmount: 9000,
+        date: '2026-12-10T14:30:00.000Z'
+      }
+    ];
+
+    const dayView = buildEntityDayShiftsAndUnshifted({
+      entity: client,
+      kind: 'client',
+      transactions,
+      dayKey: '2026-12-10'
+    });
+
+    const shift1Card = dayView.shiftCards.find(sc => sc.shiftId === 's-1');
+    expect(shift1Card).toBeDefined();
+    expect(shift1Card.shiftWallets.map(w => w.id)).toEqual(['w-orig']);
+    expect(shift1Card.rawRechargesAmount).toBe(2000);
+    expect(dayView.unshiftedItems).toHaveLength(1);
+    expect(dayView.unshiftedItems[0].rawAmount).toBe(9000);
+  });
+
+  it('prevents duplicate rapid operations while allowing distinct or delayed operations', () => {
+    const guardMap = new Map();
+    const sig1 = buildOperationSignature('recharge', ['w-1', 5000, 'cash']);
+    const sig2 = buildOperationSignature('recharge', ['w-1', 5000.0001, 'CASH ']);
+    const sigOther = buildOperationSignature('recharge', ['w-1', 6000, 'cash']);
+
+    expect(sig1).toBe(sig2);
+    expect(tryClaimOperation(guardMap, sig1, 10000, 2000)).toBe(true);
+    // Immediate double submission (500ms later) is blocked
+    expect(tryClaimOperation(guardMap, sig2, 10500, 2000)).toBe(false);
+    // Different amount is allowed immediately
+    expect(tryClaimOperation(guardMap, sigOther, 10600, 2000)).toBe(true);
+    // After dedup window expires (>= 2000ms), same operation is allowed again
+    expect(tryClaimOperation(guardMap, sig1, 12000, 2000)).toBe(true);
+
+    const idA = createUniqueId('tx');
+    const idB = createUniqueId('tx');
+    expect(idA.startsWith('tx-')).toBe(true);
+    expect(idB.startsWith('tx-')).toBe(true);
+    expect(idA).not.toBe(idB);
   });
 });

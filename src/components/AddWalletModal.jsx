@@ -15,6 +15,7 @@ import { Smartphone, X, CheckCircle2, AlertCircle } from 'lucide-react';
 export default function AddWalletModal() {
   const { activeModal, setActiveModal, modalData, clients = [], shopWallets = [], addWallet, addShopWallet, showToast } = useCash();
   const dialogRef = useRef(null);
+  const submitLockRef = useRef(false);
 
   const [phoneNumber, setPhoneNumber] = useState('');
   const [customCarrier, setCustomCarrier] = useState('');
@@ -34,6 +35,7 @@ export default function AddWalletModal() {
 
   useEffect(() => {
     if (isOpen) {
+      submitLockRef.current = false;
       setPhoneNumber('');
       setCustomCarrier('');
       setLabel(isShopWallet ? 'خط مبيعات المحل' : '');
@@ -64,43 +66,52 @@ export default function AddWalletModal() {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!isValidEgyptianPhone(clean)) {
-      showToast(getEgyptianPhoneError(clean) || 'يجب أن يبدأ الرقم بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً', 'error');
-      return;
-    }
-
-    if (isShopWallet) {
-      if (duplicateShopWallet) {
-        showToast(`⚠️ تنبيه: رقم خط المحل (${clean}) مكرر ومسجل بالفعل!`, 'error');
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
+    let didComplete = false;
+    try {
+      if (!isValidEgyptianPhone(clean)) {
+        showToast(getEgyptianPhoneError(clean) || 'يجب أن يبدأ الرقم بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً', 'error');
         return;
       }
-      addShopWallet({
+
+      if (isShopWallet) {
+        if (duplicateShopWallet) {
+          showToast(`⚠️ تنبيه: رقم خط المحل (${clean}) مكرر ومسجل بالفعل!`, 'error');
+          return;
+        }
+        addShopWallet({
+          phoneNumber: clean,
+          carrier: carrier?.id || '',
+          label: label || 'خط المحل',
+          totalLimit: Number(totalLimit) || 200000,
+          initialBalance: 0
+        });
+        didComplete = true;
+        handleClose();
+        return;
+      }
+
+      if (!modalData?.clientId) return;
+
+      if (isDuplicateSameClient) {
+        showToast(`⚠️ تنبيه: الرقم (${clean}) مكرر ومسجل بالفعل لنفس العميل "${currentClient?.name}" في نفس اليومية الحالية!`, 'error');
+        return;
+      }
+
+      const added = addWallet(modalData.clientId, {
         phoneNumber: clean,
         carrier: carrier?.id || '',
-        label: label || 'خط المحل',
-        totalLimit: Number(totalLimit) || 200000,
-        initialBalance: 0
+        label: label || 'محفظة جديدة',
+        totalLimit: Number(totalLimit) || 200000
       });
-      handleClose();
-      return;
-    }
 
-    if (!modalData?.clientId) return;
-
-    if (isDuplicateSameClient) {
-      showToast(`⚠️ تنبيه: الرقم (${clean}) مكرر ومسجل بالفعل لنفس العميل "${currentClient?.name}" في نفس اليومية الحالية!`, 'error');
-      return;
-    }
-
-    const added = addWallet(modalData.clientId, {
-      phoneNumber: clean,
-      carrier: carrier?.id || '',
-      label: label || 'محفظة جديدة',
-      totalLimit: Number(totalLimit) || 200000
-    });
-
-    if (added) {
-      handleClose();
+      if (added) {
+        didComplete = true;
+        handleClose();
+      }
+    } finally {
+      if (!didComplete) submitLockRef.current = false;
     }
   };
 

@@ -102,6 +102,7 @@ export default function RechargeWalletModal() {
   const [selectedInstapayId, setSelectedInstapayId] = useState('');
   const [selectedInstantAccountId, setSelectedInstantAccountId] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
 
   const wallet = modalData?.wallet;
   const clientName = modalData?.clientName || 'عميل';
@@ -139,6 +140,7 @@ export default function RechargeWalletModal() {
     setSupplierPayStatus('deferred');
     setPaymentType('deferred');
     setPaymentMethod('cash');
+    submitLockRef.current = false;
   };
 
   const handleClose = () => {
@@ -163,6 +165,7 @@ export default function RechargeWalletModal() {
   useEffect(() => {
     if (!isOpen || !wallet) {
       prevInitKeyRef.current = null;
+      submitLockRef.current = false;
       return;
     }
     const initKey = `${wallet.id || 'direct'}_${modalData?.clientId || ''}`;
@@ -378,7 +381,11 @@ export default function RechargeWalletModal() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!wallet || !isValidAmount) return;
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
+    let didComplete = false;
+    try {
+      if (!wallet || !isValidAmount) return;
     if (isMissingInstantMaster) {
       showToast('لا يوجد رقم ماستر مسجل لهذه الخدمة. أضف رقم ماستر أولاً.', 'error');
       return;
@@ -430,7 +437,10 @@ export default function RechargeWalletModal() {
           clientInstantBalanceAccountId: isImmediateInstant ? (resolvedInstantAcc?.id || null) : null,
           notes: notes.trim()
         });
-        if (res) handleClose();
+        if (res) {
+          didComplete = true;
+          handleClose();
+        }
       } finally {
         setIsSubmitting(false);
       }
@@ -516,10 +526,14 @@ export default function RechargeWalletModal() {
         unregisteredCommissionAmt: isUnregSrc && unregSourceCommission.mode !== 'none' ? unregSourceCommCalc.commissionAmount : 0,
       });
       if (res) {
+        didComplete = true;
         handleClose();
       }
     } finally {
       setIsSubmitting(false);
+    }
+    } finally {
+      if (!didComplete) submitLockRef.current = false;
     }
   };
 

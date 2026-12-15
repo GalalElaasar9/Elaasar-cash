@@ -94,10 +94,12 @@ export default function NewTransferModal() {
   const [notes, setNotes] = useState('');
   const [customDate, setCustomDate] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
 
   // Auto-generate transaction code on modal open and handle source line isolation
   useEffect(() => {
     if (activeModal === 'transfer') {
+      submitLockRef.current = false;
       // Check channel from modalData
       if (modalData?.channel === 'instapay' || modalData?.instapayAccountId) {
         setTransferChannel('instapay');
@@ -452,6 +454,10 @@ export default function NewTransferModal() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
+    let didComplete = false;
+    try {
 
     // 1. Handle InstaPay Transfer Channel
     if (transferChannel === 'instapay') {
@@ -506,6 +512,7 @@ export default function NewTransferModal() {
         });
 
         if (res) {
+          didComplete = true;
           showToast(`تم تحويل ${formatCurrency(numAmount)} بنجاح وخصمها من حساب إنستاباي (${selectedInstapayAcc.accountName})!`, 'success');
           handleClose();
         }
@@ -618,6 +625,8 @@ export default function NewTransferModal() {
         date: customDate ? new Date(customDate).toISOString() : new Date().toISOString()
       });
 
+      if (!tx) return;
+
       // If it's a shop line transferring to a registered client with recharge enabled:
       if (isShopMode && isTransferToClient && recordClientRecharge) {
         addRecharge({
@@ -640,9 +649,13 @@ export default function NewTransferModal() {
         });
       }
 
+      didComplete = true;
       handleClose();
     } finally {
       setIsSubmitting(false);
+    }
+    } finally {
+      if (!didComplete) submitLockRef.current = false;
     }
   };
 

@@ -43,6 +43,11 @@ import {
   stableCanonicalStringify
 } from '../utils/firestoreSanitizer';
 import {
+  buildOperationSignature,
+  tryClaimOperation,
+  createUniqueId
+} from '../utils/operationGuard';
+import {
   resolveRechargeCurrentSource,
   findLinkedSupplierPayWalletTx,
   applyRerouteToClientArchives,
@@ -211,6 +216,15 @@ export function CashProvider({ children }) {
       const next = typeof updater === 'function' ? updater(prev) : updater;
       return stampNewSupplierSubRecords(prev, next, actorMetaRef.current);
     });
+  };
+  const recentOpGuardRef = useRef(new Map());
+  const claimUniqueOperation = (kind, parts = [], windowMs) => {
+    const sig = buildOperationSignature(kind, parts);
+    const allowed = tryClaimOperation(recentOpGuardRef.current, sig, Date.now(), windowMs);
+    if (!allowed) {
+      showToast('تم تسجيل هذه العملية بالفعل — تم منع التكرار', 'info');
+    }
+    return allowed;
   };
   const [theme, setTheme] = useState(() => storage.getTheme());
   const [securityConfig, setSecurityConfig] = useState(() =>
@@ -3095,6 +3109,10 @@ export function CashProvider({ children }) {
       return null;
     }
 
+    if (!claimUniqueOperation('instapay_transfer', [instapayAccountId, numAmount, recipient, recipientClientId, recipientWalletId])) {
+      return null;
+    }
+
     const dateObj = date ? new Date(date) : new Date();
     const dateOnly = getLocalDateString(dateObj);
     const timeStr = formatTimeArabic(dateObj);
@@ -3129,7 +3147,7 @@ export function CashProvider({ children }) {
 
     // 3. Record in Transactions Ledger
     const newTx = {
-      id: `tx-insta-${Date.now()}`,
+      id: createUniqueId('tx-insta'),
       type: 'transfer_out',
       paymentMethod: 'instapay',
       instapayAccountId: acc.id,
@@ -3314,6 +3332,11 @@ export function CashProvider({ children }) {
       }
     }
 
+    if (((!skipBalanceSync && !skipPermissionCheck) || type === 'transfer_out') &&
+        !claimUniqueOperation('tx', [type, walletId, numAmount, cleanRecipient])) {
+      return null;
+    }
+
     const dateObj = date ? new Date(date) : new Date();
     const dateOnly = getLocalDateString(dateObj);
     const limitAfter = Math.max(0, stats.remainingLimit - numAmount);
@@ -3330,7 +3353,7 @@ export function CashProvider({ children }) {
       : 0;
 
     const newTx = {
-      id: `tx-${Date.now()}`,
+      id: createUniqueId('tx'),
       walletId,
       walletPhone: wallet.phoneNumber || '',
       walletLabel: wallet.label || '',
@@ -3650,6 +3673,10 @@ export function CashProvider({ children }) {
           ? Number(paidAmount)
           : (isVodafoneCashPay ? Number((rawImmediatePaid * 0.99).toFixed(2)) : rawImmediatePaid))
       : 0;
+    if (!claimUniqueOperation('recharge', [walletId || clientId, numAmount, rechargeSource, sourceChannel, paymentType, supplierTransferId, unregisteredPhone])) {
+      return null;
+    }
+
     // Only mark as settled on-the-spot if the effective credited payment covers the exact recharge amount;
     // otherwise (e.g. 1% Vodafone Cash tax shortfall or overpayment), keep both active so the exact difference carries onto client's account!
     const isFullySettledOnSpot = isImmediateClientPayment && Math.abs(effectiveImmediatePaid - numAmount) < 0.01;
@@ -3691,7 +3718,7 @@ export function CashProvider({ children }) {
     const limitAfter = isShopWallet ? stats.remainingLimit : (stats.remainingLimit + physicalSimAmount);
 
     const newTx = {
-      id: `tx-rc-${Date.now()}`,
+      id: createUniqueId('tx-rc'),
       walletId,
       walletPhone: wallet.phoneNumber || '',
       walletLabel: wallet.label || '',
@@ -4440,6 +4467,10 @@ export function CashProvider({ children }) {
       }
     }
 
+    if (!claimUniqueOperation('client_payment', [clientId, numAmount, paymentMethod, isCreditorPayout ? 1 : 0, payToClientId])) {
+      return null;
+    }
+
     const instantProviderLabel = selectedInstantAcc
       ? (getInstantProvider(selectedInstantAcc.provider)?.label || selectedInstantAcc.provider)
       : '';
@@ -5166,6 +5197,10 @@ export function CashProvider({ children }) {
       return false;
     }
 
+    if (!claimUniqueOperation('product_sale', [productId, colorName, qtyToDeduct, totalSaleAmount, paymentMethod])) {
+      return false;
+    }
+
     const newTotal = updatedVariants.reduce((sum, v) => sum + (Number(v.quantity) || 0), 0);
 
     setInventory(prev => {
@@ -5258,7 +5293,7 @@ export function CashProvider({ children }) {
     const custName = (notes || '').trim() || 'عميل نقدي (مبيعات أجهزة)';
 
     const saleTx = {
-      id: `tx-sale-${Date.now()}`,
+      id: createUniqueId('tx-sale'),
       type: 'product_sale',
       productId: prod.id,
       productName: prod.name,
@@ -5467,6 +5502,17 @@ export function CashProvider({ children }) {
         showToast(`المبلغ يتجاوز الليميت الشهري المتاح لخط (${paidWalletObj.label}) (المتبقي: ${formatCurrency(wStats.remainingLimit)})!`, 'error');
         return null;
       }
+    }
+
+    if (!claimUniqueOperation('purchase', [
+      purchaseData.type,
+      (purchaseData.invoiceNumber || '').trim(),
+      purchaseData.supplierId || purchaseData.supplierName || '',
+      purchaseData.targetWalletId || purchaseData.targetInstantAccountId || purchaseData.targetInstapayAccountId || '',
+      totalAmount,
+      purchaseData.items?.[0]?.name || ''
+    ])) {
+      return null;
     }
 
     let liquidityCapWarningMsg = '';
@@ -6171,6 +6217,10 @@ export function CashProvider({ children }) {
     const foundPurchase = purchases.find(p => p.id === purchaseId);
     if (!foundPurchase) return false;
 
+    if (!claimUniqueOperation('purchase_payment', [purchaseId, payAmt, paymentMethod])) {
+      return false;
+    }
+
     setPurchases(prev => prev.map(p => {
       if (p.id !== purchaseId) return p;
       const newPaid = (Number(p.paidAmount) || 0) + payAmt;
@@ -6178,7 +6228,7 @@ export function CashProvider({ children }) {
       const newStatus = newRemaining <= 0 ? 'paid' : 'partial';
 
       const newPayment = {
-        id: `pay-${Date.now()}`,
+        id: createUniqueId('pay'),
         date: new Date().toISOString(),
         amount: payAmt,
         method: paymentMethod,
@@ -8103,6 +8153,15 @@ export function CashProvider({ children }) {
       }
     }
 
+    if (!claimUniqueOperation('supplier_transfer', [
+      supplierId,
+      transferData.walletId || transferData.clientId || transferData.recipientPhone || '',
+      numAmount,
+      paymentStatus
+    ])) {
+      return null;
+    }
+
     const supPayAccountLabel = supInstantObj
       ? (supInstantObj.label || supInstantObj.phoneNumber)
       : supInstapayObj
@@ -9877,9 +9936,13 @@ export function CashProvider({ children }) {
       }
     }
 
+    if (!claimUniqueOperation('supplier_payment', [supplierId, numAmount, paymentMethod, isDebtorCollection ? 1 : 0])) {
+      return null;
+    }
+
     const dateObj = date ? new Date(date) : new Date();
     const supShiftMeta = resolveActiveEntityShiftMeta(supplier, date);
-    const payId = `spay-${Date.now()}`;
+    const payId = createUniqueId('spay');
     const commissionNote = commissionMode !== 'none' && commissionAmt > 0
       ? ` — ${commissionMode === 'add' ? 'إضافة' : 'خصم'} عمولة ${formatCurrency(commissionAmt)}`
       : '';

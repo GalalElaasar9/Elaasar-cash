@@ -74,14 +74,24 @@ export function getClientShiftOperations({
   const endedAt = closing?.endedAt || activeShift?.reopenedFromEndedAt || null;
 
   const clientTxs = getAllClientTransactions(client, transactions);
+  const walletById = new Map((client?.wallets || []).map(w => [w.id, w]));
 
-  // Build claimed shiftIds from other closings so un-tagged legacy operations aren't duplicated across same-day shifts
+  // Build claimed shiftIds from closings so un-tagged legacy operations aren't duplicated across same-day shifts
   const matchedLiveTxs = clientTxs.filter(t => {
     if (shiftId && t.shiftId) {
       return t.shiftId === shiftId;
     }
-    if (shiftId && !t.shiftId && startedAt) {
-      return doesTimestampFallInWindow(t.date, startedAt, endedAt);
+    if (shiftId && !t.shiftId) {
+      if (t.walletId) {
+        const linkedWallet = walletById.get(t.walletId);
+        if (linkedWallet?.shiftId && linkedWallet.shiftId !== shiftId) {
+          return false;
+        }
+      }
+      if (startedAt) {
+        return doesTimestampFallInWindow(t.date, startedAt, endedAt);
+      }
+      return false;
     }
     return dayKey ? resolveEntityRecordDayKey(t) === dayKey : false;
   });
@@ -167,7 +177,7 @@ export function getClientShiftOperations({
     items,
     shiftId,
     startedAt,
-    endedAt: closing ? (closing.endedAt || null) : null
+    endedAt
   });
 
   return {
@@ -216,6 +226,8 @@ export function resolveClientShiftWallets({
 
   return safeWallets.filter(w => {
     if (!w) return false;
+    // Strict boundary: a wallet explicitly registered under another shift NEVER leaks into this shift
+    if (shiftId && w.shiftId && w.shiftId !== shiftId) return false;
     // Direct wallet-level match: either explicitly operated on in this shift or registered inside this shift
     if (matchedIds.has(w.id)) return true;
     if (shiftId && w.shiftId === shiftId) return true;
@@ -224,9 +236,6 @@ export function resolveClientShiftWallets({
     }
     const cleanedWalletPhone = w.phoneNumber ? cleanEgyptianPhone(w.phoneNumber) : '';
     if (!cleanedWalletPhone || !matchedPhones.has(cleanedWalletPhone)) return false;
-    // If this same phone was already matched to a specific walletId in this shift, or this wallet
-    // explicitly belongs to a different shiftId, don't leak duplicate-phone wallets across shifts.
-    if (w.shiftId && shiftId && w.shiftId !== shiftId) return false;
     if (phonesMatchedById.has(cleanedWalletPhone)) return false;
     return true;
   });
@@ -607,28 +616,149 @@ function normalizeWhatsAppPhoneGroupKey(phone) {
 }
 
 /**
- * Merges repeated recharge operations targeting the same phone number inside a single client shift,
- * preserving chronological first-appearance order, keeping non-recharge items separate, and appending
- * any registered shift numbers (`shiftWallets`) that had 0 recharge balance so they still appear in invoices.
+ * Merges repeated recharge operations targeting the same wallet/phone inside a single client shift,
+ * strictly preserving the EXACT display order of `shiftWallets` (رقم 1, رقم 2, ...), including 0 EGP
+ * numbers in their exact position, and keeping non-recharge items (payments/payouts) after them.
  */
-function aggregateClientShiftItemsForWhatsApp(items = [], shiftWallets = []) {
-  const result = [];
-  const rechargeByPhone = new Map();
-  const rechargedWalletIds = new Set();
+function aggregateClientShiftItemsForWhatsApp(items = [], shiftWallets = [], options = {}) {
+  const { excludeUnmatched = false } = options;
+  const nonRechargeItems = [];
+  const rechargeByWalletId = new Map();
+  const unattachedByPhone = new Map();
+  const looseRecharges = [];
+
+  const shiftWalletIdSet = new Set((shiftWallets || []).map(w => w?.id).filter(Boolean));
+  const shiftPhoneSet = new Set((shiftWallets || []).map(w => normalizeWhatsAppPhoneGroupKey(w?.phoneNumber)).filter(Boolean));
 
   for (const item of items) {
     if (!item) continue;
-    if (item.kind === 'recharge') {
-      const wid = item.walletId || item.rawTx?.walletId || '';
-      if (wid) rechargedWalletIds.add(wid);
+    if (item.kind !== 'recharge') {
+      nonRechargeItems.push(item);
+      continue;
+    }
+    const wid = item.walletId || item.rawTx?.walletId || '';
+    const phoneKey = normalizeWhatsAppPhoneGroupKey(item.phone || item.rawTx?.walletPhone);
+    const rawVal = Number(item.rawAmount ?? item.amount) || 0;
+    const netVal = Number(item.amount) || 0;
+
+    if (wid && shiftWalletIdSet.has(wid)) {
+      const prev = rechargeByWalletId.get(wid);
+      if (prev) {
+        prev.rawAmount = Number((prev.rawAmount + rawVal).toFixed(2));
+        prev.amount = Number((prev.amount + netVal).toFixed(2));
+        prev.mergedCount += 1;
+      } else {
+        rechargeByWalletId.set(wid, {
+          ...item,
+          walletId: wid,
+          rawAmount: Number(rawVal.toFixed(2)),
+          amount: Number(netVal.toFixed(2)),
+          mergedCount: 1
+        });
+      }
+      continue;
+    }
+
+    if (!wid && phoneKey && shiftPhoneSet.has(phoneKey)) {
+      const prev = unattachedByPhone.get(phoneKey);
+      if (prev) {
+        prev.rawAmount = Number((prev.rawAmount + rawVal).toFixed(2));
+        prev.amount = Number((prev.amount + netVal).toFixed(2));
+        prev.mergedCount += 1;
+      } else {
+        unattachedByPhone.set(phoneKey, {
+          ...item,
+          rawAmount: Number(rawVal.toFixed(2)),
+          amount: Number(netVal.toFixed(2)),
+          mergedCount: 1
+        });
+      }
+      continue;
+    }
+
+    // Either no shiftWallets provided (unshifted/legacy), or item does not match any shift wallet
+    looseRecharges.push(item);
+  }
+
+  const orderedRechargeLines = [];
+
+  if (Array.isArray(shiftWallets) && shiftWallets.length > 0) {
+    const claimedPhones = new Set();
+    const seenWalletKeys = new Set();
+
+    for (const w of shiftWallets) {
+      if (!w || !w.phoneNumber) continue;
+      const wPhoneKey = normalizeWhatsAppPhoneGroupKey(w.phoneNumber);
+      const dedupeKey = w.id || wPhoneKey;
+      if (dedupeKey && seenWalletKeys.has(dedupeKey)) continue;
+      if (dedupeKey) seenWalletKeys.add(dedupeKey);
+
+      const matchedById = w.id ? rechargeByWalletId.get(w.id) : null;
+      const matchedUnattached = !claimedPhones.has(wPhoneKey) ? unattachedByPhone.get(wPhoneKey) : null;
+      if (matchedUnattached && wPhoneKey) claimedPhones.add(wPhoneKey);
+
+      if (matchedById || matchedUnattached) {
+        const rawSum = Number((((matchedById?.rawAmount) || 0) + ((matchedUnattached?.rawAmount) || 0)).toFixed(2));
+        const netSum = Number((((matchedById?.amount) || 0) + ((matchedUnattached?.amount) || 0)).toFixed(2));
+        const baseItem = matchedById || matchedUnattached;
+        orderedRechargeLines.push({
+          ...baseItem,
+          walletId: w.id || baseItem.walletId || '',
+          phone: w.phoneNumber,
+          label: w.label || baseItem.label || '',
+          rawAmount: rawSum,
+          amount: netSum,
+          mergedCount: (matchedById?.mergedCount || 0) + (matchedUnattached?.mergedCount || 0)
+        });
+      } else {
+        orderedRechargeLines.push({
+          id: `zero-wallet-${w.id || wPhoneKey || orderedRechargeLines.length}`,
+          kind: 'recharge',
+          walletId: w.id || '',
+          phone: w.phoneNumber,
+          label: w.label || '',
+          rawAmount: 0,
+          amount: 0,
+          mergedCount: 0,
+          isZeroPlaceholder: true
+        });
+      }
+    }
+
+    if (!excludeUnmatched && looseRecharges.length > 0) {
+      const looseMap = new Map();
+      for (const item of looseRecharges) {
+        const key = normalizeWhatsAppPhoneGroupKey(item.phone);
+        const rawVal = Number(item.rawAmount ?? item.amount) || 0;
+        const netVal = Number(item.amount) || 0;
+        if (key && looseMap.has(key)) {
+          const prev = looseMap.get(key);
+          prev.rawAmount = Number((prev.rawAmount + rawVal).toFixed(2));
+          prev.amount = Number((prev.amount + netVal).toFixed(2));
+          prev.mergedCount += 1;
+        } else {
+          const entry = {
+            ...item,
+            rawAmount: Number(rawVal.toFixed(2)),
+            amount: Number(netVal.toFixed(2)),
+            mergedCount: 1
+          };
+          if (key) looseMap.set(key, entry);
+          orderedRechargeLines.push(entry);
+        }
+      }
+    }
+  } else if (!excludeUnmatched) {
+    const looseMap = new Map();
+    for (const item of looseRecharges) {
       const key = normalizeWhatsAppPhoneGroupKey(item.phone);
       const rawVal = Number(item.rawAmount ?? item.amount) || 0;
       const netVal = Number(item.amount) || 0;
-      if (key && rechargeByPhone.has(key)) {
-        const existing = rechargeByPhone.get(key);
-        existing.rawAmount = Number((existing.rawAmount + rawVal).toFixed(2));
-        existing.amount = Number((existing.amount + netVal).toFixed(2));
-        existing.mergedCount += 1;
+      if (key && looseMap.has(key)) {
+        const prev = looseMap.get(key);
+        prev.rawAmount = Number((prev.rawAmount + rawVal).toFixed(2));
+        prev.amount = Number((prev.amount + netVal).toFixed(2));
+        prev.mergedCount += 1;
       } else {
         const entry = {
           ...item,
@@ -636,35 +766,134 @@ function aggregateClientShiftItemsForWhatsApp(items = [], shiftWallets = []) {
           amount: Number(netVal.toFixed(2)),
           mergedCount: 1
         };
-        if (key) rechargeByPhone.set(key, entry);
-        result.push(entry);
+        if (key) looseMap.set(key, entry);
+        orderedRechargeLines.push(entry);
       }
+    }
+  }
+
+  return [...orderedRechargeLines, ...nonRechargeItems];
+}
+
+/**
+ * Audits a client shift before generating/copying a WhatsApp invoice:
+ * verifies every recharge number actually exists in the shift's wallets (`shiftWallets`),
+ * checks the arithmetic total, and returns a clean `verifiedShiftCard` excluding any foreign items.
+ */
+export function auditClientShiftWhatsApp({ shiftCard, clientWallets = null } = {}) {
+  if (!shiftCard) {
+    return {
+      isValid: true,
+      extraneousItems: [],
+      extraneousPhones: [],
+      hasTotalMismatch: false,
+      expectedRawTotal: 0,
+      verifiedRawTotal: 0,
+      verifiedShiftCard: null
+    };
+  }
+
+  const allowedWallets = Array.isArray(shiftCard.shiftWallets)
+    ? shiftCard.shiftWallets
+    : Array.isArray(clientWallets)
+    ? clientWallets
+    : [];
+  const allowedWalletIds = new Set(allowedWallets.map(w => w?.id).filter(Boolean));
+  const allowedPhones = new Set(
+    allowedWallets.map(w => normalizeWhatsAppPhoneGroupKey(w?.phoneNumber)).filter(Boolean)
+  );
+
+  const verifiedItems = [];
+  const extraneousItems = [];
+  const extraneousPhoneSet = new Set();
+
+  let verifiedRawSum = 0;
+  let verifiedNetSum = 0;
+  let verifiedRechargesCount = 0;
+
+  for (const item of shiftCard.items || []) {
+    if (!item) continue;
+    if (item.kind !== 'recharge') {
+      verifiedItems.push(item);
       continue;
     }
-    result.push(item);
+
+    const wid = item.walletId || item.rawTx?.walletId || '';
+    const phoneKey = normalizeWhatsAppPhoneGroupKey(item.phone || item.walletPhone || item.rawTx?.walletPhone);
+    const belongsToShiftWallet = wid
+      ? allowedWalletIds.has(wid)
+      : Boolean(phoneKey && allowedPhones.has(phoneKey));
+
+    if (belongsToShiftWallet) {
+      verifiedItems.push(item);
+      verifiedRawSum += Number(item.rawAmount ?? item.amount) || 0;
+      verifiedNetSum += Number(item.amount) || 0;
+      verifiedRechargesCount += 1;
+    } else {
+      extraneousItems.push(item);
+      const displayPhone = item.phone || item.walletPhone || item.rawTx?.walletPhone || 'رقم غير محدد';
+      extraneousPhoneSet.add(displayPhone);
+    }
   }
 
-  const extraZeroKeys = new Set();
-  for (const w of shiftWallets || []) {
-    if (!w || !w.phoneNumber) continue;
-    if (w.id && rechargedWalletIds.has(w.id)) continue;
-    const key = normalizeWhatsAppPhoneGroupKey(w.phoneNumber);
-    if (key && (rechargeByPhone.has(key) || extraZeroKeys.has(key))) continue;
-    if (key) extraZeroKeys.add(key);
-    result.push({
-      id: `zero-wallet-${w.id || key || result.length}`,
-      kind: 'recharge',
-      walletId: w.id || '',
-      phone: w.phoneNumber,
-      label: w.label || '',
-      rawAmount: 0,
-      amount: 0,
-      mergedCount: 0,
-      isZeroPlaceholder: true
-    });
+  const expectedRawTotal = Number((Number(shiftCard.rawRechargesAmount) || 0).toFixed(2));
+  const verifiedRawTotal = Number(verifiedRawSum.toFixed(2));
+  const verifiedNetTotal = Number(verifiedNetSum.toFixed(2));
+  const hasTotalMismatch =
+    (verifiedRechargesCount > 0 || extraneousItems.length > 0) &&
+    Math.abs(expectedRawTotal - verifiedRawTotal) > 0.01;
+
+  const isValid = extraneousItems.length === 0 && !hasTotalMismatch;
+
+  const resolvedVerifiedNet = isValid
+    ? Number((Number(shiftCard.netRechargesAmount) || 0).toFixed(2))
+    : expectedRawTotal > 0 && Number(shiftCard.netRechargesAmount) > 0
+    ? Number(((verifiedRawTotal * Number(shiftCard.netRechargesAmount)) / expectedRawTotal).toFixed(2))
+    : (verifiedRechargesCount > 0 && verifiedNetTotal === 0 ? verifiedRawTotal : verifiedNetTotal);
+
+  const verifiedShiftCard = {
+    ...shiftCard,
+    items: verifiedItems,
+    recharges: verifiedItems.filter(i => i.kind === 'recharge'),
+    rechargesCount: verifiedRechargesCount,
+    rawRechargesAmount: verifiedRawTotal,
+    netRechargesAmount: resolvedVerifiedNet,
+    shiftWallets: allowedWallets
+  };
+
+  return {
+    isValid,
+    extraneousItems,
+    extraneousPhones: Array.from(extraneousPhoneSet),
+    hasTotalMismatch,
+    expectedRawTotal,
+    verifiedRawTotal,
+    verifiedShiftCard
+  };
+}
+
+export function auditClientFullDayWhatsApp({ shiftCards = [], clientWallets = null } = {}) {
+  const issues = [];
+  const verifiedShiftCards = [];
+
+  for (const sc of shiftCards || []) {
+    const res = auditClientShiftWhatsApp({ shiftCard: sc, clientWallets });
+    verifiedShiftCards.push(res.verifiedShiftCard || sc);
+    if (!res.isValid) {
+      issues.push({
+        shiftTitle: sc.title || 'يومية',
+        extraneousPhones: res.extraneousPhones,
+        expectedRawTotal: res.expectedRawTotal,
+        verifiedRawTotal: res.verifiedRawTotal
+      });
+    }
   }
 
-  return result;
+  return {
+    isValid: issues.length === 0,
+    issues,
+    verifiedShiftCards
+  };
 }
 
 /**
@@ -749,7 +978,7 @@ export function buildClientSingleShiftWhatsApp({
   if (!shiftCard) return '';
   const aggregatedItems = aggregateClientShiftItemsForWhatsApp(
     shiftCard.items || [],
-    shiftCard.shiftWallets || clientWallets || []
+    shiftCard.shiftWallets ?? clientWallets ?? []
   );
   const opLines = aggregatedItems.map(formatClientOperationLine);
 

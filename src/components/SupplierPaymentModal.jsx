@@ -41,6 +41,7 @@ export default function SupplierPaymentModal() {
   } = useCash();
 
   const dialogRef = useRef(null);
+  const submitLockRef = useRef(false);
   const purchase = modalData?.purchase;
 
   const [amount, setAmount] = useState('');
@@ -63,6 +64,7 @@ export default function SupplierPaymentModal() {
 
   useEffect(() => {
     if (isOpen && purchase) {
+      submitLockRef.current = false;
       setAmount(purchase.remainingAmount || '');
       setPaymentMethod('cash');
       setSelectedWalletId(shopWallets?.[0]?.id || '');
@@ -140,44 +142,51 @@ export default function SupplierPaymentModal() {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
+    let didComplete = false;
+    try {
+      if (payAmt <= 0) {
+        showToast('يرجى إدخال مبلغ سداد صحيح أكبر من صفر', 'error');
+        return;
+      }
 
-    if (payAmt <= 0) {
-      showToast('يرجى إدخال مبلغ سداد صحيح أكبر من صفر', 'error');
-      return;
-    }
+      if (isOverRemainingDebt) {
+        showToast(`مبلغ السداد (${formatCurrency(payAmt)}) أكبر من إجمالي الدين المتبقي (${formatCurrency(purchase.remainingAmount)})`, 'error');
+        return;
+      }
 
-    if (isOverRemainingDebt) {
-      showToast(`مبلغ السداد (${formatCurrency(payAmt)}) أكبر من إجمالي الدين المتبقي (${formatCurrency(purchase.remainingAmount)})`, 'error');
-      return;
-    }
+      if (isMissingInstantAccount) {
+        showToast('يرجى اختيار حساب ماستر لإتمام السداد', 'error');
+        return;
+      }
 
-    if (isMissingInstantAccount) {
-      showToast('يرجى اختيار حساب ماستر لإتمام السداد', 'error');
-      return;
-    }
+      const channelMap = {
+        cash: 'drawerCash',
+        wallet: 'vodafoneCash',
+        instapay: 'instapay',
+        bank: 'bankAccounts',
+        fawry: 'instantBalance',
+        obay: 'instantBalance',
+        masary: 'instantBalance'
+      };
 
-    const channelMap = {
-      cash: 'drawerCash',
-      wallet: 'vodafoneCash',
-      instapay: 'instapay',
-      bank: 'bankAccounts',
-      fawry: 'instantBalance',
-      obay: 'instantBalance',
-      masary: 'instantBalance'
-    };
+      const success = recordSupplierPayment(purchase.id, {
+        amount: paymentMethod === 'wallet' ? effectivePayAmt : payAmt,
+        paymentMethod,
+        paidChannel: channelMap[paymentMethod] || 'drawerCash',
+        walletId: paymentMethod === 'wallet' ? selectedWalletId : null,
+        instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayAccountId : null,
+        instantBalanceAccountId: isInstant ? selectedInstantAccountId : null,
+        notes: notes.trim()
+      });
 
-    const success = recordSupplierPayment(purchase.id, {
-      amount: paymentMethod === 'wallet' ? effectivePayAmt : payAmt,
-      paymentMethod,
-      paidChannel: channelMap[paymentMethod] || 'drawerCash',
-      walletId: paymentMethod === 'wallet' ? selectedWalletId : null,
-      instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayAccountId : null,
-      instantBalanceAccountId: isInstant ? selectedInstantAccountId : null,
-      notes: notes.trim()
-    });
-
-    if (success) {
-      handleClose();
+      if (success) {
+        didComplete = true;
+        handleClose();
+      }
+    } finally {
+      if (!didComplete) submitLockRef.current = false;
     }
   };
 
