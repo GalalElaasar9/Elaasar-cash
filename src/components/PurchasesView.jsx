@@ -439,22 +439,10 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
           <button
             type="button"
             onClick={() => {
-              setModalData({ type: 'inventory_goods', defaultCategory: 'phones' });
-              setActiveModal('addPurchase');
-            }}
-            className="btn-interactive flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-black shadow-xs transition-colors whitespace-nowrap"
-          >
-            <Smartphone className="w-4 h-4 shrink-0" />
-            <span>+ شراء هواتف</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
               setModalData({ type: 'inventory_goods', defaultCategory: 'accessories' });
               setActiveModal('addPurchase');
             }}
-            className="btn-interactive flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-xs sm:text-sm font-black shadow-xs transition-colors whitespace-nowrap"
+            className="btn-interactive flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-black shadow-xs transition-colors whitespace-nowrap"
           >
             <Package className="w-4 h-4 shrink-0" />
             <span>+ فاتورة بضاعة</span>
@@ -484,7 +472,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
           <button
             type="button"
             onClick={handleExportCSV}
-            className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+            className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
             title="تصدير الفواتير الحالية كملف CSV"
           >
             <Download className="w-4 h-4 text-slate-500 shrink-0" />

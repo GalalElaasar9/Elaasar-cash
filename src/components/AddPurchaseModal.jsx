@@ -519,14 +519,30 @@ export default function AddPurchaseModal() {
   const handleSwitchGoodsFocus = (nextFocus) => {
     setGoodsFocus(nextFocus);
     const targetCat = nextFocus === 'phones' ? 'phones' : 'accessories';
-    setItems(prev => prev.map((it, idx) => {
-      if (it.productId) return it;
-      const isUntouched = !it.name.trim() && (idx > 0 || !it.unitCost);
-      if (!isUntouched) return it;
+    setItems(prev => prev.map((it) => {
+      if (it.productId) {
+        const linkedIsPhone = it.category === 'phones';
+        if ((nextFocus === 'phones' && !linkedIsPhone) || (nextFocus === 'accessories' && linkedIsPhone)) {
+          return createGoodsPurchaseItem(it.id, targetCat);
+        }
+        return it;
+      }
+      const hasEnteredPrices = Boolean(it.unitCost || it.suggestedSalePrice);
+      const isUntouched = !it.name.trim() || !hasEnteredPrices;
+      if (!isUntouched) {
+        if (nextFocus === 'accessories' && it.category === 'phones') {
+          return { ...it, category: 'accessories', storage: '', isCustomModel: true };
+        }
+        if (nextFocus === 'phones' && it.category !== 'phones') {
+          return { ...it, category: 'phones', storage: it.storage || '128GB / 8GB RAM' };
+        }
+        return it;
+      }
       const isPhone = targetCat === 'phones';
       return {
         ...it,
         category: targetCat,
+        name: '',
         brand: isPhone ? 'سامسونج (Samsung)' : '',
         storage: isPhone ? '128GB / 8GB RAM' : '',
         isCustomBrand: false,
@@ -981,7 +997,7 @@ export default function AddPurchaseModal() {
         return {
           productId: it.productId || null,
           name: it.name.trim(),
-          category: it.category,
+          category: goodsFocus === 'phones' ? 'phones' : (it.category === 'phones' ? 'accessories' : it.category),
           brand: (it.brand || '').trim(),
           storage: (it.storage || '').trim(),
           minStockAlert: Math.max(1, Number(it.minStockAlert) || 5),
@@ -2090,21 +2106,28 @@ export default function AddPurchaseModal() {
                 {items.map((item, index) => {
                   const itemVariants = getPurchaseItemVariants(item);
                   const totalPieces = getPurchaseItemTotalQuantity(item);
-                  const itemTotal = totalPieces * (Number(item.unitCost) || 0);
-                  const margin = (Number(item.suggestedSalePrice) || 0) - (Number(item.unitCost) || 0);
+                  const unitCostNum = Number(item.unitCost);
+                  const hasValidCost = item.unitCost !== '' && !isNaN(unitCostNum) && unitCostNum > 0;
+                  const salePriceNum = Number(item.suggestedSalePrice);
+                  const hasEnteredSalePrice = item.suggestedSalePrice !== '' && !isNaN(salePriceNum) && salePriceNum >= 0;
+                  const itemTotal = totalPieces * (unitCostNum || 0);
+                  const unitNetProfit = hasValidCost && hasEnteredSalePrice ? (salePriceNum - unitCostNum) : null;
                   const linkedProduct = item.productId ? inventory.find(p => p.id === item.productId) : null;
                   const hasExplicitExpanded = Object.keys(expandedItemIds).length > 0;
                   const isItemExpanded = expandedItemIds[item.id] !== undefined
                     ? Boolean(expandedItemIds[item.id])
                     : (!hasExplicitExpanded && index === 0);
                   const activeColorsPreview = itemVariants.filter(v => (Number(v.quantity) || 0) > 0 && (v.color || '').trim());
-                  const isPhoneItem = item.category === 'phones';
+                  const isPhonesMode = goodsFocus === 'phones';
+                  const isPhoneItem = isPhonesMode;
                   const brandModels = isPhoneItem ? (PHONE_MODELS_BY_BRAND[item.brand] || []) : [];
                   const itemImages = Array.isArray(item.images) ? item.images : [];
                   const imgPanel = imagePanelState[item.id] || { showPanel: false, showUrl: false, urlInput: '' };
                   const isImagePanelOpen = Boolean(imgPanel.showPanel) || itemImages.length > 0;
-                  const phoneInvProducts = inventory.filter(p => p.category === 'phones');
-                  const otherInvProducts = inventory.filter(p => p.category !== 'phones');
+                  const scopedInventory = isPhonesMode
+                    ? inventory.filter(p => p.category === 'phones')
+                    : inventory.filter(p => p.category !== 'phones');
+                  const accessoryCategories = GOODS_CATEGORIES.filter(cat => cat.id !== 'phones');
 
                   return (
                     <div 
@@ -2193,11 +2216,13 @@ export default function AddPurchaseModal() {
                         <div className="accordion-inner">
                           <div className="px-3.5 pb-3.5 sm:px-4 sm:pb-4 pt-2 border-t border-slate-100 dark:border-slate-700/60 space-y-3">
 
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        {/* Quick pick from existing inventory */}
-                        <div className="sm:col-span-2">
+                      {/* Inventory Picker (scoped strictly to Phones or Accessories) & Category (Accessories only) */}
+                      <div className={`grid grid-cols-1 ${!isPhonesMode ? 'sm:grid-cols-3' : ''} gap-3`}>
+                        <div className={!isPhonesMode ? 'sm:col-span-2' : ''}>
                           <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 flex items-center justify-between">
-                            <span>اختيار من المخزون الحالي (اختياري)</span>
+                            <span>
+                              {isPhonesMode ? 'اختيار هاتف مسجل من المخزون (اختياري)' : 'اختيار من المخزون الحالي (اختياري)'}
+                            </span>
                             <span className="text-[10px] text-red-600 dark:text-red-400">لزيادة رصيده</span>
                           </label>
                           <select
@@ -2205,50 +2230,42 @@ export default function AddPurchaseModal() {
                             onChange={(e) => handleItemChange(item.id, 'productId', e.target.value)}
                             className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
                           >
-                            <option value="">-- أو إضافة صنف جديد بالأسفل --</option>
-                            {phoneInvProducts.length > 0 && (
-                              <optgroup label="📱 هواتف وموبايلات بالمخزون">
-                                {phoneInvProducts.map(prod => (
-                                  <option key={prod.id} value={prod.id}>
-                                    {prod.name}{prod.storage ? ` (${prod.storage})` : ''} — المتاح: {prod.totalQuantity} | تكلفة: {prod.costPrice} ج.م
-                                  </option>
-                                ))}
-                              </optgroup>
-                            )}
-                            {otherInvProducts.length > 0 && (
-                              <optgroup label="📦 إكسسوارات وبضاعة أخرى">
-                                {otherInvProducts.map(prod => (
-                                  <option key={prod.id} value={prod.id}>
-                                    {prod.name} (المتاح: {prod.totalQuantity} | تكلفة: {prod.costPrice} ج.م)
-                                  </option>
-                                ))}
-                              </optgroup>
-                            )}
-                          </select>
-                        </div>
-
-                        {/* Category */}
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                            التصنيف
-                          </label>
-                          <select
-                            value={item.category}
-                            onChange={(e) => handleItemChange(item.id, 'category', e.target.value)}
-                            className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold"
-                          >
-                            {GOODS_CATEGORIES.map(cat => (
-                              <option key={cat.id} value={cat.id}>{cat.label}</option>
+                            <option value="">
+                              {isPhonesMode
+                                ? '-- أو تسجيل هاتف جديد بالأسفل --'
+                                : '-- أو إضافة صنف جديد بالأسفل --'}
+                            </option>
+                            {scopedInventory.map(prod => (
+                              <option key={prod.id} value={prod.id}>
+                                {prod.name}{prod.storage ? ` (${prod.storage})` : ''} — المتاح: {prod.totalQuantity} | تكلفة: {prod.costPrice} ج.م
+                              </option>
                             ))}
                           </select>
                         </div>
+
+                        {!isPhonesMode && (
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                              التصنيف
+                            </label>
+                            <select
+                              value={item.category === 'phones' ? 'accessories' : item.category}
+                              onChange={(e) => handleItemChange(item.id, 'category', e.target.value)}
+                              className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold"
+                            >
+                              {accessoryCategories.map(cat => (
+                                <option key={cat.id} value={cat.id}>{cat.label}</option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
                       </div>
 
-                      {/* Brand & Model (matches AddProductModal dropdowns + manual write toggles) */}
+                      {/* Brand & Model / Product Name */}
                       {!item.productId && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className={`grid grid-cols-1 ${isPhonesMode ? 'sm:grid-cols-2' : 'sm:grid-cols-12'} gap-2.5`}>
                           {/* Brand */}
-                          <div>
+                          <div className={isPhonesMode ? '' : 'sm:col-span-4'}>
                             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 flex items-center justify-between">
                               <span>الماركة / الشركة:</span>
                               <button
@@ -2266,7 +2283,7 @@ export default function AddPurchaseModal() {
                                 }}
                                 className="text-[10px] text-red-600 dark:text-red-400 hover:underline font-semibold"
                               >
-                                {item.isCustomBrand ? '📋 اختيار من القائمة' : '✍️ كتابة يدوية'}
+                                {item.isCustomBrand ? '📋 اختيار' : '✍️ يدوي'}
                               </button>
                             </label>
                             {!item.isCustomBrand ? (
@@ -2279,7 +2296,7 @@ export default function AddPurchaseModal() {
                                 onChange={(e) => handleItemChange(item.id, 'brand', e.target.value)}
                                 className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold cursor-pointer"
                               >
-                                {!isPhoneItem && <option value="">-- اختيار الماركة (اختياري) --</option>}
+                                {!isPhoneItem && <option value="">-- اختياري --</option>}
                                 {isPhoneItem
                                   ? Object.keys(PHONE_MODELS_BY_BRAND).map(b => (
                                       <option key={b} value={b}>{b}</option>
@@ -2288,21 +2305,21 @@ export default function AddPurchaseModal() {
                                       <option key={b} value={b}>{b}</option>
                                     ))
                                 }
-                                <option value="__custom__">✍️ ماركة أخرى (كتابة مخصصة)...</option>
+                                <option value="__custom__">✍️ ماركة أخرى...</option>
                               </select>
                             ) : (
                               <input
                                 type="text"
                                 value={item.brand || ''}
                                 onChange={(e) => handleItemChange(item.id, 'brand', e.target.value)}
-                                placeholder={isPhoneItem ? 'مثال: سامسونج، شاومي، آبل...' : 'مثال: أنكر، جوي روم...'}
+                                placeholder={isPhoneItem ? 'مثال: سامسونج، آبل...' : 'مثال: أنكر، جوي روم...'}
                                 className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
                               />
                             )}
                           </div>
 
                           {/* Model / Product Name */}
-                          <div>
+                          <div className={isPhonesMode ? '' : 'sm:col-span-5'}>
                             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 flex items-center justify-between">
                               <span>{isPhoneItem ? 'موديل الهاتف *' : 'اسم الصنف بالكامل *'}</span>
                               {isPhoneItem && brandModels.length > 0 && (
@@ -2329,11 +2346,11 @@ export default function AddPurchaseModal() {
                                 className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold cursor-pointer"
                                 required
                               >
-                                <option value="">-- اضغط لاختيار الموديل ({item.brand}) --</option>
+                                <option value="">-- اختر الموديل ({item.brand}) --</option>
                                 {brandModels.map(m => (
                                   <option key={m} value={m}>{m}</option>
                                 ))}
-                                <option value="__custom__">✍️ موديل آخر (كتابة يدوية مخصصة)...</option>
+                                <option value="__custom__">✍️ موديل آخر (كتابة يدوية)...</option>
                               </select>
                             ) : (
                               <input
@@ -2346,6 +2363,28 @@ export default function AddPurchaseModal() {
                               />
                             )}
                           </div>
+
+                          {/* Min Stock Alert inline in Accessories mode to prevent extra row */}
+                          {!isPhonesMode && (
+                            <div className="sm:col-span-3">
+                              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 flex items-center gap-1">
+                                <AlertTriangle className="w-3 h-3 text-amber-500 shrink-0" />
+                                <span className="truncate">تنبيه النواقص</span>
+                              </label>
+                              <div className="relative">
+                                <input
+                                  type="number"
+                                  min="1"
+                                  value={item.minStockAlert ?? 5}
+                                  onChange={(e) => handleItemChange(item.id, 'minStockAlert', e.target.value)}
+                                  className="w-full pl-9 pr-2.5 py-1.5 text-xs font-bold bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
+                                />
+                                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">
+                                  قطع
+                                </span>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -2365,30 +2404,28 @@ export default function AddPurchaseModal() {
                         </div>
                       )}
 
-                      {/* Storage/RAM + Min Stock Alert (new items) */}
-                      {!item.productId && (
-                        <div className={`grid grid-cols-1 ${isPhoneItem ? 'sm:grid-cols-2' : ''} gap-2.5`}>
-                          {isPhoneItem && (
-                            <div>
-                              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 flex items-center justify-between">
-                                <span>المساحة والرام:</span>
-                                <span className="text-[10px] text-slate-400">اختر من النماذج أو اكتب</span>
-                              </label>
-                              <input
-                                type="text"
-                                list={`storage-presets-${item.id}`}
-                                value={item.storage || ''}
-                                onChange={(e) => handleItemChange(item.id, 'storage', e.target.value)}
-                                placeholder="مثال: 256GB / 8GB RAM"
-                                className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
-                              />
-                              <datalist id={`storage-presets-${item.id}`}>
-                                {STORAGE_PRESETS.map(s => (
-                                  <option key={s} value={s} />
-                                ))}
-                              </datalist>
-                            </div>
-                          )}
+                      {/* Storage/RAM + Min Stock Alert (Phones mode new items) */}
+                      {!item.productId && isPhonesMode && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 flex items-center justify-between">
+                              <span>المساحة والرام:</span>
+                              <span className="text-[10px] text-slate-400">اختر أو اكتب</span>
+                            </label>
+                            <input
+                              type="text"
+                              list={`storage-presets-${item.id}`}
+                              value={item.storage || ''}
+                              onChange={(e) => handleItemChange(item.id, 'storage', e.target.value)}
+                              placeholder="مثال: 256GB / 8GB RAM"
+                              className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
+                            />
+                            <datalist id={`storage-presets-${item.id}`}>
+                              {STORAGE_PRESETS.map(s => (
+                                <option key={s} value={s} />
+                              ))}
+                            </datalist>
+                          </div>
 
                           <div>
                             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 flex items-center justify-between">
@@ -2414,38 +2451,73 @@ export default function AddPurchaseModal() {
                         </div>
                       )}
 
-                      {/* Purchase Cost + Public Sale Price */}
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                            سعر الشراء للقطعة *
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={item.unitCost}
-                            onChange={(e) => handleItemChange(item.id, 'unitCost', e.target.value)}
-                            placeholder="ج.م"
-                            className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold text-red-600 dark:text-red-400 text-center"
-                            required
-                          />
+                      {/* Purchase Cost + Public Sale Price + Immediate Net Profit / Loss Alert */}
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                              سعر الشراء للقطعة *
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={item.unitCost}
+                              onChange={(e) => handleItemChange(item.id, 'unitCost', e.target.value)}
+                              placeholder="ج.م"
+                              className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold text-red-600 dark:text-red-400 text-center"
+                              required
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                              سعر البيع للجمهور
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={item.suggestedSalePrice}
+                              onChange={(e) => handleItemChange(item.id, 'suggestedSalePrice', e.target.value)}
+                              placeholder="ج.م"
+                              className={`w-full px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border rounded-xl focus:outline-none font-bold text-center ${
+                                unitNetProfit !== null && unitNetProfit < 0
+                                  ? 'border-rose-500 text-rose-600 dark:text-rose-400 ring-1 ring-rose-500/30'
+                                  : 'border-slate-200 dark:border-slate-700 text-emerald-600'
+                              }`}
+                            />
+                          </div>
                         </div>
 
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                            سعر البيع للجمهور
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={item.suggestedSalePrice}
-                            onChange={(e) => handleItemChange(item.id, 'suggestedSalePrice', e.target.value)}
-                            placeholder="ج.م"
-                            className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold text-emerald-600 text-center"
-                          />
-                        </div>
+                        {unitNetProfit !== null && unitNetProfit > 0 && (
+                          <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-bold flex flex-wrap items-center justify-between gap-2 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 px-3 py-1.5 rounded-xl">
+                            <span>
+                              صافي الربح من القطعة: <strong className="font-mono">+{formatCurrency(unitNetProfit)}</strong> ({Math.round((unitNetProfit / unitCostNum) * 100)}%)
+                            </span>
+                            <span className="font-mono">
+                              إجمالي ربح ({totalPieces} قطعة): +{formatCurrency(unitNetProfit * totalPieces)}
+                            </span>
+                          </div>
+                        )}
+
+                        {unitNetProfit !== null && unitNetProfit === 0 && (
+                          <div className="text-[11px] text-amber-700 dark:text-amber-300 font-bold flex flex-wrap items-center justify-between gap-2 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 px-3 py-1.5 rounded-xl">
+                            <span>سعر البيع يساوي سعر الشراء تماماً (صافي الربح للقطعة: 0 ج.م)</span>
+                          </div>
+                        )}
+
+                        {unitNetProfit !== null && unitNetProfit < 0 && (
+                          <div className="text-[11px] text-rose-700 dark:text-rose-200 font-black flex flex-wrap items-center justify-between gap-2 bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 px-3 py-2 rounded-xl">
+                            <span className="flex items-center gap-1.5">
+                              <AlertTriangle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                              <span>تنبيه: سعر البيع أقل من سعر الشراء! كدا ممكن تخسر {formatCurrency(Math.abs(unitNetProfit))} في كل قطعة</span>
+                            </span>
+                            <span className="font-mono">
+                              إجمالي الخسارة المحتملة: -{formatCurrency(Math.abs(unitNetProfit) * totalPieces)}
+                            </span>
+                          </div>
+                        )}
                       </div>
 
                       {/* Colors & Piece Counts Controller */}
@@ -2697,19 +2769,6 @@ export default function AddPurchaseModal() {
                         </div>
                       )}
 
-                      {/* Profit Margin / Loss Warning Preview if sale price provided */}
-                      {margin > 0 && (
-                        <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center justify-between gap-2 bg-emerald-50 dark:bg-emerald-950/30 px-2.5 py-1 rounded-lg">
-                          <span>هامش الربح المتوقع للقطعة: +{formatCurrency(margin)} ({Math.round((margin / (Number(item.unitCost) || 1)) * 100)}%)</span>
-                          <span className="font-mono">إجمالي الصنف: {formatCurrency(itemTotal)}</span>
-                        </div>
-                      )}
-                      {item.suggestedSalePrice !== '' && (Number(item.unitCost) || 0) > 0 && margin < 0 && (
-                        <div className="text-[11px] text-rose-700 dark:text-rose-300 font-black flex items-center justify-between gap-2 bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 px-2.5 py-1.5 rounded-lg">
-                          <span>⚠️ تحذير خسارة: سعر البيع أقل من سعر الشراء!</span>
-                          <span className="font-mono">خسارة: -{formatCurrency(Math.abs(margin))}/قطعة</span>
-                        </div>
-                      )}
                           </div>
                         </div>
                       </div>
