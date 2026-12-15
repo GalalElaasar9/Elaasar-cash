@@ -38,7 +38,12 @@ import {
   Percent,
   Edit2,
   Minus,
-  Palette
+  Palette,
+  Upload,
+  Image as ImageIcon,
+  Star,
+  Link,
+  AlertTriangle
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import {
@@ -50,6 +55,7 @@ import {
 } from '../utils/instantBalance';
 import { ClientCommissionControl, useClientCommission, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
 import SearchableSupplierSelect from './SearchableSupplierSelect';
+import { compressImageFileToDataUrl } from '../utils/imageCompression';
 import {
   PALETTE_SWATCHES,
   createDefaultVariantRow,
@@ -58,6 +64,11 @@ import {
   getPurchaseItemTotalQuantity,
   validateAndNormalizeItemVariants
 } from '../utils/purchaseVariants';
+import {
+  PHONE_MODELS_BY_BRAND,
+  ACCESSORY_BRANDS,
+  STORAGE_PRESETS
+} from './AddProductModal';
 
 const GOODS_CATEGORIES = [
   { id: 'phones', label: 'أجهزة هواتف ذكية' },
@@ -82,6 +93,29 @@ const EXPENSE_CATEGORIES = [
   { id: 'internet', label: 'إنترنت واشتراكات هاتف' },
   { id: 'other', label: 'نثريات ومصروفات أخرى' },
 ];
+
+function createGoodsPurchaseItem(id, cat = 'accessories', overrides = {}) {
+  const isPhone = cat === 'phones';
+  const defaultBrand = isPhone ? 'سامسونج (Samsung)' : '';
+  return {
+    id,
+    productId: '',
+    name: '',
+    category: cat,
+    brand: defaultBrand,
+    storage: isPhone ? '128GB / 8GB RAM' : '',
+    isCustomBrand: false,
+    isCustomModel: !isPhone,
+    minStockAlert: 5,
+    images: [],
+    color: '',
+    quantity: 1,
+    variants: [createDefaultVariantRow()],
+    unitCost: '',
+    suggestedSalePrice: '',
+    ...overrides
+  };
+}
 
 export default function AddPurchaseModal() {
   const { 
@@ -124,24 +158,13 @@ export default function AddPurchaseModal() {
   const [notes, setNotes] = useState('');
 
   // Goods Specific State
+  const [goodsFocus, setGoodsFocus] = useState('accessories'); // 'phones' | 'accessories'
   const [updateInventory, setUpdateInventory] = useState(true);
-  const [items, setItems] = useState(() => {
-    const firstId = `item-${Date.now()}-1`;
-    return [
-      {
-        id: firstId,
-        productId: '',
-        name: '',
-        category: 'accessories',
-        color: '',
-        quantity: 1,
-        variants: [createDefaultVariantRow()],
-        unitCost: '',
-        suggestedSalePrice: ''
-      }
-    ];
-  });
+  const [items, setItems] = useState(() => [
+    createGoodsPurchaseItem(`item-${Date.now()}-1`, 'accessories')
+  ]);
   const [expandedItemIds, setExpandedItemIds] = useState({});
+  const [imagePanelState, setImagePanelState] = useState({});
 
   // Cash & Instant Liquidity Specific State (شراء رصيد فودافون كاش + أوباي/مصاري/فوري)
   const [liquiditySourceType, setLiquiditySourceType] = useState('supplier'); // 'supplier' | 'walkin_client'
@@ -255,18 +278,31 @@ export default function AddPurchaseModal() {
       );
       const initTotalQty = initVariants.reduce((s, v) => s + (Number(v.quantity) || 0), 0);
       const initItemId = `item-${Date.now()}-1`;
+      const defaultCat = modalData?.product?.category || modalData?.defaultCategory || 'accessories';
+      const initIsPhone = defaultCat === 'phones';
+      const defaultBrand = modalData?.product?.brand || (initIsPhone ? 'سامسونج (Samsung)' : '');
+      const defaultStorage = modalData?.product?.storage || (initIsPhone ? '128GB / 8GB RAM' : '');
+      const knownBrands = initIsPhone ? Object.keys(PHONE_MODELS_BY_BRAND) : ACCESSORY_BRANDS;
+      const brandModels = PHONE_MODELS_BY_BRAND[defaultBrand] || [];
+      const initName = modalData?.product?.name || '';
+      setGoodsFocus(initIsPhone ? 'phones' : 'accessories');
+      setImagePanelState({});
       setItems([
-        {
-          id: initItemId,
+        createGoodsPurchaseItem(initItemId, defaultCat, {
           productId: modalData?.product?.id || '',
-          name: modalData?.product?.name || '',
-          category: modalData?.product?.category || 'accessories',
+          name: initName,
+          brand: defaultBrand,
+          storage: defaultStorage,
+          isCustomBrand: Boolean(defaultBrand && !knownBrands.includes(defaultBrand)),
+          isCustomModel: !initIsPhone || Boolean(initName && !brandModels.includes(initName)) || brandModels.length === 0,
+          minStockAlert: modalData?.product?.minStockAlert ?? 5,
+          images: Array.isArray(modalData?.product?.images) ? modalData.product.images : [],
           color: initVariants[0]?.color || modalData?.color || '',
           quantity: initTotalQty,
           variants: initVariants,
           unitCost: modalData?.product?.costPrice || '',
           suggestedSalePrice: modalData?.product?.salePrice || ''
-        }
+        })
       ]);
       setExpandedItemIds({ [initItemId]: true });
 
@@ -480,21 +516,35 @@ export default function AddPurchaseModal() {
   const isPurchaseBlocked = isPurchaseInsufficient || isPurchaseLimitExceeded;
 
   // Handle adding an item to the invoice (auto-collapses previous items and opens the new one)
+  const handleSwitchGoodsFocus = (nextFocus) => {
+    setGoodsFocus(nextFocus);
+    const targetCat = nextFocus === 'phones' ? 'phones' : 'accessories';
+    setItems(prev => prev.map((it, idx) => {
+      if (it.productId) return it;
+      const isUntouched = !it.name.trim() && (idx > 0 || !it.unitCost);
+      if (!isUntouched) return it;
+      const isPhone = targetCat === 'phones';
+      return {
+        ...it,
+        category: targetCat,
+        brand: isPhone ? 'سامسونج (Samsung)' : '',
+        storage: isPhone ? '128GB / 8GB RAM' : '',
+        isCustomBrand: false,
+        isCustomModel: !isPhone
+      };
+    }));
+  };
+
   const handleAddItem = () => {
     const newItemId = `item-${Date.now()}-${items.length + 1}`;
+    const defaultCat = goodsFocus === 'phones'
+      ? 'phones'
+      : (items[items.length - 1]?.category && items[items.length - 1].category !== 'phones'
+          ? items[items.length - 1].category
+          : 'accessories');
     setItems(prev => [
       ...prev,
-      {
-        id: newItemId,
-        productId: '',
-        name: '',
-        category: 'accessories',
-        color: '',
-        quantity: 1,
-        variants: [createDefaultVariantRow()],
-        unitCost: '',
-        suggestedSalePrice: ''
-      }
+      createGoodsPurchaseItem(newItemId, defaultCat)
     ]);
     setExpandedItemIds({ [newItemId]: true });
   };
@@ -519,13 +569,23 @@ export default function AddPurchaseModal() {
         const prod = inventory.find(p => p.id === value);
         if (prod) {
           const nextVariants = resolveInitialItemVariants(prod, '', 1);
+          const prodCat = prod.category || 'accessories';
+          const isPhone = prodCat === 'phones';
+          const knownBrands = isPhone ? Object.keys(PHONE_MODELS_BY_BRAND) : ACCESSORY_BRANDS;
+          const modelsList = PHONE_MODELS_BY_BRAND[prod.brand] || [];
           return {
             ...item,
             productId: prod.id,
             name: prod.name,
-            category: prod.category || 'accessories',
+            category: prodCat,
+            brand: prod.brand || '',
+            storage: prod.storage || '',
+            isCustomBrand: Boolean(prod.brand && !knownBrands.includes(prod.brand)),
+            isCustomModel: !isPhone || !modelsList.includes(prod.name),
+            minStockAlert: prod.minStockAlert ?? 5,
+            images: Array.isArray(prod.images) ? prod.images : [],
             color: nextVariants[0]?.color || '',
-            quantity: 1,
+            quantity: nextVariants.reduce((s, v) => s + (Number(v.quantity) || 0), 0) || 1,
             variants: nextVariants,
             unitCost: prod.costPrice || '',
             suggestedSalePrice: prod.salePrice || ''
@@ -534,8 +594,120 @@ export default function AddPurchaseModal() {
         return { ...item, productId: '' };
       }
 
+      if (field === 'category') {
+        const nextIsPhone = value === 'phones';
+        const nextBrand = nextIsPhone
+          ? (PHONE_MODELS_BY_BRAND[item.brand] ? item.brand : 'سامسونج (Samsung)')
+          : (PHONE_MODELS_BY_BRAND[item.brand] ? '' : (item.brand || ''));
+        return {
+          ...item,
+          category: value,
+          brand: nextBrand,
+          storage: nextIsPhone ? (item.storage || '128GB / 8GB RAM') : '',
+          isCustomBrand: false,
+          isCustomModel: !nextIsPhone
+        };
+      }
+
+      if (field === 'brand') {
+        if (value === '__custom__') {
+          return {
+            ...item,
+            brand: '',
+            isCustomBrand: true,
+            isCustomModel: item.category === 'phones' ? true : item.isCustomModel
+          };
+        }
+        const nextStorage =
+          item.category === 'phones'
+            ? (String(value).includes('Apple')
+                ? '128GB'
+                : (!item.storage || item.storage === '128GB' ? '128GB / 8GB RAM' : item.storage))
+            : item.storage;
+        const models = PHONE_MODELS_BY_BRAND[value] || [];
+        const keepName = !item.isCustomModel && item.category === 'phones' && !models.includes(item.name) ? '' : item.name;
+        return {
+          ...item,
+          brand: value,
+          name: keepName,
+          storage: nextStorage
+        };
+      }
+
+      if (field === 'minStockAlert') {
+        return {
+          ...item,
+          minStockAlert: Math.max(1, Number(value) || 1)
+        };
+      }
+
       return { ...item, [field]: value };
     }));
+  };
+
+  // Item image handlers (matches AddProductModal compression & UX)
+  const updateImagePanel = (itemId, patch) => {
+    setImagePanelState(prev => ({
+      ...prev,
+      [itemId]: { showPanel: false, showUrl: false, urlInput: '', ...(prev[itemId] || {}), ...patch }
+    }));
+  };
+
+  const handleItemImageUpload = async (itemId, e) => {
+    const files = Array.from(e.target.files || []).filter(f => f.type?.startsWith('image/'));
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const compressedUrls = [];
+    for (const file of files) {
+      try {
+        const dataUrl = await compressImageFileToDataUrl(file);
+        if (dataUrl) compressedUrls.push(dataUrl);
+      } catch {
+        // Ignore single broken file without breaking rest
+      }
+    }
+
+    if (compressedUrls.length > 0) {
+      setItems(prev => prev.map(it =>
+        it.id === itemId
+          ? { ...it, images: [...(Array.isArray(it.images) ? it.images : []), ...compressedUrls] }
+          : it
+      ));
+      updateImagePanel(itemId, { showPanel: true });
+      showToast(`تم رفع وضغط ${compressedUrls.length} صورة للمنتج بنجاح`);
+    }
+  };
+
+  const handleItemAddImageUrl = (itemId) => {
+    const rawUrl = (imagePanelState[itemId]?.urlInput || '').trim();
+    if (!rawUrl) return;
+    setItems(prev => prev.map(it =>
+      it.id === itemId
+        ? { ...it, images: [...(Array.isArray(it.images) ? it.images : []), rawUrl] }
+        : it
+    ));
+    updateImagePanel(itemId, { showPanel: true, showUrl: false, urlInput: '' });
+    showToast('تمت إضافة رابط الصورة بنجاح');
+  };
+
+  const handleItemSetMainImage = (itemId, idx) => {
+    if (idx === 0) return;
+    setItems(prev => prev.map(it => {
+      if (it.id !== itemId || !Array.isArray(it.images)) return it;
+      const copy = [...it.images];
+      const target = copy.splice(idx, 1)[0];
+      return { ...it, images: target ? [target, ...copy] : copy };
+    }));
+    showToast('تم تعيين الصورة كصورة رئيسية للمنتج');
+  };
+
+  const handleItemRemoveImage = (itemId, idx) => {
+    setItems(prev => prev.map(it =>
+      it.id === itemId
+        ? { ...it, images: (it.images || []).filter((_, i) => i !== idx) }
+        : it
+    ));
   };
 
   const updateItemVariants = (itemId, updater) => {
@@ -810,6 +982,10 @@ export default function AddPurchaseModal() {
           productId: it.productId || null,
           name: it.name.trim(),
           category: it.category,
+          brand: (it.brand || '').trim(),
+          storage: (it.storage || '').trim(),
+          minStockAlert: Math.max(1, Number(it.minStockAlert) || 5),
+          images: Array.isArray(it.images) ? it.images : [],
           color: normalized.colorSummary,
           variants: normalized.variants,
           quantity: totalQty,
@@ -865,6 +1041,7 @@ export default function AddPurchaseModal() {
 
     const purchasePayload = {
       type: purchaseType,
+      goodsCategory: purchaseType === 'inventory_goods' ? goodsFocus : null,
       liquiditySourceType: isBalanceTopUp ? liquiditySourceType : null,
       supplierId: isBalanceTopUp && liquiditySourceType === 'supplier' ? (selectedSupplierId || null) : null,
       invoiceNumber: invoiceNumber.trim(),
@@ -1842,25 +2019,69 @@ export default function AddPurchaseModal() {
 
           {/* SECTION B: INVENTORY GOODS */}
           {purchaseType === 'inventory_goods' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="space-y-3.5">
+              {/* Goods Focus Switcher: Phones vs Accessories/General Goods */}
+              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 space-y-2">
+                <label className="block text-xs font-black text-slate-800 dark:text-slate-100">
+                  نوع الأصناف المشتراة في الفاتورة:
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchGoodsFocus('phones')}
+                    className={`py-2.5 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                      goodsFocus === 'phones'
+                        ? 'bg-red-600 text-white border-red-600 shadow-xs'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Smartphone className="w-4 h-4 shrink-0" />
+                    <span>هواتف وموبايلات</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchGoodsFocus('accessories')}
+                    className={`py-2.5 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                      goodsFocus === 'accessories'
+                        ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100 shadow-xs'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Package className="w-4 h-4 shrink-0" />
+                    <span>إكسسوارات وبضاعة عامة</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                    <Package className="w-4 h-4 text-red-500" />
-                    <span>بنود وأصناف البضاعة المشتراة ({items.length})</span>
+                    {goodsFocus === 'phones' ? (
+                      <Smartphone className="w-4 h-4 text-red-500" />
+                    ) : (
+                      <Package className="w-4 h-4 text-red-500" />
+                    )}
+                    <span>
+                      {goodsFocus === 'phones'
+                        ? `الهواتف والأصناف المشتراة (${items.length})`
+                        : `بنود وأصناف البضاعة المشتراة (${items.length})`}
+                    </span>
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    أضف كل الأصناف الواردة في الفاتورة مع التكلفة وسعر البيع المقترح
+                    {goodsFocus === 'phones'
+                      ? 'تحكم كامل في الماركة، الموديل، المساحة، الصور، الألوان، وسعر الشراء والبيع'
+                      : 'أضف كل الأصناف الواردة في الفاتورة مع التكلفة وسعر البيع للجمهور'}
                   </p>
                 </div>
 
                 <button
                   type="button"
                   onClick={handleAddItem}
-                  className="btn-interactive flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 text-xs font-bold hover:bg-red-100 dark:hover:bg-red-900/50 transition-colors"
+                  className="btn-interactive flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 text-xs font-bold hover:bg-red-100 dark:hover:bg-red-900/50 transition-colors shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>إضافة صنف آخر</span>
+                  <span>{goodsFocus === 'phones' ? 'إضافة هاتف آخر' : 'إضافة صنف آخر'}</span>
                 </button>
               </div>
 
@@ -1877,6 +2098,13 @@ export default function AddPurchaseModal() {
                     ? Boolean(expandedItemIds[item.id])
                     : (!hasExplicitExpanded && index === 0);
                   const activeColorsPreview = itemVariants.filter(v => (Number(v.quantity) || 0) > 0 && (v.color || '').trim());
+                  const isPhoneItem = item.category === 'phones';
+                  const brandModels = isPhoneItem ? (PHONE_MODELS_BY_BRAND[item.brand] || []) : [];
+                  const itemImages = Array.isArray(item.images) ? item.images : [];
+                  const imgPanel = imagePanelState[item.id] || { showPanel: false, showUrl: false, urlInput: '' };
+                  const isImagePanelOpen = Boolean(imgPanel.showPanel) || itemImages.length > 0;
+                  const phoneInvProducts = inventory.filter(p => p.category === 'phones');
+                  const otherInvProducts = inventory.filter(p => p.category !== 'phones');
 
                   return (
                     <div 
@@ -1905,10 +2133,15 @@ export default function AddPurchaseModal() {
                             {index + 1}
                           </span>
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                               <span className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-100 truncate">
-                                {item.name.trim() || `صنف جديد #${index + 1}`}
+                                {item.name.trim() || (isPhoneItem ? `هاتف جديد #${index + 1}` : `صنف جديد #${index + 1}`)}
                               </span>
+                              {isPhoneItem && item.storage && (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-900 text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400">
+                                  {item.storage}
+                                </span>
+                              )}
                             </div>
                             {!isItemExpanded && activeColorsPreview.length > 0 && (
                               <div className="flex flex-wrap items-center gap-1 mt-1">
@@ -1972,12 +2205,25 @@ export default function AddPurchaseModal() {
                             onChange={(e) => handleItemChange(item.id, 'productId', e.target.value)}
                             className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
                           >
-                            <option value="">-- أو كتابة صنف جديد يدوي بالأسفل --</option>
-                            {inventory.map(prod => (
-                              <option key={prod.id} value={prod.id}>
-                                {prod.name} (المتاح: {prod.totalQuantity} | تكلفة: {prod.costPrice} ج.م)
-                              </option>
-                            ))}
+                            <option value="">-- أو إضافة صنف جديد بالأسفل --</option>
+                            {phoneInvProducts.length > 0 && (
+                              <optgroup label="📱 هواتف وموبايلات بالمخزون">
+                                {phoneInvProducts.map(prod => (
+                                  <option key={prod.id} value={prod.id}>
+                                    {prod.name}{prod.storage ? ` (${prod.storage})` : ''} — المتاح: {prod.totalQuantity} | تكلفة: {prod.costPrice} ج.م
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                            {otherInvProducts.length > 0 && (
+                              <optgroup label="📦 إكسسوارات وبضاعة أخرى">
+                                {otherInvProducts.map(prod => (
+                                  <option key={prod.id} value={prod.id}>
+                                    {prod.name} (المتاح: {prod.totalQuantity} | تكلفة: {prod.costPrice} ج.م)
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
                           </select>
                         </div>
 
@@ -1998,53 +2244,207 @@ export default function AddPurchaseModal() {
                         </div>
                       </div>
 
-                      {/* Product Name + Cost + Sale Price */}
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                        <div className="sm:col-span-6">
+                      {/* Brand & Model (matches AddProductModal dropdowns + manual write toggles) */}
+                      {!item.productId && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {/* Brand */}
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 flex items-center justify-between">
+                              <span>الماركة / الشركة:</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextCustom = !item.isCustomBrand;
+                                  setItems(prev => prev.map(it => {
+                                    if (it.id !== item.id) return it;
+                                    if (!nextCustom) {
+                                      const fallback = isPhoneItem ? 'سامسونج (Samsung)' : 'أنكر (Anker)';
+                                      return { ...it, isCustomBrand: false, brand: fallback };
+                                    }
+                                    return { ...it, isCustomBrand: true };
+                                  }));
+                                }}
+                                className="text-[10px] text-red-600 dark:text-red-400 hover:underline font-semibold"
+                              >
+                                {item.isCustomBrand ? '📋 اختيار من القائمة' : '✍️ كتابة يدوية'}
+                              </button>
+                            </label>
+                            {!item.isCustomBrand ? (
+                              <select
+                                value={
+                                  (isPhoneItem ? PHONE_MODELS_BY_BRAND[item.brand] : ACCESSORY_BRANDS.includes(item.brand))
+                                    ? item.brand
+                                    : (isPhoneItem ? 'سامسونج (Samsung)' : '')
+                                }
+                                onChange={(e) => handleItemChange(item.id, 'brand', e.target.value)}
+                                className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold cursor-pointer"
+                              >
+                                {!isPhoneItem && <option value="">-- اختيار الماركة (اختياري) --</option>}
+                                {isPhoneItem
+                                  ? Object.keys(PHONE_MODELS_BY_BRAND).map(b => (
+                                      <option key={b} value={b}>{b}</option>
+                                    ))
+                                  : ACCESSORY_BRANDS.map(b => (
+                                      <option key={b} value={b}>{b}</option>
+                                    ))
+                                }
+                                <option value="__custom__">✍️ ماركة أخرى (كتابة مخصصة)...</option>
+                              </select>
+                            ) : (
+                              <input
+                                type="text"
+                                value={item.brand || ''}
+                                onChange={(e) => handleItemChange(item.id, 'brand', e.target.value)}
+                                placeholder={isPhoneItem ? 'مثال: سامسونج، شاومي، آبل...' : 'مثال: أنكر، جوي روم...'}
+                                className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
+                              />
+                            )}
+                          </div>
+
+                          {/* Model / Product Name */}
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 flex items-center justify-between">
+                              <span>{isPhoneItem ? 'موديل الهاتف *' : 'اسم الصنف بالكامل *'}</span>
+                              {isPhoneItem && brandModels.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleItemChange(item.id, 'isCustomModel', !item.isCustomModel)}
+                                  className="text-[10px] text-red-600 dark:text-red-400 hover:underline font-semibold"
+                                >
+                                  {item.isCustomModel ? '📋 اختيار من القائمة' : '✍️ كتابة يدوية'}
+                                </button>
+                              )}
+                            </label>
+
+                            {isPhoneItem && !item.isCustomModel && brandModels.length > 0 ? (
+                              <select
+                                value={brandModels.includes(item.name) ? item.name : (item.name ? '__custom__' : '')}
+                                onChange={(e) => {
+                                  if (e.target.value === '__custom__') {
+                                    handleItemChange(item.id, 'isCustomModel', true);
+                                  } else {
+                                    handleItemChange(item.id, 'name', e.target.value);
+                                  }
+                                }}
+                                className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold cursor-pointer"
+                                required
+                              >
+                                <option value="">-- اضغط لاختيار الموديل ({item.brand}) --</option>
+                                {brandModels.map(m => (
+                                  <option key={m} value={m}>{m}</option>
+                                ))}
+                                <option value="__custom__">✍️ موديل آخر (كتابة يدوية مخصصة)...</option>
+                              </select>
+                            ) : (
+                              <input
+                                type="text"
+                                value={item.name}
+                                onChange={(e) => handleItemChange(item.id, 'name', e.target.value)}
+                                placeholder={isPhoneItem ? 'مثال: Samsung Galaxy A55 5G' : 'مثال: شاحن سريع 25W Type-C'}
+                                className="w-full px-3 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold"
+                                required
+                              />
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* If picked from inventory, keep editable product name visible */}
+                      {item.productId && (
+                        <div>
                           <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                            اسم الصنف بالكامل *
+                            اسم الصنف المحدد بالمخزون *
                           </label>
                           <input
                             type="text"
                             value={item.name}
                             onChange={(e) => handleItemChange(item.id, 'name', e.target.value)}
-                            placeholder="مثال: Samsung Galaxy A55 5G أو شاحن سامسونج 25W"
-                            className="w-full px-3 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
+                            className="w-full px-3 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold"
+                            required
+                          />
+                        </div>
+                      )}
+
+                      {/* Storage/RAM + Min Stock Alert (new items) */}
+                      {!item.productId && (
+                        <div className={`grid grid-cols-1 ${isPhoneItem ? 'sm:grid-cols-2' : ''} gap-2.5`}>
+                          {isPhoneItem && (
+                            <div>
+                              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 flex items-center justify-between">
+                                <span>المساحة والرام:</span>
+                                <span className="text-[10px] text-slate-400">اختر من النماذج أو اكتب</span>
+                              </label>
+                              <input
+                                type="text"
+                                list={`storage-presets-${item.id}`}
+                                value={item.storage || ''}
+                                onChange={(e) => handleItemChange(item.id, 'storage', e.target.value)}
+                                placeholder="مثال: 256GB / 8GB RAM"
+                                className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
+                              />
+                              <datalist id={`storage-presets-${item.id}`}>
+                                {STORAGE_PRESETS.map(s => (
+                                  <option key={s} value={s} />
+                                ))}
+                              </datalist>
+                            </div>
+                          )}
+
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 flex items-center justify-between">
+                              <span className="flex items-center gap-1">
+                                <AlertTriangle className="w-3 h-3 text-amber-500" />
+                                <span>تنبيه النواقص عند أقل من:</span>
+                              </span>
+                              <span className="text-[10px] text-amber-600 font-bold">افتراضي: 5 قطع</span>
+                            </label>
+                            <div className="relative">
+                              <input
+                                type="number"
+                                min="1"
+                                value={item.minStockAlert ?? 5}
+                                onChange={(e) => handleItemChange(item.id, 'minStockAlert', e.target.value)}
+                                className="w-full pl-11 pr-3 py-1.5 text-xs font-bold bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
+                              />
+                              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">
+                                قطع
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Purchase Cost + Public Sale Price */}
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                            سعر الشراء للقطعة *
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={item.unitCost}
+                            onChange={(e) => handleItemChange(item.id, 'unitCost', e.target.value)}
+                            placeholder="ج.م"
+                            className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold text-red-600 dark:text-red-400 text-center"
                             required
                           />
                         </div>
 
-                        <div className="grid grid-cols-2 sm:col-span-6 gap-2.5">
-                          <div>
-                            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                              سعر الشراء للقطعة *
-                            </label>
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={item.unitCost}
-                              onChange={(e) => handleItemChange(item.id, 'unitCost', e.target.value)}
-                              placeholder="ج.م"
-                              className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold text-red-600 dark:text-red-400 text-center"
-                              required
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                              سعر البيع المقترح
-                            </label>
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={item.suggestedSalePrice}
-                              onChange={(e) => handleItemChange(item.id, 'suggestedSalePrice', e.target.value)}
-                              placeholder="ج.م"
-                              className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold text-emerald-600 text-center"
-                            />
-                          </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                            سعر البيع للجمهور
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={item.suggestedSalePrice}
+                            onChange={(e) => handleItemChange(item.id, 'suggestedSalePrice', e.target.value)}
+                            placeholder="ج.م"
+                            className="w-full px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold text-emerald-600 text-center"
+                          />
                         </div>
                       </div>
 
@@ -2190,6 +2590,112 @@ export default function AddPurchaseModal() {
                           ))}
                         </div>
                       </div>
+
+                      {/* Product Images Upload / Link (for new products) */}
+                      {!item.productId && (
+                        <div className="rounded-xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-700/80 p-2.5 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => updateImagePanel(item.id, { showPanel: !isImagePanelOpen })}
+                              className="inline-flex items-center gap-1.5 text-[11px] font-black text-slate-700 dark:text-slate-200 hover:text-red-600 dark:hover:text-red-400 transition-colors"
+                            >
+                              <ImageIcon className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                              <span>صور المنتج (اختياري)</span>
+                              {itemImages.length > 0 && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-300 text-[10px] font-mono">
+                                  {itemImages.length}
+                                </span>
+                              )}
+                            </button>
+
+                            <div className="flex items-center gap-1.5">
+                              <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-red-300 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer transition-colors">
+                                <Upload className="w-3 h-3 text-red-600 shrink-0" />
+                                <span>رفع من الجهاز</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  multiple
+                                  onChange={(e) => handleItemImageUpload(item.id, e)}
+                                  className="hidden"
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => updateImagePanel(item.id, { showPanel: true, showUrl: !imgPanel.showUrl })}
+                                className={`p-1.5 rounded-lg border text-[11px] transition-colors ${
+                                  imgPanel.showUrl
+                                    ? 'bg-red-50 dark:bg-red-950/50 border-red-300 dark:border-red-800 text-red-600 dark:text-red-400'
+                                    : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                                }`}
+                                title="إضافة رابط صورة خارجي"
+                              >
+                                <Link className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {imgPanel.showUrl && (
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="url"
+                                value={imgPanel.urlInput || ''}
+                                onChange={(e) => updateImagePanel(item.id, { urlInput: e.target.value })}
+                                placeholder="الصق رابط الصورة المباشر (https://...)..."
+                                className="flex-1 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleItemAddImageUrl(item.id)}
+                                className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold shrink-0"
+                              >
+                                إضافة
+                              </button>
+                            </div>
+                          )}
+
+                          {isImagePanelOpen && itemImages.length > 0 && (
+                            <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                              {itemImages.map((img, imgIdx) => (
+                                <div
+                                  key={imgIdx}
+                                  className={`group relative rounded-lg border overflow-hidden aspect-square bg-white dark:bg-slate-900 flex items-center justify-center p-1 ${
+                                    imgIdx === 0 ? 'border-red-500 ring-1 ring-red-500/40' : 'border-slate-200 dark:border-slate-700'
+                                  }`}
+                                >
+                                  <img src={img} alt={`item-${index}-${imgIdx}`} className="w-full h-full object-contain rounded" />
+                                  <span className={`absolute top-0.5 right-0.5 px-1 rounded text-[8px] font-black ${
+                                    imgIdx === 0 ? 'bg-red-600 text-white' : 'bg-slate-900/80 text-white'
+                                  }`}>
+                                    {imgIdx === 0 ? 'رئيسية' : imgIdx}
+                                  </span>
+                                  <div className="absolute inset-0 bg-slate-950/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1">
+                                    {imgIdx !== 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleItemSetMainImage(item.id, imgIdx)}
+                                        className="p-1 rounded bg-white text-slate-900 hover:text-red-600"
+                                        title="تعيين كصورة رئيسية"
+                                      >
+                                        <Star className="w-3 h-3" />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleItemRemoveImage(item.id, imgIdx)}
+                                      className="p-1 rounded bg-rose-600 text-white hover:bg-rose-700"
+                                      title="حذف الصورة"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {/* Profit Margin / Loss Warning Preview if sale price provided */}
                       {margin > 0 && (

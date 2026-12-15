@@ -33,6 +33,7 @@ import {
 
 const TYPE_FILTER_PILLS = [
   { id: 'all', label: 'الكل' },
+  { id: 'phones_goods', label: 'هواتف وموبايلات' },
   { id: 'inventory_goods', label: 'بضاعة ومخزون' },
   { id: 'liquidity_all', label: 'شراء أرصدة' },
   { id: 'cash_liquidity', label: 'رصيد كاش' },
@@ -61,12 +62,17 @@ function getPurchaseDisplayMeta(purchase) {
   if (type === 'inventory_goods') {
     const firstItem = purchase.items?.[0]?.name || 'بند مخزون';
     const extraCount = (purchase.items?.length || 0) - 1;
+    const isPhonesInvoice =
+      purchase.goodsCategory === 'phones' ||
+      (Array.isArray(purchase.items) && purchase.items.some((it) => it.category === 'phones'));
     return {
-      label: 'بضاعة',
-      exportLabel: 'بضاعة مخزون',
-      badgeCls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200',
+      label: isPhonesInvoice ? 'هواتف' : 'بضاعة',
+      exportLabel: isPhonesInvoice ? 'شراء هواتف وموبايلات' : 'بضاعة مخزون',
+      badgeCls: isPhonesInvoice
+        ? 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300'
+        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200',
       iconBgCls: 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400',
-      Icon: Package,
+      Icon: isPhonesInvoice ? Smartphone : Package,
       summary: extraCount > 0 ? `${firstItem} (+${extraCount})` : firstItem
     };
   }
@@ -185,7 +191,12 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
         }
       }
 
-      if (typeFilter === 'liquidity_all') {
+      if (typeFilter === 'phones_goods') {
+        const isPhonesPurchase =
+          p.type === 'inventory_goods' &&
+          (p.goodsCategory === 'phones' || (p.items || []).some((it) => it.category === 'phones'));
+        if (!isPhonesPurchase) return false;
+      } else if (typeFilter === 'liquidity_all') {
         if (p.type !== 'cash_liquidity' && p.type !== 'instant_liquidity' && p.type !== 'instapay_liquidity') {
           return false;
         }
@@ -427,8 +438,23 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full xl:w-auto shrink-0">
           <button
             type="button"
-            onClick={() => setActiveModal('addPurchase')}
+            onClick={() => {
+              setModalData({ type: 'inventory_goods', defaultCategory: 'phones' });
+              setActiveModal('addPurchase');
+            }}
             className="btn-interactive flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-black shadow-xs transition-colors whitespace-nowrap"
+          >
+            <Smartphone className="w-4 h-4 shrink-0" />
+            <span>+ شراء هواتف</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setModalData({ type: 'inventory_goods', defaultCategory: 'accessories' });
+              setActiveModal('addPurchase');
+            }}
+            className="btn-interactive flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-xs sm:text-sm font-black shadow-xs transition-colors whitespace-nowrap"
           >
             <Package className="w-4 h-4 shrink-0" />
             <span>+ فاتورة بضاعة</span>
@@ -458,7 +484,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
           <button
             type="button"
             onClick={handleExportCSV}
-            className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+            className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
             title="تصدير الفواتير الحالية كملف CSV"
           >
             <Download className="w-4 h-4 text-slate-500 shrink-0" />

@@ -5023,6 +5023,7 @@ export function CashProvider({ children }) {
       createdAt: new Date().toISOString(),
       variants: variants.map(v => ({
         color: (v.color || 'افتراضي').trim(),
+        hex: v.hex || '#1e293b',
         quantity: Math.max(0, Number(v.quantity) || 0)
       })),
       totalQuantity: totalQty
@@ -5044,6 +5045,7 @@ export function CashProvider({ children }) {
         if (Array.isArray(updatedFields.variants)) {
           merged.variants = updatedFields.variants.map(v => ({
             color: (v.color || 'افتراضي').trim(),
+            hex: v.hex || '#1e293b',
             quantity: Math.max(0, Number(v.quantity) || 0)
           }));
           merged.totalQuantity = merged.variants.reduce((sum, v) => sum + (Number(v.quantity) || 0), 0);
@@ -5560,7 +5562,10 @@ export function CashProvider({ children }) {
       instapayFeeRate,
       instapayFeeAmount,
       totalInstapayDebit: paidChannel === 'instapay' ? totalInstapayDebit : paidAmount,
-      items: Array.isArray(purchaseData.items) ? purchaseData.items : [],
+      goodsCategory: isGoods ? (purchaseData.goodsCategory || null) : null,
+      items: Array.isArray(purchaseData.items)
+        ? purchaseData.items.map(({ images: _omitImages, ...restItem }) => restItem)
+        : [],
       totalAmount,
       paidAmount,
       remainingAmount,
@@ -5602,8 +5607,13 @@ export function CashProvider({ children }) {
               mergePurchaseItemIntoInventoryVariants(prod.variants || [], item, prod.variants?.[0]?.color || 'افتراضي');
             const updatedProd = {
               ...prod,
+              brand: prod.brand && prod.brand !== 'عام' ? prod.brand : ((item.brand || prod.brand || 'عام').trim()),
+              storage: prod.storage || (item.storage || '').trim(),
               costPrice: Number(item.unitCost) > 0 ? Number(item.unitCost) : prod.costPrice,
               salePrice: Number(item.suggestedSalePrice) > 0 ? Number(item.suggestedSalePrice) : prod.salePrice,
+              images: Array.isArray(prod.images) && prod.images.length > 0
+                ? prod.images
+                : (Array.isArray(item.images) ? item.images : []),
               variants: updatedVariants,
               totalQuantity: newTotalQty
             };
@@ -5621,10 +5631,10 @@ export function CashProvider({ children }) {
               storage: (item.storage || '').trim(),
               costPrice: Number(item.unitCost) || 0,
               salePrice: Number(item.suggestedSalePrice) || Math.round((Number(item.unitCost) || 0) * 1.2),
-              minStockAlert: 5,
+              minStockAlert: Math.max(1, Number(item.minStockAlert) || 5),
               notes: `تمت الإضافة تلقائياً من فاتورة شراء ${invoiceNumber}`,
               createdAt: new Date().toISOString(),
-              images: [],
+              images: Array.isArray(item.images) ? item.images : [],
               variants: newVariants,
               totalQuantity: newTotalQty
             };

@@ -6,6 +6,7 @@ import {
   formatBusinessDayArabic,
   getLocalDateString,
   cleanEgyptianPhone,
+  matchesWalletSearch,
   getPaymentMethodLabel,
   getTxRawRechargeAmount,
   calculateClientCycleTotals
@@ -1015,9 +1016,27 @@ export function buildSupplierFullDayWhatsApp({
   ].join('\n');
 }
 
+function getShiftOptionDateKey(opt) {
+  if (opt?.businessDate && /^\d{4}-\d{2}-\d{2}$/.test(String(opt.businessDate))) {
+    return String(opt.businessDate);
+  }
+  const raw = opt?.isOpen
+    ? (opt?.shift?.startedAt || '')
+    : (opt?.closing?.endedAt || opt?.closing?.startedAt || '');
+  return raw ? getLocalDateString(new Date(raw)) : '0000-00-00';
+}
+
+function getShiftOptionTimestamp(opt) {
+  const raw = opt?.isOpen
+    ? (opt?.shift?.startedAt || 0)
+    : (opt?.closing?.endedAt || opt?.closing?.startedAt || 0);
+  const ts = new Date(raw).getTime();
+  return Number.isNaN(ts) ? 0 : ts;
+}
+
 /**
  * Builds the dropdown options list of all open and closed daily shifts for a client
- * (newest first, with the currently open shift pinned at the top if active).
+ * ordered strictly from newest to oldest by business date (and timestamp within the same day).
  */
 export function buildClientShiftFilterOptions(client) {
   if (!client) return [];
@@ -1038,11 +1057,7 @@ export function buildClientShiftFilterOptions(client) {
     });
   }
 
-  const closings = Array.isArray(client?.dailyClosings) ? [...client.dailyClosings] : [];
-  closings.sort(
-    (a, b) => new Date(b?.endedAt || b?.startedAt || 0).getTime() - new Date(a?.endedAt || a?.startedAt || 0).getTime()
-  );
-
+  const closings = Array.isArray(client?.dailyClosings) ? client.dailyClosings : [];
   for (const c of closings) {
     if (!c) continue;
     const val = c.id || c.shiftId;
@@ -1062,6 +1077,16 @@ export function buildClientShiftFilterOptions(client) {
       closing: c
     });
   }
+
+  options.sort((a, b) => {
+    const dateA = getShiftOptionDateKey(a);
+    const dateB = getShiftOptionDateKey(b);
+    if (dateA !== dateB) return dateB.localeCompare(dateA);
+    if (a.isOpen !== b.isOpen) return a.isOpen ? -1 : 1;
+    const tsDiff = getShiftOptionTimestamp(b) - getShiftOptionTimestamp(a);
+    if (tsDiff !== 0) return tsDiff;
+    return (Number(b.closing?.sequenceNumber) || 0) - (Number(a.closing?.sequenceNumber) || 0);
+  });
 
   return options;
 }
@@ -1117,6 +1142,79 @@ export function filterClientWalletsByShift({
   });
 
   return { wallets: filteredWallets, selectedOption, shiftOps };
+}
+
+/**
+ * Resolves which wallet(s) on a client match a search query and which daily shift(s) they belong to,
+ * so the UI can surface the searched number even when another shift is currently selected,
+ * auto-select its shift when unambiguous, and clearly label each matched number's shift.
+ */
+export function resolveClientSearchWalletsAndShifts({
+  client,
+  wallets = [],
+  transactions = [],
+  query = '',
+  shiftOptions = null
+}) {
+  const empty = {
+    hasWalletMatches: false,
+    matchedWallets: [],
+    shiftByWalletId: {},
+    matchedShiftOptions: [],
+    autoShiftValue: null
+  };
+  if (!client || !query || !String(query).trim()) return empty;
+
+  const safeWallets = Array.isArray(wallets) ? wallets : (client.wallets || []);
+  const matchedWallets = safeWallets.filter(w => matchesWalletSearch(w, query));
+  if (matchedWallets.length === 0) return empty;
+
+  const options = Array.isArray(shiftOptions) ? shiftOptions : buildClientShiftFilterOptions(client);
+  const optWalletIdSets = new Map();
+
+  for (const opt of options) {
+    const shiftOps = getClientShiftOperations({
+      client,
+      transactions,
+      activeShift: opt.isOpen ? opt.shift : null,
+      closing: !opt.isOpen ? opt.closing : null,
+      commissionMode: client?.commissionMode || 'deduct',
+      commissionPercent: client?.commissionPercent || '0.995'
+    });
+    const shiftWallets = resolveClientShiftWallets({
+      client,
+      wallets: matchedWallets,
+      items: shiftOps.items || [],
+      shiftId: opt.isOpen ? (opt.shift?.shiftId || null) : (opt.closing?.shiftId || null),
+      startedAt: opt.isOpen ? (opt.shift?.startedAt || null) : (opt.closing?.startedAt || null),
+      endedAt: !opt.isOpen ? (opt.closing?.endedAt || null) : null
+    });
+    optWalletIdSets.set(opt.value, new Set(shiftWallets.map(w => w.id)));
+  }
+
+  const shiftByWalletId = {};
+  const distinctShiftMap = new Map();
+
+  for (const w of matchedWallets) {
+    const walletShifts = options.filter(opt => optWalletIdSets.get(opt.value)?.has(w.id));
+    shiftByWalletId[w.id] = walletShifts;
+    for (const sOpt of walletShifts) {
+      if (!distinctShiftMap.has(sOpt.value)) {
+        distinctShiftMap.set(sOpt.value, sOpt);
+      }
+    }
+  }
+
+  const matchedShiftOptions = options.filter(opt => distinctShiftMap.has(opt.value));
+  const autoShiftValue = matchedShiftOptions.length === 1 ? matchedShiftOptions[0].value : 'all';
+
+  return {
+    hasWalletMatches: true,
+    matchedWallets,
+    shiftByWalletId,
+    matchedShiftOptions,
+    autoShiftValue
+  };
 }
 
 /**

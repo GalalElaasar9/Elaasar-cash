@@ -566,13 +566,16 @@ export default function InventoryView() {
           {canPurchases && (
             <button
               onClick={() => {
-                setModalData(null);
-                setActiveModal('addProduct');
+                setModalData({
+                  type: 'inventory_goods',
+                  defaultCategory: activeCategoryFilter === 'accessories' ? 'accessories' : 'phones'
+                });
+                setActiveModal('addPurchase');
               }}
               className="btn-interactive flex-1 md:flex-initial h-10 px-4 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-red-600/25 flex items-center justify-center gap-2 whitespace-nowrap"
             >
               <Plus className="w-4 h-4 shrink-0" />
-              <span>إضافة هاتف أو منتج</span>
+              <span>إضافة هاتف أو منتج (شراء)</span>
             </button>
           )}
 
@@ -839,13 +842,16 @@ export default function InventoryView() {
           {canPurchases && (
             <button
               onClick={() => {
-                setModalData(null);
-                setActiveModal('addProduct');
+                setModalData({
+                  type: 'inventory_goods',
+                  defaultCategory: activeCategoryFilter === 'accessories' ? 'accessories' : 'phones'
+                });
+                setActiveModal('addPurchase');
               }}
               className="btn-interactive inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-md"
             >
               <Plus className="w-4 h-4" />
-              <span>إضافة صنف جديد</span>
+              <span>إضافة هاتف أو منتج (فاتورة شراء)</span>
             </button>
           )}
         </div>

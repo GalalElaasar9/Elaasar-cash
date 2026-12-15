@@ -13,6 +13,7 @@ import {
   buildSupplierFullDayWhatsApp,
   buildClientShiftFilterOptions,
   filterClientWalletsByShift,
+  resolveClientSearchWalletsAndShifts,
   resolveClientStatStripSummary,
   applyMoveClientClosedShift,
   applyMoveSupplierClosedShift,
@@ -1317,5 +1318,119 @@ describe('Entity Details & Multiple Daily Shifts', () => {
     expect(fullDayWa).toContain('1. شحن \u2066010 9999 0000\u2069: 0 ج.م');
     expect(fullDayWa).toContain('2. شحن \u2066010 3817 2912\u2069: 0 ج.م');
     expect(fullDayWa).toContain('3. شحن \u2066010 2951 4136\u2069: 0 ج.م');
+  });
+
+  it('orders buildClientShiftFilterOptions strictly from newest to oldest by businessDate even when endedAt differs', () => {
+    const client = {
+      id: 'c-sort',
+      name: 'عميل مرتب',
+      dailyShift: {
+        isActive: true,
+        shiftId: 's-open',
+        title: 'يومية اليوم',
+        businessDate: '2026-12-15',
+        startedAt: '2026-12-15T08:00:00.000Z'
+      },
+      dailyClosings: [
+        {
+          id: 'c-old-day-closed-late',
+          shiftId: 's-old',
+          title: 'يومية 10 ديسمبر',
+          businessDate: '2026-12-10',
+          startedAt: '2026-12-10T09:00:00.000Z',
+          endedAt: '2026-12-14T20:00:00.000Z' // moved/closed later
+        },
+        {
+          id: 'c-mid-day',
+          shiftId: 's-mid',
+          title: 'يومية 12 ديسمبر',
+          businessDate: '2026-12-12',
+          startedAt: '2026-12-12T09:00:00.000Z',
+          endedAt: '2026-12-12T18:00:00.000Z'
+        },
+        {
+          id: 'c-newer-day-moved',
+          shiftId: 's-newer',
+          title: 'يومية 14 ديسمبر',
+          businessDate: '2026-12-14',
+          startedAt: '2026-12-11T09:00:00.000Z',
+          endedAt: '2026-12-11T15:00:00.000Z' // older timestamp but newer businessDate
+        }
+      ]
+    };
+
+    const options = buildClientShiftFilterOptions(client);
+    expect(options.map(o => o.value)).toEqual([
+      's-open',
+      'c-newer-day-moved',
+      'c-mid-day',
+      'c-old-day-closed-late'
+    ]);
+  });
+
+  it('resolves searched phone numbers to their owning shift(s) so search reveals them automatically', () => {
+    const client = {
+      id: 'c-search',
+      name: 'محمد دريقه',
+      wallets: [
+        { id: 'w-open', phoneNumber: '01011111111', label: 'خط اليومية المفتوحة', shiftId: 's-open' },
+        { id: 'w-closed', phoneNumber: '01038172912', label: 'صبرين بدري', shiftId: 's-1' },
+        { id: 'w-dup-1', phoneNumber: '01055556666', label: 'مكرر 1', shiftId: 's-1' },
+        { id: 'w-dup-2', phoneNumber: '01055556666', label: 'مكرر 2', shiftId: 's-open' }
+      ],
+      dailyShift: {
+        isActive: true,
+        shiftId: 's-open',
+        title: 'يومية 2',
+        businessDate: '2026-12-15',
+        startedAt: '2026-12-15T09:00:00.000Z'
+      },
+      dailyClosings: [
+        {
+          id: 'c-1',
+          shiftId: 's-1',
+          title: 'يومية 1',
+          businessDate: '2026-12-10',
+          startedAt: '2026-12-10T09:00:00.000Z',
+          endedAt: '2026-12-10T18:00:00.000Z'
+        }
+      ]
+    };
+
+    // Single-shift phone match auto-selects that closed shift
+    const singleMatch = resolveClientSearchWalletsAndShifts({
+      client,
+      wallets: client.wallets,
+      transactions: [],
+      query: '01038172912'
+    });
+    expect(singleMatch.hasWalletMatches).toBe(true);
+    expect(singleMatch.matchedWallets.map(w => w.id)).toEqual(['w-closed']);
+    expect(singleMatch.autoShiftValue).toBe('c-1');
+    expect(singleMatch.matchedShiftOptions).toHaveLength(1);
+    expect(singleMatch.shiftByWalletId['w-closed'][0].title).toBe('يومية 1');
+
+    // Multi-shift phone match reveals all shifts and labels each occurrence
+    const multiMatch = resolveClientSearchWalletsAndShifts({
+      client,
+      wallets: client.wallets,
+      transactions: [],
+      query: '01055556666'
+    });
+    expect(multiMatch.hasWalletMatches).toBe(true);
+    expect(multiMatch.matchedWallets.map(w => w.id)).toEqual(['w-dup-1', 'w-dup-2']);
+    expect(multiMatch.autoShiftValue).toBe('all');
+    expect(multiMatch.shiftByWalletId['w-dup-1'][0].value).toBe('c-1');
+    expect(multiMatch.shiftByWalletId['w-dup-2'][0].value).toBe('s-open');
+
+    // Client-name search leaves wallet shift filter untouched
+    const nameOnly = resolveClientSearchWalletsAndShifts({
+      client,
+      wallets: client.wallets,
+      transactions: [],
+      query: 'محمد دريقه'
+    });
+    expect(nameOnly.hasWalletMatches).toBe(false);
+    expect(nameOnly.autoShiftValue).toBeNull();
   });
 });
