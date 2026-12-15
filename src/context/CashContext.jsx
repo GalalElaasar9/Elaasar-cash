@@ -1,13 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
-import { 
-  storage, 
-  INITIAL_DEMO_INVENTORY, 
-  INITIAL_SHOP_WALLETS, 
-  INITIAL_DEMO_PURCHASES, 
-  INITIAL_DEMO_TREASURY,
-  INITIAL_INSTAPAY_ACCOUNTS,
-  INITIAL_DEMO_DAILY_AUDITS,
-  INITIAL_DEMO_DAILY_OPENING_BALANCES,
+import {
+  storage,
   EMPTY_TREASURY
 } from '../utils/storage';
 import { 
@@ -5357,12 +5350,6 @@ export function CashProvider({ children }) {
     showToast(`تمت إضافة ${qty} قطع إلى مخزون لون (${colorName}) بنجاح`);
   };
 
-  const handleResetInventoryDemo = () => {
-    if (!requirePermission('allowBackupAndCloud', 'استعادة بيانات المخزون الافتراضية')) return false;
-    setInventory(INITIAL_DEMO_INVENTORY);
-    showToast('تمت استعادة نماذج الهواتف والإكسسوارات الافتراضية بنجاح');
-  };
-
   // ==========================================
   // PURCHASES & SUPPLIERS & EXPENSES MANAGEMENT (المشتريات والموردين والمصروفات)
   // ==========================================
@@ -6902,29 +6889,6 @@ export function CashProvider({ children }) {
   const getClosingAuditForDate = (dateOnly) => {
     if (!dateOnly) return null;
     return dailyAudits.find(a => a.dateOnly === dateOnly || a.date?.startsWith(dateOnly)) || null;
-  };
-
-  // Reset demo data
-  const handleResetDemo = () => {
-    if (!requirePermission('allowBackupAndCloud')) return false;
-    const demo = storage.resetToDemo();
-    setClients(demo.clients);
-    setTransactionsRaw(demo.transactions);
-    setInventory(demo.inventory);
-    setShopWallets(demo.shopWallets || INITIAL_SHOP_WALLETS);
-    setInstapayAccounts(demo.instapayAccounts || INITIAL_INSTAPAY_ACCOUNTS);
-    setInstantBalanceAccounts(demo.instantBalanceAccounts || []);
-    setClientArchivesRaw(demo.clientArchives || []);
-    setPurchasesRaw(demo.purchases || INITIAL_DEMO_PURCHASES);
-    setTreasuryRaw(demo.treasury || INITIAL_DEMO_TREASURY);
-    setDailyAuditsRaw(demo.dailyAudits || INITIAL_DEMO_DAILY_AUDITS);
-    setDailyOpeningBalances(demo.dailyOpeningBalances || INITIAL_DEMO_DAILY_OPENING_BALANCES);
-    setTrash(demo.trash || { wallets: [], clients: [], products: [] });
-    setDismissedArchiveIds(new Set());
-    setSuppliersRaw([]);
-    setInboundArchive([]);
-    setInboundSession(storage.getDefaultInboundSession());
-    showToast('تم استعادة البيانات التجريبية الافتراضية بنجاح');
   };
 
   // Clear all data
@@ -10257,12 +10221,10 @@ export function CashProvider({ children }) {
         deleteProduct,
         sellProductVariant,
         restockProductVariant,
-        handleResetInventoryDemo,
         
         // Data tools
         backendStatus,
         uploadToCloud,
-        handleResetDemo,
         handleClearAll,
         handleExport,
         handleImport,

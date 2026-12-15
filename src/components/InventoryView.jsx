@@ -22,7 +22,6 @@ import {
   AlertTriangle, 
   ShoppingBag, 
   FileSpreadsheet, 
-  RefreshCw, 
   CheckCircle2, 
   Palette, 
   Edit2, 
@@ -67,7 +66,6 @@ export default function InventoryView() {
     setModalData, 
     deleteProduct, 
     deleteShopWallet,
-    handleResetInventoryDemo,
     showToast,
     askConfirm,
     lowStockProductsCount,
@@ -87,7 +85,6 @@ export default function InventoryView() {
   const canProductSale = hasPermission ? hasPermission('allowProductSale') : true;
   const canPurchases = hasPermission ? hasPermission('allowPurchasesAndSuppliers') : true;
   const canManageWallets = hasPermission ? hasPermission('allowManageWalletsAndTreasury') : true;
-  const canBackup = hasPermission ? hasPermission('allowBackupAndCloud') : true;
   const canNewTransfer = hasPermission ? hasPermission('allowNewTransfer') : true;
 
   const [inventorySection, setInventorySection] = useState(() =>
@@ -587,26 +584,6 @@ export default function InventoryView() {
             <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
             <span className="hidden sm:inline">تصدير إكسل</span>
           </button>
-
-          {canBackup && (
-            <button
-              onClick={async () => {
-                const ok = await askConfirm({
-                  title: 'استعادة نماذج المخزون',
-                  message: 'هل ترغب في إعادة تحميل نماذج الهواتف والإكسسوارات الافتراضية؟',
-                  details: 'سيتم استرجاع النماذج مع الألوان والكميات المحددة.',
-                  type: 'warning',
-                  confirmText: 'نعم، استعادة',
-                  cancelText: 'إلغاء'
-                });
-                if (ok) handleResetInventoryDemo();
-              }}
-              className="btn-interactive shrink-0 h-10 w-10 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex items-center justify-center shadow-xs"
-              title="استعادة النماذج الافتراضية"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
-          )}
 
         </div>
       </div>

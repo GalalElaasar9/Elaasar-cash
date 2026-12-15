@@ -104,6 +104,7 @@ function createGoodsPurchaseItem(id, cat = 'accessories', overrides = {}) {
     category: cat,
     brand: defaultBrand,
     storage: isPhone ? '128GB / 8GB RAM' : '',
+    isCustomCategory: false,
     isCustomBrand: false,
     isCustomModel: !isPhone,
     minStockAlert: 5,
@@ -527,11 +528,23 @@ export default function AddPurchaseModal() {
         }
         return it;
       }
+      const totalQty = getPurchaseItemTotalQuantity(it);
+      const cleanVariantsForMode = isPhoneTarget =>
+        isPhoneTarget ? it.variants : [{ color: '', hex: '#1e293b', quantity: Math.max(1, totalQty) }];
       const hasEnteredPrices = Boolean(it.unitCost || it.suggestedSalePrice);
       const isUntouched = !it.name.trim() || !hasEnteredPrices;
       if (!isUntouched) {
-        if (nextFocus === 'accessories' && it.category === 'phones') {
-          return { ...it, category: 'accessories', storage: '', isCustomModel: true };
+        if (nextFocus === 'accessories') {
+          return {
+            ...it,
+            category: it.category === 'phones' ? 'accessories' : it.category,
+            storage: '',
+            images: [],
+            variants: cleanVariantsForMode(false),
+            quantity: Math.max(1, totalQty),
+            color: '',
+            isCustomModel: true
+          };
         }
         if (nextFocus === 'phones' && it.category !== 'phones') {
           return { ...it, category: 'phones', storage: it.storage || '128GB / 8GB RAM' };
@@ -545,6 +558,10 @@ export default function AddPurchaseModal() {
         name: '',
         brand: isPhone ? 'سامسونج (Samsung)' : '',
         storage: isPhone ? '128GB / 8GB RAM' : '',
+        images: isPhone ? it.images : [],
+        variants: cleanVariantsForMode(isPhone),
+        quantity: Math.max(1, totalQty),
+        color: isPhone ? it.color : '',
         isCustomBrand: false,
         isCustomModel: !isPhone
       };
@@ -611,6 +628,13 @@ export default function AddPurchaseModal() {
       }
 
       if (field === 'category') {
+        if (value === '__custom__') {
+          return {
+            ...item,
+            category: '',
+            isCustomCategory: true
+          };
+        }
         const nextIsPhone = value === 'phones';
         const nextBrand = nextIsPhone
           ? (PHONE_MODELS_BY_BRAND[item.brand] ? item.brand : 'سامسونج (Samsung)')
@@ -620,7 +644,7 @@ export default function AddPurchaseModal() {
           category: value,
           brand: nextBrand,
           storage: nextIsPhone ? (item.storage || '128GB / 8GB RAM') : '',
-          isCustomBrand: false,
+          isCustomBrand: item.isCustomBrand,
           isCustomModel: !nextIsPhone
         };
       }
@@ -991,17 +1015,24 @@ export default function AddPurchaseModal() {
     let finalItems = [];
     if (purchaseType === 'inventory_goods') {
       finalItems = items.map(it => {
-        const normalized = validateAndNormalizeItemVariants(it);
+        const isPhoneSave = goodsFocus === 'phones';
+        const effectiveItem = isPhoneSave
+          ? it
+          : {
+              ...it,
+              variants: [{ color: '', hex: '#1e293b', quantity: getPurchaseItemTotalQuantity(it) }]
+            };
+        const normalized = validateAndNormalizeItemVariants(effectiveItem);
         const totalQty = normalized.totalQuantity;
         const unitCost = Number(it.unitCost);
         return {
           productId: it.productId || null,
           name: it.name.trim(),
-          category: goodsFocus === 'phones' ? 'phones' : (it.category === 'phones' ? 'accessories' : it.category),
+          category: isPhoneSave ? 'phones' : ((it.category && it.category !== 'phones' ? it.category.trim() : '') || 'accessories'),
           brand: (it.brand || '').trim(),
-          storage: (it.storage || '').trim(),
+          storage: isPhoneSave ? (it.storage || '').trim() : '',
           minStockAlert: Math.max(1, Number(it.minStockAlert) || 5),
-          images: Array.isArray(it.images) ? it.images : [],
+          images: isPhoneSave && Array.isArray(it.images) ? it.images : [],
           color: normalized.colorSummary,
           variants: normalized.variants,
           quantity: totalQty,
@@ -2127,7 +2158,16 @@ export default function AddPurchaseModal() {
                   const scopedInventory = isPhonesMode
                     ? inventory.filter(p => p.category === 'phones')
                     : inventory.filter(p => p.category !== 'phones');
-                  const accessoryCategories = GOODS_CATEGORIES.filter(cat => cat.id !== 'phones');
+                  const baseAccessoryCategories = GOODS_CATEGORIES.filter(cat => cat.id !== 'phones');
+                  const presetCategoryIds = new Set(baseAccessoryCategories.map(c => c.id));
+                  const extraSavedCategories = Array.from(
+                    new Set(
+                      inventory
+                        .map(p => (p?.category || '').trim())
+                        .filter(c => c && c !== 'phones' && !presetCategoryIds.has(c))
+                    )
+                  ).map(c => ({ id: c, label: c }));
+                  const accessoryCategories = [...baseAccessoryCategories, ...extraSavedCategories];
 
                   return (
                     <div 
@@ -2245,18 +2285,57 @@ export default function AddPurchaseModal() {
 
                         {!isPhonesMode && (
                           <div>
-                            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                              التصنيف
+                            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 flex items-center justify-between">
+                              <span>التصنيف</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextCustom = !item.isCustomCategory;
+                                  setItems(prev => prev.map(it => {
+                                    if (it.id !== item.id) return it;
+                                    if (!nextCustom) {
+                                      return {
+                                        ...it,
+                                        isCustomCategory: false,
+                                        category: accessoryCategories.some(c => c.id === it.category) ? it.category : 'accessories'
+                                      };
+                                    }
+                                    return {
+                                      ...it,
+                                      isCustomCategory: true,
+                                      category: accessoryCategories.some(c => c.id === it.category) ? '' : it.category
+                                    };
+                                  }));
+                                }}
+                                className="text-[10px] text-red-600 dark:text-red-400 hover:underline font-semibold"
+                              >
+                                {item.isCustomCategory ? '📋 اختيار' : '✍️ يدوي'}
+                              </button>
                             </label>
-                            <select
-                              value={item.category === 'phones' ? 'accessories' : item.category}
-                              onChange={(e) => handleItemChange(item.id, 'category', e.target.value)}
-                              className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold"
-                            >
-                              {accessoryCategories.map(cat => (
-                                <option key={cat.id} value={cat.id}>{cat.label}</option>
-                              ))}
-                            </select>
+                            {!item.isCustomCategory ? (
+                              <select
+                                value={
+                                  accessoryCategories.some(c => c.id === item.category)
+                                    ? item.category
+                                    : 'accessories'
+                                }
+                                onChange={(e) => handleItemChange(item.id, 'category', e.target.value)}
+                                className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold cursor-pointer"
+                              >
+                                {accessoryCategories.map(cat => (
+                                  <option key={cat.id} value={cat.id}>{cat.label}</option>
+                                ))}
+                                <option value="__custom__">✍️ تصنيف آخر (يدوي)...</option>
+                              </select>
+                            ) : (
+                              <input
+                                type="text"
+                                value={item.category === 'phones' ? '' : (item.category || '')}
+                                onChange={(e) => handleItemChange(item.id, 'category', e.target.value)}
+                                placeholder="اكتب التصنيف (مثال: ساعات ذكية)..."
+                                className="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold"
+                              />
+                            )}
                           </div>
                         )}
                       </div>
@@ -2451,9 +2530,46 @@ export default function AddPurchaseModal() {
                         </div>
                       )}
 
-                      {/* Purchase Cost + Public Sale Price + Immediate Net Profit / Loss Alert */}
+                      {/* Quantity (inline in Accessories) + Purchase Cost + Public Sale Price + Live Net Profit / Loss Alert */}
                       <div className="space-y-2">
-                        <div className="grid grid-cols-2 gap-2.5">
+                        <div className={`grid ${isPhonesMode ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-3'} gap-2.5`}>
+                          {!isPhonesMode && (
+                            <div>
+                              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                                الكمية (عدد القطع) *
+                              </label>
+                              <div className="flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 overflow-hidden h-[34px] sm:h-[38px]">
+                                <button
+                                  type="button"
+                                  onClick={() => updateItemVariants(item.id, () => [{ color: '', hex: '#1e293b', quantity: Math.max(0, totalPieces - 1) }])}
+                                  className="w-9 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors shrink-0"
+                                  title="تقليل قطعة"
+                                >
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  value={totalPieces}
+                                  onChange={(e) => {
+                                    const nextQty = Math.max(0, Number(e.target.value) || 0);
+                                    updateItemVariants(item.id, () => [{ color: '', hex: '#1e293b', quantity: nextQty }]);
+                                  }}
+                                  className="w-full h-full text-xs sm:text-sm font-black font-mono text-center bg-transparent text-slate-900 dark:text-white focus:outline-none"
+                                  required
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => updateItemVariants(item.id, () => [{ color: '', hex: '#1e293b', quantity: totalPieces + 1 }])}
+                                  className="w-9 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors shrink-0"
+                                  title="زيادة قطعة"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
                           <div>
                             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
                               سعر الشراء للقطعة *
@@ -2520,7 +2636,8 @@ export default function AddPurchaseModal() {
                         )}
                       </div>
 
-                      {/* Colors & Piece Counts Controller */}
+                      {/* Multi-color & Quantity Controller (Phones mode only; Accessories quantity is inline above) */}
+                      {isPhonesMode && (
                       <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5">
@@ -2662,9 +2779,10 @@ export default function AddPurchaseModal() {
                           ))}
                         </div>
                       </div>
+                      )}
 
-                      {/* Product Images Upload / Link (for new products) */}
-                      {!item.productId && (
+                      {/* Product Images Upload / Link (Phones mode only) */}
+                      {isPhonesMode && !item.productId && (
                         <div className="rounded-xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-700/80 p-2.5 space-y-2.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <button
