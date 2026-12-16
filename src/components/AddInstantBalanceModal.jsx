@@ -26,6 +26,7 @@ export default function AddInstantBalanceModal() {
   } = useCash();
 
   const dialogRef = useRef(null);
+  const submitLockRef = useRef(false);
   const isEdit = activeModal === 'editInstantBalance';
   const editingAccount = modalData?.account;
 
@@ -48,6 +49,7 @@ export default function AddInstantBalanceModal() {
 
   useEffect(() => {
     if (isOpen) {
+      submitLockRef.current = false;
       if (isEdit && editingAccount) {
         const nextProvider = editingAccount.provider || 'fawry';
         setProvider(nextProvider);
@@ -97,44 +99,54 @@ export default function AddInstantBalanceModal() {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (!isOpen || submitLockRef.current) return;
+    submitLockRef.current = true;
+    let didComplete = false;
+    try {
+      if (!INSTANT_PROVIDERS[provider]) {
+        showToast('يرجى اختيار الخدمة: فوري أو مصاري أو أوباي', 'error');
+        return;
+      }
+      if (!isValidInstantType(provider, numberType)) {
+        showToast('نوع الرقم غير متاح لهذه الخدمة', 'error');
+        return;
+      }
+      if (!clean) {
+        showToast('يرجى إدخال رقم الحساب أو المكنة', 'error');
+        return;
+      }
+      if (duplicateAccount) {
+        showToast(`هذا الرقم مسجل بالفعل على ${INSTANT_PROVIDERS[provider].label}`, 'error');
+        return;
+      }
 
-    if (!INSTANT_PROVIDERS[provider]) {
-      showToast('يرجى اختيار الخدمة: فوري أو مصاري أو أوباي', 'error');
-      return;
-    }
-    if (!isValidInstantType(provider, numberType)) {
-      showToast('نوع الرقم غير متاح لهذه الخدمة', 'error');
-      return;
-    }
-    if (!clean) {
-      showToast('يرجى إدخال رقم الحساب أو المكنة', 'error');
-      return;
-    }
-    if (duplicateAccount) {
-      showToast(`هذا الرقم مسجل بالفعل على ${INSTANT_PROVIDERS[provider].label}`, 'error');
-      return;
-    }
+      const payload = {
+        provider,
+        numberType,
+        phoneNumber: clean,
+        label: label.trim(),
+        notes: notes.trim(),
+        balance: Math.max(0, Number(balance) || 0)
+      };
 
-    const payload = {
-      provider,
-      numberType,
-      phoneNumber: clean,
-      label: label.trim(),
-      notes: notes.trim(),
-      balance: Math.max(0, Number(balance) || 0)
-    };
+      if (isEdit && editingAccount) {
+        updateInstantBalanceAccount(editingAccount.id, payload);
+        didComplete = true;
+        handleClose();
+        return;
+      }
 
-    if (isEdit && editingAccount) {
-      updateInstantBalanceAccount(editingAccount.id, payload);
-      handleClose();
-      return;
+      const added = addInstantBalanceAccount({
+        ...payload,
+        initialBalance: payload.balance
+      });
+      if (added) {
+        didComplete = true;
+        handleClose();
+      }
+    } finally {
+      if (!didComplete) submitLockRef.current = false;
     }
-
-    const added = addInstantBalanceAccount({
-      ...payload,
-      initialBalance: payload.balance
-    });
-    if (added) handleClose();
   };
 
   if (!shouldRender) return null;

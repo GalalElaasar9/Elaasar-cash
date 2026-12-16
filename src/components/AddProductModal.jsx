@@ -204,6 +204,7 @@ export const STORAGE_PRESETS = [
 export default function AddProductModal() {
   const { activeModal, setActiveModal, modalData, addProduct, updateProduct, askConfirm, showToast } = useCash();
   const dialogRef = useRef(null);
+  const submitLockRef = useRef(false);
   const fileInputRef = useRef(null);
 
   const isEdit = Boolean(modalData?.product);
@@ -244,6 +245,7 @@ export default function AddProductModal() {
 
   useEffect(() => {
     if (isOpen) {
+      submitLockRef.current = false;
 
       if (modalData?.product) {
         const p = modalData.product;
@@ -397,57 +399,65 @@ export default function AddProductModal() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!name.trim()) {
-      showToast('يرجى كتابة اسم وموديل المنتج', 'error');
-      return;
+    if (!isOpen || submitLockRef.current) return;
+    submitLockRef.current = true;
+    let didComplete = false;
+    try {
+      if (!name.trim()) {
+        showToast('يرجى كتابة اسم وموديل المنتج', 'error');
+        return;
+      }
+
+      if (variants.some(v => !v.color.trim())) {
+        showToast('يرجى كتابة اسم كل لون أو اختياره من القائمة', 'error');
+        return;
+      }
+
+      if (totalQuantity <= 0) {
+        showToast('يرجى تحديد كمية أكبر من صفر للألوان المضافة', 'error');
+        return;
+      }
+
+      if (isBelowCostLoss) {
+        const confirmed = await askConfirm({
+          title: '⚠️ تحذير: سعر البيع أقل من سعر الشراء (خسارة)',
+          message: `سعر البيع المحدد (${formatCurrency(saleVal)}) أقل من سعر الشراء (${formatCurrency(costVal)})!`,
+          details: `هذا يعني خسارة بقيمة ${formatCurrency(Math.abs(unitMargin))} في كل قطعة تُباع (إجمالي خسارة متوقعة للكمية الحالية: ${formatCurrency(Math.abs(unitMargin) * totalQuantity)}). هل تريد الحفظ بهذا السعر؟`,
+          type: 'danger',
+          confirmText: 'نعم، حفظ المنتج بالسعر الحالي',
+          cancelText: 'تراجع وتعديل السعر'
+        });
+        if (!confirmed) return;
+      }
+
+      const payload = {
+        category,
+        name: name.trim(),
+        brand: brand.trim(),
+        storage: storage.trim(),
+        costPrice: Number(costPrice) || 0,
+        salePrice: Number(salePrice) || 0,
+        minStockAlert: Number(minStockAlert) || 5,
+        notes: notes.trim(),
+        images,
+        variants: variants.map(v => ({
+          color: v.color.trim(),
+          hex: v.hex || '#1e293b',
+          quantity: Math.max(0, Number(v.quantity) || 0)
+        }))
+      };
+
+      if (isEdit && modalData?.product?.id) {
+        updateProduct(modalData.product.id, payload);
+      } else {
+        addProduct(payload);
+      }
+
+      didComplete = true;
+      handleClose();
+    } finally {
+      if (!didComplete) submitLockRef.current = false;
     }
-
-    if (variants.some(v => !v.color.trim())) {
-      showToast('يرجى كتابة اسم كل لون أو اختياره من القائمة', 'error');
-      return;
-    }
-
-    if (totalQuantity <= 0) {
-      showToast('يرجى تحديد كمية أكبر من صفر للألوان المضافة', 'error');
-      return;
-    }
-
-    if (isBelowCostLoss) {
-      const confirmed = await askConfirm({
-        title: '⚠️ تحذير: سعر البيع أقل من سعر الشراء (خسارة)',
-        message: `سعر البيع المحدد (${formatCurrency(saleVal)}) أقل من سعر الشراء (${formatCurrency(costVal)})!`,
-        details: `هذا يعني خسارة بقيمة ${formatCurrency(Math.abs(unitMargin))} في كل قطعة تُباع (إجمالي خسارة متوقعة للكمية الحالية: ${formatCurrency(Math.abs(unitMargin) * totalQuantity)}). هل تريد الحفظ بهذا السعر؟`,
-        type: 'danger',
-        confirmText: 'نعم، حفظ المنتج بالسعر الحالي',
-        cancelText: 'تراجع وتعديل السعر'
-      });
-      if (!confirmed) return;
-    }
-
-    const payload = {
-      category,
-      name: name.trim(),
-      brand: brand.trim(),
-      storage: storage.trim(),
-      costPrice: Number(costPrice) || 0,
-      salePrice: Number(salePrice) || 0,
-      minStockAlert: Number(minStockAlert) || 5,
-      notes: notes.trim(),
-      images,
-      variants: variants.map(v => ({
-        color: v.color.trim(),
-        hex: v.hex || '#1e293b',
-        quantity: Math.max(0, Number(v.quantity) || 0)
-      }))
-    };
-
-    if (isEdit && modalData?.product?.id) {
-      updateProduct(modalData.product.id, payload);
-    } else {
-      addProduct(payload);
-    }
-
-    handleClose();
   };
 
   if (!shouldRender) return null;

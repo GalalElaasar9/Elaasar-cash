@@ -171,7 +171,7 @@ export default function SupplierPaymentModal() {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (submitLockRef.current) return;
+    if (!isOpen || submitLockRef.current) return;
     submitLockRef.current = true;
     let didComplete = false;
     try {

@@ -237,7 +237,9 @@ export function useDialogPresence(isOpen, dialogRef, { onExited, onRequestClose,
   const cancelCloseRef = useRef(null);
   const onExitedRef = useRef(onExited);
   const onRequestCloseRef = useRef(onRequestClose);
+  const isOpenRef = useRef(Boolean(isOpen));
 
+  isOpenRef.current = Boolean(isOpen);
   onExitedRef.current = onExited;
   onRequestCloseRef.current = onRequestClose;
 
@@ -263,6 +265,16 @@ export function useDialogPresence(isOpen, dialogRef, { onExited, onRequestClose,
     }
 
     if (!shouldRender) return undefined;
+
+    // Immediately drop focus inside a closing dialog so a stray Enter key cannot re-submit
+    if (
+      typeof document !== 'undefined' &&
+      dialog &&
+      document.activeElement instanceof HTMLElement &&
+      dialog.contains(document.activeElement)
+    ) {
+      document.activeElement.blur();
+    }
 
     if (!dialog) {
       setShouldRender(false);
@@ -298,8 +310,38 @@ export function useDialogPresence(isOpen, dialogRef, { onExited, onRequestClose,
       }
     };
 
+    // Guard against Enter key-repeat or stray Enter/submit events while the dialog is closing
+    const handleKeyDownCapture = (e) => {
+      if (e.key !== 'Enter') return;
+      if (!isOpenRef.current || dialog.hasAttribute('data-closing') || e.repeat) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+
+    const handleSubmitCapture = (e) => {
+      if (!isOpenRef.current || dialog.hasAttribute('data-closing')) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (
+        typeof document !== 'undefined' &&
+        document.activeElement instanceof HTMLElement &&
+        dialog.contains(document.activeElement)
+      ) {
+        document.activeElement.blur();
+      }
+    };
+
     dialog.addEventListener('cancel', handleCancel);
-    return () => dialog.removeEventListener('cancel', handleCancel);
+    dialog.addEventListener('keydown', handleKeyDownCapture, true);
+    dialog.addEventListener('submit', handleSubmitCapture, true);
+    return () => {
+      dialog.removeEventListener('cancel', handleCancel);
+      dialog.removeEventListener('keydown', handleKeyDownCapture, true);
+      dialog.removeEventListener('submit', handleSubmitCapture, true);
+    };
   }, [dialogRef, shouldRender]);
 
   return shouldRender;

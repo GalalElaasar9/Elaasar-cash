@@ -1653,13 +1653,14 @@ describe('Entity Details & Multiple Daily Shifts', () => {
     const sigOther = buildOperationSignature('recharge', ['w-1', 6000, 'cash']);
 
     expect(sig1).toBe(sig2);
-    expect(tryClaimOperation(guardMap, sig1, 10000, 2000)).toBe(true);
-    // Immediate double submission (500ms later) is blocked
-    expect(tryClaimOperation(guardMap, sig2, 10500, 2000)).toBe(false);
+    expect(tryClaimOperation(guardMap, sig1, 10000)).toBe(true);
+    // Immediate or delayed accidental double submission (< 5000ms default window) is blocked
+    expect(tryClaimOperation(guardMap, sig2, 10500)).toBe(false);
+    expect(tryClaimOperation(guardMap, sig2, 14999)).toBe(false);
     // Different amount is allowed immediately
-    expect(tryClaimOperation(guardMap, sigOther, 10600, 2000)).toBe(true);
-    // After dedup window expires (>= 2000ms), same operation is allowed again
-    expect(tryClaimOperation(guardMap, sig1, 12000, 2000)).toBe(true);
+    expect(tryClaimOperation(guardMap, sigOther, 10600)).toBe(true);
+    // After default dedup window expires (>= 5000ms), same operation is allowed again
+    expect(tryClaimOperation(guardMap, sig1, 15000)).toBe(true);
 
     const idA = createUniqueId('tx');
     const idB = createUniqueId('tx');

@@ -144,6 +144,9 @@ export default function RechargeWalletModal() {
   };
 
   const handleClose = () => {
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     setActiveModal(null);
   };
 
@@ -165,9 +168,9 @@ export default function RechargeWalletModal() {
   useEffect(() => {
     if (!isOpen || !wallet) {
       prevInitKeyRef.current = null;
-      submitLockRef.current = false;
       return;
     }
+    submitLockRef.current = false;
     const initKey = `${wallet.id || 'direct'}_${modalData?.clientId || ''}`;
     if (prevInitKeyRef.current === initKey) {
       return;
@@ -381,7 +384,7 @@ export default function RechargeWalletModal() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (submitLockRef.current) return;
+    if (!isOpen || submitLockRef.current) return;
     submitLockRef.current = true;
     let didComplete = false;
     try {

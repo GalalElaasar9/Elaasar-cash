@@ -17,6 +17,7 @@ import { UserPlus, X, Plus, Trash2, Smartphone, CheckCircle2, AlertCircle, Messa
 export default function AddClientModal() {
   const { activeModal, setActiveModal, modalData, setModalData, addClient, updateClient, showToast, clients } = useCash();
   const dialogRef = useRef(null);
+  const submitLockRef = useRef(false);
 
   const isEdit = activeModal === 'editClient';
   const editingClient = isEdit ? modalData?.client : null;
@@ -52,6 +53,7 @@ export default function AddClientModal() {
 
   useEffect(() => {
     if (!isOpen) return;
+    submitLockRef.current = false;
     if (isEdit && editingClient) {
       setName(editingClient.name || '');
       setWhatsappPhone(editingClient.whatsappPhone || '');
@@ -103,97 +105,108 @@ export default function AddClientModal() {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!isOpen || submitLockRef.current) return;
+    submitLockRef.current = true;
+    let didComplete = false;
+    try {
+      if (!name.trim()) return;
 
-    // Filter out rows where phone is empty
-    const filledWallets = wallets.filter(w => w.phoneNumber.trim().length > 0);
+      // Filter out rows where phone is empty
+      const filledWallets = wallets.filter(w => w.phoneNumber.trim().length > 0);
 
-    // Validate that all entered wallets are strictly valid 11-digit Egyptian numbers
-    for (let i = 0; i < filledWallets.length; i++) {
-      const clean = cleanEgyptianPhone(filledWallets[i].phoneNumber);
-      if (!isValidEgyptianPhone(clean)) {
+      // Validate that all entered wallets are strictly valid 11-digit Egyptian numbers
+      for (let i = 0; i < filledWallets.length; i++) {
+        const clean = cleanEgyptianPhone(filledWallets[i].phoneNumber);
+        if (!isValidEgyptianPhone(clean)) {
+          showToast(
+            `رقم المحفظة #${i + 1} (${filledWallets[i].phoneNumber}) غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً`,
+            'error'
+          );
+          return;
+        }
+        filledWallets[i].phoneNumber = clean;
+        filledWallets[i].carrier = filledWallets[i].carrier || getEgyptianCarrier(clean)?.id || '';
+      }
+
+      // Validate WhatsApp number if entered
+      const cleanWhatsapp = whatsappPhone.trim() ? cleanEgyptianPhone(whatsappPhone) : '';
+      if (cleanWhatsapp && !isValidEgyptianPhone(cleanWhatsapp)) {
         showToast(
-          `رقم المحفظة #${i + 1} (${filledWallets[i].phoneNumber}) غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً`,
+          getEgyptianPhoneError(cleanWhatsapp) || 'رقم الواتساب غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً',
           'error'
         );
         return;
       }
-      filledWallets[i].phoneNumber = clean;
-      filledWallets[i].carrier = filledWallets[i].carrier || getEgyptianCarrier(clean)?.id || '';
-    }
 
-    // Validate WhatsApp number if entered
-    const cleanWhatsapp = whatsappPhone.trim() ? cleanEgyptianPhone(whatsappPhone) : '';
-    if (cleanWhatsapp && !isValidEgyptianPhone(cleanWhatsapp)) {
-      showToast(
-        getEgyptianPhoneError(cleanWhatsapp) || 'رقم الواتساب غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً',
-        'error'
-      );
-      return;
-    }
+      // Check for duplicates within the SAME shift in the form (allow repeats across different shifts or clients)
+      const activeShiftObj = isEdit && editingClient?.dailyShift?.isActive ? editingClient.dailyShift : null;
+      const todayStr = getTodayString();
+      const resolvedRows = filledWallets.map((w) => {
+        if (w.id) return w;
+        return {
+          ...w,
+          shiftId: activeShiftObj?.shiftId || null,
+          shiftBusinessDate: activeShiftObj?.businessDate || todayStr,
+          createdAt: new Date().toISOString()
+        };
+      });
 
-    // ✅ Check for duplicates within the SAME shift in the form (allow repeats across different shifts or clients)
-    const activeShiftObj = isEdit && editingClient?.dailyShift?.isActive ? editingClient.dailyShift : null;
-    const todayStr = getTodayString();
-    const resolvedRows = filledWallets.map((w) => {
-      if (w.id) return w;
-      return {
-        ...w,
-        shiftId: activeShiftObj?.shiftId || null,
-        shiftBusinessDate: activeShiftObj?.businessDate || todayStr,
-        createdAt: new Date().toISOString()
-      };
-    });
-
-    for (let i = 0; i < resolvedRows.length; i++) {
-      for (let j = i + 1; j < resolvedRows.length; j++) {
-        if (
-          resolvedRows[i].phoneNumber === resolvedRows[j].phoneNumber &&
-          isWalletInSameClientShift(resolvedRows[i], editingClient, resolvedRows[j])
-        ) {
-          showToast(`⚠️ لا يمكن تكرار الرقم (${resolvedRows[i].phoneNumber}) مرتين في نفس اليومية!`, 'error');
-          return;
+      for (let i = 0; i < resolvedRows.length; i++) {
+        for (let j = i + 1; j < resolvedRows.length; j++) {
+          if (
+            resolvedRows[i].phoneNumber === resolvedRows[j].phoneNumber &&
+            isWalletInSameClientShift(resolvedRows[i], editingClient, resolvedRows[j])
+          ) {
+            showToast(`⚠️ لا يمكن تكرار الرقم (${resolvedRows[i].phoneNumber}) مرتين في نفس اليومية!`, 'error');
+            return;
+          }
         }
       }
+
+      const nextCommMode = defaultCommission.mode;
+      const nextCommPercent = nextCommMode === 'none' ? 1 : (Number(defaultCommission.factor) || 0.995);
+
+      if (isEdit && editingClient) {
+        const nowStamp = Date.now();
+        const updatedWallets = resolvedRows.map((w, idx) => ({
+          id: w.id || `wallet-${nowStamp}-${idx}`,
+          phoneNumber: w.phoneNumber,
+          carrier: w.carrier || getEgyptianCarrier(w.phoneNumber)?.id || '',
+          label: (w.label || `محفظة ${idx + 1}`).trim(),
+          totalLimit: Number(w.totalLimit) || 200000,
+          shiftId: w.shiftId || null,
+          shiftBusinessDate: w.shiftBusinessDate || todayStr,
+          createdAt: w.createdAt || new Date().toISOString()
+        }));
+
+        updateClient(editingClient.id, {
+          name: name.trim(),
+          notes: notes.trim(),
+          whatsappPhone: cleanWhatsapp,
+          commissionMode: nextCommMode,
+          commissionPercent: nextCommPercent,
+          wallets: updatedWallets
+        });
+        didComplete = true;
+        handleClose();
+      } else {
+        const created = addClient({
+          name,
+          notes,
+          clientType,
+          whatsappPhone: cleanWhatsapp,
+          wallets: filledWallets,
+          commissionMode: nextCommMode,
+          commissionPercent: nextCommPercent
+        });
+        if (created) {
+          didComplete = true;
+          handleClose();
+        }
+      }
+    } finally {
+      if (!didComplete) submitLockRef.current = false;
     }
-
-    const nextCommMode = defaultCommission.mode;
-    const nextCommPercent = nextCommMode === 'none' ? 1 : (Number(defaultCommission.factor) || 0.995);
-
-    if (isEdit && editingClient) {
-      const nowStamp = Date.now();
-      const updatedWallets = resolvedRows.map((w, idx) => ({
-        id: w.id || `wallet-${nowStamp}-${idx}`,
-        phoneNumber: w.phoneNumber,
-        carrier: w.carrier || getEgyptianCarrier(w.phoneNumber)?.id || '',
-        label: (w.label || `محفظة ${idx + 1}`).trim(),
-        totalLimit: Number(w.totalLimit) || 200000,
-        shiftId: w.shiftId || null,
-        shiftBusinessDate: w.shiftBusinessDate || todayStr,
-        createdAt: w.createdAt || new Date().toISOString()
-      }));
-
-      updateClient(editingClient.id, {
-        name: name.trim(),
-        notes: notes.trim(),
-        whatsappPhone: cleanWhatsapp,
-        commissionMode: nextCommMode,
-        commissionPercent: nextCommPercent,
-        wallets: updatedWallets
-      });
-    } else {
-      addClient({
-        name,
-        notes,
-        clientType,
-        whatsappPhone: cleanWhatsapp,
-        wallets: filledWallets,
-        commissionMode: nextCommMode,
-        commissionPercent: nextCommPercent
-      });
-    }
-
-    handleClose();
   };
 
   if (!shouldRender) return null;

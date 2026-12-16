@@ -1948,6 +1948,9 @@ export function CashProvider({ children }) {
     commissionPercent = 1
   }) => {
     if (!requirePermission('allowAddClient')) return null;
+    if (!claimUniqueOperation('add_client', [name, whatsappPhone, initialPhoneNumber || wallets?.[0]?.phoneNumber || ''])) {
+      return null;
+    }
     const finalType = clientType || 'عادي';
     const cleanWhatsapp = whatsappPhone ? cleanEgyptianPhone(whatsappPhone) : '';
     const resolvedCommMode = commissionMode || 'none';
@@ -5540,6 +5543,9 @@ export function CashProvider({ children }) {
   const restockProductVariant = (productId, colorName, quantityAdded) => {
     if (!requirePermission('allowPurchasesAndSuppliers', 'تزويد المخزون')) return false;
     const qty = Math.max(1, Number(quantityAdded) || 1);
+    if (!claimUniqueOperation('restock', [productId, colorName, qty])) {
+      return false;
+    }
     
     setInventory(prev => {
       const next = prev.map(p => {
@@ -6553,6 +6559,9 @@ export function CashProvider({ children }) {
   const updateTreasuryBalance = (channel, newBalance, reason = '', subAccountId = null) => {
     if (!requirePermission('allowManageWalletsAndTreasury')) return false;
     const num = Math.max(0, Number(newBalance) || 0);
+    if (!claimUniqueOperation('treasury_adjust', [channel, num, subAccountId || ''])) {
+      return false;
+    }
 
     // If a specific Vodafone Cash line or InstaPay account is being adjusted
     if (channel === 'vodafoneCash' && subAccountId) {
@@ -6636,6 +6645,10 @@ export function CashProvider({ children }) {
         showToast(`الرصيد المتاح في جهة التحويل (${formatCurrency(fromBal)}) غير كافٍ لتحويل (${formatCurrency(num)})!`, 'error');
         return false;
       }
+    }
+
+    if (!claimUniqueOperation('treasury_transfer', [fromChannel, toChannel, num, fromSubAccountId || '', toSubAccountId || ''])) {
+      return false;
     }
 
     // Soft-warn (do not block) if incoming liquidity on destination shop line exceeds 200k/month
@@ -6731,6 +6744,9 @@ export function CashProvider({ children }) {
     if (!requirePermission('allowManageWalletsAndTreasury')) return false;
     const num = Number(amount) || 0;
     if (num <= 0) return false;
+    if (!claimUniqueOperation('treasury_deposit', [channel, num, subAccountId || ''])) {
+      return false;
+    }
 
     const targetWallet = channel === 'vodafoneCash' && subAccountId ? shopWallets.find(w => w.id === subAccountId) : null;
     const targetInsta = channel === 'instapay' && subAccountId ? instapayAccounts.find(a => a.id === subAccountId) : null;
@@ -6823,6 +6839,10 @@ export function CashProvider({ children }) {
         showToast(`الرصيد المتاح (${formatCurrency(curBal)}) أقل من المبلغ المطلوب سحبه`, 'error');
         return false;
       }
+    }
+
+    if (!claimUniqueOperation('treasury_withdraw', [channel, num, subAccountId || ''])) {
+      return false;
     }
 
     if (targetWallet) {

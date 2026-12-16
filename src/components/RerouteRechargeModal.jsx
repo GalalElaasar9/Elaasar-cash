@@ -61,6 +61,7 @@ export default function RerouteRechargeModal() {
   const canUseSupplierRecharge = hasPermission ? hasPermission('allowPurchasesAndSuppliers') : true;
 
   const dialogRef = useRef(null);
+  const submitLockRef = useRef(false);
   const tx = activeModal === 'rerouteRecharge' ? modalData?.tx || null : null;
 
   const client = useMemo(
@@ -129,6 +130,7 @@ export default function RerouteRechargeModal() {
   // Reset form defaults cleanly whenever opening for a transaction
   useEffect(() => {
     if (activeModal !== 'rerouteRecharge' || !tx) return;
+    submitLockRef.current = false;
 
     const info = resolveRechargeCurrentSource(tx, {
       transactions,
@@ -340,7 +342,9 @@ export default function RerouteRechargeModal() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (isFormBlocked || isSubmitting) return;
+    if (activeModal !== 'rerouteRecharge' || isFormBlocked || isSubmitting || submitLockRef.current) return;
+    submitLockRef.current = true;
+    let didComplete = false;
 
     setIsSubmitting(true);
     try {
@@ -412,10 +416,12 @@ export default function RerouteRechargeModal() {
 
       const result = rerouteClientRecharge(tx.id, payload);
       if (result) {
+        didComplete = true;
         handleClose();
       }
     } finally {
       setIsSubmitting(false);
+      if (!didComplete) submitLockRef.current = false;
     }
   };
 

@@ -33,6 +33,7 @@ export default function AddInstapayAccountModal() {
   } = useCash();
 
   const dialogRef = useRef(null);
+  const submitLockRef = useRef(false);
   const isEdit = activeModal === 'editInstapayAccount';
   const editingAccount = modalData?.account;
 
@@ -57,6 +58,7 @@ export default function AddInstapayAccountModal() {
 
   useEffect(() => {
     if (isOpen) {
+      submitLockRef.current = false;
 
       if (isEdit && editingAccount) {
         setAccountName(editingAccount.accountName || '');
@@ -87,46 +89,54 @@ export default function AddInstapayAccountModal() {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (!isOpen || submitLockRef.current) return;
+    submitLockRef.current = true;
+    let didComplete = false;
+    try {
+      const cleanH = handle.trim();
+      if (!cleanH) {
+        showToast('يرجى كتابة عنوان الدفع أو رقم الهاتف لحساب إنستاباي', 'error');
+        return;
+      }
 
-    const cleanH = handle.trim();
-    if (!cleanH) {
-      showToast('يرجى كتابة عنوان الدفع أو رقم الهاتف لحساب إنستاباي', 'error');
-      return;
-    }
+      const effectiveBank = bankName === 'بنك آخر' && customBankName.trim() 
+        ? customBankName.trim() 
+        : bankName;
 
-    const effectiveBank = bankName === 'بنك آخر' && customBankName.trim() 
-      ? customBankName.trim() 
-      : bankName;
+      const effectiveTitle = accountName.trim() || `إنستاباي - ${effectiveBank}`;
 
-    const effectiveTitle = accountName.trim() || `إنستاباي - ${effectiveBank}`;
+      if (isEdit && editingAccount) {
+        updateInstapayAccount(editingAccount.id, {
+          accountName: effectiveTitle,
+          handle: cleanH,
+          phone: phone.trim() || (cleanEgyptianPhone(cleanH) || ''),
+          bankName: effectiveBank,
+          balance: Math.max(0, Number(initialBalance) || 0),
+          isDefault,
+          notes: notes.trim()
+        });
+        didComplete = true;
+        handleClose();
+        return;
+      }
 
-    if (isEdit && editingAccount) {
-      updateInstapayAccount(editingAccount.id, {
+      // Add New
+      const res = addInstapayAccount({
         accountName: effectiveTitle,
         handle: cleanH,
         phone: phone.trim() || (cleanEgyptianPhone(cleanH) || ''),
         bankName: effectiveBank,
-        balance: Math.max(0, Number(initialBalance) || 0),
+        initialBalance: Math.max(0, Number(initialBalance) || 0),
         isDefault,
         notes: notes.trim()
       });
-      handleClose();
-      return;
-    }
 
-    // Add New
-    const res = addInstapayAccount({
-      accountName: effectiveTitle,
-      handle: cleanH,
-      phone: phone.trim() || (cleanEgyptianPhone(cleanH) || ''),
-      bankName: effectiveBank,
-      initialBalance: Math.max(0, Number(initialBalance) || 0),
-      isDefault,
-      notes: notes.trim()
-    });
-
-    if (res) {
-      handleClose();
+      if (res) {
+        didComplete = true;
+        handleClose();
+      }
+    } finally {
+      if (!didComplete) submitLockRef.current = false;
     }
   };
 

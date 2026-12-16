@@ -454,7 +454,7 @@ export default function NewTransferModal() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (submitLockRef.current) return;
+    if (activeModal !== 'transfer' || submitLockRef.current) return;
     submitLockRef.current = true;
     let didComplete = false;
     try {

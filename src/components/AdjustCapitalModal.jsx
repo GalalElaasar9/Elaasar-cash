@@ -40,6 +40,7 @@ export default function AdjustCapitalModal() {
   } = useCash();
 
   const dialogRef = useRef(null);
+  const submitLockRef = useRef(false);
 
   // Tab: 'adjust' (تسوية وجرد) | 'transfer' (تحويل بين الخزائن) | 'deposit_withdraw' (إيداع / سحب)
   const [activeTab, setActiveTab] = useState('transfer');
@@ -82,6 +83,7 @@ export default function AdjustCapitalModal() {
 
   useEffect(() => {
     if (isOpen) {
+      submitLockRef.current = false;
       const defaultTab = modalData?.mode || 'transfer';
       setActiveTab(defaultTab);
 
@@ -127,85 +129,115 @@ export default function AdjustCapitalModal() {
   // Handle Transfer
   const handleTransferSubmit = (e) => {
     e.preventDefault();
-    const isSameChannelDifferentSub =
-      fromChannel === toChannel &&
-      (fromChannel === 'vodafoneCash' || fromChannel === 'instapay') &&
-      fromSubAccountId &&
-      toSubAccountId &&
-      fromSubAccountId !== toSubAccountId;
+    if (!isOpen || submitLockRef.current) return;
+    submitLockRef.current = true;
+    let didComplete = false;
+    try {
+      const isSameChannelDifferentSub =
+        fromChannel === toChannel &&
+        (fromChannel === 'vodafoneCash' || fromChannel === 'instapay') &&
+        fromSubAccountId &&
+        toSubAccountId &&
+        fromSubAccountId !== toSubAccountId;
 
-    if (fromChannel === toChannel && !isSameChannelDifferentSub) {
-      showToast('يرجى اختيار خزينة أو حساب وجهة مختلف عن المصدر', 'error');
-      return;
-    }
-    const amt = Number(transferAmount);
-    if (!amt || amt <= 0) {
-      showToast('يرجى إدخال مبلغ تحويل صحيح', 'error');
-      return;
-    }
+      if (fromChannel === toChannel && !isSameChannelDifferentSub) {
+        showToast('يرجى اختيار خزينة أو حساب وجهة مختلف عن المصدر', 'error');
+        return;
+      }
+      const amt = Number(transferAmount);
+      if (!amt || amt <= 0) {
+        showToast('يرجى إدخال مبلغ تحويل صحيح', 'error');
+        return;
+      }
 
-    const success = transferBetweenTreasury(fromChannel, toChannel, amt, transferNotes, {
-      fromSubAccountId: (fromChannel === 'vodafoneCash' || fromChannel === 'instapay') ? (fromSubAccountId || null) : null,
-      toSubAccountId: (toChannel === 'vodafoneCash' || toChannel === 'instapay') ? (toSubAccountId || null) : null
-    });
-    if (success) handleClose();
+      const success = transferBetweenTreasury(fromChannel, toChannel, amt, transferNotes, {
+        fromSubAccountId: (fromChannel === 'vodafoneCash' || fromChannel === 'instapay') ? (fromSubAccountId || null) : null,
+        toSubAccountId: (toChannel === 'vodafoneCash' || toChannel === 'instapay') ? (toSubAccountId || null) : null
+      });
+      if (success) {
+        didComplete = true;
+        handleClose();
+      }
+    } finally {
+      if (!didComplete) submitLockRef.current = false;
+    }
   };
 
   // Handle Adjust
   const handleAdjustSubmit = (e) => {
     e.preventDefault();
-    const val = Number(newBalance);
-    if (isNaN(val) || val < 0) {
-      showToast('يرجى إدخال رصيد صحيح', 'error');
-      return;
-    }
+    if (!isOpen || submitLockRef.current) return;
+    submitLockRef.current = true;
+    let didComplete = false;
+    try {
+      const val = Number(newBalance);
+      if (isNaN(val) || val < 0) {
+        showToast('يرجى إدخال رصيد صحيح', 'error');
+        return;
+      }
 
-    if (selectedChannel === 'vodafoneCash' && shopWallets.length > 0 && !adjustSubAccountId) {
-      showToast('يرجى اختيار خط فودافون كاش المراد تسوية رصيده ليبقى مطابقاً مع الخزينة', 'error');
-      return;
-    }
+      if (selectedChannel === 'vodafoneCash' && shopWallets.length > 0 && !adjustSubAccountId) {
+        showToast('يرجى اختيار خط فودافون كاش المراد تسوية رصيده ليبقى مطابقاً مع الخزينة', 'error');
+        return;
+      }
 
-    if (selectedChannel === 'instapay' && instapayAccounts.length > 0 && !adjustSubAccountId) {
-      showToast('يرجى اختيار حساب إنستاباي المراد تسوية رصيده ليبقى مطابقاً مع الخزينة', 'error');
-      return;
-    }
+      if (selectedChannel === 'instapay' && instapayAccounts.length > 0 && !adjustSubAccountId) {
+        showToast('يرجى اختيار حساب إنستاباي المراد تسوية رصيده ليبقى مطابقاً مع الخزينة', 'error');
+        return;
+      }
 
-    const success = updateTreasuryBalance(
-      selectedChannel,
-      val,
-      adjustReason,
-      (selectedChannel === 'vodafoneCash' || selectedChannel === 'instapay') ? (adjustSubAccountId || null) : null
-    );
-    if (success) handleClose();
+      const success = updateTreasuryBalance(
+        selectedChannel,
+        val,
+        adjustReason,
+        (selectedChannel === 'vodafoneCash' || selectedChannel === 'instapay') ? (adjustSubAccountId || null) : null
+      );
+      if (success) {
+        didComplete = true;
+        handleClose();
+      }
+    } finally {
+      if (!didComplete) submitLockRef.current = false;
+    }
   };
 
   // Handle Deposit / Withdraw
   const handleDwSubmit = (e) => {
     e.preventDefault();
-    const amt = Number(dwAmount);
-    if (!amt || amt <= 0) {
-      showToast('يرجى إدخال مبلغ صحيح', 'error');
-      return;
-    }
+    if (!isOpen || submitLockRef.current) return;
+    submitLockRef.current = true;
+    let didComplete = false;
+    try {
+      const amt = Number(dwAmount);
+      if (!amt || amt <= 0) {
+        showToast('يرجى إدخال مبلغ صحيح', 'error');
+        return;
+      }
 
-    if (dwChannel === 'vodafoneCash' && shopWallets.length > 0 && !dwSubAccountId) {
-      showToast('يرجى اختيار خط فودافون كاش المستهدف لضمان تطابق السيولة', 'error');
-      return;
-    }
+      if (dwChannel === 'vodafoneCash' && shopWallets.length > 0 && !dwSubAccountId) {
+        showToast('يرجى اختيار خط فودافون كاش المستهدف لضمان تطابق السيولة', 'error');
+        return;
+      }
 
-    if (dwChannel === 'instapay' && instapayAccounts.length > 0 && !dwSubAccountId) {
-      showToast('يرجى اختيار حساب إنستاباي المستهدف لضمان تطابق السيولة', 'error');
-      return;
-    }
+      if (dwChannel === 'instapay' && instapayAccounts.length > 0 && !dwSubAccountId) {
+        showToast('يرجى اختيار حساب إنستاباي المستهدف لضمان تطابق السيولة', 'error');
+        return;
+      }
 
-    const subId = (dwChannel === 'vodafoneCash' || dwChannel === 'instapay') ? (dwSubAccountId || null) : null;
-    let success = false;
-    if (dwType === 'deposit') {
-      success = depositToTreasury(dwChannel, amt, dwNotes, subId);
-    } else {
-      success = withdrawFromTreasury(dwChannel, amt, dwNotes, subId);
+      const subId = (dwChannel === 'vodafoneCash' || dwChannel === 'instapay') ? (dwSubAccountId || null) : null;
+      let success = false;
+      if (dwType === 'deposit') {
+        success = depositToTreasury(dwChannel, amt, dwNotes, subId);
+      } else {
+        success = withdrawFromTreasury(dwChannel, amt, dwNotes, subId);
+      }
+      if (success) {
+        didComplete = true;
+        handleClose();
+      }
+    } finally {
+      if (!didComplete) submitLockRef.current = false;
     }
-    if (success) handleClose();
   };
 
   const currentBal = adjustSubAccountId

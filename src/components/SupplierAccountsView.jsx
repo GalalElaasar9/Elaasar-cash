@@ -94,6 +94,7 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
   const [payNotes, setPayNotes] = useState('');
   const payCommission = useClientCommission('none', '0.995');
   const payDialogRef = useRef(null);
+  const paySubmitLockRef = useRef(false);
 
   const shouldRenderPayModal = useDialogPresence(Boolean(payTarget), payDialogRef, {
     onRequestClose: () => setPayTarget(null)
@@ -212,6 +213,7 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
   };
 
   const handleOpenPayModal = (item) => {
+    paySubmitLockRef.current = false;
     const isDebtor = item.effectiveType === 'مدين';
     setPayTarget(item);
     setPayAmount(
@@ -231,74 +233,81 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
 
   const handleSubmitPayment = (e) => {
     e.preventDefault();
-    if (!payTarget) return;
-    const rawAmt = Number(payAmount) || 0;
-    if (rawAmt <= 0) {
-      showToast('يرجى إدخال مبلغ صحيح أكبر من 0', 'error');
-      return;
-    }
-    const isInstant = isInstantMethodKey(payMethod);
-    if (payMethod === 'vodafone_cash' && shopWallets.length > 0 && !payWalletId) {
-      showToast('يرجى اختيار خط فودافون كاش لإتمام العملية', 'error');
-      return;
-    }
-    if (payMethod === 'instapay' && instapayAccounts.length > 0 && !payInstapayId) {
-      showToast('يرجى اختيار حساب إنستاباي لإتمام العملية', 'error');
-      return;
-    }
-    if (isInstant && getMasterAccountsForProvider(instantBalanceAccounts, payMethod).length > 0 && !payInstantId) {
-      showToast('يرجى اختيار حساب ماستر لإتمام العملية', 'error');
-      return;
-    }
-
-    const payCommCalc = payMethod === 'vodafone_cash'
-      ? calculateMultiplierCommission(rawAmt, payCommission.mode, payCommission.factor)
-      : { finalAmount: rawAmt, commissionAmount: 0, effectiveMode: 'none' };
-    const effectiveAmt = payMethod === 'vodafone_cash' && payCommission.mode !== 'none'
-      ? payCommCalc.finalAmount
-      : rawAmt;
-
-    const isDebtorMode = payTarget.effectiveType === 'مدين';
-
-    if (payTarget.isInvoiceOnly) {
-      const targetInvoice = payTarget.openPurchases?.[0] || null;
-      if (!targetInvoice) {
-        showToast('لا توجد فواتير آجلة مفتوحة لهذا المورد، يمكنك إضافته من دليل الموردين لإدارة الدفعات الحرة.', 'warning');
+    if (!payTarget || paySubmitLockRef.current) return;
+    paySubmitLockRef.current = true;
+    let didComplete = false;
+    try {
+      const rawAmt = Number(payAmount) || 0;
+      if (rawAmt <= 0) {
+        showToast('يرجى إدخال مبلغ صحيح أكبر من 0', 'error');
         return;
       }
-      const paidOk = recordSupplierPayment(targetInvoice.id, {
-        amount: effectiveAmt,
-        paymentMethod: payMethod,
-        walletId: payMethod === 'vodafone_cash' ? payWalletId : null,
-        instapayAccountId: payMethod === 'instapay' ? payInstapayId : null,
-        instantBalanceAccountId: isInstant ? payInstantId : null,
-        notes: payNotes.trim() || `سداد حساب المورد (${payTarget.supplier.name})`
-      });
-      if (!paidOk) return;
-    } else {
-      const nextNet = isDebtorMode
-        ? payTarget.netBalance + effectiveAmt
-        : payTarget.netBalance - effectiveAmt;
-      const result = addSupplierPayment(payTarget.supplier.id, {
-        amount: effectiveAmt,
-        rawAmount: rawAmt,
-        paymentMethod: payMethod,
-        shopWalletId: payMethod === 'vodafone_cash' ? payWalletId : null,
-        instapayAccountId: payMethod === 'instapay' ? payInstapayId : null,
-        instantBalanceAccountId: isInstant ? payInstantId : null,
-        commissionMode: payMethod === 'vodafone_cash' ? payCommCalc.effectiveMode : 'none',
-        commissionAmt: payMethod === 'vodafone_cash' && payCommission.mode !== 'none' ? payCommCalc.commissionAmount : 0,
-        isDebtorCollection: isDebtorMode,
-        notes: payNotes.trim()
-      });
-      if (!result) return;
+      const isInstant = isInstantMethodKey(payMethod);
+      if (payMethod === 'vodafone_cash' && shopWallets.length > 0 && !payWalletId) {
+        showToast('يرجى اختيار خط فودافون كاش لإتمام العملية', 'error');
+        return;
+      }
+      if (payMethod === 'instapay' && instapayAccounts.length > 0 && !payInstapayId) {
+        showToast('يرجى اختيار حساب إنستاباي لإتمام العملية', 'error');
+        return;
+      }
+      if (isInstant && getMasterAccountsForProvider(instantBalanceAccounts, payMethod).length > 0 && !payInstantId) {
+        showToast('يرجى اختيار حساب ماستر لإتمام العملية', 'error');
+        return;
+      }
 
-      // Mirror ClientAccountsView: auto-switch tab when supplier transitions between دائن / مدين / عادي
-      if (nextNet < 0) setAccountTypeTab('مدين');
-      else if (nextNet > 0) setAccountTypeTab('دائن');
-      else setAccountTypeTab('عادي');
+      const payCommCalc = payMethod === 'vodafone_cash'
+        ? calculateMultiplierCommission(rawAmt, payCommission.mode, payCommission.factor)
+        : { finalAmount: rawAmt, commissionAmount: 0, effectiveMode: 'none' };
+      const effectiveAmt = payMethod === 'vodafone_cash' && payCommission.mode !== 'none'
+        ? payCommCalc.finalAmount
+        : rawAmt;
+
+      const isDebtorMode = payTarget.effectiveType === 'مدين';
+
+      if (payTarget.isInvoiceOnly) {
+        const targetInvoice = payTarget.openPurchases?.[0] || null;
+        if (!targetInvoice) {
+          showToast('لا توجد فواتير آجلة مفتوحة لهذا المورد، يمكنك إضافته من دليل الموردين لإدارة الدفعات الحرة.', 'warning');
+          return;
+        }
+        const paidOk = recordSupplierPayment(targetInvoice.id, {
+          amount: effectiveAmt,
+          paymentMethod: payMethod,
+          walletId: payMethod === 'vodafone_cash' ? payWalletId : null,
+          instapayAccountId: payMethod === 'instapay' ? payInstapayId : null,
+          instantBalanceAccountId: isInstant ? payInstantId : null,
+          notes: payNotes.trim() || `سداد حساب المورد (${payTarget.supplier.name})`
+        });
+        if (!paidOk) return;
+      } else {
+        const nextNet = isDebtorMode
+          ? payTarget.netBalance + effectiveAmt
+          : payTarget.netBalance - effectiveAmt;
+        const result = addSupplierPayment(payTarget.supplier.id, {
+          amount: effectiveAmt,
+          rawAmount: rawAmt,
+          paymentMethod: payMethod,
+          shopWalletId: payMethod === 'vodafone_cash' ? payWalletId : null,
+          instapayAccountId: payMethod === 'instapay' ? payInstapayId : null,
+          instantBalanceAccountId: isInstant ? payInstantId : null,
+          commissionMode: payMethod === 'vodafone_cash' ? payCommCalc.effectiveMode : 'none',
+          commissionAmt: payMethod === 'vodafone_cash' && payCommission.mode !== 'none' ? payCommCalc.commissionAmount : 0,
+          isDebtorCollection: isDebtorMode,
+          notes: payNotes.trim()
+        });
+        if (!result) return;
+
+        // Mirror ClientAccountsView: auto-switch tab when supplier transitions between دائن / مدين / عادي
+        if (nextNet < 0) setAccountTypeTab('مدين');
+        else if (nextNet > 0) setAccountTypeTab('دائن');
+        else setAccountTypeTab('عادي');
+      }
+      didComplete = true;
+      setPayTarget(null);
+    } finally {
+      if (!didComplete) paySubmitLockRef.current = false;
     }
-    setPayTarget(null);
   };
 
   const handleToggleSupplierDailyShift = (item, activeShift) => {

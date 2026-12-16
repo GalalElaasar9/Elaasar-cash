@@ -5,7 +5,7 @@
  * operations with different inputs unaffected.
  */
 
-export const DEFAULT_DUPLICATE_WINDOW_MS = 2000;
+export const DEFAULT_DUPLICATE_WINDOW_MS = 5000;
 
 /**
  * Normalizes a value for deterministic operation signature generation.

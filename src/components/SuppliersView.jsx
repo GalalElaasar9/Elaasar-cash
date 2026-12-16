@@ -132,6 +132,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
   const [supNotes, setSupNotes] = useState('');
   const supDefaultCommission = useClientCommission('none', '0.995');
   const supplierDialogRef = useRef(null);
+  const supplierSubmitLockRef = useRef(false);
 
   // Charge Client as Supplier Modal
   const [showChargeModal, setShowChargeModal] = useState(false);
@@ -164,6 +165,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
   const [supplierPayCommissionMode, setSupplierPayCommissionMode] = useState('none'); // 'none'|'add'|'deduct'
   const [supplierPayCommissionFactor, setSupplierPayCommissionFactor] = useState('0.995');
   const chargeDialogRef = useRef(null);
+  const chargeSubmitLockRef = useRef(false);
 
   // Pay Supplier Modal
   const [showPayModal, setShowPayModal] = useState(false);
@@ -176,6 +178,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
   const [paySelectedInstantAccountId, setPaySelectedInstantAccountId] = useState('');
   const payCommission = useClientCommission('none', '0.995');
   const payDialogRef = useRef(null);
+  const paySubmitLockRef = useRef(false);
 
   // Per-Supplier Archive Sheet / Modal
   const [archiveModalSupplierId, setArchiveModalSupplierId] = useState(null);
@@ -448,6 +451,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
 
   // Open Add / Edit Supplier Modal
   const openAddSupplierModal = () => {
+    supplierSubmitLockRef.current = false;
     setEditingSupplier(null);
     setSupName('');
     setSupPhone('');
@@ -458,6 +462,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
   };
 
   const openEditSupplierModal = (sup) => {
+    supplierSubmitLockRef.current = false;
     setEditingSupplier(sup);
     setSupName(sup.name || '');
     setSupPhone(sup.phone || '');
@@ -470,46 +475,54 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
 
   const handleSaveSupplier = (e) => {
     e.preventDefault();
-    if (!supName.trim()) {
-      showToast('يرجى إدخال اسم المورد', 'error');
-      return;
-    }
-    const cleanP = supPhone.trim() ? cleanEgyptianPhone(supPhone) : '';
-    if (cleanP && !isValidEgyptianPhone(cleanP)) {
-      showToast(getEgyptianPhoneError(cleanP) || 'رقم الهاتف غير صحيح', 'error');
-      return;
-    }
-    const cleanW = supWhatsapp.trim() ? cleanEgyptianPhone(supWhatsapp) : '';
-    if (cleanW && !isValidEgyptianPhone(cleanW)) {
-      showToast(getEgyptianPhoneError(cleanW) || 'رقم الواتساب غير صحيح', 'error');
-      return;
-    }
+    if (!showSupplierModal || supplierSubmitLockRef.current) return;
+    supplierSubmitLockRef.current = true;
+    let didComplete = false;
+    try {
+      if (!supName.trim()) {
+        showToast('يرجى إدخال اسم المورد', 'error');
+        return;
+      }
+      const cleanP = supPhone.trim() ? cleanEgyptianPhone(supPhone) : '';
+      if (cleanP && !isValidEgyptianPhone(cleanP)) {
+        showToast(getEgyptianPhoneError(cleanP) || 'رقم الهاتف غير صحيح', 'error');
+        return;
+      }
+      const cleanW = supWhatsapp.trim() ? cleanEgyptianPhone(supWhatsapp) : '';
+      if (cleanW && !isValidEgyptianPhone(cleanW)) {
+        showToast(getEgyptianPhoneError(cleanW) || 'رقم الواتساب غير صحيح', 'error');
+        return;
+      }
 
-    const commissionFields = {
-      defaultCommissionMode: supDefaultCommission.mode,
-      defaultCommissionFactor: supDefaultCommission.mode === 'none'
-        ? '1'
-        : String(supDefaultCommission.factor || '0.995')
-    };
+      const commissionFields = {
+        defaultCommissionMode: supDefaultCommission.mode,
+        defaultCommissionFactor: supDefaultCommission.mode === 'none'
+          ? '1'
+          : String(supDefaultCommission.factor || '0.995')
+      };
 
-    if (editingSupplier) {
-      updateSupplier(editingSupplier.id, {
-        name: supName.trim(),
-        phone: cleanP,
-        whatsappPhone: cleanW || cleanP,
-        notes: supNotes.trim(),
-        ...commissionFields
-      });
-    } else {
-      addSupplier({
-        name: supName.trim(),
-        phone: cleanP,
-        whatsappPhone: cleanW || cleanP,
-        notes: supNotes.trim(),
-        ...commissionFields
-      });
+      if (editingSupplier) {
+        updateSupplier(editingSupplier.id, {
+          name: supName.trim(),
+          phone: cleanP,
+          whatsappPhone: cleanW || cleanP,
+          notes: supNotes.trim(),
+          ...commissionFields
+        });
+      } else {
+        addSupplier({
+          name: supName.trim(),
+          phone: cleanP,
+          whatsappPhone: cleanW || cleanP,
+          notes: supNotes.trim(),
+          ...commissionFields
+        });
+      }
+      didComplete = true;
+      setShowSupplierModal(false);
+    } finally {
+      if (!didComplete) supplierSubmitLockRef.current = false;
     }
-    setShowSupplierModal(false);
   };
 
   const applyChargeSupplier = (supplierId) => {
@@ -526,6 +539,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
 
   // Open Charge Client Modal
   const openChargeModal = (supplier = null) => {
+    chargeSubmitLockRef.current = false;
     if (suppliers.length === 0) {
       showToast('يرجى إضافة مورد أولاً لتسجيل عمليات الشحن باسمه', 'warning');
       openAddSupplierModal();
@@ -643,7 +657,11 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
 
   const handleSubmitCharge = (e) => {
     e.preventDefault();
-    const numAmt = Number(chargeAmount) || 0;
+    if (!showChargeModal || chargeSubmitLockRef.current) return;
+    chargeSubmitLockRef.current = true;
+    let didComplete = false;
+    try {
+      const numAmt = Number(chargeAmount) || 0;
     if (!chargeSupplierId) {
       showToast('يرجى اختيار المورد', 'error');
       return;
@@ -777,12 +795,17 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
     });
 
     if (created) {
+      didComplete = true;
       setShowChargeModal(false);
+    }
+    } finally {
+      if (!didComplete) chargeSubmitLockRef.current = false;
     }
   };
 
   // Open Pay Supplier Modal
   const openPaySupplierModal = (sup) => {
+    paySubmitLockRef.current = false;
     setPaySupplier(sup);
     setPayAmount(sup.netBalance !== 0 ? String(Math.abs(sup.netBalance)) : '');
     setPayMethod('cash');
@@ -796,47 +819,54 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
 
   const handleSubmitPaySupplier = (e) => {
     e.preventDefault();
-    if (!paySupplier) return;
-    const amt = Number(payAmount) || 0;
-    if (amt <= 0) {
-      showToast('يرجى إدخال مبلغ سداد صحيح أكبر من 0', 'error');
-      return;
-    }
-    const isInstant = isInstantMethodKey(payMethod);
-    if (payMethod === 'vodafone_cash' && shopWallets.length > 0 && !payWalletId) {
-      showToast('يرجى اختيار خط فودافون كاش لإتمام العملية', 'error');
-      return;
-    }
-    if (payMethod === 'instapay' && instapayAccounts.length > 0 && !payInstapayId) {
-      showToast('يرجى اختيار حساب إنستاباي لإتمام العملية', 'error');
-      return;
-    }
-    if (isInstant && getMasterAccountsForProvider(instantBalanceAccounts, payMethod).length > 0 && !paySelectedInstantAccountId) {
-      showToast('يرجى اختيار حساب ماستر لإتمام السداد', 'error');
-      return;
-    }
-    // Commission calc (vodafone_cash only — unified multiplier control)
-    const payCommCalc = payMethod === 'vodafone_cash'
-      ? calculateMultiplierCommission(amt, payCommission.mode, payCommission.factor)
-      : { finalAmount: amt, commissionAmount: 0, effectiveMode: 'none' };
-    const effectiveAmt = payMethod === 'vodafone_cash' && payCommission.mode !== 'none'
-      ? payCommCalc.finalAmount
-      : amt;
-    const isDebtorCollection = (paySupplier.netBalance || 0) < 0;
-    const created = addSupplierPayment(paySupplier.id, {
-      amount: effectiveAmt,
-      rawAmount: amt,
-      paymentMethod: payMethod,
-      shopWalletId: payMethod === 'vodafone_cash' ? payWalletId : null,
-      instapayAccountId: payMethod === 'instapay' ? payInstapayId : null,
-      instantBalanceAccountId: isInstant ? paySelectedInstantAccountId : null,
-      commissionMode: payMethod === 'vodafone_cash' ? payCommCalc.effectiveMode : 'none',
-      commissionAmt: payMethod === 'vodafone_cash' && payCommission.mode !== 'none' ? payCommCalc.commissionAmount : 0,
-      isDebtorCollection,
-      notes: payNotes.trim()
-    });
-    if (created) {
-      setShowPayModal(false);
+    if (!showPayModal || !paySupplier || paySubmitLockRef.current) return;
+    paySubmitLockRef.current = true;
+    let didComplete = false;
+    try {
+      const amt = Number(payAmount) || 0;
+      if (amt <= 0) {
+        showToast('يرجى إدخال مبلغ سداد صحيح أكبر من 0', 'error');
+        return;
+      }
+      const isInstant = isInstantMethodKey(payMethod);
+      if (payMethod === 'vodafone_cash' && shopWallets.length > 0 && !payWalletId) {
+        showToast('يرجى اختيار خط فودافون كاش لإتمام العملية', 'error');
+        return;
+      }
+      if (payMethod === 'instapay' && instapayAccounts.length > 0 && !payInstapayId) {
+        showToast('يرجى اختيار حساب إنستاباي لإتمام العملية', 'error');
+        return;
+      }
+      if (isInstant && getMasterAccountsForProvider(instantBalanceAccounts, payMethod).length > 0 && !paySelectedInstantAccountId) {
+        showToast('يرجى اختيار حساب ماستر لإتمام السداد', 'error');
+        return;
+      }
+      // Commission calc (vodafone_cash only — unified multiplier control)
+      const payCommCalc = payMethod === 'vodafone_cash'
+        ? calculateMultiplierCommission(amt, payCommission.mode, payCommission.factor)
+        : { finalAmount: amt, commissionAmount: 0, effectiveMode: 'none' };
+      const effectiveAmt = payMethod === 'vodafone_cash' && payCommission.mode !== 'none'
+        ? payCommCalc.finalAmount
+        : amt;
+      const isDebtorCollection = (paySupplier.netBalance || 0) < 0;
+      const created = addSupplierPayment(paySupplier.id, {
+        amount: effectiveAmt,
+        rawAmount: amt,
+        paymentMethod: payMethod,
+        shopWalletId: payMethod === 'vodafone_cash' ? payWalletId : null,
+        instapayAccountId: payMethod === 'instapay' ? payInstapayId : null,
+        instantBalanceAccountId: isInstant ? paySelectedInstantAccountId : null,
+        commissionMode: payMethod === 'vodafone_cash' ? payCommCalc.effectiveMode : 'none',
+        commissionAmt: payMethod === 'vodafone_cash' && payCommission.mode !== 'none' ? payCommCalc.commissionAmount : 0,
+        isDebtorCollection,
+        notes: payNotes.trim()
+      });
+      if (created) {
+        didComplete = true;
+        setShowPayModal(false);
+      }
+    } finally {
+      if (!didComplete) paySubmitLockRef.current = false;
     }
   };
 

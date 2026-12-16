@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
 import { useDialogPresence } from '../design-system';
 import { AlertTriangle, AlertCircle, Info, CheckCircle2, X } from 'lucide-react';
@@ -6,14 +6,30 @@ import { AlertTriangle, AlertCircle, Info, CheckCircle2, X } from 'lucide-react'
 export default function ConfirmModal() {
   const { confirmModal, handleConfirmClose } = useCash();
   const dialogRef = useRef(null);
+  const resolvedRef = useRef(false);
+
+  useEffect(() => {
+    if (confirmModal.isOpen) {
+      resolvedRef.current = false;
+    }
+  }, [confirmModal.isOpen]);
+
+  const safeResolve = (result) => {
+    if (!confirmModal.isOpen || resolvedRef.current) return;
+    resolvedRef.current = true;
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    handleConfirmClose(result);
+  };
 
   const shouldRender = useDialogPresence(confirmModal.isOpen, dialogRef, {
-    onRequestClose: () => handleConfirmClose(false),
+    onRequestClose: () => safeResolve(false),
   });
 
   const handleBackdropClick = (e) => {
     if (e.target === dialogRef.current) {
-      handleConfirmClose(false);
+      safeResolve(false);
     }
   };
 
@@ -77,7 +93,7 @@ export default function ConfirmModal() {
             <button
               type="button"
               autoFocus
-              onClick={() => handleConfirmClose(false)}
+              onClick={() => safeResolve(false)}
               className="btn-interactive flex-1 px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs sm:text-sm border border-slate-200 dark:border-slate-700 transition-colors"
             >
               {confirmModal.cancelText}
@@ -86,7 +102,7 @@ export default function ConfirmModal() {
 
           <button
             type="button"
-            onClick={() => handleConfirmClose(true)}
+            onClick={() => safeResolve(true)}
             className={`btn-interactive flex-1 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm text-white shadow-md transition-all ${
               isDanger
                 ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-600/30 ring-1 ring-rose-500'
