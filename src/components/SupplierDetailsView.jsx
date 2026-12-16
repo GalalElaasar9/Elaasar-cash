@@ -320,7 +320,7 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
             <button
               type="button"
               onClick={() => {
-                setModalData({ supplier });
+                setModalData({ supplier, netBalance: netBal });
                 setActiveModal('supplierPayment');
               }}
               className="btn-interactive flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs whitespace-nowrap"

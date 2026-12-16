@@ -25,24 +25,45 @@ import {
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ClientCommissionControl, useClientCommission } from './CommissionControl';
+import { computeSupplierAccounts } from '../utils/supplierAccounting';
 
 export default function SupplierPaymentModal() {
   const { 
     activeModal, 
     setActiveModal, 
     modalData, 
+    suppliers = [],
+    purchases = [],
     shopWallets = [], 
     instapayAccounts = [],
     instantBalanceAccounts = [],
     treasury = {},
     transactions, 
     recordSupplierPayment, 
+    addSupplierPayment,
     showToast 
   } = useCash();
 
   const dialogRef = useRef(null);
   const submitLockRef = useRef(false);
-  const purchase = modalData?.purchase;
+  const purchase = modalData?.purchase || null;
+  const targetSupplier = modalData?.supplier || null;
+  const isPurchaseMode = Boolean(purchase);
+  const isSupplierMode = !purchase && Boolean(targetSupplier);
+
+  const liveSupplierAccount = isSupplierMode
+    ? computeSupplierAccounts({
+        suppliers: suppliers.some(s => s.id === targetSupplier.id)
+          ? suppliers.filter(s => s.id === targetSupplier.id)
+          : [targetSupplier],
+        purchases,
+        timeRange: 'all'
+      })[0] || null
+    : null;
+  const supplierNetBalance = isSupplierMode
+    ? Number(liveSupplierAccount?.netBalance ?? modalData?.netBalance ?? targetSupplier?.netBalance ?? 0)
+    : 0;
+  const isDebtorCollection = isSupplierMode && supplierNetBalance < 0;
 
   const [amount, setAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cash');
@@ -57,15 +78,20 @@ export default function SupplierPaymentModal() {
     setActiveModal(null);
   };
 
-  const isOpen = activeModal === 'supplierPayment' && Boolean(purchase);
+  const isOpen = activeModal === 'supplierPayment' && Boolean(purchase || targetSupplier);
   const shouldRender = useDialogPresence(isOpen, dialogRef, {
     onRequestClose: handleClose,
   });
 
   useEffect(() => {
-    if (isOpen && purchase) {
+    if (isOpen && (purchase || targetSupplier)) {
       submitLockRef.current = false;
-      setAmount(purchase.remainingAmount || '');
+      if (purchase) {
+        setAmount(purchase.remainingAmount || '');
+      } else {
+        const absBal = Math.abs(supplierNetBalance);
+        setAmount(absBal > 0 ? String(absBal) : '');
+      }
       setPaymentMethod('cash');
       setSelectedWalletId(shopWallets?.[0]?.id || '');
       setSelectedInstapayAccountId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
@@ -73,9 +99,9 @@ export default function SupplierPaymentModal() {
       setNotes('');
       walletCommission.reset('none', '0.995');
     }
-  }, [isOpen, modalData, purchase, shopWallets, instapayAccounts]);
+  }, [isOpen, purchase?.id, targetSupplier?.id]);
 
-  if (!shouldRender || !purchase) return null;
+  if (!shouldRender || (!purchase && !targetSupplier)) return null;
 
   const payAmt = Number(amount) || 0;
   const isInstant = isInstantMethodKey(paymentMethod);
@@ -118,26 +144,29 @@ export default function SupplierPaymentModal() {
       ? (paymentMethod === 'fawry' ? 'فوري' : paymentMethod === 'obay' ? 'أوباي' : 'مصاري')
       : paymentMethod;
 
-  // Use effectivePayAmt for balance check on wallet (after commission)
-  const amtToCheck = paymentMethod === 'wallet' ? effectivePayAmt : payAmt;
-  const isInsufficientFunds = amtToCheck > 0 && amtToCheck > sourceAvailableBalance;
+  // Balance & limit checks apply to outbound payments (not inbound collections from a debtor supplier)
+  const amtToCheck = isSupplierMode ? payAmt : (paymentMethod === 'wallet' ? effectivePayAmt : payAmt);
+  const isInsufficientFunds = !isDebtorCollection && amtToCheck > 0 && amtToCheck > sourceAvailableBalance;
+  const walletCheckAmt = isSupplierMode ? payAmt : effectivePayAmt;
   const isWalletDailyExceeded = Boolean(
+    !isDebtorCollection &&
     paymentMethod === 'wallet' &&
     selectedWalletStats &&
-    effectivePayAmt > 0 &&
-    effectivePayAmt > selectedWalletStats.remainingDailyTransfer
+    walletCheckAmt > 0 &&
+    walletCheckAmt > selectedWalletStats.remainingDailyTransfer
   );
   const isWalletLimitExceeded = Boolean(
+    !isDebtorCollection &&
     paymentMethod === 'wallet' &&
     selectedWalletStats &&
-    effectivePayAmt > 0 &&
-    (effectivePayAmt > selectedWalletStats.remainingLimit || isWalletDailyExceeded)
+    walletCheckAmt > 0 &&
+    (walletCheckAmt > selectedWalletStats.remainingLimit || isWalletDailyExceeded)
   );
   const isMissingSubAccount =
     (paymentMethod === 'wallet' && shopWallets.length > 0 && !selectedWalletId) ||
     (paymentMethod === 'instapay' && instapayAccounts.length > 0 && !selectedInstapayAccountId);
   const isMissingInstantAccount = isInstant && getMasterAccountsForProvider(instantBalanceAccounts, paymentMethod).length > 0 && !selectedInstantAccountId;
-  const isOverRemainingDebt = payAmt > (Number(purchase.remainingAmount) || 0);
+  const isOverRemainingDebt = isPurchaseMode && payAmt > (Number(purchase.remainingAmount) || 0);
   const isSubmitDisabled = payAmt <= 0 || isOverRemainingDebt || isInsufficientFunds || isWalletLimitExceeded || isMissingSubAccount || isMissingInstantAccount;
 
   const handleSubmit = (e) => {
@@ -147,7 +176,7 @@ export default function SupplierPaymentModal() {
     let didComplete = false;
     try {
       if (payAmt <= 0) {
-        showToast('يرجى إدخال مبلغ سداد صحيح أكبر من صفر', 'error');
+        showToast('يرجى إدخال مبلغ صحيح أكبر من صفر', 'error');
         return;
       }
 
@@ -157,29 +186,45 @@ export default function SupplierPaymentModal() {
       }
 
       if (isMissingInstantAccount) {
-        showToast('يرجى اختيار حساب ماستر لإتمام السداد', 'error');
+        showToast('يرجى اختيار حساب ماستر لإتمام العملية', 'error');
         return;
       }
 
-      const channelMap = {
-        cash: 'drawerCash',
-        wallet: 'vodafoneCash',
-        instapay: 'instapay',
-        bank: 'bankAccounts',
-        fawry: 'instantBalance',
-        obay: 'instantBalance',
-        masary: 'instantBalance'
-      };
+      let success = false;
+      if (isPurchaseMode) {
+        const channelMap = {
+          cash: 'drawerCash',
+          wallet: 'vodafoneCash',
+          instapay: 'instapay',
+          bank: 'bankAccounts',
+          fawry: 'instantBalance',
+          obay: 'instantBalance',
+          masary: 'instantBalance'
+        };
 
-      const success = recordSupplierPayment(purchase.id, {
-        amount: paymentMethod === 'wallet' ? effectivePayAmt : payAmt,
-        paymentMethod,
-        paidChannel: channelMap[paymentMethod] || 'drawerCash',
-        walletId: paymentMethod === 'wallet' ? selectedWalletId : null,
-        instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayAccountId : null,
-        instantBalanceAccountId: isInstant ? selectedInstantAccountId : null,
-        notes: notes.trim()
-      });
+        success = Boolean(recordSupplierPayment(purchase.id, {
+          amount: paymentMethod === 'wallet' ? effectivePayAmt : payAmt,
+          paymentMethod,
+          paidChannel: channelMap[paymentMethod] || 'drawerCash',
+          walletId: paymentMethod === 'wallet' ? selectedWalletId : null,
+          instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayAccountId : null,
+          instantBalanceAccountId: isInstant ? selectedInstantAccountId : null,
+          notes: notes.trim()
+        }));
+      } else if (isSupplierMode) {
+        success = Boolean(addSupplierPayment(targetSupplier.id, {
+          amount: paymentMethod === 'wallet' ? effectivePayAmt : payAmt,
+          rawAmount: payAmt,
+          paymentMethod: paymentMethod === 'wallet' ? 'vodafone_cash' : paymentMethod,
+          shopWalletId: paymentMethod === 'wallet' ? selectedWalletId : null,
+          instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayAccountId : null,
+          instantBalanceAccountId: isInstant ? selectedInstantAccountId : null,
+          commissionMode: paymentMethod === 'wallet' ? walletCommCalc.effectiveMode : 'none',
+          commissionAmt: paymentMethod === 'wallet' && walletCommission.mode !== 'none' ? walletCommCalc.commissionAmount : 0,
+          isDebtorCollection,
+          notes: notes.trim()
+        }));
+      }
 
       if (success) {
         didComplete = true;
@@ -221,10 +266,14 @@ export default function SupplierPaymentModal() {
             </div>
             <div>
               <h2 id="supplier-payment-title" className="text-base sm:text-lg font-black leading-tight">
-                سداد دفعة للمورد / الديون الآجلة
+                {isSupplierMode
+                  ? (isDebtorCollection ? `تحصيل رصيد من المورد: ${targetSupplier.name}` : `سداد للمورد: ${targetSupplier.name}`)
+                  : 'سداد دفعة للمورد / الديون الآجلة'}
               </h2>
               <p className="text-xs text-emerald-100 font-medium">
-                تسوية وسداد دفعة وخصمها من الخزينة ورأس المال
+                {isSupplierMode
+                  ? (isDebtorCollection ? 'تحصيل مستحقاتنا لدى المورد وإضافتها للخزينة' : 'تسوية وسداد للمورد وخصمها من الخزينة ورأس المال')
+                  : 'تسوية وسداد دفعة وخصمها من الخزينة ورأس المال'}
               </p>
             </div>
           </div>
@@ -241,62 +290,123 @@ export default function SupplierPaymentModal() {
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 overflow-y-auto">
 
-          {/* Invoice & Supplier Overview Box */}
-          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-slate-500" />
-                <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100">
-                  {purchase.supplierName}
+          {/* Invoice / Supplier Overview Box */}
+          {isPurchaseMode ? (
+            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-slate-500" />
+                  <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100">
+                    {purchase.supplierName}
+                  </span>
+                </div>
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                  {purchase.invoiceNumber}
                 </span>
               </div>
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
-                {purchase.invoiceNumber}
-              </span>
-            </div>
 
-            <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-200/60 dark:border-slate-700/60 text-center">
-              <div>
-                <span className="text-[10px] text-slate-400 block">إجمالي الفاتورة:</span>
-                <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                  {formatCurrency(purchase.totalAmount)}
-                </span>
-              </div>
-              <div>
-                <span className="text-[10px] text-slate-400 block">المسدد سابقاً:</span>
-                <span className="text-xs font-bold text-emerald-600">
-                  {formatCurrency(purchase.paidAmount)}
-                </span>
-              </div>
-              <div>
-                <span className="text-[10px] text-slate-400 block">المتبقي المطلوب:</span>
-                <span className="text-xs font-black text-red-600 dark:text-red-400">
-                  {formatCurrency(purchase.remainingAmount)}
-                </span>
+              <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-200/60 dark:border-slate-700/60 text-center">
+                <div>
+                  <span className="text-[10px] text-slate-400 block">إجمالي الفاتورة:</span>
+                  <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    {formatCurrency(purchase.totalAmount)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400 block">المسدد سابقاً:</span>
+                  <span className="text-xs font-bold text-emerald-600">
+                    {formatCurrency(purchase.paidAmount)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400 block">المتبقي المطلوب:</span>
+                  <span className="text-xs font-black text-red-600 dark:text-red-400">
+                    {formatCurrency(purchase.remainingAmount)}
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Building2 className="w-4 h-4 text-slate-500 shrink-0" />
+                  <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100 truncate">
+                    {targetSupplier.name}
+                  </span>
+                </div>
+                <span className={`text-[10px] font-black px-2 py-0.5 rounded-md shrink-0 ${
+                  supplierNetBalance > 0
+                    ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                    : supplierNetBalance < 0
+                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+                }`}>
+                  {supplierNetBalance > 0 ? 'له مستحقات' : supplierNetBalance < 0 ? 'عليه رصيد لنا' : 'حساب متزن'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-200/60 dark:border-slate-700/60 text-center">
+                <div>
+                  <span className="text-[10px] text-slate-400 block">إجمالي التوريدات:</span>
+                  <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    {formatCurrency(liveSupplierAccount?.allOwed || 0)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400 block">إجمالي المدفوعات:</span>
+                  <span className="text-xs font-bold text-emerald-600">
+                    {formatCurrency(liveSupplierAccount?.allPaid || 0)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400 block">
+                    {supplierNetBalance < 0 ? 'المستحق لنا:' : 'المستحق للمورد:'}
+                  </span>
+                  <span className={`text-xs font-black ${
+                    supplierNetBalance < 0
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : supplierNetBalance > 0
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}>
+                    {formatCurrency(Math.abs(supplierNetBalance))}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Payment Amount Input */}
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                مبلغ الدفعة المسددة (ج.م) *
+                {isDebtorCollection ? 'مبلغ التحصيل من المورد (ج.م) *' : 'مبلغ الدفعة المسددة (ج.م) *'}
               </label>
-              <button
-                type="button"
-                onClick={() => setAmount(purchase.remainingAmount)}
-                className="text-[11px] text-emerald-600 dark:text-emerald-400 font-black hover:underline"
-              >
-                سداد كامل المتبقي ({formatCurrency(purchase.remainingAmount)})
-              </button>
+              {isPurchaseMode ? (
+                <button
+                  type="button"
+                  onClick={() => setAmount(purchase.remainingAmount)}
+                  className="text-[11px] text-emerald-600 dark:text-emerald-400 font-black hover:underline"
+                >
+                  سداد كامل المتبقي ({formatCurrency(purchase.remainingAmount)})
+                </button>
+              ) : supplierNetBalance !== 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setAmount(String(Math.abs(supplierNetBalance)))}
+                  className="text-[11px] text-emerald-600 dark:text-emerald-400 font-black hover:underline"
+                >
+                  {isDebtorCollection ? 'تحصيل كامل' : 'سداد كامل'} ({formatCurrency(Math.abs(supplierNetBalance))})
+                </button>
+              ) : null}
             </div>
 
             <div className="relative">
               <input
                 type="number"
                 min="1"
-                max={purchase.remainingAmount}
+                max={isPurchaseMode ? purchase.remainingAmount : undefined}
                 step="any"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
@@ -311,7 +421,7 @@ export default function SupplierPaymentModal() {
           {/* Payment Method Selector Grid */}
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              وسيلة السداد والخزينة المخصوم منها:
+              {isDebtorCollection ? 'وسيلة التحصيل والخزينة المضاف إليها:' : 'وسيلة السداد والخزينة المخصوم منها:'}
             </label>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -391,7 +501,7 @@ export default function SupplierPaymentModal() {
             <div className="p-3 bg-rose-50/50 dark:bg-rose-950/30 rounded-xl border border-rose-200/80 dark:border-rose-900/50 space-y-3">
               <div className="flex items-center justify-between">
                 <label className="block text-xs font-bold text-rose-900 dark:text-rose-200">
-                  اختر خط فودافون كاش المحوّل منه:
+                  {isDebtorCollection ? 'اختر خط فودافون كاش المحصّل عليه:' : 'اختر خط فودافون كاش المحوّل منه:'}
                 </label>
                 <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400">
                   {shopWallets.length} خط
@@ -420,7 +530,7 @@ export default function SupplierPaymentModal() {
                   allowNone
                   baseAmount={payAmt}
                   commission={walletCommission}
-                  summaryLabel="المخصوم"
+                  summaryLabel={isDebtorCollection ? 'المحصّل' : 'المخصوم'}
                 />
               </div>
             </div>
@@ -431,7 +541,7 @@ export default function SupplierPaymentModal() {
             <div className="p-3 bg-blue-50/50 dark:bg-blue-950/30 rounded-xl border border-blue-200/80 dark:border-blue-900/50 space-y-2">
               <div className="flex items-center justify-between">
                 <label className="block text-xs font-bold text-blue-900 dark:text-blue-200">
-                  اختر حساب إنستاباي المحوّل منه:
+                  {isDebtorCollection ? 'اختر حساب إنستاباي المحوّل إليه:' : 'اختر حساب إنستاباي المحوّل منه:'}
                 </label>
                 <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400">
                   {instapayAccounts.length} حساب
@@ -524,7 +634,7 @@ export default function SupplierPaymentModal() {
               }`}
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>تأكيد خصم وسداد الدفعة</span>
+              <span>{isDebtorCollection ? 'تأكيد التحصيل والإضافة' : 'تأكيد خصم وسداد الدفعة'}</span>
             </button>
           </div>
 
