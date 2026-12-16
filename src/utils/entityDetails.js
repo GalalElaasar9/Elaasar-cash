@@ -287,6 +287,7 @@ export function getSupplierShiftOperations({
   const liveItems = [
     ...matchedOps.map(op => ({
       id: op.id,
+      purchaseId: op.purchaseId || null,
       kind: op.kind === 'purchase_invoice' ? 'purchase' : 'transfer',
       recipientName: op.recipientName || op.clientName || (op.kind === 'purchase_invoice' ? 'فاتورة مشتريات' : 'تحويل'),
       recipientPhone: op.recipientPhone || '',
@@ -550,6 +551,7 @@ export function buildEntityDayShiftsAndUnshifted({
       if (dayKey !== 'all' && resolveEntityRecordDayKey(op) !== dayKey) continue;
       combined.push({
         id: op.id,
+        purchaseId: op.purchaseId || null,
         kind: op.kind === 'purchase_invoice' ? 'purchase' : 'transfer',
         recipientName: op.recipientName || op.clientName || (op.kind === 'purchase_invoice' ? 'فاتورة مشتريات' : 'تحويل'),
         recipientPhone: op.recipientPhone || '',
@@ -2378,4 +2380,160 @@ export function applyDeleteSupplierDailyShift({
     deletedPaymentsCount: deletedPayments.length,
     deletedPurchasesCount: deletedPurchases.length
   };
+}
+
+/**
+ * Recalculates any closed client daily shifts (`dailyClosings`) affected when one or more
+ * operations (`deletedOps`) are deleted from `transactions`, updating snapshots, operation counts,
+ * raw/net totals, payment totals, and `closingRemainingDebt` / `closingCreditExcess` atomically.
+ */
+export function applyRemoveOperationFromClientClosings({
+  client,
+  deletedOps = [],
+  transactionsBefore = [],
+  commissionMode = 'deduct',
+  commissionPercent = '0.995'
+}) {
+  const closings = Array.isArray(client?.dailyClosings) ? client.dailyClosings : [];
+  if (!client || closings.length === 0 || !Array.isArray(deletedOps) || deletedOps.length === 0) {
+    return closings;
+  }
+
+  const removedIds = new Set(deletedOps.map(op => op?.id).filter(Boolean));
+  if (removedIds.size === 0) return closings;
+
+  const txsBefore = Array.isArray(transactionsBefore) ? transactionsBefore : [];
+  const txsAfter = txsBefore.filter(t => t && !removedIds.has(t.id));
+
+  return closings.map((c) => {
+    if (!c) return c;
+    const cMode = c.commissionMode || commissionMode;
+    const cPct = c.commissionPercent || commissionPercent;
+
+    const beforeOps = getClientShiftOperations({
+      client,
+      transactions: txsBefore,
+      closing: c,
+      commissionMode: cMode,
+      commissionPercent: cPct
+    });
+
+    const snapBefore = Array.isArray(c.operationsSnapshot) ? c.operationsSnapshot : [];
+    const matchedInItems = beforeOps.items.some(it => it && removedIds.has(it.id));
+    const matchedInSnap = snapBefore.some(it => it && removedIds.has(it.id));
+    if (!matchedInItems && !matchedInSnap) {
+      return c;
+    }
+
+    const nextSnapshot = snapBefore.filter(it => it && !removedIds.has(it.id));
+    const cleanClosingForEval = {
+      ...c,
+      dayRechargesCount: 0,
+      dayRawRechargesAmount: null,
+      dayRechargesAmount: null,
+      dayPaymentsAmount: null,
+      operationsSnapshot: nextSnapshot
+    };
+
+    const afterOps = getClientShiftOperations({
+      client,
+      transactions: txsAfter,
+      closing: cleanClosingForEval,
+      commissionMode: cMode,
+      commissionPercent: cPct
+    });
+
+    const removedAssignedDebt = beforeOps.items
+      .filter(it => it && it.kind === 'assigned_debt' && removedIds.has(it.id))
+      .reduce((s, it) => s + (Number(it.amount) || 0), 0);
+
+    const deltaRechargesNet = (Number(beforeOps.netRechargesAmount) || 0) - (Number(afterOps.netRechargesAmount) || 0);
+    const deltaPaymentsNet = (Number(beforeOps.paymentsAmount) || 0) - (Number(afterOps.paymentsAmount) || 0);
+    const prevNet = (Number(c.closingCreditExcess) || 0) > 0
+      ? -(Number(c.closingCreditExcess) || 0)
+      : (Number(c.closingRemainingDebt) || 0);
+    const nextNet = Number((prevNet - deltaRechargesNet - removedAssignedDebt + deltaPaymentsNet).toFixed(2));
+
+    return {
+      ...c,
+      dayRechargesCount: afterOps.rechargesCount,
+      dayRawRechargesAmount: afterOps.rawRechargesAmount,
+      dayRechargesAmount: afterOps.netRechargesAmount,
+      dayPaymentsAmount: afterOps.paymentsAmount,
+      closingRemainingDebt: nextNet > 0.009 ? nextNet : 0,
+      closingCreditExcess: nextNet < -0.009 ? Number(Math.abs(nextNet).toFixed(2)) : 0,
+      operationsSnapshot: compactShiftOpsSnapshot(nextSnapshot)
+    };
+  });
+}
+
+/**
+ * Recalculates any closed supplier daily shifts (`dailyClosings`) affected when an operation
+ * (transfer, payment/collection, or purchase invoice) is deleted from a supplier.
+ */
+export function applyRemoveOperationFromSupplierClosings({
+  supplier,
+  deletedIds = [],
+  purchasesBefore = [],
+  purchasesAfter = null
+}) {
+  const closings = Array.isArray(supplier?.dailyClosings) ? supplier.dailyClosings : [];
+  if (!supplier || closings.length === 0 || !Array.isArray(deletedIds) || deletedIds.length === 0) {
+    return closings;
+  }
+
+  const removedIdSet = new Set(deletedIds.filter(Boolean));
+  if (removedIdSet.size === 0) return closings;
+
+  const afterPurchases = Array.isArray(purchasesAfter) ? purchasesAfter : purchasesBefore;
+  const supplierAfter = {
+    ...supplier,
+    transfers: (supplier.transfers || []).filter(t => t && !removedIdSet.has(t.id)),
+    payments: (supplier.payments || []).filter(p => p && !removedIdSet.has(p.id))
+  };
+
+  return closings.map((c) => {
+    if (!c) return c;
+    const beforeOps = getSupplierShiftOperations({
+      supplier,
+      purchases: purchasesBefore,
+      closing: c
+    });
+    const snapBefore = Array.isArray(c.operationsSnapshot) ? c.operationsSnapshot : [];
+    const matchedInItems = beforeOps.items.some(it => it && removedIdSet.has(it.id));
+    const matchedInSnap = snapBefore.some(it => it && removedIdSet.has(it.id));
+    if (!matchedInItems && !matchedInSnap) {
+      return c;
+    }
+
+    const nextSnapshot = snapBefore.filter(it => it && !removedIdSet.has(it.id));
+    const cleanClosingForEval = {
+      ...c,
+      dayOperationsCount: 0,
+      dayOperationsAmount: null,
+      dayPaymentsAmount: null,
+      operationsSnapshot: nextSnapshot
+    };
+    const afterOps = getSupplierShiftOperations({
+      supplier: supplierAfter,
+      purchases: afterPurchases,
+      closing: cleanClosingForEval
+    });
+
+    const deltaOps = (Number(beforeOps.operationsAmount) || 0) - (Number(afterOps.operationsAmount) || 0);
+    const deltaPays = (Number(beforeOps.paymentsAmount) || 0) - (Number(afterOps.paymentsAmount) || 0);
+    const prevNet = Number(c.closingNetBalance) || 0;
+    const nextNet = Number((prevNet - deltaOps + deltaPays).toFixed(2));
+
+    return {
+      ...c,
+      dayOperationsCount: afterOps.operationsCount,
+      dayOperationsAmount: afterOps.operationsAmount,
+      dayPaymentsAmount: afterOps.paymentsAmount,
+      closingNetBalance: nextNet,
+      closingRemainingCreditor: nextNet > 0.009 ? nextNet : 0,
+      closingDebtorBalance: nextNet < -0.009 ? Number(Math.abs(nextNet).toFixed(2)) : 0,
+      operationsSnapshot: compactShiftOpsSnapshot(nextSnapshot)
+    };
+  });
 }

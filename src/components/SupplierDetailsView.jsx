@@ -36,7 +36,8 @@ import {
   Wallet,
   Send,
   Layers,
-  AlertCircle
+  AlertCircle,
+  Trash2
 } from 'lucide-react';
 
 export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBack }) {
@@ -51,6 +52,9 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
     reopenSupplierDailyShift,
     moveSupplierClosedDailyShift,
     deleteSupplierDailyShift,
+    deleteSupplierTransfer,
+    deleteSupplierPayment,
+    deletePurchase,
     hasPermission,
     setActiveModal,
     setModalData
@@ -171,6 +175,39 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
   };
 
   const targetWhatsAppPhone = supplier?.whatsappPhone || supplier?.phone || '';
+
+  const handleDeleteOperation = async (item, shiftCard = null) => {
+    if (!item?.id || !supplier) return;
+    const kindLabel =
+      item.kind === 'transfer'
+        ? 'تحويل'
+        : item.kind === 'purchase'
+        ? 'فاتورة مشتريات'
+        : item.kind === 'collection'
+        ? 'تحصيل من المورد'
+        : 'سداد للمورد';
+    const amtText = formatCurrency(item.rawAmount ?? item.amount ?? 0);
+    const shiftNote = shiftCard && !shiftCard.isOpen
+      ? `داخل ${shiftCard.title} (المغلقة) — سيتم تعديل إجمالي التوريدات والمدفوعات وصافي الرصيد عند الغلق تلقائياً.`
+      : 'سيتم حذف هذه العملية وعكس أثرها المالي من حساب المورد واليومية والخزينة والعملاء المرتبطين تلقائياً.';
+    const confirmed = await askConfirm({
+      title: `حذف عملية ${kindLabel}`,
+      message: `هل تريد بالتأكيد حذف عملية "${kindLabel}" بقيمة (${amtText})؟`,
+      details: shiftNote,
+      type: 'danger',
+      confirmText: 'حذف العملية وتعديل الحسابات',
+      cancelText: 'إلغاء'
+    });
+    if (!confirmed) return;
+
+    if (item.kind === 'transfer') {
+      deleteSupplierTransfer?.(supplier.id, item.id);
+    } else if (item.kind === 'purchase') {
+      deletePurchase?.(item.purchaseId || item.id);
+    } else {
+      deleteSupplierPayment?.(supplier.id, item.id);
+    }
+  };
 
   const handleSendShiftWhatsApp = (shiftCard) => {
     if (!supplier || !accountItem) return;
@@ -486,6 +523,7 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
                 onSendWhatsApp={handleSendShiftWhatsApp}
                 onCopyWhatsApp={handleCopyShiftWhatsApp}
                 onDeleteShift={canDelete ? handleDeleteShift : undefined}
+                onDeleteItem={canDelete ? handleDeleteOperation : undefined}
               />
             ))}
           </div>
@@ -510,6 +548,9 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
                   <th className="py-2 px-3 whitespace-nowrap">المستفيد / الرقم</th>
                   <th className="py-2 px-3 whitespace-nowrap">المبلغ</th>
                   <th className="py-2 px-3">الملاحظات</th>
+                  {canDelete && (
+                    <th className="py-2 px-3 w-12 text-center whitespace-nowrap">حذف</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -540,6 +581,20 @@ export default function SupplierDetailsView({ supplierId, onSelectSupplier, onBa
                       {formatCurrency(it.amount)}
                     </td>
                     <td className="py-2 px-3 text-slate-500 max-w-xs break-words">{it.notes || '—'}</td>
+                    {canDelete && (
+                      <td className="py-2 px-3 text-center whitespace-nowrap">
+                        {it.id ? (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteOperation(it, null)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors inline-flex items-center justify-center"
+                            title="حذف العملية وعكس أثرها من الحسابات"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        ) : null}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

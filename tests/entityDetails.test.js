@@ -21,6 +21,8 @@ import {
   applyMoveSupplierClosedShift,
   applyDeleteClientDailyShift,
   applyDeleteSupplierDailyShift,
+  applyRemoveOperationFromClientClosings,
+  applyRemoveOperationFromSupplierClosings,
   rebaseInboundArchiveShift,
   normalizePinnedClientsOrder,
   toggleClientPinInList,
@@ -1664,5 +1666,189 @@ describe('Entity Details & Multiple Daily Shifts', () => {
     expect(idA.startsWith('tx-')).toBe(true);
     expect(idB.startsWith('tx-')).toBe(true);
     expect(idA).not.toBe(idB);
+  });
+
+  it('recalculates closed client daily shift totals, snapshot, and closing balance when a shift operation is deleted', () => {
+    const client = {
+      id: 'c-del-op',
+      name: 'عميل تعديل اليومية',
+      commissionMode: 'deduct',
+      commissionPercent: '0.994',
+      wallets: [
+        { id: 'w-del-1', phoneNumber: '01094474870', shiftId: 's-closed-1' }
+      ],
+      dailyClosings: [
+        {
+          id: 'cdclose-1',
+          shiftId: 's-closed-1',
+          title: 'يومية 1',
+          businessDate: '2026-12-08',
+          startedAt: '2026-12-08T04:24:00.000Z',
+          endedAt: '2026-12-08T14:49:00.000Z',
+          commissionMode: 'deduct',
+          commissionPercent: '0.994',
+          dayRechargesCount: 2,
+          dayRawRechargesAmount: 30000,
+          dayRechargesAmount: 29820,
+          dayPaymentsAmount: 5000,
+          closingRemainingDebt: 34820, // includes 10,000 carried prior debt + 29,820 - 5,000
+          closingCreditExcess: 0,
+          operationsSnapshot: [
+            { id: 'tx-del-rc1', kind: 'recharge', rawAmount: 10000, amount: 9940, walletId: 'w-del-1', phone: '01094474870' },
+            { id: 'tx-del-rc2', kind: 'recharge', rawAmount: 20000, amount: 19880, walletId: 'w-del-1', phone: '01094474870' },
+            { id: 'tx-del-pay', kind: 'payment', amount: 5000, paymentMethod: 'cash' }
+          ]
+        },
+        {
+          id: 'cdclose-other',
+          shiftId: 's-closed-other',
+          title: 'يومية 2',
+          businessDate: '2026-12-07',
+          startedAt: '2026-12-07T08:00:00.000Z',
+          endedAt: '2026-12-07T18:00:00.000Z',
+          dayRechargesCount: 1,
+          dayRawRechargesAmount: 10000,
+          dayRechargesAmount: 10000,
+          dayPaymentsAmount: 0,
+          closingRemainingDebt: 10000,
+          closingCreditExcess: 0,
+          operationsSnapshot: [
+            { id: 'tx-other-rc', kind: 'recharge', rawAmount: 10000, amount: 10000, walletId: 'w-del-1' }
+          ]
+        }
+      ]
+    };
+
+    const transactions = [
+      {
+        id: 'tx-del-rc1',
+        type: 'recharge',
+        customerId: 'c-del-op',
+        walletId: 'w-del-1',
+        walletPhone: '01094474870',
+        shiftId: 's-closed-1',
+        hasPresetClientCommission: true,
+        clientCommissionMode: 'deduct',
+        clientCommissionFactor: '0.994',
+        rawAmount: 10000,
+        amount: 9940,
+        date: '2026-12-08T05:00:00.000Z'
+      },
+      {
+        id: 'tx-del-rc2',
+        type: 'recharge',
+        customerId: 'c-del-op',
+        walletId: 'w-del-1',
+        walletPhone: '01094474870',
+        shiftId: 's-closed-1',
+        hasPresetClientCommission: true,
+        clientCommissionMode: 'deduct',
+        clientCommissionFactor: '0.994',
+        rawAmount: 20000,
+        amount: 19880,
+        date: '2026-12-08T06:00:00.000Z'
+      },
+      {
+        id: 'tx-del-pay',
+        type: 'client_payment',
+        customerId: 'c-del-op',
+        shiftId: 's-closed-1',
+        amount: 5000,
+        date: '2026-12-08T07:00:00.000Z'
+      },
+      {
+        id: 'tx-other-rc',
+        type: 'recharge',
+        customerId: 'c-del-op',
+        walletId: 'w-del-1',
+        shiftId: 's-closed-other',
+        rawAmount: 10000,
+        amount: 10000,
+        date: '2026-12-07T10:00:00.000Z'
+      }
+    ];
+
+    // 1. Delete first recharge (10,000 raw / 9,940 net)
+    const afterRcDeleteClosings = applyRemoveOperationFromClientClosings({
+      client,
+      deletedOps: [transactions[0]],
+      transactionsBefore: transactions,
+      commissionMode: 'deduct',
+      commissionPercent: '0.994'
+    });
+
+    const updatedShift1 = afterRcDeleteClosings.find(c => c.id === 'cdclose-1');
+    const untouchedShift2 = afterRcDeleteClosings.find(c => c.id === 'cdclose-other');
+    expect(updatedShift1.dayRechargesCount).toBe(1);
+    expect(updatedShift1.dayRawRechargesAmount).toBe(20000);
+    expect(updatedShift1.dayRechargesAmount).toBe(19880);
+    expect(updatedShift1.dayPaymentsAmount).toBe(5000);
+    expect(updatedShift1.closingRemainingDebt).toBe(24880); // 34,820 - 9,940
+    expect(updatedShift1.operationsSnapshot.map(op => op.id)).toEqual(['tx-del-rc2', 'tx-del-pay']);
+    expect(untouchedShift2.closingRemainingDebt).toBe(10000);
+
+    // 2. Now delete the 5,000 payment from that same closed shift -> debt increases by 5,000 back
+    const afterPayDeleteClosings = applyRemoveOperationFromClientClosings({
+      client: { ...client, dailyClosings: afterRcDeleteClosings },
+      deletedOps: [transactions[2]],
+      transactionsBefore: transactions.filter(t => t.id !== 'tx-del-rc1'),
+      commissionMode: 'deduct',
+      commissionPercent: '0.994'
+    });
+    const shift1AfterPayDel = afterPayDeleteClosings.find(c => c.id === 'cdclose-1');
+    expect(shift1AfterPayDel.dayPaymentsAmount).toBe(0);
+    expect(shift1AfterPayDel.closingRemainingDebt).toBe(29880);
+  });
+
+  it('recalculates closed supplier daily shift totals, snapshot, and closing net balance on operation deletion', () => {
+    const supplier = {
+      id: 'sup-del-op',
+      name: 'محمد المصري',
+      transfers: [
+        { id: 'tr-1', shiftId: 'sup-s1', amount: 40000, immediatePaid: 0, paymentStatus: 'deferred', date: '2026-12-08T10:00:00.000Z' },
+        { id: 'tr-2', shiftId: 'sup-s1', amount: 15000, immediatePaid: 0, paymentStatus: 'deferred', date: '2026-12-08T11:00:00.000Z' }
+      ],
+      payments: [
+        { id: 'sp-1', shiftId: 'sup-s1', amount: 20000, date: '2026-12-08T12:00:00.000Z' }
+      ],
+      dailyClosings: [
+        {
+          id: 'sdclose-1',
+          shiftId: 'sup-s1',
+          title: 'يومية 1',
+          businessDate: '2026-12-08',
+          startedAt: '2026-12-08T09:00:00.000Z',
+          endedAt: '2026-12-08T15:00:00.000Z',
+          dayOperationsCount: 2,
+          dayOperationsAmount: 55000,
+          dayPaymentsAmount: 20000,
+          closingNetBalance: 35000,
+          closingRemainingCreditor: 35000,
+          closingDebtorBalance: 0,
+          operationsSnapshot: [
+            { id: 'tr-1', kind: 'transfer', amount: 40000, immediatePaid: 0 },
+            { id: 'tr-2', kind: 'transfer', amount: 15000, immediatePaid: 0 },
+            { id: 'sp-1', kind: 'payment', amount: 20000 }
+          ]
+        }
+      ]
+    };
+
+    // Delete tr-1 (40,000) -> remaining transfer 15,000 vs paid 20,000 => net flips to -5,000 (debtor!)
+    const nextClosings = applyRemoveOperationFromSupplierClosings({
+      supplier,
+      deletedIds: ['tr-1'],
+      purchasesBefore: [],
+      purchasesAfter: []
+    });
+
+    const updated = nextClosings[0];
+    expect(updated.dayOperationsCount).toBe(1);
+    expect(updated.dayOperationsAmount).toBe(15000);
+    expect(updated.dayPaymentsAmount).toBe(20000);
+    expect(updated.closingNetBalance).toBe(-5000);
+    expect(updated.closingRemainingCreditor).toBe(0);
+    expect(updated.closingDebtorBalance).toBe(5000);
+    expect(updated.operationsSnapshot.map(op => op.id)).toEqual(['tr-2', 'sp-1']);
   });
 });

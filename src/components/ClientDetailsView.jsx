@@ -50,7 +50,8 @@ import {
   LayoutGrid,
   ChevronLeft,
   ChevronRight,
-  Search
+  Search,
+  Trash2
 } from 'lucide-react';
 
 export default function ClientDetailsView({ clientId, onSelectClient, onBack }) {
@@ -68,6 +69,7 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
     reopenClientDailyShift,
     moveClientClosedDailyShift,
     deleteClientDailyShift,
+    deleteTransaction,
     hasPermission
   } = useCash();
 
@@ -338,6 +340,33 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
   };
 
   const targetWhatsAppPhone = client?.whatsappPhone || client?.wallets?.[0]?.phoneNumber || '';
+
+  const handleDeleteOperation = async (item, shiftCard = null) => {
+    if (!item?.id || !deleteTransaction) return;
+    const kindLabel =
+      item.kind === 'recharge'
+        ? 'شحن رصيد'
+        : item.kind === 'payout'
+        ? 'صرف دائن'
+        : item.kind === 'assigned_debt'
+        ? 'تحويل دين'
+        : 'سداد';
+    const amtText = formatCurrency(item.rawAmount ?? item.amount ?? 0);
+    const shiftNote = shiftCard && !shiftCard.isOpen
+      ? `داخل ${shiftCard.title} (المغلقة) — سيتم تعديل إجمالي الشحن والسداد والرصيد عند الغلق تلقائياً.`
+      : 'سيتم حذف هذه العملية وعكس أثرها المالي على حساب العميل واليومية والخزينة/المحافظ المرتبطة تلقائياً.';
+    const confirmed = await askConfirm({
+      title: `حذف عملية ${kindLabel}`,
+      message: `هل تريد بالتأكيد حذف عملية "${kindLabel}" بقيمة (${amtText})${item.phone ? ` للخط (${formatPhone(item.phone)})` : ''}؟`,
+      details: shiftNote,
+      type: 'danger',
+      confirmText: 'حذف العملية وتعديل الحسابات',
+      cancelText: 'إلغاء'
+    });
+    if (confirmed) {
+      deleteTransaction(item.id);
+    }
+  };
 
   const handleSendShiftWhatsApp = async (shiftCard) => {
     if (!client || !clientStatus) return;
@@ -827,6 +856,7 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                 onSendWhatsApp={handleSendShiftWhatsApp}
                 onCopyWhatsApp={handleCopyShiftWhatsApp}
                 onDeleteShift={canDelete ? handleDeleteShift : undefined}
+                onDeleteItem={canDelete ? handleDeleteOperation : undefined}
               />
             ))}
           </div>
@@ -851,6 +881,9 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                   <th className="py-2 px-3 whitespace-nowrap">الرقم</th>
                   <th className="py-2 px-3 whitespace-nowrap">المبلغ</th>
                   <th className="py-2 px-3">الملاحظات</th>
+                  {canDelete && (
+                    <th className="py-2 px-3 w-12 text-center whitespace-nowrap">حذف</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -872,6 +905,20 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                     <td className="py-2 px-3 text-slate-500 max-w-xs break-words">
                       {formatRerouteNotesText(it.notes, it.rerouteNote) || '—'}
                     </td>
+                    {canDelete && (
+                      <td className="py-2 px-3 text-center whitespace-nowrap">
+                        {it.id ? (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteOperation(it, null)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors inline-flex items-center justify-center"
+                            title="حذف العملية وعكس أثرها من الحسابات"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        ) : null}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

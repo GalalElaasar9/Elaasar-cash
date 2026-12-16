@@ -60,6 +60,8 @@ import {
   applyMoveSupplierClosedShift,
   applyDeleteClientDailyShift,
   applyDeleteSupplierDailyShift,
+  applyRemoveOperationFromClientClosings,
+  applyRemoveOperationFromSupplierClosings,
   rebaseInboundArchiveShift,
   normalizePinnedClientsOrder,
   toggleClientPinInList,
@@ -4806,17 +4808,98 @@ export function CashProvider({ children }) {
     showToast('تم مسح أرشيف العميل بنجاح دون التأثير على المبيعات أو حركات الخط', 'success');
   };
 
-  // Delete transaction (reverts the deduction from limit & synced treasury/accounts)
-  const deleteTransaction = (txId) => {
+  // Delete transaction (reverts deductions/balances across shift closings, treasury, sub-accounts, limits, & linked supplier transfers)
+  const deleteTransaction = (txId, options = {}) => {
     if (!requirePermission('allowDelete')) return false;
     const tx = transactions.find(t => t.id === txId);
-    if (!tx) return;
+    if (!tx) return false;
+
+    const findOwningClientForTx = (rec) => {
+      if (!rec || rec.isShopWallet) return null;
+      const cid = rec.customerId || rec.clientId;
+      if (cid && cid !== 'shop') {
+        const found = clients.find(c => c.id === cid);
+        if (found) return found;
+      }
+      if (rec.walletId) {
+        return clients.find(c => (c.wallets || []).some(w => w.id === rec.walletId)) || null;
+      }
+      return null;
+    };
+
+    const syncAffectedClientAfterTxDeletion = (removedTxs = [], extraExcessDebtReductionByClient = {}) => {
+      const removedList = Array.isArray(removedTxs) ? removedTxs.filter(Boolean) : [tx];
+      const removedIdSet = new Set(removedList.map(r => r.id).filter(Boolean));
+      const targetClient = findOwningClientForTx(tx) || removedList.map(findOwningClientForTx).find(Boolean);
+      if (!targetClient) return;
+
+      const cMode = targetClient.commissionMode || storage.getScopedMeta(`elaasar_client_commission_mode_${targetClient.id}`) || 'deduct';
+      const cFactor = targetClient.commissionPercent || storage.getScopedMeta(`elaasar_client_commission_${targetClient.id}`) || '0.995';
+      const nextClosings = applyRemoveOperationFromClientClosings({
+        client: targetClient,
+        deletedOps: removedList,
+        transactionsBefore: transactions,
+        commissionMode: cMode,
+        commissionPercent: cFactor
+      });
+
+      const nextPatch = {};
+      if (nextClosings !== targetClient.dailyClosings) {
+        nextPatch.dailyClosings = nextClosings;
+      }
+
+      const selfDebtReduction = extraExcessDebtReductionByClient[targetClient.id] || 0;
+      const exDebt = Math.max(0, (Number(targetClient.excessDebt) || 0) - selfDebtReduction);
+      const exCredit = Number(targetClient.excessCredit) || 0;
+      if (selfDebtReduction > 0) {
+        nextPatch.excessDebt = exDebt;
+      }
+
+      const walletIdsSet = new Set((targetClient.wallets || []).map(w => w.id));
+      const settledTs = targetClient.settledAt ? new Date(targetClient.settledAt).getTime() : 0;
+      let cutoff = settledTs;
+      if (exCredit > 0 && targetClient.excessCreditDate) cutoff = new Date(targetClient.excessCreditDate).getTime();
+      else if (exDebt > 0 && targetClient.excessDebtDate) cutoff = new Date(targetClient.excessDebtDate).getTime();
+
+      const remainingClientTxs = transactions.filter(t => {
+        if (!t || removedIdSet.has(t.id) || t.isSettled || t.isShopWallet) return false;
+        const belongs =
+          walletIdsSet.has(t.walletId) ||
+          t.clientId === targetClient.id ||
+          t.customerId === targetClient.id;
+        if (!belongs) return false;
+        if (cutoff === 0) return true;
+        return new Date(t.date).getTime() > cutoff;
+      });
+      const remRecharges = remainingClientTxs.filter(t => t.type === 'recharge' || t.type === 'limit_reset');
+      const remPayments = remainingClientTxs.filter(t => t.type === 'client_payment');
+      const remAssigned = remainingClientTxs.filter(t => t.type === 'assigned_debt');
+      const remTot = calculateClientCycleTotals(remRecharges, cMode, cFactor);
+      const remPaid = remPayments.reduce((s, p) => s + (p.isCreditorPayout ? -(Number(p.amount) || 0) : (Number(p.amount) || 0)), 0);
+      const remAssignAmt = remAssigned.reduce((s, a) => s + (Number(a.amount) || 0), 0);
+      const remNet = exDebt > 0
+        ? Math.max(0, exDebt + remRecharges.reduce((s, r) => s + (Number(r.amount) || 0), 0) - remPaid)
+        : exCredit > 0
+        ? (exCredit - remRecharges.reduce((s, r) => s + (Number(r.amount) || 0), 0) - remPayments.filter(p => p.isCreditorPayout).reduce((s, p) => s + (Number(p.amount) || 0), 0))
+        : (remTot.finalAmount + remAssignAmt - remPaid);
+
+      const nextType = remNet > 0.009 ? 'مدين' : remNet < -0.009 ? 'دائن' : 'عادي';
+      if (nextType !== targetClient.clientType) {
+        nextPatch.clientType = nextType;
+      }
+
+      if (Object.keys(nextPatch).length > 0) {
+        updateClient(targetClient.id, nextPatch, { internal: true, silentToast: true });
+      }
+    };
+
+    const isClientRechargeTx = (tx.type === 'recharge' || tx.type === 'limit_reset') && !tx.isShopWallet && !shopWallets.some(w => w.id === tx.walletId);
 
     setTransactions(prev => prev.filter(t => t.id !== txId));
     realtime.deleteTransaction(txId);
 
     // Prevent auto-reconciliation from re-creating a supplier transfer debt that was explicitly deleted
-    if (tx.supplierTransferId) {
+    if (tx.supplierTransferId && !isClientRechargeTx && !options?.skipSupplierTransferRemoval) {
       autoLinkedSupplierTransfersRef.current.add(tx.supplierTransferId);
       setSuppliers(prev =>
         prev.map(s =>
@@ -4853,24 +4936,30 @@ export function CashProvider({ children }) {
         if (id !== txId) realtime.deleteTransaction(id);
       });
 
+      const debtReductionMap = {};
       const debtTx = allRelated.find(t => t.type === 'assigned_debt') || (tx.type === 'assigned_debt' ? tx : null);
+      const owningClient = findOwningClientForTx(tx);
       if (debtTx?.clientId) {
         const amt = Number(debtTx.amount) || 0;
-        setClients(prev => prev.map(c => {
-          if (c.id !== debtTx.clientId) return c;
-          const nextDebt = Math.max(0, (Number(c.excessDebt) || 0) - amt);
-          const updated = {
-            ...c,
-            excessDebt: nextDebt,
-            clientType: nextDebt > 0 ? 'مدين' : (c.clientType === 'مدين' ? c.clientType : c.clientType)
-          };
-          realtime.saveClient(updated);
-          return updated;
-        }));
+        debtReductionMap[debtTx.clientId] = amt;
+        if (!owningClient || owningClient.id !== debtTx.clientId) {
+          setClients(prev => prev.map(c => {
+            if (c.id !== debtTx.clientId) return c;
+            const nextDebt = Math.max(0, (Number(c.excessDebt) || 0) - amt);
+            const updated = {
+              ...c,
+              excessDebt: nextDebt,
+              clientType: nextDebt > 0 ? 'مدين' : c.clientType
+            };
+            realtime.saveClient(updated);
+            return updated;
+          }));
+        }
       }
 
+      syncAffectedClientAfterTxDeletion(allRelated, debtReductionMap);
       showToast('تم حذف حركة التسديد لعميل آخر وعكس الدين المحوّل', 'info');
-      return;
+      return true;
     }
 
     if (tx.type === 'client_payment') {
@@ -4920,7 +5009,9 @@ export function CashProvider({ children }) {
           }));
         }
       }
-      showToast(`تم حذف حركة السداد بقيمة ${formatCurrency(tx.amount)}`, 'info');
+      syncAffectedClientAfterTxDeletion([tx]);
+      showToast(`تم حذف حركة السداد بقيمة ${formatCurrency(tx.amount)} وتعديل حساب اليومية`, 'info');
+      return true;
     } else if (tx.type === 'product_sale') {
       if (tx.productId && tx.variantColor) {
         setInventory(prev => {
@@ -5011,8 +5102,106 @@ export function CashProvider({ children }) {
         lastUpdated: new Date().toISOString()
       }));
       showToast(`تم حذف العملية وإعادة ضبط رصيد خط المحل بمقدار ${formatCurrency(amt)}`, 'info');
+      return true;
+    } else if (isClientRechargeTx) {
+      const nowIso = new Date().toISOString();
+      const txIdsToRemove = new Set([tx.id]);
+      const owningClient = findOwningClientForTx(tx);
+      const clientLabel = owningClient?.name || tx.customerName || '';
+      let removedSourceLabel = '';
+
+      if (!options?.skipSourceReversal) {
+        const deltaAcc = createBalanceDeltaAccumulator();
+        const currentInfo = resolveRechargeCurrentSource(tx, {
+          transactions,
+          suppliers,
+          shopWallets,
+          instapayAccounts,
+          instantBalanceAccounts
+        });
+        const rawAmt = Number(tx.rawAmount) > 0 ? Number(tx.rawAmount) : Number(tx.amount) || 0;
+        const {
+          refundShopWalletId,
+          refundInstapayId,
+          refundInstantId,
+          refundTreasuryKey
+        } = resolveRechargeRefundRouting(currentInfo, null);
+
+        appendSourceReversalMutations({
+          currentInfo,
+          tx,
+          rawAmt,
+          clientLabel,
+          nowIso,
+          actionLabel: 'حذف عملية شحن',
+          refundShopWalletId,
+          refundInstapayId,
+          refundInstantId,
+          refundTreasuryKey,
+          addShopDelta: deltaAcc.addShopDelta,
+          addInstapayDelta: deltaAcc.addInstapayDelta,
+          addInstantDelta: deltaAcc.addInstantDelta,
+          addTreasuryDelta: deltaAcc.addTreasuryDelta,
+          txIdsToRemove,
+          newTreasuryHistory: deltaAcc.newTreasuryHistory
+        });
+
+        const linkedTransferId = currentInfo.supplierTransferRecord?.id || tx.supplierTransferId || null;
+        if (linkedTransferId && !options?.skipSupplierTransferRemoval) {
+          autoLinkedSupplierTransfersRef.current.add(linkedTransferId);
+          setSuppliers(prev => prev.map(s => {
+            const hasTr = (s.transfers || []).some(t => t.id === linkedTransferId);
+            if (!hasTr) return s;
+            const nextClosings = applyRemoveOperationFromSupplierClosings({
+              supplier: s,
+              deletedIds: [linkedTransferId],
+              purchasesBefore: purchases,
+              purchasesAfter: purchases
+            });
+            return {
+              ...s,
+              dailyClosings: nextClosings,
+              transfers: (s.transfers || []).filter(t => t.id !== linkedTransferId)
+            };
+          }));
+          setDismissedArchiveIds(prev => {
+            const next = new Set(prev);
+            next.add(linkedTransferId);
+            storage.saveDismissedArchiveIds(Array.from(next));
+            return next;
+          });
+        }
+
+        commitRechargeBalanceDeltas({
+          shopWalletDeltas: deltaAcc.shopWalletDeltas,
+          instapayDeltas: deltaAcc.instapayDeltas,
+          instantDeltas: deltaAcc.instantDeltas,
+          treasuryDeltas: deltaAcc.treasuryDeltas,
+          newTreasuryHistory: deltaAcc.newTreasuryHistory,
+          nowIso
+        });
+        removedSourceLabel = currentInfo.label || '';
+      }
+
+      if (txIdsToRemove.size > 1) {
+        setTransactions(prev => prev.filter(t => !txIdsToRemove.has(t.id)));
+        txIdsToRemove.forEach(id => {
+          if (id !== txId) realtime.deleteTransaction(id);
+        });
+      }
+      setClientArchives(prev => removeRechargeFromClientArchives(prev, tx));
+      syncAffectedClientAfterTxDeletion([tx]);
+      showToast(
+        removedSourceLabel
+          ? `تم حذف الشحنة وتعديل حساب اليومية واسترداد الأرصدة (${removedSourceLabel})`
+          : `تم حذف عملية الشحن بقيمة ${formatCurrency(tx.rawAmount ?? tx.amount)} وتعديل حساب اليومية`,
+        'info'
+      );
+      return true;
     } else {
+      syncAffectedClientAfterTxDeletion([tx]);
       showToast(`تم حذف التحويل وإعادة ${formatCurrency(tx.amount)} إلى ليميت المحفظة`, 'info');
+      return true;
     }
   };
 
@@ -6146,12 +6335,25 @@ export function CashProvider({ children }) {
       });
     }
 
-    if (purchase.supplierId && purchase.supplierTransferId) {
-      setSuppliers(prev => prev.map(s =>
-        s.id === purchase.supplierId
-          ? { ...s, transfers: (s.transfers || []).filter(t => t.id !== purchase.supplierTransferId) }
-          : s
-      ));
+    const remainingPurchases = purchases.filter(p => p.id !== purchaseId);
+    if (purchase.supplierId) {
+      setSuppliers(prev => prev.map(s => {
+        if (s.id !== purchase.supplierId) return s;
+        const removedIds = [purchaseId, purchase.supplierTransferId].filter(Boolean);
+        const nextClosings = applyRemoveOperationFromSupplierClosings({
+          supplier: s,
+          deletedIds: removedIds,
+          purchasesBefore: purchases,
+          purchasesAfter: remainingPurchases
+        });
+        return {
+          ...s,
+          dailyClosings: nextClosings,
+          transfers: purchase.supplierTransferId
+            ? (s.transfers || []).filter(t => t.id !== purchase.supplierTransferId)
+            : s.transfers
+        };
+      }));
     }
 
     setPurchases(prev => prev.filter(p => p.id !== purchaseId));
@@ -8440,18 +8642,27 @@ export function CashProvider({ children }) {
       }
     }
 
-    // 2. Clean up any linked client recharge recorded from this transfer
+    // 2. Clean up any linked client recharge recorded from this transfer (avoid double source reversal)
     const linkedClientTxs = transactions.filter(t => t.supplierTransferId === transferId);
     linkedClientTxs.forEach(tx => {
-      deleteTransaction(tx.id);
+      deleteTransaction(tx.id, { skipSourceReversal: true, skipSupplierTransferRemoval: true });
     });
 
     setSuppliers(prev =>
-      prev.map(s =>
-        s.id === supplierId
-          ? { ...s, transfers: (s.transfers || []).filter(t => t.id !== transferId) }
-          : s
-      )
+      prev.map(s => {
+        if (s.id !== supplierId) return s;
+        const nextClosings = applyRemoveOperationFromSupplierClosings({
+          supplier: s,
+          deletedIds: [transferId],
+          purchasesBefore: purchases,
+          purchasesAfter: purchases
+        });
+        return {
+          ...s,
+          dailyClosings: nextClosings,
+          transfers: (s.transfers || []).filter(t => t.id !== transferId)
+        };
+      })
     );
     showToast('تم حذف سجل التحويل وعكس تأثيراته المالية بنجاح', 'info');
   };
@@ -10171,11 +10382,20 @@ export function CashProvider({ children }) {
     }
 
     setSuppliers(prev =>
-      prev.map(s =>
-        s.id === supplierId
-          ? { ...s, payments: (s.payments || []).filter(p => p.id !== paymentId) }
-          : s
-      )
+      prev.map(s => {
+        if (s.id !== supplierId) return s;
+        const nextClosings = applyRemoveOperationFromSupplierClosings({
+          supplier: s,
+          deletedIds: [paymentId],
+          purchasesBefore: purchases,
+          purchasesAfter: purchases
+        });
+        return {
+          ...s,
+          dailyClosings: nextClosings,
+          payments: (s.payments || []).filter(p => p.id !== paymentId)
+        };
+      })
     );
     showToast('تم حذف دفعة السداد وعكس أثرها من الخزينة والحساب بنجاح', 'info');
   };

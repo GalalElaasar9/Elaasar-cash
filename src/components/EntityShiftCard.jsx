@@ -42,7 +42,8 @@ export default function EntityShiftCard({
   onQuickAddPayment,
   onSendWhatsApp,
   onCopyWhatsApp,
-  onDeleteShift
+  onDeleteShift,
+  onDeleteItem
 }) {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(shiftCard.title || '');
@@ -406,17 +407,29 @@ export default function EntityShiftCard({
                         )}
                       </div>
 
-                      <div className="text-left shrink-0 font-mono font-black" dir="ltr">
-                        <span
-                          className={
-                            item.kind === 'payment' || item.kind === 'payout'
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-blue-600 dark:text-blue-400'
-                          }
-                        >
-                          {item.kind === 'payment' || item.kind === 'payout' ? '-' : '+'}
-                          {formatCurrency(item.rawAmount ?? item.amount)}
-                        </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="text-left font-mono font-black" dir="ltr">
+                          <span
+                            className={
+                              item.kind === 'payment' || item.kind === 'payout'
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-blue-600 dark:text-blue-400'
+                            }
+                          >
+                            {item.kind === 'payment' || item.kind === 'payout' ? '-' : '+'}
+                            {formatCurrency(item.rawAmount ?? item.amount)}
+                          </span>
+                        </div>
+                        {onDeleteItem && item.id && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteItem(item, shiftCard)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
+                            title="حذف العملية وعكس أثرها من اليومية والحسابات"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -478,6 +491,9 @@ export default function EntityShiftCard({
                   <th className="py-2 px-3 min-w-[130px] whitespace-nowrap">{kind === 'client' ? 'رقم الخط' : 'المستفيد / الرقم'}</th>
                   <th className="py-2 px-3 min-w-[110px] whitespace-nowrap">المبلغ</th>
                   <th className="py-2 px-3 min-w-[160px]">البيان / الملاحظات</th>
+                  {onDeleteItem && (
+                    <th className="py-2 px-3 w-12 text-center whitespace-nowrap">حذف</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -587,6 +603,20 @@ export default function EntityShiftCard({
                     <td className="py-2 px-3 text-slate-500 dark:text-slate-400 max-w-xs break-words">
                       {formatRerouteNotesText(item.notes, item.rerouteNote) || '—'}
                     </td>
+                    {onDeleteItem && (
+                      <td className="py-2 px-3 text-center whitespace-nowrap">
+                        {item.id ? (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteItem(item, shiftCard)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors inline-flex items-center justify-center"
+                            title="حذف العملية وعكس أثرها من اليومية والحسابات"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        ) : null}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
