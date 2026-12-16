@@ -91,13 +91,12 @@ export default function RerouteRechargeModal() {
 
   const sortedClientWallets = useMemo(() => {
     const list = Array.isArray(client?.wallets) ? client.wallets : [];
-    if (list.length <= 1 || !tx?.shiftId) return list;
-    const rank = (w) => {
-      if (w?.shiftId === tx.shiftId) return 0;
-      if (!w?.shiftId) return 1;
-      return 2;
-    };
-    return [...list].sort((a, b) => rank(a) - rank(b));
+    if (!tx?.shiftId) return list;
+    // Strictly show wallets belonging to the transaction's own shift (plus untagged legacy wallets)
+    // so old closed-shift multi-day numbers are never selected or polluted by mistake.
+    const sameOrUntagged = list.filter(w => w && (!w.shiftId || w.shiftId === tx.shiftId));
+    const rank = (w) => (w?.shiftId === tx.shiftId ? 0 : 1);
+    return [...sameOrUntagged].sort((a, b) => rank(a) - rank(b));
   }, [client?.wallets, tx?.shiftId]);
 
   const currentInfo = useMemo(
@@ -747,7 +746,7 @@ export default function RerouteRechargeModal() {
                       </>
                     ) : (
                       <span className="text-slate-600 dark:text-slate-300 truncate">
-                        -- اختيار رقم من محافظ العميل ({client.wallets.length}) --
+                        -- اختيار رقم من محافظ العميل ({sortedClientWallets.length}) --
                       </span>
                     )}
                   </div>

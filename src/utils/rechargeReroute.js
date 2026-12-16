@@ -1,10 +1,10 @@
-import { cleanEgyptianPhone, extractSupplierAttribution, formatCurrency, getPaymentMethodLabel } from './formatters.js';
+import { cleanEgyptianPhone, extractSupplierAttribution, formatCurrency, getEgyptianCarrier, getPaymentMethodLabel, getTodayString } from './formatters.js';
 
 /**
- * Resolves the target wallet belonging to a client when rerouting a recharge:
- * prioritizes an explicit `targetWalletId` (with matching phone), then a wallet
- * inside the transaction's own daily shift (`txShiftId`), then an untagged wallet,
- * and finally any phone match on the client.
+ * Resolves the target wallet belonging to a client when rerouting or recording a recharge:
+ * - When `txShiftId` is set: strictly scopes to wallets inside `txShiftId` (or legacy untagged `!w.shiftId`)
+ *   so wallets from other closed/past shifts are NEVER pulled into or polluted by this shift.
+ * - When `txShiftId` is null: honors `targetWalletId`, then untagged `!w.shiftId`, then any phone match.
  */
 export function resolveRerouteTargetWallet(
   client,
@@ -16,9 +16,18 @@ export function resolveRerouteTargetWallet(
   const cleanTargetPhone = cleanEgyptianPhone(targetPhone || '');
   if (!cleanTargetPhone) return null;
 
+  const isEligibleForShift = (w) => {
+    if (!w) return false;
+    if (txShiftId && w.shiftId && w.shiftId !== txShiftId) return false;
+    return true;
+  };
+
   if (targetWalletId) {
     const exactMatch = wallets.find(
-      (w) => w && w.id === targetWalletId && cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone
+      (w) =>
+        isEligibleForShift(w) &&
+        w.id === targetWalletId &&
+        cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone
     );
     if (exactMatch) return exactMatch;
   }
@@ -28,6 +37,13 @@ export function resolveRerouteTargetWallet(
       (w) => w && w.shiftId === txShiftId && cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone
     );
     if (sameShiftMatch) return sameShiftMatch;
+
+    // Only reuse an untagged legacy wallet when no shift boundary violates it; never cross shifts
+    return (
+      wallets.find(
+        (w) => w && !w.shiftId && cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone
+      ) || null
+    );
   }
 
   const untaggedMatch = wallets.find(
@@ -36,6 +52,130 @@ export function resolveRerouteTargetWallet(
   if (untaggedMatch) return untaggedMatch;
 
   return wallets.find((w) => w && cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone) || null;
+}
+
+/**
+ * Idempotently reconciles client recharge transactions whose `walletId` is missing or pointing to
+ * a wallet from a DIFFERENT shift (`w.shiftId !== tx.shiftId`), re-linking them to the client's
+ * matching same-shift wallet (`tx.shiftId`) — or creating a clean shift-scoped wallet for rerouted
+ * cross-shift records — so past multi-day wallets never pollute today's shift and operations reflect
+ * on the exact same-day numbers.
+ */
+export function reconcileCrossShiftRechargeWallets({ clients = [], transactions = [] } = {}) {
+  if (!Array.isArray(clients) || clients.length === 0 || !Array.isArray(transactions) || transactions.length === 0) {
+    return { changed: false, clientsChanged: false, nextClients: clients, nextTransactions: transactions, repairedPairs: [] };
+  }
+
+  const clientsById = new Map();
+  const clientByWalletId = new Map();
+  for (const c of clients) {
+    if (!c?.id) continue;
+    clientsById.set(c.id, c);
+    for (const w of c.wallets || []) {
+      if (w?.id) clientByWalletId.set(w.id, c);
+    }
+  }
+
+  const createdWalletsByClientId = new Map(); // clientId -> newWallet[]
+  const repairedPairs = [];
+  let txChanged = false;
+
+  const getAllWalletsForClient = (client) => {
+    const extra = createdWalletsByClientId.get(client.id) || [];
+    return [...(client.wallets || []), ...extra];
+  };
+
+  const nextTransactions = transactions.map((tx, idx) => {
+    if (!tx || tx.isShopWallet || (tx.type !== 'recharge' && tx.type !== 'limit_reset') || !tx.shiftId) {
+      return tx;
+    }
+
+    const client =
+      clientsById.get(tx.clientId || tx.customerId) ||
+      (tx.walletId ? clientByWalletId.get(tx.walletId) : null) ||
+      null;
+    if (!client) return tx;
+
+    const allWallets = getAllWalletsForClient(client);
+    const assignedWallet = tx.walletId ? allWallets.find((w) => w && w.id === tx.walletId) || null : null;
+
+    if (assignedWallet && assignedWallet.shiftId === tx.shiftId) {
+      return tx;
+    }
+
+    const cleanPhone = cleanEgyptianPhone(tx.walletPhone || assignedWallet?.phoneNumber || '');
+    if (!cleanPhone) return tx;
+
+    const isCrossShiftWallet = Boolean(assignedWallet && assignedWallet.shiftId && assignedWallet.shiftId !== tx.shiftId);
+    const isUnattached = !tx.walletId || !assignedWallet;
+    if (!isCrossShiftWallet && !isUnattached) {
+      return tx;
+    }
+
+    let targetWallet =
+      allWallets.find((w) => w && w.shiftId === tx.shiftId && cleanEgyptianPhone(w.phoneNumber) === cleanPhone) ||
+      null;
+
+    if (!targetWallet && isUnattached) {
+      targetWallet =
+        allWallets.find((w) => w && !w.shiftId && cleanEgyptianPhone(w.phoneNumber) === cleanPhone) ||
+        null;
+    }
+
+    if (!targetWallet && isCrossShiftWallet && tx.reroutedAt) {
+      const carrierObj = getEgyptianCarrier(cleanPhone);
+      const newWallet = {
+        id: `wallet-fix-${tx.shiftId}-${cleanPhone}-${idx}`,
+        phoneNumber: cleanPhone,
+        carrier: assignedWallet?.carrier || carrierObj?.id || '',
+        label: assignedWallet?.label || tx.walletLabel || carrierObj?.name || 'محفظة جديدة',
+        totalLimit: Number(assignedWallet?.totalLimit) || 200000,
+        shiftId: tx.shiftId,
+        shiftBusinessDate: tx.shiftBusinessDate || getTodayString(),
+        createdAt: tx.reroutedAt || tx.date || new Date().toISOString()
+      };
+      const prevExtra = createdWalletsByClientId.get(client.id) || [];
+      createdWalletsByClientId.set(client.id, [...prevExtra, newWallet]);
+      targetWallet = newWallet;
+    }
+
+    if (!targetWallet || targetWallet.id === tx.walletId) {
+      return tx;
+    }
+
+    txChanged = true;
+    const updatedTx = {
+      ...tx,
+      clientId: tx.clientId || client.id,
+      customerId: tx.customerId || client.id,
+      walletId: targetWallet.id,
+      walletPhone: targetWallet.phoneNumber || tx.walletPhone || '',
+      walletLabel: targetWallet.label || tx.walletLabel || ''
+    };
+    repairedPairs.push({ clientId: client.id, originalTx: tx, updatedTx });
+    return updatedTx;
+  });
+
+  if (!txChanged && createdWalletsByClientId.size === 0) {
+    return { changed: false, clientsChanged: false, nextClients: clients, nextTransactions: transactions, repairedPairs: [] };
+  }
+
+  const clientsChanged = createdWalletsByClientId.size > 0;
+  const nextClients = clientsChanged
+    ? clients.map((c) => {
+        const extra = createdWalletsByClientId.get(c.id);
+        if (!extra || extra.length === 0) return c;
+        return { ...c, wallets: [...(c.wallets || []), ...extra] };
+      })
+    : clients;
+
+  return {
+    changed: true,
+    clientsChanged,
+    nextClients,
+    nextTransactions,
+    repairedPairs
+  };
 }
 
 /**

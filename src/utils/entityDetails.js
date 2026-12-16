@@ -226,10 +226,10 @@ export function resolveClientShiftWallets({
 
   return safeWallets.filter(w => {
     if (!w) return false;
-    // Direct wallet-level match: any wallet explicitly referenced by an operation in this shift MUST appear in it
-    if (matchedIds.has(w.id)) return true;
-    // Strict boundary: an unused wallet registered under another shift NEVER leaks into this shift
+    // Strict boundary: a wallet explicitly registered under another shift NEVER leaks into this shift
     if (shiftId && w.shiftId && w.shiftId !== shiftId) return false;
+    // Direct wallet-level match: either explicitly operated on in this shift or registered inside this shift
+    if (matchedIds.has(w.id)) return true;
     if (shiftId && w.shiftId === shiftId) return true;
     if (!w.shiftId && startedAt && w.createdAt && doesTimestampFallInWindow(w.createdAt, startedAt, endedAt)) {
       return true;

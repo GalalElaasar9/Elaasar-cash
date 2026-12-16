@@ -50,6 +50,7 @@ import {
 import {
   resolveRechargeCurrentSource,
   resolveRerouteTargetWallet,
+  reconcileCrossShiftRechargeWallets,
   findLinkedSupplierPayWalletTx,
   applyRerouteToClientArchives,
   removeRechargeFromClientArchives
@@ -10122,6 +10123,68 @@ export function CashProvider({ children }) {
       }))
     );
   }, [currentUser?.uid, cloudHydrated, suppliers, clients, transactions, clientArchives, dismissedArchiveIds]);
+
+  // Auto-reconcile any client recharge transactions whose walletId pointed to an older/wrong shift
+  // back to the client's matching same-shift/same-day wallet cleanly & idempotently.
+  useEffect(() => {
+    if (currentUser?.uid && !cloudHydrated) return;
+    const res = reconcileCrossShiftRechargeWallets({ clients, transactions });
+    if (!res.changed) return;
+
+    setTransactionsRaw(res.nextTransactions);
+    if (res.repairedPairs.length > 0) {
+      setClientArchives(prev => {
+        let next = prev;
+        for (const pair of res.repairedPairs) {
+          next = applyRerouteToClientArchives(next, pair.originalTx, pair.updatedTx);
+        }
+        return next;
+      });
+    }
+
+    const pairsByClientId = new Map();
+    for (const pair of res.repairedPairs) {
+      if (!pair?.clientId) continue;
+      const list = pairsByClientId.get(pair.clientId) || [];
+      list.push(pair);
+      pairsByClientId.set(pair.clientId, list);
+    }
+
+    const baseClients = res.clientsChanged ? res.nextClients : clients;
+    let didClientChange = res.clientsChanged;
+    const finalClients = baseClients.map(c => {
+      const pairs = pairsByClientId.get(c.id);
+      if (!pairs || pairs.length === 0 || (c.dailyClosings || []).length === 0) {
+        return c;
+      }
+      let nextClosings = c.dailyClosings;
+      for (const pair of pairs) {
+        nextClosings = applyRerouteToClientClosings({
+          client: { ...c, dailyClosings: nextClosings },
+          originalTx: pair.originalTx,
+          updatedTx: pair.updatedTx,
+          transactionsBefore: transactions,
+          transactionsAfter: res.nextTransactions,
+          commissionMode: c.commissionMode || 'deduct',
+          commissionPercent: c.commissionPercent || '0.995'
+        });
+      }
+      if (nextClosings !== c.dailyClosings) {
+        didClientChange = true;
+        return { ...c, dailyClosings: nextClosings };
+      }
+      return c;
+    });
+
+    if (didClientChange) {
+      setClients(finalClients);
+      for (const c of finalClients) {
+        if (pairsByClientId.has(c.id)) {
+          realtime.saveClient(c);
+        }
+      }
+    }
+  }, [currentUser?.uid, cloudHydrated, clients, transactions]);
 
   const addSupplierPayment = (supplierId, {
     amount,
