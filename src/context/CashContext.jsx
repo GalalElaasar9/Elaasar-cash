@@ -49,6 +49,7 @@ import {
 } from '../utils/operationGuard';
 import {
   resolveRechargeCurrentSource,
+  resolveRerouteTargetWallet,
   findLinkedSupplierPayWalletTx,
   applyRerouteToClientArchives,
   removeRechargeFromClientArchives
@@ -62,6 +63,7 @@ import {
   applyDeleteSupplierDailyShift,
   applyRemoveOperationFromClientClosings,
   applyRemoveOperationFromSupplierClosings,
+  applyRerouteToClientClosings,
   rebaseInboundArchiveShift,
   normalizePinnedClientsOrder,
   toggleClientPinInList,
@@ -8972,7 +8974,11 @@ export function CashProvider({ children }) {
     });
 
     const nowIso = new Date().toISOString();
-    const resolvedClient = clients.find(c => c.id === (tx.clientId || tx.customerId));
+    const resolvedClient = clients.find(
+      c =>
+        c.id === (tx.clientId || tx.customerId) ||
+        (!tx.isShopWallet && tx.walletId && (c.wallets || []).some(w => w.id === tx.walletId))
+    );
     const origWallet = resolvedClient?.wallets?.find(w => w.id === tx.walletId) || {
       id: tx.walletId,
       phoneNumber: tx.walletPhone || '',
@@ -8993,11 +8999,11 @@ export function CashProvider({ children }) {
           return null;
         }
         if (resolvedClient) {
-          const matchedWallet =
-            (targetWalletId && resolvedClient.wallets?.find(w => w.id === targetWalletId && cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone)) ||
-            (tx.shiftId && resolvedClient.wallets?.find(w => cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone && w.shiftId === tx.shiftId)) ||
-            resolvedClient.wallets?.find(w => cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone) ||
-            null;
+          const matchedWallet = resolveRerouteTargetWallet(resolvedClient, {
+            targetWalletId,
+            targetPhone: cleanTargetPhone,
+            txShiftId: tx.shiftId || null
+          });
           if (matchedWallet) {
             resolvedWallet = matchedWallet;
           } else {
@@ -9294,6 +9300,9 @@ export function CashProvider({ children }) {
 
     // 3b. New source forward deltas + supplier transfer + updated tx fields
     let updatedTxFields = {
+      ...(resolvedClient && !tx.clientId && !tx.customerId
+        ? { clientId: resolvedClient.id, customerId: resolvedClient.id }
+        : {}),
       walletId: resolvedWallet?.id ?? tx.walletId ?? null,
       walletPhone: resolvedWallet?.phoneNumber ?? tx.walletPhone ?? '',
       walletLabel: resolvedWallet?.label ?? tx.walletLabel ?? '',
@@ -9588,20 +9597,46 @@ export function CashProvider({ children }) {
       }));
     }
 
-    if (createdClientWallet && resolvedClient) {
+    const updatedTx = { ...tx, ...updatedTxFields };
+    const nextTransactionsSnapshot = (() => {
+      const cleaned = transactions.filter(t => !txIdsToRemove.has(t.id));
+      const mapped = cleaned.map(t => (t.id === tx.id ? updatedTx : t));
+      return newExtraTxs.length > 0 ? [...newExtraTxs, ...mapped] : mapped;
+    })();
+
+    if (resolvedClient && (createdClientWallet || (resolvedClient.dailyClosings || []).length > 0)) {
       setClients(prev => {
-        const next = prev.map(c =>
-          c.id === resolvedClient.id
-            ? { ...c, wallets: [...(c.wallets || []), createdClientWallet] }
-            : c
-        );
-        const updated = next.find(c => c.id === resolvedClient.id);
-        if (updated) realtime.saveClient(updated);
-        return next;
+        let didUpdate = false;
+        const next = prev.map(c => {
+          if (c.id !== resolvedClient.id) return c;
+          const nextWallets = createdClientWallet ? [...(c.wallets || []), createdClientWallet] : c.wallets;
+          const clientWithWallets = createdClientWallet ? { ...c, wallets: nextWallets } : c;
+          const nextClosings = applyRerouteToClientClosings({
+            client: clientWithWallets,
+            originalTx: tx,
+            updatedTx,
+            transactionsBefore: transactions,
+            transactionsAfter: nextTransactionsSnapshot,
+            commissionMode: c.commissionMode || 'deduct',
+            commissionPercent: c.commissionPercent || '0.995'
+          });
+          if (!createdClientWallet && nextClosings === c.dailyClosings) {
+            return c;
+          }
+          didUpdate = true;
+          return {
+            ...clientWithWallets,
+            dailyClosings: nextClosings
+          };
+        });
+        if (didUpdate) {
+          const updated = next.find(c => c.id === resolvedClient.id);
+          if (updated) realtime.saveClient(updated);
+        }
+        return didUpdate ? next : prev;
       });
     }
 
-    const updatedTx = { ...tx, ...updatedTxFields };
     txIdsToRemove.forEach(id => realtime.deleteTransaction(id));
     setTransactions(prev => {
       const cleaned = prev.filter(t => !txIdsToRemove.has(t.id));

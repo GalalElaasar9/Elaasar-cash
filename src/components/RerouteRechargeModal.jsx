@@ -19,7 +19,7 @@ import { INSTANT_PROVIDERS } from '../utils/instantBalance';
 import { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ClientCommissionControl, SupplierClientCommissionPanel, useClientCommission, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
 import SearchableSupplierSelect from './SearchableSupplierSelect';
-import { resolveRechargeCurrentSource } from '../utils/rechargeReroute';
+import { resolveRechargeCurrentSource, resolveRerouteTargetWallet } from '../utils/rechargeReroute';
 import {
   ArrowLeftRight,
   X,
@@ -65,9 +65,40 @@ export default function RerouteRechargeModal() {
   const tx = activeModal === 'rerouteRecharge' ? modalData?.tx || null : null;
 
   const client = useMemo(
-    () => (tx ? clients.find(c => c.id === (tx.clientId || tx.customerId)) || null : null),
+    () =>
+      tx
+        ? clients.find(
+            c =>
+              c.id === (tx.clientId || tx.customerId) ||
+              (!tx.isShopWallet && tx.walletId && (c.wallets || []).some(w => w.id === tx.walletId))
+          ) || null
+        : null,
     [clients, tx]
   );
+
+  const walletShiftLabels = useMemo(() => {
+    const map = {};
+    if (client?.dailyShift?.isActive && client.dailyShift.shiftId) {
+      map[client.dailyShift.shiftId] = `${client.dailyShift.title || 'يومية مفتوحة'} (مفتوحة)`;
+    }
+    for (const c of client?.dailyClosings || []) {
+      if (c?.shiftId) {
+        map[c.shiftId] = c.title || `يومية ${c.sequenceNumber || ''}`.trim();
+      }
+    }
+    return map;
+  }, [client]);
+
+  const sortedClientWallets = useMemo(() => {
+    const list = Array.isArray(client?.wallets) ? client.wallets : [];
+    if (list.length <= 1 || !tx?.shiftId) return list;
+    const rank = (w) => {
+      if (w?.shiftId === tx.shiftId) return 0;
+      if (!w?.shiftId) return 1;
+      return 2;
+    };
+    return [...list].sort((a, b) => rank(a) - rank(b));
+  }, [client?.wallets, tx?.shiftId]);
 
   const currentInfo = useMemo(
     () =>
@@ -142,7 +173,14 @@ export default function RerouteRechargeModal() {
     setRefundAccountId(info.detectedAccountId || '');
     const initialRawAmt = Number(tx.rawAmount) > 0 ? Number(tx.rawAmount) : Number(tx.amount) || 0;
     setAmountInput(initialRawAmt > 0 ? String(initialRawAmt) : '');
-    const initialWallet = client?.wallets?.find(w => w.id === tx.walletId) || null;
+    const initialWallet =
+      client?.wallets?.find(w => w.id === tx.walletId) ||
+      resolveRerouteTargetWallet(client, {
+        targetWalletId: tx.walletId || '',
+        targetPhone: tx.walletPhone || '',
+        txShiftId: tx.shiftId || null
+      }) ||
+      null;
     setTargetWalletId(initialWallet?.id || tx.walletId || '');
     setTargetPhone(tx.walletPhone || initialWallet?.phoneNumber || '');
     setWalletSearch('');
@@ -338,9 +376,17 @@ export default function RerouteRechargeModal() {
     ? (cleanTargetPhone.length >= 3 ? getEgyptianPhoneError(cleanTargetPhone) : getEgyptianPhoneError(cleanTargetPhone))
     : (origWalletPhoneClean ? 'يرجى إدخال رقم الخط الجديد (11 رقماً)' : null);
   const targetPhoneCarrier = hasTargetPhoneInput ? getEgyptianNetworkName(cleanTargetPhone) : null;
-  const matchedOwnWallet = cleanTargetPhone
-    ? (client?.wallets || []).find(w => cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone) || null
-    : null;
+  const matchedOwnWallet = useMemo(
+    () =>
+      cleanTargetPhone
+        ? resolveRerouteTargetWallet(client, {
+            targetWalletId,
+            targetPhone: cleanTargetPhone,
+            txShiftId: tx?.shiftId || null
+          })
+        : null,
+    [client, targetWalletId, cleanTargetPhone, tx?.shiftId]
+  );
   const targetPhoneValid =
     (!origWalletPhoneClean && !hasTargetPhoneInput) ||
     isValidEgyptianPhone(cleanTargetPhone);
@@ -615,13 +661,13 @@ export default function RerouteRechargeModal() {
             )}
           </div>
 
-          {client?.wallets?.length > 0 && (() => {
+          {sortedClientWallets.length > 0 && (() => {
             const rawQ = walletSearch.trim().toLowerCase();
             const normQ = convertArabicDigits(rawQ);
             const digitQ = normQ.replace(/\D/g, '');
             const cleanQ = cleanEgyptianPhone(normQ);
             const filteredWallets = rawQ
-              ? client.wallets.filter(w => {
+              ? sortedClientWallets.filter(w => {
                   const phoneClean = cleanEgyptianPhone(w.phoneNumber || '');
                   const phoneDigits = String(w.phoneNumber || '').replace(/\D/g, '');
                   const label = (w.label || '').toLowerCase();
@@ -632,9 +678,9 @@ export default function RerouteRechargeModal() {
                     (cleanQ && phoneClean.includes(cleanQ))
                   );
                 })
-              : client.wallets;
+              : sortedClientWallets;
             const exactWalletMatch = digitQ
-              ? client.wallets.some(w => String(w.phoneNumber || '').replace(/\D/g, '') === digitQ)
+              ? sortedClientWallets.some(w => String(w.phoneNumber || '').replace(/\D/g, '') === digitQ)
               : false;
             const showOptionsList = isWalletDropdownOpen || rawQ.length > 0;
 
@@ -743,6 +789,17 @@ export default function RerouteRechargeModal() {
                             {w.label && (
                               <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
                                 ({w.label})
+                              </span>
+                            )}
+                            {w.shiftId && walletShiftLabels[w.shiftId] && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[9px] font-black shrink-0 ${
+                                  tx?.shiftId && w.shiftId === tx.shiftId
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                {walletShiftLabels[w.shiftId]}
                               </span>
                             )}
                           </div>

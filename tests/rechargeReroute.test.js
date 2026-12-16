@@ -3,6 +3,7 @@ import {
   findLinkedShopOutgoingTx,
   findLinkedSupplierPayWalletTx,
   resolveRechargeCurrentSource,
+  resolveRerouteTargetWallet,
   applyRerouteToClientArchives,
   removeRechargeFromClientArchives,
   getRerouteAuditText,
@@ -394,5 +395,52 @@ describe('Recharge Source Detection & Reroute Safety', () => {
     expect(updatedArchives[0].rechargeAmount).toBe(1492.5);
     expect(updatedArchives[0].finalBalance).toBe(1492.5);
     expect(updatedArchives[0].supplierName).toBe('مورد 1');
+  });
+
+  it('resolves target wallet by explicit ID and shiftId when duplicate phone exists across shifts', () => {
+    const client = {
+      id: 'c-dup',
+      wallets: [
+        { id: 'w-old', phoneNumber: '01022222222', label: 'قديم', shiftId: 'shift-1' },
+        { id: 'w-cur', phoneNumber: '01022222222', label: 'حالي', shiftId: 'shift-2' },
+        { id: 'w-untagged', phoneNumber: '01033333333', label: 'عام', shiftId: null }
+      ]
+    };
+
+    // 1. Explicit targetWalletId wins over earlier wallet with same phone
+    expect(
+      resolveRerouteTargetWallet(client, {
+        targetWalletId: 'w-cur',
+        targetPhone: '01022222222',
+        txShiftId: 'shift-2'
+      })?.id
+    ).toBe('w-cur');
+
+    // 2. Typed phone without targetWalletId matches txShiftId wallet instead of older shift duplicate
+    expect(
+      resolveRerouteTargetWallet(client, {
+        targetWalletId: '',
+        targetPhone: '01022222222',
+        txShiftId: 'shift-2'
+      })?.id
+    ).toBe('w-cur');
+
+    // 3. Fallback matches untagged wallet cleanly when no shift-specific wallet matches
+    expect(
+      resolveRerouteTargetWallet(client, {
+        targetWalletId: '',
+        targetPhone: '01033333333',
+        txShiftId: 'shift-2'
+      })?.id
+    ).toBe('w-untagged');
+
+    // 4. Stale targetWalletId from another phone ignores ID and resolves by phone + shiftId
+    expect(
+      resolveRerouteTargetWallet(client, {
+        targetWalletId: 'w-untagged',
+        targetPhone: '01022222222',
+        txShiftId: 'shift-2'
+      })?.id
+    ).toBe('w-cur');
   });
 });

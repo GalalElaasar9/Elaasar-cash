@@ -1,4 +1,42 @@
-import { extractSupplierAttribution, formatCurrency, getPaymentMethodLabel } from './formatters.js';
+import { cleanEgyptianPhone, extractSupplierAttribution, formatCurrency, getPaymentMethodLabel } from './formatters.js';
+
+/**
+ * Resolves the target wallet belonging to a client when rerouting a recharge:
+ * prioritizes an explicit `targetWalletId` (with matching phone), then a wallet
+ * inside the transaction's own daily shift (`txShiftId`), then an untagged wallet,
+ * and finally any phone match on the client.
+ */
+export function resolveRerouteTargetWallet(
+  client,
+  { targetWalletId = '', targetPhone = '', txShiftId = null } = {}
+) {
+  const wallets = Array.isArray(client?.wallets) ? client.wallets : [];
+  if (wallets.length === 0) return null;
+
+  const cleanTargetPhone = cleanEgyptianPhone(targetPhone || '');
+  if (!cleanTargetPhone) return null;
+
+  if (targetWalletId) {
+    const exactMatch = wallets.find(
+      (w) => w && w.id === targetWalletId && cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone
+    );
+    if (exactMatch) return exactMatch;
+  }
+
+  if (txShiftId) {
+    const sameShiftMatch = wallets.find(
+      (w) => w && w.shiftId === txShiftId && cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone
+    );
+    if (sameShiftMatch) return sameShiftMatch;
+  }
+
+  const untaggedMatch = wallets.find(
+    (w) => w && !w.shiftId && cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone
+  );
+  if (untaggedMatch) return untaggedMatch;
+
+  return wallets.find((w) => w && cleanEgyptianPhone(w.phoneNumber) === cleanTargetPhone) || null;
+}
 
 /**
  * Finds the auto-generated outgoing shop Vodafone Cash `transfer_out` transaction linked

@@ -23,6 +23,7 @@ import {
   applyDeleteSupplierDailyShift,
   applyRemoveOperationFromClientClosings,
   applyRemoveOperationFromSupplierClosings,
+  applyRerouteToClientClosings,
   rebaseInboundArchiveShift,
   normalizePinnedClientsOrder,
   toggleClientPinInList,
@@ -1851,5 +1852,127 @@ describe('Entity Details & Multiple Daily Shifts', () => {
     expect(updated.closingRemainingCreditor).toBe(0);
     expect(updated.closingDebtorBalance).toBe(5000);
     expect(updated.operationsSnapshot.map(op => op.id)).toEqual(['tr-2', 'sp-1']);
+  });
+
+  it('keeps a wallet visible in a shift filter when a rerouted shift tx points directly to that wallet', () => {
+    const client = {
+      id: 'c-reroute-vis',
+      name: 'عميل تحويل مسار',
+      wallets: [
+        { id: 'w-s1', phoneNumber: '01022222222', label: 'رقم من يومية 1', shiftId: 's-1' },
+        { id: 'w-s2-src', phoneNumber: '01011111111', label: 'رقم يومية 2', shiftId: 's-2' }
+      ],
+      dailyShift: {
+        isActive: true,
+        shiftId: 's-2',
+        title: 'يومية 2',
+        businessDate: '2026-12-10',
+        startedAt: '2026-12-10T09:00:00.000Z'
+      },
+      dailyClosings: [
+        {
+          id: 'cd-1',
+          shiftId: 's-1',
+          title: 'يومية 1',
+          businessDate: '2026-12-09',
+          startedAt: '2026-12-09T09:00:00.000Z',
+          endedAt: '2026-12-09T18:00:00.000Z'
+        }
+      ]
+    };
+
+    const transactions = [
+      { id: 'tx-1', type: 'recharge', customerId: 'c-reroute-vis', walletId: 'w-s1', walletPhone: '01022222222', shiftId: 's-2', amount: 5000, date: '2026-12-10T10:00:00.000Z' }
+    ];
+
+    const resS2 = filterClientWalletsByShift({
+      client,
+      wallets: client.wallets,
+      transactions,
+      shiftFilterValue: 's-2'
+    });
+    expect(resS2.wallets.map(w => w.id)).toEqual(['w-s1', 'w-s2-src']);
+  });
+
+  it('updates closed client daily shift snapshot, target wallet, and totals when rerouting a closed-shift recharge', () => {
+    const client = {
+      id: 'c-close-reroute',
+      name: 'عميل يومية مغلقة',
+      wallets: [
+        { id: 'w-1', phoneNumber: '01011111111', label: 'رقم 1', shiftId: 's-closed' },
+        { id: 'w-2', phoneNumber: '01022222222', label: 'رقم 2', shiftId: 's-closed' }
+      ],
+      dailyClosings: [
+        {
+          id: 'cd-closed',
+          shiftId: 's-closed',
+          title: 'يومية 1',
+          businessDate: '2026-12-09',
+          startedAt: '2026-12-09T09:00:00.000Z',
+          endedAt: '2026-12-09T18:00:00.000Z',
+          commissionMode: 'none',
+          commissionPercent: '1',
+          dayRechargesCount: 1,
+          dayRawRechargesAmount: 10000,
+          dayRechargesAmount: 10000,
+          dayPaymentsAmount: 0,
+          closingRemainingDebt: 10000,
+          closingCreditExcess: 0,
+          operationsSnapshot: [
+            {
+              id: 'tx-c1',
+              kind: 'recharge',
+              walletId: 'w-1',
+              phone: '01011111111',
+              label: 'رقم 1',
+              rawAmount: 10000,
+              amount: 10000
+            }
+          ]
+        }
+      ]
+    };
+
+    const origTx = {
+      id: 'tx-c1',
+      type: 'recharge',
+      customerId: 'c-close-reroute',
+      walletId: 'w-1',
+      walletPhone: '01011111111',
+      walletLabel: 'رقم 1',
+      shiftId: 's-closed',
+      rawAmount: 10000,
+      amount: 10000,
+      date: '2026-12-09T11:00:00.000Z'
+    };
+    const updatedTx = {
+      ...origTx,
+      walletId: 'w-2',
+      walletPhone: '01022222222',
+      walletLabel: 'رقم 2',
+      rawAmount: 12000,
+      amount: 12000,
+      supplierName: 'مورد جديد',
+      rerouteNote: 'تم تحويل مسار الشحنة'
+    };
+
+    const nextClosings = applyRerouteToClientClosings({
+      client,
+      originalTx: origTx,
+      updatedTx,
+      transactionsBefore: [origTx],
+      transactionsAfter: [updatedTx],
+      commissionMode: 'none',
+      commissionPercent: '1'
+    });
+
+    const updatedClosing = nextClosings[0];
+    expect(updatedClosing.dayRechargesCount).toBe(1);
+    expect(updatedClosing.dayRawRechargesAmount).toBe(12000);
+    expect(updatedClosing.dayRechargesAmount).toBe(12000);
+    expect(updatedClosing.closingRemainingDebt).toBe(12000);
+    expect(updatedClosing.operationsSnapshot[0].walletId).toBe('w-2');
+    expect(updatedClosing.operationsSnapshot[0].phone).toBe('01022222222');
+    expect(updatedClosing.operationsSnapshot[0].supplierName).toBe('مورد جديد');
   });
 });

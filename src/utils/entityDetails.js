@@ -226,10 +226,10 @@ export function resolveClientShiftWallets({
 
   return safeWallets.filter(w => {
     if (!w) return false;
-    // Strict boundary: a wallet explicitly registered under another shift NEVER leaks into this shift
-    if (shiftId && w.shiftId && w.shiftId !== shiftId) return false;
-    // Direct wallet-level match: either explicitly operated on in this shift or registered inside this shift
+    // Direct wallet-level match: any wallet explicitly referenced by an operation in this shift MUST appear in it
     if (matchedIds.has(w.id)) return true;
+    // Strict boundary: an unused wallet registered under another shift NEVER leaks into this shift
+    if (shiftId && w.shiftId && w.shiftId !== shiftId) return false;
     if (shiftId && w.shiftId === shiftId) return true;
     if (!w.shiftId && startedAt && w.createdAt && doesTimestampFallInWindow(w.createdAt, startedAt, endedAt)) {
       return true;
@@ -2453,6 +2453,108 @@ export function applyRemoveOperationFromClientClosings({
       ? -(Number(c.closingCreditExcess) || 0)
       : (Number(c.closingRemainingDebt) || 0);
     const nextNet = Number((prevNet - deltaRechargesNet - removedAssignedDebt + deltaPaymentsNet).toFixed(2));
+
+    return {
+      ...c,
+      dayRechargesCount: afterOps.rechargesCount,
+      dayRawRechargesAmount: afterOps.rawRechargesAmount,
+      dayRechargesAmount: afterOps.netRechargesAmount,
+      dayPaymentsAmount: afterOps.paymentsAmount,
+      closingRemainingDebt: nextNet > 0.009 ? nextNet : 0,
+      closingCreditExcess: nextNet < -0.009 ? Number(Math.abs(nextNet).toFixed(2)) : 0,
+      operationsSnapshot: compactShiftOpsSnapshot(nextSnapshot)
+    };
+  });
+}
+
+/**
+ * Recalculates any closed client daily shifts (`dailyClosings`) affected when an existing
+ * recharge transaction (`originalTx` -> `updatedTx`) is rerouted, updating `operationsSnapshot`
+ * (including walletId/phone/source/amount) and closed-shift totals atomically.
+ */
+export function applyRerouteToClientClosings({
+  client,
+  originalTx,
+  updatedTx,
+  transactionsBefore = [],
+  transactionsAfter = null,
+  commissionMode = 'deduct',
+  commissionPercent = '0.995'
+}) {
+  const closings = Array.isArray(client?.dailyClosings) ? client.dailyClosings : [];
+  if (!client || closings.length === 0 || !originalTx || !updatedTx) {
+    return closings;
+  }
+
+  const txsBefore = Array.isArray(transactionsBefore) ? transactionsBefore : [];
+  const txsAfter = Array.isArray(transactionsAfter)
+    ? transactionsAfter
+    : txsBefore.map(t => (t && t.id === originalTx.id ? updatedTx : t));
+
+  const nextRawAmt =
+    updatedTx.rawAmount != null && Number(updatedTx.rawAmount) > 0
+      ? Number(updatedTx.rawAmount)
+      : Number(updatedTx.amount) || 0;
+  const nextNetAmt = Number(updatedTx.amount) || 0;
+
+  return closings.map((c) => {
+    if (!c) return c;
+    const cMode = c.commissionMode || commissionMode;
+    const cPct = c.commissionPercent || commissionPercent;
+
+    const beforeOps = getClientShiftOperations({
+      client,
+      transactions: txsBefore,
+      closing: c,
+      commissionMode: cMode,
+      commissionPercent: cPct
+    });
+
+    const snapBefore = Array.isArray(c.operationsSnapshot) ? c.operationsSnapshot : [];
+    const matchedInItems = beforeOps.items.some(it => it && it.id === originalTx.id);
+    const matchedInSnap = snapBefore.some(it => it && it.id === originalTx.id);
+    const matchedByShiftId = Boolean(originalTx.shiftId && c.shiftId && originalTx.shiftId === c.shiftId);
+    if (!matchedInItems && !matchedInSnap && !matchedByShiftId) {
+      return c;
+    }
+
+    const nextSnapshot = snapBefore.map((it) => {
+      if (!it || it.id !== originalTx.id) return it;
+      return {
+        ...it,
+        walletId: updatedTx.walletId ?? it.walletId ?? '',
+        phone: updatedTx.walletPhone ?? it.phone ?? '',
+        label: updatedTx.walletLabel ?? it.label ?? '',
+        rawAmount: nextRawAmt,
+        amount: nextNetAmt,
+        supplierName: updatedTx.supplierName || '',
+        rerouteNote: updatedTx.rerouteNote || '',
+        notes: updatedTx.notes || it.notes || ''
+      };
+    });
+
+    const cleanClosingForEval = {
+      ...c,
+      dayRechargesCount: 0,
+      dayRawRechargesAmount: null,
+      dayRechargesAmount: null,
+      dayPaymentsAmount: null,
+      operationsSnapshot: nextSnapshot
+    };
+
+    const afterOps = getClientShiftOperations({
+      client,
+      transactions: txsAfter,
+      closing: cleanClosingForEval,
+      commissionMode: cMode,
+      commissionPercent: cPct
+    });
+
+    const deltaRechargesNet = (Number(afterOps.netRechargesAmount) || 0) - (Number(beforeOps.netRechargesAmount) || 0);
+    const prevNet = (Number(c.closingCreditExcess) || 0) > 0
+      ? -(Number(c.closingCreditExcess) || 0)
+      : (Number(c.closingRemainingDebt) || 0);
+    const nextNet = Number((prevNet + deltaRechargesNet).toFixed(2));
 
     return {
       ...c,
