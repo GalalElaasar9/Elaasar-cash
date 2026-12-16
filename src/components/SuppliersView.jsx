@@ -274,7 +274,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
     );
   }, [suppliersWithStats, archiveSupplierFilter, archiveSearchQuery]);
 
-  const SUPPLIERS_PER_PAGE = 10;
+  const SUPPLIERS_PER_PAGE = 6;
   const ARCHIVE_ITEMS_PER_PAGE = 10;
 
   useEffect(() => {
