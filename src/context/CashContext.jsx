@@ -8246,16 +8246,22 @@ export function CashProvider({ children }) {
         resolvedWallet = found.wallet;
       }
     }
+    const cleanRecPhone = cleanEgyptianPhone(recipientPhone || '');
     if (!resolvedClient && clientId) {
       resolvedClient = clients.find(c => c.id === clientId) || null;
       if (resolvedClient && walletId) {
         resolvedWallet = (resolvedClient.wallets || []).find(w => w.id === walletId) || null;
       }
     }
-    const cleanRecPhone = cleanEgyptianPhone(recipientPhone || '');
     if (!resolvedClient && cleanRecPhone.length >= 11) {
+      // Prefer a client whose active shift (or untagged wallet) owns this phone cleanly
       for (const c of clients) {
-        const w = (c.wallets || []).find(wl => cleanEgyptianPhone(wl.phoneNumber) === cleanRecPhone);
+        const activeShiftId = c.dailyShift?.isActive ? c.dailyShift.shiftId : null;
+        const w = resolveRerouteTargetWallet(c, {
+          targetWalletId: walletId || '',
+          targetPhone: cleanRecPhone,
+          txShiftId: activeShiftId
+        });
         if (w) {
           resolvedClient = c;
           resolvedWallet = w;
@@ -8273,8 +8279,15 @@ export function CashProvider({ children }) {
       const nameMatches = clients.filter(c => (c.name || '').trim() === cleanRecName);
       if (nameMatches.length === 1) {
         resolvedClient = nameMatches[0];
-        resolvedWallet = resolvedClient.wallets?.[0] || null;
       }
+    }
+    if (resolvedClient && !resolvedWallet && cleanRecPhone.length >= 11) {
+      const activeShiftId = resolvedClient.dailyShift?.isActive ? resolvedClient.dailyShift.shiftId : null;
+      resolvedWallet = resolveRerouteTargetWallet(resolvedClient, {
+        targetWalletId: walletId || '',
+        targetPhone: cleanRecPhone,
+        txShiftId: activeShiftId
+      });
     }
     if (resolvedClient && !resolvedWallet && resolvedClient.wallets?.length === 1) {
       resolvedWallet = resolvedClient.wallets[0];

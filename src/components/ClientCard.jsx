@@ -1451,6 +1451,21 @@ export default function ClientCard({
     );
   };
 
+  const getClientWalletTransactions = (wallet) => {
+    const cleanWalletPhone = cleanEgyptianPhone(wallet?.phoneNumber || '');
+    return (transactions || []).filter(t => {
+      if (!t || t.isShopWallet) return false;
+      if (t.walletId === wallet.id) return true;
+      if (!t.walletId && cleanWalletPhone && (t.clientId === client.id || t.customerId === client.id)) {
+        const cleanTxPhone = cleanEgyptianPhone(t.walletPhone || '');
+        if (cleanTxPhone !== cleanWalletPhone) return false;
+        if (t.shiftId && wallet.shiftId && t.shiftId !== wallet.shiftId) return false;
+        return true;
+      }
+      return false;
+    });
+  };
+
   const renderWalletHistoryPanel = (wallet, walletTxList, stats, compact = false) => (
     <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200 dark:border-slate-700/80 shadow-md space-y-3">
       <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
@@ -2374,7 +2389,7 @@ export default function ClientCard({
                   <div className="md:hidden space-y-2.5">
                     {paginatedWallets.map((wallet, index) => {
                       const isHistoryOpen = activeHistoryWalletId === wallet.id;
-                      const walletTxList = transactions.filter(t => t.walletId === wallet.id);
+                      const walletTxList = getClientWalletTransactions(wallet);
                       const carrier = resolveWalletCarrier(wallet);
                       const stats = calculateWalletStats(wallet, transactions);
                       const rowNumber = (validWalletPage - 1) * WALLETS_PER_PAGE + index + 1;
@@ -2521,7 +2536,7 @@ export default function ClientCard({
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
                         {paginatedWallets.map((wallet, index) => {
                           const isHistoryOpen = activeHistoryWalletId === wallet.id;
-                          const walletTxList = transactions.filter(t => t.walletId === wallet.id);
+                          const walletTxList = getClientWalletTransactions(wallet);
                           const carrier = resolveWalletCarrier(wallet);
                           const stats = calculateWalletStats(wallet, transactions);
                           const rowNumber = (validWalletPage - 1) * WALLETS_PER_PAGE + index + 1;
@@ -2688,7 +2703,7 @@ export default function ClientCard({
                 <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-3.5 sm:gap-4">
                   {paginatedWallets.map((wallet, index) => {
                     const isHistoryOpen = activeHistoryWalletId === wallet.id;
-                    const walletTxList = transactions.filter(t => t.walletId === wallet.id);
+                    const walletTxList = getClientWalletTransactions(wallet);
                     const carrier = resolveWalletCarrier(wallet);
                     const stats = calculateWalletStats(wallet, transactions);
                     const cardNumber = (validWalletPage - 1) * WALLETS_PER_PAGE + index + 1;
