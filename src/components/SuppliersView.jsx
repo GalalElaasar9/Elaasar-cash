@@ -22,7 +22,8 @@ import {
   resolveEntityCommissionPreset,
   formatCommissionBadgeText,
   matchesClientSearch,
-  filterClientWalletsForQuery
+  filterClientWalletsForQuery,
+  getPaginationItems
 } from '../utils/formatters';
 import {
   Truck,
@@ -56,6 +57,8 @@ import {
   Minus,
   History,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   LayoutGrid,
   Table as TableIcon,
   Eye
@@ -114,8 +117,10 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
     }
   };
   const [searchQuery, setSearchQuery] = useState('');
+  const [suppliersPage, setSuppliersPage] = useState(1);
   const [archiveSupplierFilter, setArchiveSupplierFilter] = useState('all');
   const [archiveSearchQuery, setArchiveSearchQuery] = useState('');
+  const [archivePage, setArchivePage] = useState(1);
   const [copiedSupplierId, setCopiedSupplierId] = useState(null);
 
   // Add / Edit Supplier Modal
@@ -268,6 +273,100 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
         item.notes?.toLowerCase().includes(q)
     );
   }, [suppliersWithStats, archiveSupplierFilter, archiveSearchQuery]);
+
+  const SUPPLIERS_PER_PAGE = 10;
+  const ARCHIVE_ITEMS_PER_PAGE = 10;
+
+  useEffect(() => {
+    setSuppliersPage(1);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    setArchivePage(1);
+  }, [archiveSupplierFilter, archiveSearchQuery]);
+
+  const totalSuppliersPages = Math.max(1, Math.ceil(filteredSuppliers.length / SUPPLIERS_PER_PAGE));
+  const safeSuppliersPage = Math.min(Math.max(1, suppliersPage), totalSuppliersPages);
+  const paginatedSuppliers = useMemo(() => {
+    const start = (safeSuppliersPage - 1) * SUPPLIERS_PER_PAGE;
+    return filteredSuppliers.slice(start, start + SUPPLIERS_PER_PAGE);
+  }, [filteredSuppliers, safeSuppliersPage]);
+
+  const totalArchivePages = Math.max(1, Math.ceil(allSupplierTransfers.length / ARCHIVE_ITEMS_PER_PAGE));
+  const safeArchivePage = Math.min(Math.max(1, archivePage), totalArchivePages);
+  const paginatedArchiveTransfers = useMemo(() => {
+    const start = (safeArchivePage - 1) * ARCHIVE_ITEMS_PER_PAGE;
+    return allSupplierTransfers.slice(start, start + ARCHIVE_ITEMS_PER_PAGE);
+  }, [allSupplierTransfers, safeArchivePage]);
+
+  const renderPaginationBar = (currentPage, totalPages, totalItems, perPage, onPageChange, unitLabel = 'مورد') => {
+    if (totalItems <= perPage && totalPages <= 1) return null;
+    const startItem = totalItems === 0 ? 0 : (currentPage - 1) * perPage + 1;
+    const endItem = Math.min(currentPage * perPage, totalItems);
+    return (
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-3 sm:px-4 border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-2.5">
+        <div className="text-xs font-bold text-slate-500 dark:text-slate-400 text-center sm:text-right">
+          <span>عرض من </span>
+          <strong className="text-slate-900 dark:text-white font-mono">{startItem}</strong>
+          <span> إلى </span>
+          <strong className="text-slate-900 dark:text-white font-mono">{endItem}</strong>
+          <span> من إجمالي </span>
+          <strong className="text-blue-600 dark:text-blue-400 font-mono">{totalItems}</strong>
+          <span> {unitLabel}</span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+            disabled={currentPage <= 1}
+            className="btn-interactive flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold rounded-xl border transition-all disabled:opacity-40 disabled:cursor-not-allowed bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 shadow-xs"
+            title="الصفحة السابقة"
+          >
+            <ChevronRight className="w-3.5 h-3.5" />
+            <span>السابق</span>
+          </button>
+
+          <div className="flex flex-wrap items-center justify-center gap-1">
+            {getPaginationItems(currentPage, totalPages, 8).map((item) => {
+              if (typeof item === 'string') {
+                return (
+                  <span key={item} className="px-1 text-xs font-black text-slate-400 select-none">
+                    ...
+                  </span>
+                );
+              }
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => onPageChange(item)}
+                  className={`min-w-[30px] h-8 px-2 text-xs font-mono font-black rounded-xl border transition-all ${
+                    currentPage === item
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {item}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
+            disabled={currentPage >= totalPages}
+            className="btn-interactive flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold rounded-xl border transition-all disabled:opacity-40 disabled:cursor-not-allowed bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 shadow-xs"
+            title="الصفحة التالية"
+          >
+            <span>التالي</span>
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   // Active supplier for archive modal (preserved during exit animation)
   const { shouldRender: shouldRenderArchiveModal, isClosing: closingArchiveModal } = useOverlayPresence(
@@ -1262,11 +1361,15 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
             )}
           </div>
         ) : viewMode === 'cards' ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {filteredSuppliers.map(renderSupplierCard)}
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {paginatedSuppliers.map(renderSupplierCard)}
+            </div>
+            {renderPaginationBar(safeSuppliersPage, totalSuppliersPages, filteredSuppliers.length, SUPPLIERS_PER_PAGE, setSuppliersPage, 'مورد')}
           </div>
         ) : (
           /* Detailed Table View (All Screen Sizes with Smooth Horizontal Scroll) */
+          <div className="space-y-4">
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden">
             <div className="md:hidden px-3.5 py-2 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200/70 dark:border-slate-800 text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center justify-between">
               <span>جدول الموردين ({filteredSuppliers.length})</span>
@@ -1287,9 +1390,9 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {filteredSuppliers.map((sup, idx) => (
+                    {paginatedSuppliers.map((sup, idx) => (
                       <tr key={sup.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
-                        <td className="py-4 px-4 text-center font-mono text-xs text-slate-400">{idx + 1}</td>
+                        <td className="py-4 px-4 text-center font-mono text-xs text-slate-400">{(safeSuppliersPage - 1) * SUPPLIERS_PER_PAGE + idx + 1}</td>
                         <td className="py-4 px-4">
                           <div className="flex items-center gap-2.5">
                             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-blue-600 text-white font-black text-sm flex items-center justify-center shrink-0">
@@ -1432,6 +1535,8 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
                 </table>
               </div>
           </div>
+          {renderPaginationBar(safeSuppliersPage, totalSuppliersPages, filteredSuppliers.length, SUPPLIERS_PER_PAGE, setSuppliersPage, 'مورد')}
+          </div>
         );
       })()}
 
@@ -1464,7 +1569,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
             <div>
               {/* Mobile Unified Archive Cards (< md) */}
               <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
-                {allSupplierTransfers.map((tr) => (
+                {paginatedArchiveTransfers.map((tr) => (
                   <div key={tr.id} className="p-4 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -1535,7 +1640,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {allSupplierTransfers.map((tr) => (
+                    {paginatedArchiveTransfers.map((tr) => (
                       <tr key={tr.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
                         <td className="py-3 px-4 font-black text-blue-600 dark:text-blue-400">{tr.supplierName}</td>
                         <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">
@@ -1596,6 +1701,11 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
                   </tbody>
                 </table>
               </div>
+              {allSupplierTransfers.length > ARCHIVE_ITEMS_PER_PAGE && (
+                <div className="p-3 border-t border-slate-200 dark:border-slate-800">
+                  {renderPaginationBar(safeArchivePage, totalArchivePages, allSupplierTransfers.length, ARCHIVE_ITEMS_PER_PAGE, setArchivePage, 'عملية')}
+                </div>
+              )}
             </div>
           )}
         </div>
