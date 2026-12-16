@@ -148,13 +148,15 @@ export default function RerouteRechargeModal() {
     setWalletSearch('');
     setIsWalletDropdownOpen(false);
 
-    // Smart initial tab: if currently from shop/unregistered, default to 'supplier'; if from supplier, default to 'shop_balances'
+    // Default active tab to the exact current funding source (let user switch if desired)
     const defaultNext =
-      info.sourceType === 'supplier'
-        ? 'shop_balances'
-        : canUseSupplierRecharge && suppliers.length > 0
+      info.sourceType === 'supplier' && canUseSupplierRecharge
         ? 'supplier'
-        : 'unregistered_client';
+        : info.sourceType === 'shop_balances'
+        ? 'shop_balances'
+        : info.sourceType === 'unregistered_client'
+        ? 'unregistered_client'
+        : (canUseSupplierRecharge && suppliers.length > 0 ? 'supplier' : 'shop_balances');
     setNextSource(defaultNext);
 
     const defSup =
@@ -204,9 +206,19 @@ export default function RerouteRechargeModal() {
 
     setUnregisteredPhone(tx.unregisteredPhone || '');
     setUnregisteredPayMethod(tx.unregisteredPayMethod || 'cash');
-    setUnregisteredInstapayId(instapayAccounts.find(a => a.isDefault)?.id || instapayAccounts[0]?.id || '');
-    setUnregisteredInstapayFeeRate('5');
-    unregSourceCommission.reset('deduct', '0.99');
+    setUnregisteredInstapayId(
+      tx.unregisteredInstapayAccountId ||
+      instapayAccounts.find(a => a.isDefault)?.id ||
+      instapayAccounts[0]?.id ||
+      ''
+    );
+    setUnregisteredInstapayFeeRate(
+      tx.unregisteredInstapayFeeRate != null ? String(tx.unregisteredInstapayFeeRate) : '5'
+    );
+    unregSourceCommission.reset(
+      tx.unregisteredCommissionMode || 'deduct',
+      String(tx.unregisteredCommissionFactor || '0.99')
+    );
 
     setNotes('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
