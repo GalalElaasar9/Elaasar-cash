@@ -1854,7 +1854,7 @@ describe('Entity Details & Multiple Daily Shifts', () => {
     expect(updated.operationsSnapshot.map(op => op.id)).toEqual(['tr-2', 'sp-1']);
   });
 
-  it('keeps a wallet visible in a shift filter when a rerouted shift tx points directly to that wallet', () => {
+  it('never leaks an unused wallet from another shift into the current shift filter even if stale tx references it', () => {
     const client = {
       id: 'c-reroute-vis',
       name: 'عميل تحويل مسار',
@@ -1891,7 +1891,7 @@ describe('Entity Details & Multiple Daily Shifts', () => {
       transactions,
       shiftFilterValue: 's-2'
     });
-    expect(resS2.wallets.map(w => w.id)).toEqual(['w-s1', 'w-s2-src']);
+    expect(resS2.wallets.map(w => w.id)).toEqual(['w-s2-src']);
   });
 
   it('updates closed client daily shift snapshot, target wallet, and totals when rerouting a closed-shift recharge', () => {

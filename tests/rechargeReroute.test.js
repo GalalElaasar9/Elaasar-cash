@@ -4,6 +4,7 @@ import {
   findLinkedSupplierPayWalletTx,
   resolveRechargeCurrentSource,
   resolveRerouteTargetWallet,
+  reconcileCrossShiftRechargeWallets,
   applyRerouteToClientArchives,
   removeRechargeFromClientArchives,
   getRerouteAuditText,
@@ -442,5 +443,47 @@ describe('Recharge Source Detection & Reroute Safety', () => {
         txShiftId: 'shift-2'
       })?.id
     ).toBe('w-cur');
+
+    // 5. Never crosses shifts: a wallet registered strictly in shift-1 is NOT returned for shift-2
+    expect(
+      resolveRerouteTargetWallet(
+        { id: 'c-other', wallets: [{ id: 'w-past', phoneNumber: '01055556666', shiftId: 'shift-1' }] },
+        { targetWalletId: 'w-past', targetPhone: '01055556666', txShiftId: 'shift-2' }
+      )
+    ).toBeNull();
+  });
+
+  it('reconciles cross-shift and unattached recharge transactions onto the matching same-shift wallet automatically', () => {
+    const clients = [
+      {
+        id: 'c-fix',
+        wallets: [
+          { id: 'w-old-1', phoneNumber: '01011111111', label: 'رقم 1 قديم', shiftId: 'shift-1' },
+          { id: 'w-old-2', phoneNumber: '01022222222', label: 'رقم 2 قديم', shiftId: 'shift-1' },
+          { id: 'w-today-1', phoneNumber: '01011111111', label: 'رقم 1 اليوم', shiftId: 'shift-2' },
+          { id: 'w-today-2', phoneNumber: '01022222222', label: 'رقم 2 اليوم', shiftId: 'shift-2' }
+        ]
+      }
+    ];
+    const transactions = [
+      // Past closed shift tx stays untouched on w-old-1
+      { id: 'tx-past', type: 'recharge', clientId: 'c-fix', walletId: 'w-old-1', walletPhone: '01011111111', shiftId: 'shift-1', amount: 10000 },
+      // Buggy reroute snapped today's tx to w-old-2 instead of w-today-2
+      { id: 'tx-today-a', type: 'recharge', clientId: 'c-fix', walletId: 'w-old-2', walletPhone: '01022222222', shiftId: 'shift-2', amount: 5000, reroutedAt: '2026-12-16T01:00:00.000Z' },
+      // Missing walletId in today's shift
+      { id: 'tx-today-b', type: 'recharge', clientId: 'c-fix', walletId: null, walletPhone: '01011111111', shiftId: 'shift-2', amount: 3000 }
+    ];
+
+    const res = reconcileCrossShiftRechargeWallets({ clients, transactions });
+    expect(res.changed).toBe(true);
+    expect(res.clientsChanged).toBe(false);
+    expect(res.nextTransactions.find(t => t.id === 'tx-past')?.walletId).toBe('w-old-1');
+    expect(res.nextTransactions.find(t => t.id === 'tx-today-a')?.walletId).toBe('w-today-2');
+    expect(res.nextTransactions.find(t => t.id === 'tx-today-b')?.walletId).toBe('w-today-1');
+    expect(res.repairedPairs).toHaveLength(2);
+
+    // Running again is 100% idempotent
+    const secondRun = reconcileCrossShiftRechargeWallets({ clients: res.nextClients, transactions: res.nextTransactions });
+    expect(secondRun.changed).toBe(false);
   });
 });
