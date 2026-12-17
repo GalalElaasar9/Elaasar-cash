@@ -261,6 +261,19 @@ export default function RerouteRechargeModal() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeModal, tx?.id]);
 
+  const cleanTargetPhone = cleanEgyptianPhone(targetPhone);
+  const matchedOwnWallet = useMemo(
+    () =>
+      cleanTargetPhone
+        ? resolveRerouteTargetWallet(client, {
+            targetWalletId,
+            targetPhone: cleanTargetPhone,
+            txShiftId: tx?.shiftId || null
+          })
+        : null,
+    [client, targetWalletId, cleanTargetPhone, tx?.shiftId]
+  );
+
   if (!shouldRender || !tx) return null;
 
   const origRawAmt = Number(tx.rawAmount) > 0 ? Number(tx.rawAmount) : Number(tx.amount) || 0;
@@ -368,24 +381,12 @@ export default function RerouteRechargeModal() {
       ? unregTotalToDeduct > effDrawerCash
       : unregTotalToDeduct > getEffInstaBal(unregInstapayObj));
 
-  const cleanTargetPhone = cleanEgyptianPhone(targetPhone);
   const origWalletPhoneClean = cleanEgyptianPhone(tx.walletPhone || client?.wallets?.find(w => w.id === tx.walletId)?.phoneNumber || '');
   const hasTargetPhoneInput = cleanTargetPhone.length > 0;
   const targetPhoneError = hasTargetPhoneInput
     ? (cleanTargetPhone.length >= 3 ? getEgyptianPhoneError(cleanTargetPhone) : getEgyptianPhoneError(cleanTargetPhone))
     : (origWalletPhoneClean ? 'يرجى إدخال رقم الخط الجديد (11 رقماً)' : null);
   const targetPhoneCarrier = hasTargetPhoneInput ? getEgyptianNetworkName(cleanTargetPhone) : null;
-  const matchedOwnWallet = useMemo(
-    () =>
-      cleanTargetPhone
-        ? resolveRerouteTargetWallet(client, {
-            targetWalletId,
-            targetPhone: cleanTargetPhone,
-            txShiftId: tx?.shiftId || null
-          })
-        : null,
-    [client, targetWalletId, cleanTargetPhone, tx?.shiftId]
-  );
   const targetPhoneValid =
     (!origWalletPhoneClean && !hasTargetPhoneInput) ||
     isValidEgyptianPhone(cleanTargetPhone);
