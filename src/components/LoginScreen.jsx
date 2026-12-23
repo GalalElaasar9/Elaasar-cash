@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCash } from '../context/CashContext';
 import {
-  Wallet,
   ShieldCheck,
   Smartphone,
   Package,
@@ -21,6 +20,7 @@ import {
   Download
 } from 'lucide-react';
 import PwaInstallModal from './PwaInstallModal';
+import ElaasarLogo from './ElaasarLogo';
 import { usePwaInstall } from '../utils/pwaInstall';
 
 export default function LoginScreen() {
@@ -118,9 +118,7 @@ export default function LoginScreen() {
         dir="rtl"
         className="min-h-screen flex flex-col items-center justify-center bg-[#061116] text-white p-6"
       >
-        <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-emerald-500 to-emerald-400 flex items-center justify-center shadow-lg shadow-emerald-500/25 mb-4">
-          <Wallet className="w-8 h-8 text-slate-950" />
-        </div>
+        <ElaasarLogo size="lg" hideText={true} className="mb-4" />
         <div className="flex items-center gap-2.5 text-sm font-bold text-slate-300">
           <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
           <span>جاري التحقق من جلسة الدخول وحفظ البيانات...</span>
@@ -155,9 +153,7 @@ export default function LoginScreen() {
 
         {/* Top Emblem + Title + Badge */}
         <div className="flex flex-col items-center text-center space-y-3">
-          <div className="w-16 h-16 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-lg shadow-emerald-600/25">
-            <Wallet className="w-8 h-8 stroke-[2.2]" />
-          </div>
+          <ElaasarLogo size="lg" hideText={true} />
 
           <div className="flex flex-wrap items-center justify-center gap-2">
             <h1 className="text-2xl sm:text-[26px] font-black tracking-tight text-slate-900 dark:text-white">

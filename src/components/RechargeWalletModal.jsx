@@ -66,8 +66,8 @@ export default function RechargeWalletModal() {
   const [amount, setAmount] = useState('');
   const [notes, setNotes] = useState('');
 
-  // 3 Recharge Sources for Client Recharges: 'shop_balances' | 'supplier' | 'unregistered_client'
-  const [rechargeSource, setRechargeSource] = useState('shop_balances');
+  // 3 Recharge Sources for Client Recharges: 'unregistered_client' | 'shop_balances' | 'supplier'
+  const [rechargeSource, setRechargeSource] = useState('unregistered_client');
 
   // Choice 1: From Shop Balances (فودافون كاش | إنستاباي | فوري | أوباي | مصاري)
   const [srcShopChannel, setSrcShopChannel] = useState('vodafone_cash');
@@ -126,7 +126,7 @@ export default function RechargeWalletModal() {
   const resetForm = () => {
     setAmount('');
     setNotes('');
-    setRechargeSource('shop_balances');
+    setRechargeSource('unregistered_client');
     setSrcShopChannel('vodafone_cash');
     shopBalanceCommission.reset('none', '0.995');
     setUnregisteredPhone('');
@@ -181,7 +181,7 @@ export default function RechargeWalletModal() {
     const clientPreset = resolveEntityCommissionPreset(targetClient);
     setAmount('');
     setNotes('');
-    setRechargeSource('shop_balances');
+    setRechargeSource('unregistered_client');
     setSrcShopChannel('vodafone_cash');
     setSrcShopWalletId(defShopWallet);
     setSrcInstapayId(defInstapay);
