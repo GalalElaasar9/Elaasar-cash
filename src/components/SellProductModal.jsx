@@ -19,6 +19,7 @@ import {
   TrendingUp
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
+import NumericInput from './NumericInput';
 
 export default function SellProductModal() {
   const {
@@ -272,10 +273,8 @@ export default function SellProductModal() {
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
               الكمية المباعة:
             </label>
-            <input
-              type="number"
-              min="1"
-              max={availableInColor || 1}
+            <NumericInput
+              allowDecimal={false}
               required
               disabled={isOutOfStock}
               value={quantity}
@@ -289,9 +288,7 @@ export default function SellProductModal() {
               سعر البيع الفعلي:
             </label>
             <div className="relative">
-              <input
-                type="number"
-                step="any"
+              <NumericInput
                 value={salePrice}
                 onChange={(e) => setSalePrice(e.target.value)}
                 className="w-full pl-8 pr-3 py-2 text-sm font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"

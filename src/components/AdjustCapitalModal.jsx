@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
 import { useDialogPresence } from '../design-system';
 import { formatCurrency, calculateWalletStats } from '../utils/formatters';
+import NumericInput from './NumericInput';
 import { 
   DollarSign, 
   X, 
@@ -451,11 +452,7 @@ export default function AdjustCapitalModal() {
                     المتاح للتحويل: <span className="font-bold text-slate-700 dark:text-slate-200">{formatCurrency(maxTransferAvailable)}</span>
                   </span>
                 </div>
-                <input
-                  type="number"
-                  min="1"
-                  max={maxTransferAvailable}
-                  step="any"
+                <NumericInput
                   value={transferAmount}
                   onChange={(e) => setTransferAmount(e.target.value)}
                   placeholder="أدخل المبلغ..."
@@ -590,10 +587,7 @@ export default function AdjustCapitalModal() {
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                   الرصيد الفعلي الموجود الآن (ج.م) *
                 </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
+                <NumericInput
                   value={newBalance}
                   onChange={(e) => setNewBalance(e.target.value)}
                   placeholder="أدخل الرصيد الفعلي..."
@@ -754,10 +748,7 @@ export default function AdjustCapitalModal() {
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                   المبلغ (ج.م) *
                 </label>
-                <input
-                  type="number"
-                  min="1"
-                  step="any"
+                <NumericInput
                   value={dwAmount}
                   onChange={(e) => setDwAmount(e.target.value)}
                   placeholder="أدخل المبلغ..."

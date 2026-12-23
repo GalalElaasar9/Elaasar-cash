@@ -20,6 +20,7 @@ import {
 } from '../utils/formatters';
 import { ClientCommissionControl, useClientCommission } from './CommissionControl';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
+import NumericInput from './NumericInput';
 import { 
   Send, 
   X, 
@@ -1551,10 +1552,7 @@ export default function NewTransferModal() {
                 </label>
               </div>
               <div className="relative">
-                <input
-                  type="number"
-                  min="1"
-                  step="any"
+                <NumericInput
                   autoFocus
                   placeholder="مثال: 5000"
                   value={amount}

@@ -12,6 +12,7 @@ import {
 } from '../utils/formatters';
 import * as XLSX from 'xlsx';
 import confetti from 'canvas-confetti';
+import NumericInput from './NumericInput';
 import { 
   ArrowDownToLine, 
   Plus, 
@@ -799,10 +800,7 @@ export default function InboundCalculatorView() {
 
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
-              <input
-                type="number"
-                step="any"
-                min="0"
+              <NumericInput
                 value={config.commissionRate}
                 onChange={(e) => setConfig(prev => ({ ...prev, commissionRate: e.target.value }))}
                 className="w-full pl-8 pr-3 py-1.5 text-base font-black text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500/50"
@@ -864,9 +862,7 @@ export default function InboundCalculatorView() {
             <span className="text-[10px] text-slate-400">مقارنة</span>
           </div>
 
-          <input
-            type="number"
-            step="any"
+          <NumericInput
             placeholder="المبلغ المتوقع (اختياري)..."
             value={config.targetAmount || ''}
             onChange={(e) => setConfig(prev => ({ ...prev, targetAmount: e.target.value }))}
@@ -894,9 +890,7 @@ export default function InboundCalculatorView() {
         <form onSubmit={handleAddItem} className="bg-white dark:bg-slate-900 p-3.5 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row items-stretch md:items-center gap-2.5 sm:gap-3">
           {/* Amount Input */}
           <div className="relative flex-1 w-full">
-            <input
-              type="number"
-              step="any"
+            <NumericInput
               required
               placeholder="أدخل المبلغ الوارد (مثال: 79183)..."
               value={inputAmount}

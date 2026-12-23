@@ -3,6 +3,7 @@ import { useCash } from '../context/CashContext';
 import { useDialogPresence } from '../design-system';
 import { formatCurrency, formatTimeArabic, getTodayString, calculateWalletStats } from '../utils/formatters';
 import { INSTANT_PROVIDERS } from '../utils/instantBalance';
+import NumericInput from './NumericInput';
 import {
   Wallet,
   X,
@@ -677,10 +678,7 @@ export default function ClientPaymentModal() {
             {isCreditor ? 'المبلغ المصروف للعميل (ج.م) *' : 'مبلغ السداد المستلم (ج.م) *'}
           </label>
           <div className="relative">
-            <input
-              type="number"
-              step="any"
-              min="1"
+            <NumericInput
               required
               autoFocus
               value={amount}

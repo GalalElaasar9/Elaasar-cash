@@ -55,6 +55,7 @@ import {
 } from '../utils/instantBalance';
 import { ClientCommissionControl, useClientCommission, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
 import SearchableSupplierSelect from './SearchableSupplierSelect';
+import NumericInput from './NumericInput';
 import { compressImageFileToDataUrl } from '../utils/imageCompression';
 import {
   PALETTE_SWATCHES,
@@ -1665,10 +1666,7 @@ export default function AddPurchaseModal() {
                     رصيد الكاش المشترى (الرصيد المستلم على الخط) *
                   </label>
                   <div className="relative">
-                    <input
-                      type="number"
-                      min="100"
-                      step="any"
+                    <NumericInput
                       value={purchasedCashAmount}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -1720,10 +1718,7 @@ export default function AddPurchaseModal() {
                     المبلغ المطلوب سداده (التكلفة) *
                   </label>
                   <div className="relative">
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
+                    <NumericInput
                       value={cashCostAmount}
                       onChange={(e) => {
                         setIsCustomCost(true);
@@ -1890,10 +1885,7 @@ export default function AddPurchaseModal() {
                     قيمة الرصيد المشترى (المستلم في {provMeta.label}) *
                   </label>
                   <div className="relative">
-                    <input
-                      type="number"
-                      min="1"
-                      step="any"
+                    <NumericInput
                       value={purchasedInstantAmount}
                       onChange={(e) => setPurchasedInstantAmount(e.target.value)}
                       placeholder="مثال: 10000"
@@ -2017,10 +2009,7 @@ export default function AddPurchaseModal() {
                     قيمة رصيد إنستاباي المشترى (المستلم في الحساب) *
                   </label>
                   <div className="relative">
-                    <input
-                      type="number"
-                      min="1"
-                      step="any"
+                    <NumericInput
                       value={purchasedInstapayAmount}
                       onChange={(e) => setPurchasedInstapayAmount(e.target.value)}
                       placeholder="مثال: 10000"
@@ -2463,9 +2452,8 @@ export default function AddPurchaseModal() {
                                 <span className="truncate">تنبيه النواقص</span>
                               </label>
                               <div className="relative">
-                                <input
-                                  type="number"
-                                  min="1"
+                                <NumericInput
+                                  allowDecimal={false}
                                   value={item.minStockAlert ?? 5}
                                   onChange={(e) => handleItemChange(item.id, 'minStockAlert', e.target.value)}
                                   className="w-full pl-9 pr-2.5 py-1.5 text-xs font-bold bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
@@ -2527,9 +2515,8 @@ export default function AddPurchaseModal() {
                               <span className="text-[10px] text-amber-600 font-bold">افتراضي: 5 قطع</span>
                             </label>
                             <div className="relative">
-                              <input
-                                type="number"
-                                min="1"
+                              <NumericInput
+                                allowDecimal={false}
                                 value={item.minStockAlert ?? 5}
                                 onChange={(e) => handleItemChange(item.id, 'minStockAlert', e.target.value)}
                                 className="w-full pl-11 pr-3 py-1.5 text-xs font-bold bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
@@ -2559,9 +2546,8 @@ export default function AddPurchaseModal() {
                                 >
                                   <Minus className="w-3.5 h-3.5" />
                                 </button>
-                                <input
-                                  type="number"
-                                  min="1"
+                                <NumericInput
+                                  allowDecimal={false}
                                   value={totalPieces}
                                   onChange={(e) => {
                                     const nextQty = Math.max(0, Number(e.target.value) || 0);
@@ -2586,10 +2572,7 @@ export default function AddPurchaseModal() {
                             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
                               سعر الشراء للقطعة *
                             </label>
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
+                            <NumericInput
                               value={item.unitCost}
                               onChange={(e) => handleItemChange(item.id, 'unitCost', e.target.value)}
                               placeholder="ج.م"
@@ -2602,10 +2585,7 @@ export default function AddPurchaseModal() {
                             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
                               سعر البيع للجمهور
                             </label>
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
+                            <NumericInput
                               value={item.suggestedSalePrice}
                               onChange={(e) => handleItemChange(item.id, 'suggestedSalePrice', e.target.value)}
                               placeholder="ج.م"
@@ -2732,9 +2712,8 @@ export default function AddPurchaseModal() {
                                     >
                                       <Minus className="w-3.5 h-3.5" />
                                     </button>
-                                    <input
-                                      type="number"
-                                      min="0"
+                                    <NumericInput
+                                      allowDecimal={false}
                                       value={variant.quantity}
                                       onChange={(e) => handleUpdateItemVariant(item.id, vIdx, 'quantity', e.target.value)}
                                       className="w-14 h-8 text-xs font-black font-mono text-center bg-transparent text-slate-900 dark:text-white focus:outline-none"
@@ -2950,10 +2929,7 @@ export default function AddPurchaseModal() {
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                     قيمة المصروف (ج.م) *
                   </label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="any"
+                  <NumericInput
                     value={expenseAmount}
                     onChange={(e) => setExpenseAmount(e.target.value)}
                     placeholder="مثال: 500"
@@ -3136,11 +3112,7 @@ export default function AddPurchaseModal() {
                       المبلغ المدفوع حالياً (ج.م) *:
                     </label>
                     <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        min="0"
-                        max={totalInvoiceAmount}
-                        step="any"
+                      <NumericInput
                         value={customPaidAmount}
                         onChange={(e) => setCustomPaidAmount(e.target.value)}
                         placeholder="أدخل المبلغ المدفوع..."

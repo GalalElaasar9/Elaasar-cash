@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
 import { useDialogPresence } from '../design-system';
+import NumericInput from './NumericInput';
 import { 
   formatCurrency, 
   calculateWalletStats, 
@@ -403,11 +404,7 @@ export default function SupplierPaymentModal() {
             </div>
 
             <div className="relative">
-              <input
-                type="number"
-                min="1"
-                max={isPurchaseMode ? purchase.remainingAmount : undefined}
-                step="any"
+              <NumericInput
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="أدخل المبلغ..."

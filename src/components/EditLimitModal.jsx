@@ -13,6 +13,7 @@ import {
   findClientSameShiftDuplicateWallet
 } from '../utils/formatters';
 import CarrierSelector from './CarrierSelector';
+import NumericInput from './NumericInput';
 import { Edit2, X, RefreshCw, CheckCircle2, AlertCircle, Coins } from 'lucide-react';
 
 export default function EditLimitModal() {
@@ -241,10 +242,7 @@ export default function EditLimitModal() {
               <span>إعادة للـ 200,000 القياسي</span>
             </button>
           </div>
-          <input
-            type="number"
-            min="1"
-            step="any"
+          <NumericInput
             required
             value={totalLimit}
             onChange={(e) => setTotalLimit(e.target.value)}

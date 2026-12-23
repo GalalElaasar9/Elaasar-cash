@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useCash } from '../context/CashContext';
 import { useDialogPresence, useOverlayPresence, Popover } from '../design-system';
+import NumericInput from './NumericInput';
 import {
   formatCurrency,
   formatNumber,
@@ -2115,10 +2116,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                   مبلغ الشحن (ج.م) *
                 </label>
-                <input
-                  type="number"
-                  min="1"
-                  step="any"
+                <NumericInput
                   required
                   placeholder="مثال: 5000"
                   value={chargeAmount}
@@ -2234,10 +2232,7 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
                           </button>
                         )}
                       </div>
-                      <input
-                        type="number"
-                        min="0.01"
-                        step="any"
+                      <NumericInput
                         value={supplierPayAmount}
                         onChange={(e) => setSupplierPayAmount(e.target.value)}
                         placeholder={effChargeAmt > 0 ? `افتراضي: ${effChargeAmt}` : 'أدخل المبلغ المحوّل للمورد...'}
@@ -2503,8 +2498,8 @@ export default function SuppliersView({ embedded = false, onNavigateToAccounts, 
                       </button>
                     )}
                   </div>
-                  <input
-                    type="number" min="1" step="any" required autoFocus
+                  <NumericInput
+                    required autoFocus
                     value={payAmount}
                     onChange={(e) => setPayAmount(e.target.value)}
                     className="w-full px-3.5 py-2.5 text-lg font-black font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"

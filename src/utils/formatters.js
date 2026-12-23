@@ -24,12 +24,41 @@ export function formatNumber(amount) {
 }
 
 /**
- * Converts Arabic-Indic digits (٠١٢٣٤٥٦٧٨٩) to standard Latin digits (0-9)
+ * Converts Arabic-Indic (٠١٢٣٤٥٦٧٨٩) and Extended Arabic-Indic (۰۱۲۳۴۵۶۷۸۹) digits to Latin digits (0-9)
  */
 export function convertArabicDigits(str) {
-  if (!str) return '';
+  if (str === null || str === undefined || str === '') return '';
   const arabicDigits = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
-  return String(str).replace(/[٠-٩]/g, d => arabicDigits.indexOf(d).toString());
+  const persianDigits = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
+  return String(str)
+    .replace(/[٠-٩]/g, d => arabicDigits.indexOf(d).toString())
+    .replace(/[۰-۹]/g, d => persianDigits.indexOf(d).toString());
+}
+
+/**
+ * Normalizes numeric/decimal input into strict Latin ASCII digits (0-9) and a single dot (.),
+ * converting Arabic numerals & Arabic decimal separator (٫) so amount inputs never render or
+ * retain Eastern-Arabic numerals on Arabic-locale client devices.
+ */
+export function sanitizeDecimalInput(value, { allowDecimal = true, allowNegative = false } = {}) {
+  if (value === null || value === undefined || value === '') return '';
+  let normalized = convertArabicDigits(String(value))
+    .replace(/\u066B/g, '.')
+    .replace(/,/g, '');
+
+  const hasLeadingMinus = allowNegative && normalized.trimStart().startsWith('-');
+  normalized = normalized.replace(allowDecimal ? /[^0-9.]/g : /[^0-9]/g, '');
+
+  if (allowDecimal) {
+    const firstDotIdx = normalized.indexOf('.');
+    if (firstDotIdx !== -1) {
+      const beforeDot = normalized.slice(0, firstDotIdx + 1);
+      const afterDot = normalized.slice(firstDotIdx + 1).replace(/\./g, '');
+      normalized = beforeDot + afterDot;
+    }
+  }
+
+  return `${hasLeadingMinus ? '-' : ''}${normalized}`;
 }
 
 /**

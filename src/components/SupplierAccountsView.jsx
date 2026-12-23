@@ -18,6 +18,7 @@ import {
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ClientCommissionControl, useClientCommission } from './CommissionControl';
 import DailyShiftButton from './DailyShiftButton';
+import NumericInput from './NumericInput';
 import {
   computeSupplierAccounts,
   buildSupplierWhatsAppStatement,
@@ -1374,10 +1375,7 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                 المبلغ (ج.م) *
               </label>
-              <input
-                type="number"
-                min="1"
-                step="any"
+              <NumericInput
                 required
                 autoFocus
                 value={payAmount}

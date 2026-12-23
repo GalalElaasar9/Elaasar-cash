@@ -18,6 +18,7 @@ import { INSTANT_PROVIDERS } from '../utils/instantBalance';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ClientCommissionControl, SupplierClientCommissionPanel, useClientCommission, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
 import SearchableSupplierSelect from './SearchableSupplierSelect';
+import NumericInput from './NumericInput';
 import {
   ArrowDownToLine,
   X,
@@ -672,10 +673,7 @@ export default function RechargeWalletModal() {
             )}
           </label>
           <div className="relative">
-            <input
-              type="number"
-              min="1"
-              step="any"
+            <NumericInput
               required
               placeholder="اكتب المبلغ بالجنيه (مثال: 5000)"
               value={amount}

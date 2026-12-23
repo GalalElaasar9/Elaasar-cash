@@ -3,6 +3,7 @@ import { useCash } from '../context/CashContext';
 import { useDialogPresence } from '../design-system';
 import { CreditCard, X, AlertCircle, Building2, Smartphone, ShieldCheck, Sparkles, CheckCircle2 } from 'lucide-react';
 import { cleanEgyptianPhone, isValidEgyptianPhone, formatCurrency } from '../utils/formatters';
+import NumericInput from './NumericInput';
 
 const EGYPTIAN_BANKS = [
   'البنك الأهلي المصري (NBE)',
@@ -267,10 +268,7 @@ export default function AddInstapayAccountModal() {
             {isEdit ? 'الرصيد الحالي للحساب (ج.م)' : 'الرصيد الافتتاحي للحساب (ج.م)'}
           </label>
           <div className="relative">
-            <input
-              type="number"
-              min="0"
-              step="any"
+            <NumericInput
               value={initialBalance}
               onChange={(e) => setInitialBalance(e.target.value)}
               placeholder="0"

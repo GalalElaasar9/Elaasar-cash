@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useCash } from '../context/CashContext';
 import { useDialogPresence } from '../design-system';
+import NumericInput from './NumericInput';
 import { 
   formatCurrency, 
   formatDateArabic, 
@@ -491,10 +492,7 @@ export default function DailyAuditModal() {
                   <label className="block text-[10px] text-slate-500 dark:text-slate-400 font-bold mb-1">
                     الرصيد الفعلي المعدود (ج.م):
                   </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
+                  <NumericInput
                     value={actualDrawerCash}
                     onChange={(e) => setActualDrawerCash(e.target.value)}
                     className="w-full px-3 py-2 text-sm font-black rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-center"
@@ -604,10 +602,7 @@ export default function DailyAuditModal() {
 
                       {/* Actual Input */}
                       <div className="sm:col-span-3 flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
+                        <NumericInput
                           value={actVal}
                           onChange={(e) => setActualShopWallets(prev => ({ ...prev, [wallet.id]: e.target.value }))}
                           className="w-full px-2.5 py-1.5 text-xs font-black rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-rose-500 text-center"
@@ -726,10 +721,7 @@ export default function DailyAuditModal() {
 
                       {/* Actual Input */}
                       <div className="sm:col-span-3 flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
+                        <NumericInput
                           value={actVal}
                           onChange={(e) => setActualInstapayAccounts(prev => ({ ...prev, [acc.id]: e.target.value }))}
                           className="w-full px-2.5 py-1.5 text-xs font-black rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-center"
@@ -820,10 +812,7 @@ export default function DailyAuditModal() {
                   <label className="block text-[10px] text-slate-500 dark:text-slate-400 font-bold mb-1">
                     الرصيد الفعلي المعدود (ج.م):
                   </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
+                  <NumericInput
                     value={actualBankAccounts}
                     onChange={(e) => setActualBankAccounts(e.target.value)}
                     className="w-full px-3 py-2 text-sm font-black rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-center"

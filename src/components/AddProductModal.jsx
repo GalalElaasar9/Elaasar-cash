@@ -4,6 +4,7 @@ import { useDialogPresence } from '../design-system';
 import { formatCurrency } from '../utils/formatters';
 import { compressImageFileToDataUrl } from '../utils/imageCompression';
 import { PALETTE_SWATCHES } from '../utils/purchaseVariants';
+import NumericInput from './NumericInput';
 import { 
   Package, 
   X, 
@@ -818,9 +819,8 @@ export default function AddProductModal() {
               <span className="text-[11px] text-amber-600 font-bold">افتراضي: 5 قطع</span>
             </label>
             <div className="relative">
-              <input
-                type="number"
-                min="1"
+              <NumericInput
+                allowDecimal={false}
                 required
                 value={minStockAlert}
                 onChange={(e) => setMinStockAlert(Math.max(1, Number(e.target.value) || 1))}
@@ -841,10 +841,7 @@ export default function AddProductModal() {
               سعر الشراء / التكلفة (ج.م):
             </label>
             <div className="relative">
-              <input
-                type="number"
-                min="0"
-                step="any"
+              <NumericInput
                 placeholder="0"
                 value={costPrice}
                 onChange={(e) => setCostPrice(e.target.value)}
@@ -861,10 +858,7 @@ export default function AddProductModal() {
               سعر البيع للجمهور (ج.م):
             </label>
             <div className="relative">
-              <input
-                type="number"
-                min="0"
-                step="any"
+              <NumericInput
                 placeholder="0"
                 value={salePrice}
                 onChange={(e) => setSalePrice(e.target.value)}
@@ -981,9 +975,8 @@ export default function AddProductModal() {
                   <div className="flex items-center gap-2 justify-between sm:justify-start">
                     {/* Quantity for this color */}
                     <div className="flex-1 sm:w-28 relative shrink-0">
-                      <input
-                        type="number"
-                        min="0"
+                      <NumericInput
+                        allowDecimal={false}
                         required
                         value={variant.quantity}
                         onChange={(e) => handleUpdateVariant(idx, 'quantity', Math.max(0, Number(e.target.value) || 0))}

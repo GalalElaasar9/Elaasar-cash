@@ -10,6 +10,7 @@ import {
   findClientSameShiftDuplicateWallet
 } from '../utils/formatters';
 import CarrierSelector from './CarrierSelector';
+import NumericInput from './NumericInput';
 import { Smartphone, X, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export default function AddWalletModal() {
@@ -230,10 +231,7 @@ export default function AddWalletModal() {
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
             الليميت المحدد للرقم (ج.م) *
           </label>
-          <input
-            type="number"
-            min="1"
-            step="any"
+          <NumericInput
             required
             value={totalLimit}
             onChange={(e) => setTotalLimit(e.target.value)}

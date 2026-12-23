@@ -12,6 +12,7 @@ import {
   isWalletInSameClientShift
 } from '../utils/formatters';
 import { ClientCommissionControl, useClientCommission } from './CommissionControl';
+import NumericInput from './NumericInput';
 import { UserPlus, X, Plus, Trash2, Smartphone, CheckCircle2, AlertCircle, MessageCircle } from 'lucide-react';
 
 export default function AddClientModal() {
@@ -473,9 +474,7 @@ export default function AddClientModal() {
                     </div>
 
                     <div className="sm:col-span-1">
-                      <input
-                        type="number"
-                        step="any"
+                      <NumericInput
                         placeholder="الليميت (افتراضي 200000)"
                         value={wallet.totalLimit}
                         onChange={(e) => handleWalletChange(idx, 'totalLimit', e.target.value)}

@@ -12,7 +12,6 @@ export default function ElaasarLogo({
   onClick,
   className = ''
 }) {
-  const [logoSrc, setLogoSrc] = useState('/elaasar-logo.jpg');
   const [imageError, setImageError] = useState(false);
 
   // Responsive size definitions
@@ -40,21 +39,15 @@ export default function ElaasarLogo({
       <div className={`relative ${emblemSizes[size]} shrink-0 transition-transform duration-300 group-hover:scale-105`}>
 
         {/* Ambient Backlight Glow */}
-        <div className="absolute -inset-0.5 rounded-2xl bg-gradient-to-tr from-red-600 via-rose-500 to-amber-500 opacity-60 blur-xs group-hover:opacity-100 group-hover:blur-sm transition-all duration-300" />
+        <div className="absolute -inset-0.5 rounded-2xl bg-gradient-to-tr from-red-600 to-rose-600 opacity-60 blur-xs group-hover:opacity-100 group-hover:blur-sm transition-all duration-300" />
 
         {/* Emblem Body */}
         <div className="relative w-full h-full rounded-2xl overflow-hidden bg-slate-950 ring-1 ring-white/20 shadow-md shadow-red-600/20 flex items-center justify-center">
           {!imageError ? (
             <img
-              src={logoSrc}
+              src="/elaasar-logo.jpg"
               alt="الأعصر لخدمات المحمول"
-              onError={() => {
-                if (logoSrc === '/elaasar-logo.jpg') {
-                  setLogoSrc('/icons/icon-192.png');
-                } else {
-                  setImageError(true);
-                }
-              }}
+              onError={() => setImageError(true)}
               className="w-full h-full object-cover object-center group-hover:scale-110 transition-transform duration-300"
             />
           ) : (

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { formatCurrency, calculateMultiplierCommission, toggleCommissionFactor } from '../utils/formatters';
+import NumericInput from './NumericInput';
 
 /**
  * Shared React hook for the unified multiplier Commission Control (بدون | إضافة + | خصم - | × 0.995).
@@ -145,9 +146,7 @@ export function ClientCommissionControl({
             }`}
           >
             <span className="text-[11px] font-bold text-slate-400 select-none">×</span>
-            <input
-              type="number"
-              step="any"
+            <NumericInput
               value={resolvedFactor}
               onFocus={(e) => e.target.select()}
               onChange={(e) => handleChangeFactor?.(e.target.value)}
@@ -250,10 +249,7 @@ export function FeeCommissionControl({
 
       {mode !== 'none' && (
         <div className="flex gap-2 items-center">
-          <input
-            type="number"
-            min="0"
-            step="any"
+          <NumericInput
             value={value}
             onChange={(e) => onChangeValue(e.target.value)}
             placeholder={type === 'percent' ? 'نسبة %' : 'مبلغ ج.م'}
@@ -345,10 +341,7 @@ export function InstapayFeeControl({
 
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
-          <input
-            type="number"
-            min="0"
-            step="any"
+          <NumericInput
             value={ratePerThousand}
             onChange={(e) => onChangeRate?.(e.target.value)}
             placeholder="5"

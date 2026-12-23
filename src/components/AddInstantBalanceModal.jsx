@@ -13,6 +13,7 @@ import {
   isValidInstantType
 } from '../utils/instantBalance';
 import { X, Zap, AlertCircle, Smartphone } from 'lucide-react';
+import NumericInput from './NumericInput';
 
 export default function AddInstantBalanceModal() {
   const {
@@ -283,10 +284,7 @@ export default function AddInstantBalanceModal() {
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
             الرصيد الحالي (ج.م)
           </label>
-          <input
-            type="number"
-            min="0"
-            step="any"
+          <NumericInput
             value={balance}
             onChange={(e) => setBalance(e.target.value)}
             className="w-full px-3.5 py-2 text-base font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-emerald-700 dark:text-emerald-300"

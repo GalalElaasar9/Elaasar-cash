@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   cleanEgyptianPhone,
+  convertArabicDigits,
+  sanitizeDecimalInput,
   cleanInstantAccountNumber,
   matchesClientSearch,
   filterClientWalletsForQuery,
@@ -700,5 +702,27 @@ describe('Shared Daily Shift Session Helpers (Clients & Suppliers)', () => {
     expect(nextShiftState.isActive).toBe(false);
     expect(nextShiftState.lastClosedDate).toBe('2026-12-03');
     expect(nextShiftState.lastClosingBalance).toBe(4500);
+  });
+});
+
+describe('Latin Digits Normalization (convertArabicDigits & sanitizeDecimalInput)', () => {
+  it('converts both Arabic-Indic (٠-٩) and Persian (۰-۹) digits to Latin ASCII digits (0-9)', () => {
+    expect(convertArabicDigits('١٠٠٠')).toBe('1000');
+    expect(convertArabicDigits('١٢٣٤٥٦٧٨٩٠')).toBe('1234567890');
+    expect(convertArabicDigits('۱۲۳۴۵۶۷۸۹۰')).toBe('1234567890');
+    expect(convertArabicDigits('المبلغ ١٥٠٠٫٧٥ ج.م')).toBe('المبلغ 1500٫75 ج.م');
+  });
+
+  it('sanitizes decimal numeric inputs into strict Latin 0-9 format', () => {
+    expect(sanitizeDecimalInput('١٠٠٠')).toBe('1000');
+    expect(sanitizeDecimalInput('١٥٠٠٫٧٥')).toBe('1500.75');
+    expect(sanitizeDecimalInput('1,000.50')).toBe('1000.50');
+    expect(sanitizeDecimalInput('12.3.4')).toBe('12.34');
+    expect(sanitizeDecimalInput('abc100def')).toBe('100');
+    expect(sanitizeDecimalInput('12.34', { allowDecimal: false })).toBe('1234');
+    expect(sanitizeDecimalInput('-500', { allowNegative: false })).toBe('500');
+    expect(sanitizeDecimalInput('-500', { allowNegative: true })).toBe('-500');
+    expect(sanitizeDecimalInput('12-34', { allowNegative: true })).toBe('1234');
+    expect(sanitizeDecimalInput(null)).toBe('');
   });
 });

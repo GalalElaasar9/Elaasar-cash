@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useCash } from '../context/CashContext';
 import { useOverlayPresence } from '../design-system';
 import { getTodayString } from '../utils/formatters';
+import NumericInput from './NumericInput';
 import {
   X,
   Sun,
@@ -281,12 +282,9 @@ export default function RecordOpeningCapitalModal() {
             </div>
 
             <div className="relative">
-              <input
-                type="number"
-                min="0"
-                step="any"
+              <NumericInput
                 value={drawerCash}
-                onChange={e => setDrawerCash(Math.max(0, Number(e.target.value) || 0))}
+                onChange={e => setDrawerCash(e.target.value)}
                 placeholder="0"
                 className="w-full pl-16 pr-4 py-3 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-base sm:text-lg font-black focus:ring-2 focus:ring-amber-500 focus:outline-hidden"
               />
@@ -335,10 +333,7 @@ export default function RecordOpeningCapitalModal() {
 
                     <div className="flex items-center gap-2">
                       <div className="relative w-36 sm:w-44">
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
+                        <NumericInput
                           value={w.openingBalance}
                           onChange={e => handleWalletBalanceChange(w.id, e.target.value)}
                           className="w-full pl-10 pr-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs sm:text-sm font-black focus:ring-2 focus:ring-red-500 focus:outline-hidden"
@@ -401,10 +396,7 @@ export default function RecordOpeningCapitalModal() {
 
                     <div className="flex items-center gap-2">
                       <div className="relative w-36 sm:w-44">
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
+                        <NumericInput
                           value={acc.openingBalance}
                           onChange={e => handleInstapayBalanceChange(acc.id, e.target.value)}
                           className="w-full pl-10 pr-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs sm:text-sm font-black focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
@@ -441,12 +433,9 @@ export default function RecordOpeningCapitalModal() {
             </div>
 
             <div className="relative">
-              <input
-                type="number"
-                min="0"
-                step="any"
+              <NumericInput
                 value={bankAccounts}
-                onChange={e => setBankAccounts(Math.max(0, Number(e.target.value) || 0))}
+                onChange={e => setBankAccounts(e.target.value)}
                 placeholder="0"
                 className="w-full pl-16 pr-4 py-3 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-base sm:text-lg font-black focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
               />

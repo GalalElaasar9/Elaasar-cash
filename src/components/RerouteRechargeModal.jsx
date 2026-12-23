@@ -19,6 +19,7 @@ import { INSTANT_PROVIDERS } from '../utils/instantBalance';
 import { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ClientCommissionControl, SupplierClientCommissionPanel, useClientCommission, InstapayFeeControl, calculateInstapayFee } from './CommissionControl';
 import SearchableSupplierSelect from './SearchableSupplierSelect';
+import NumericInput from './NumericInput';
 import { resolveRechargeCurrentSource, resolveRerouteTargetWallet } from '../utils/rechargeReroute';
 import {
   ArrowLeftRight,
@@ -614,12 +615,8 @@ export default function RerouteRechargeModal() {
           </div>
 
           <div className="relative">
-            <input
+            <NumericInput
               id="reroute-raw-amount"
-              type="number"
-              inputMode="decimal"
-              step="any"
-              min="0.01"
               value={amountInput}
               onChange={(e) => setAmountInput(e.target.value)}
               placeholder="أدخل مبلغ الشحن..."

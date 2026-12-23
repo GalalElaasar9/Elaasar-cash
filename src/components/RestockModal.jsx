@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
 import { useDialogPresence } from '../design-system';
+import NumericInput from './NumericInput';
 import { PackagePlus, X, Plus, Palette } from 'lucide-react';
 
 export default function RestockModal() {
@@ -141,12 +142,11 @@ export default function RestockModal() {
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
             الكمية المضافة (عدد القطع الموردة):
           </label>
-          <input
-            type="number"
-            min="1"
+          <NumericInput
+            allowDecimal={false}
             required
             value={quantity}
-            onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
+            onChange={(e) => setQuantity(e.target.value === '' ? '' : Math.max(1, Number(e.target.value) || 1))}
             className="w-full px-3 py-2.5 text-lg font-black text-center bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
           />
         </div>
