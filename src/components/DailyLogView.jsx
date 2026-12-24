@@ -231,7 +231,9 @@ export default function DailyLogView({ onNavigateToInbound }) {
   // Financial Totals
   const dayTotalTransfers = dayTransferTxs.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const dayTotalRecharges = dayRechargeTxs.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-  const dayTotalCollections = dayPaymentTxs.filter(t => !t.isCreditorPayout && !t.payToClientId && !t.payToSupplierId).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  const dayTotalCollections = dayPaymentTxs
+    .filter(t => !t.isCreditorPayout && !t.payToClientId && !t.payToSupplierId && t.paidChannel !== null && !t.isLiquiditySaleCredit)
+    .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const dayTotalCreditorPayouts = dayPaymentTxs.filter(t => t.isCreditorPayout).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const dayTotalSalesAmount = daySalesTxs.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const dayTotalFees = dayTransactions.reduce((sum, t) => sum + (Number(t.fee) || 0), 0);
@@ -305,6 +307,8 @@ export default function DailyLogView({ onNavigateToInbound }) {
             ? `سداد ${t.customerName} لـ ${t.payToClientName}`
             : t.payToSupplierId
             ? `سداد ${t.customerName} للمورد ${t.payToSupplierName}`
+            : t.isLiquiditySaleCredit
+            ? `رصيد مشترى من العميل (${t.customerName}) لحسابه`
             : (t.isCreditorPayout ? `صرف لمستحق دائن: ${t.customerName}` : `سداد من العميل: ${t.customerName}`))
           : isRecharge
           ? `شحن خط/محفظة: ${t.walletPhone || t.customerName || ''}`
@@ -312,7 +316,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
         party: isSale ? (t.customerName || 'عميل نقدي') : (t.customerName || 'المورد'),
         phone: t.walletPhone || t.recipientPhone,
         amount: Number(t.amount) || 0,
-        isInflow: (isAssignedDebt || isPurchasePay) ? false : isPayment ? (!t.isCreditorPayout && !t.payToClientId && !t.payToSupplierId) : isSale || isRecharge,
+        isInflow: (isAssignedDebt || isPurchasePay) ? false : isPayment ? (!t.isCreditorPayout && !t.payToClientId && !t.payToSupplierId && t.paidChannel !== null && !t.isLiquiditySaleCredit) : isSale || isRecharge,
         fee: t.fee || 0,
         notes: t.notes || '',
         code: t.transactionCode,
@@ -1764,7 +1768,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
               </h3>
             </div>
             <span className="text-xs font-bold text-emerald-600 font-mono">
-              إجمالي التحصيل: +{formatCurrency(filteredPaymentTxs.filter(t => !t.isCreditorPayout && !t.payToClientId && !t.payToSupplierId).reduce((s, t) => s + (Number(t.amount) || 0), 0))}
+              إجمالي التحصيل: +{formatCurrency(filteredPaymentTxs.filter(t => !t.isCreditorPayout && !t.payToClientId && !t.payToSupplierId && t.paidChannel !== null && !t.isLiquiditySaleCredit).reduce((s, t) => s + (Number(t.amount) || 0), 0))}
             </span>
           </div>
 
@@ -1788,11 +1792,11 @@ export default function DailyLogView({ onNavigateToInbound }) {
                           {renderActorBadge(t, true)}
                         </div>
                         <span className="text-[11px] text-slate-400 block">
-                          {t.isCreditorPayout ? 'صرف لمستحق دائن' : t.payToClientId ? `تسديد لـ ${t.payToClientName}` : t.payToSupplierId ? `تسديد للمورد ${t.payToSupplierName}` : 'سداد دين عميل'} • {formatTimeArabic(t.date)}
+                          {t.isCreditorPayout ? 'صرف لمستحق دائن' : t.payToClientId ? `تسديد لـ ${t.payToClientName}` : t.payToSupplierId ? `تسديد للمورد ${t.payToSupplierName}` : t.isLiquiditySaleCredit ? 'خصم/دائن مقابل بيع رصيد' : 'سداد دين عميل'} • {formatTimeArabic(t.date)}
                         </span>
                       </div>
-                      <span className={`font-mono font-black text-sm shrink-0 ${t.isCreditorPayout || t.payToClientId || t.payToSupplierId ? 'text-amber-600' : 'text-emerald-600'}`} dir="ltr">
-                        {t.isCreditorPayout ? '- ' : (t.payToClientId || t.payToSupplierId) ? '' : '+ '}{formatCurrency(t.amount)}
+                      <span className={`font-mono font-black text-sm shrink-0 ${t.isCreditorPayout || t.payToClientId || t.payToSupplierId || t.isLiquiditySaleCredit ? 'text-amber-600' : 'text-emerald-600'}`} dir="ltr">
+                        {t.isCreditorPayout ? '- ' : (t.payToClientId || t.payToSupplierId || t.isLiquiditySaleCredit) ? '' : '+ '}{formatCurrency(t.amount)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
@@ -1830,15 +1834,15 @@ export default function DailyLogView({ onNavigateToInbound }) {
                         <span className={`px-2 py-0.5 rounded-full font-bold ${
                           t.isCreditorPayout 
                             ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-                            : (t.payToClientId || t.payToSupplierId)
+                            : (t.payToClientId || t.payToSupplierId || t.isLiquiditySaleCredit)
                             ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
                             : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                         }`}>
-                          {t.isCreditorPayout ? 'صرف لمستحق دائن' : t.payToClientId ? `تسديد لـ ${t.payToClientName}` : t.payToSupplierId ? `تسديد للمورد ${t.payToSupplierName}` : 'سداد دين عميل'}
+                          {t.isCreditorPayout ? 'صرف لمستحق دائن' : t.payToClientId ? `تسديد لـ ${t.payToClientName}` : t.payToSupplierId ? `تسديد للمورد ${t.payToSupplierName}` : t.isLiquiditySaleCredit ? 'خصم/دائن مقابل بيع رصيد' : 'سداد دين عميل'}
                         </span>
                       </td>
-                      <td className={`py-3 px-4 font-mono font-black text-sm ${t.isCreditorPayout || t.payToClientId || t.payToSupplierId ? 'text-amber-600' : 'text-emerald-600'}`}>
-                        {t.isCreditorPayout ? '- ' : (t.payToClientId || t.payToSupplierId) ? '' : '+ '}{formatCurrency(t.amount)}
+                      <td className={`py-3 px-4 font-mono font-black text-sm ${t.isCreditorPayout || t.payToClientId || t.payToSupplierId || t.isLiquiditySaleCredit ? 'text-amber-600' : 'text-emerald-600'}`}>
+                        {t.isCreditorPayout ? '- ' : (t.payToClientId || t.payToSupplierId || t.isLiquiditySaleCredit) ? '' : '+ '}{formatCurrency(t.amount)}
                       </td>
                       <td className="py-3 px-4 text-xs font-mono text-slate-500">
                         {t.paymentSourceLabel || t.walletPhone || 'كاش بالدرج'}

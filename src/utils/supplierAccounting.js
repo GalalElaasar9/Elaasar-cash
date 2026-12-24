@@ -18,7 +18,9 @@ export function computeSupplierAccounts({
   todayKey = '',
   currentMonthKey = ''
 } = {}) {
-  const validPurchases = (purchases || []).filter(p => p && p.type !== 'general_expense');
+  const validPurchases = (purchases || []).filter(
+    p => p && p.type !== 'general_expense' && !p.clientId && p.liquiditySourceType !== 'registered_client'
+  );
   const allPurchaseIds = new Set(validPurchases.map(p => p.id).filter(Boolean));
   const purchasesBySupplierId = new Map();
   const purchasesBySupplierName = new Map();
@@ -284,7 +286,10 @@ export function computeSupplierAccounts({
 export function computeTotalSupplierDebt(suppliers = [], purchases = []) {
   const accounts = computeSupplierAccounts({ suppliers, purchases });
   const rawPurchaseRem = Number(
-    (purchases || []).reduce((sum, p) => sum + Math.max(0, Number(p?.remainingAmount) || 0), 0).toFixed(2)
+    (purchases || [])
+      .filter(p => p && !p.clientId && p.liquiditySourceType !== 'registered_client')
+      .reduce((sum, p) => sum + Math.max(0, Number(p?.remainingAmount) || 0), 0)
+      .toFixed(2)
   );
   const total = Number(
     accounts.reduce((sum, acc) => sum + Math.max(0, Number(acc.remainingCreditor) || 0), 0).toFixed(2)

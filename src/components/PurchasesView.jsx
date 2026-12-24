@@ -162,7 +162,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
       } else if (p.type === 'general_expense') {
         expenseCount += 1;
       }
-      if ((Number(p.remainingAmount) || 0) > 0) {
+      if ((Number(p.remainingAmount) || 0) > 0 && !p.clientId && p.liquiditySourceType !== 'registered_client') {
         unpaidCount += 1;
       }
     }
@@ -313,6 +313,8 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
     const meta = getPurchaseDisplayMeta(purchase);
     const IconComp = meta.Icon;
     const hasDebt = (purchase.remainingAmount || 0) > 0;
+    const isClientCredited = purchase.liquiditySourceType === 'registered_client' || Boolean(purchase.clientId);
+    const hasSupplierDebt = hasDebt && !isClientCredited;
     const statusBadge = PAYMENT_STATUS_BADGE[purchase.paymentStatus] || PAYMENT_STATUS_BADGE.unpaid;
 
     return (
@@ -369,8 +371,12 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
             </span>
           </div>
           <div className="min-w-0">
-            <span className="text-[10px] text-slate-400 block">المتبقي</span>
-            <span className={`font-black font-mono block truncate ${hasDebt ? 'text-red-600 dark:text-red-400' : 'text-slate-400'}`} dir="ltr">
+            <span className="text-[10px] text-slate-400 block">{isClientCredited ? 'بحساب العميل' : 'المتبقي'}</span>
+            <span className={`font-black font-mono block truncate ${
+              hasDebt
+                ? (isClientCredited ? 'text-blue-600 dark:text-blue-400' : 'text-red-600 dark:text-red-400')
+                : 'text-slate-400'
+            }`} dir="ltr">
               {hasDebt ? formatCurrency(purchase.remainingAmount) : '0'}
             </span>
           </div>
@@ -389,7 +395,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
             >
               التفاصيل
             </button>
-            {hasDebt && (
+            {hasSupplierDebt && (
               <button
                 type="button"
                 onClick={() => handleSettleSupplier(purchase)}
@@ -748,6 +754,8 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                     const meta = getPurchaseDisplayMeta(purchase);
                     const IconComp = meta.Icon;
                     const hasDebt = (purchase.remainingAmount || 0) > 0;
+                    const isClientCredited = purchase.liquiditySourceType === 'registered_client' || Boolean(purchase.clientId);
+                    const hasSupplierDebt = hasDebt && !isClientCredited;
 
                     return (
                       <tr
@@ -807,8 +815,12 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
 
                         <td className="py-3 px-4 text-center whitespace-nowrap">
                           {hasDebt ? (
-                            <span className="inline-block font-mono font-black text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 px-2.5 py-0.5 rounded-lg" dir="ltr">
-                              {formatCurrency(purchase.remainingAmount)}
+                            <span className={`inline-block font-mono font-black px-2.5 py-0.5 rounded-lg ${
+                              isClientCredited
+                                ? 'text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40'
+                                : 'text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40'
+                            }`} dir="ltr">
+                              {isClientCredited ? `حساب العميل: ${formatCurrency(purchase.remainingAmount)}` : formatCurrency(purchase.remainingAmount)}
                             </span>
                           ) : (
                             <span className="inline-block text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-0.5 rounded-lg">
@@ -828,7 +840,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                               <Eye className="w-4 h-4" />
                             </button>
 
-                            {hasDebt && (
+                            {hasSupplierDebt && (
                               <button
                                 type="button"
                                 onClick={() => handleSettleSupplier(purchase)}

@@ -237,7 +237,15 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
           new Date(t.date).getTime() > cDate
         ).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
-        if (clientExcessCredit - postPayoutsSum - postRechargesSum > 0) {
+        const postPaymentsSum = (transactions || []).filter(t =>
+          (t.clientId === client.id || t.customerId === client.id) &&
+          t.type === 'client_payment' &&
+          !t.isCreditorPayout &&
+          !t.isSettled &&
+          new Date(t.date).getTime() > cDate
+        ).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+
+        if (clientExcessCredit - postPayoutsSum - postRechargesSum + postPaymentsSum > 0) {
           hasExcessCredit = true;
         }
       } else if (clientType === 'دائن' && typeof clientExcessCredit === 'number' && clientExcessCredit > 0) {
@@ -500,8 +508,11 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
         const postPayouts = clientPayments
           .filter(t => t.isCreditorPayout)
           .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+        const postPayments = clientPayments
+          .filter(t => !t.isCreditorPayout)
+          .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
-        const activeCredit = clientExcessCredit - postPayouts - overallPostRecharges;
+        const activeCredit = clientExcessCredit - postPayouts - overallPostRecharges + postPayments;
         if (activeCredit > 0) {
           creditAmount = activeCredit;
           remainingDebt = 0;

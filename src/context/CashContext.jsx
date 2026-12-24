@@ -36,6 +36,10 @@ import {
   rollbackInstapayAccountPurchase
 } from '../utils/instantBalance';
 import { computeTotalSupplierDebt } from '../utils/supplierAccounting';
+import {
+  buildRegisteredClientPurchaseCredit,
+  buildRegisteredClientDeletePatch
+} from '../utils/purchaseClientCredit';
 import { mergePurchaseItemIntoInventoryVariants } from '../utils/purchaseVariants';
 import {
   sanitizeForFirestore,
@@ -6046,29 +6050,61 @@ export function CashProvider({ children }) {
       });
     }
 
-    const linkedSupplierObj = isBalanceTopUp && purchaseData.supplierId
+    const isRegisteredClientLiquidity =
+      (isLiquidity || isInstapayLiquidity) &&
+      purchaseData.liquiditySourceType === 'registered_client' &&
+      Boolean(purchaseData.clientId);
+    const linkedClientObj = isRegisteredClientLiquidity
+      ? clients.find(c => c.id === purchaseData.clientId)
+      : null;
+    if (isRegisteredClientLiquidity && !linkedClientObj) {
+      showToast('العميل المختار غير موجود في دليل العملاء', 'error');
+      return null;
+    }
+
+    const linkedSupplierObj = isBalanceTopUp && !isRegisteredClientLiquidity && purchaseData.supplierId
       ? suppliers.find(s => s.id === purchaseData.supplierId)
       : null;
     const purchaseShiftSupplier =
       linkedSupplierObj ||
-      (purchaseData.supplierId ? suppliers.find(s => s.id === purchaseData.supplierId) : null) ||
-      (purchaseData.supplierName ? suppliers.find(s => (s.name || '').trim() === purchaseData.supplierName.trim()) : null);
+      (!isRegisteredClientLiquidity && purchaseData.supplierId ? suppliers.find(s => s.id === purchaseData.supplierId) : null) ||
+      (!isRegisteredClientLiquidity && purchaseData.supplierName ? suppliers.find(s => (s.name || '').trim() === purchaseData.supplierName.trim()) : null);
     const purchaseShiftMeta = resolveActiveEntityShiftMeta(purchaseShiftSupplier, purchaseData.date);
+    const generatedPurchaseId = `pur-${Date.now()}`;
     const generatedSupplierTransferId = linkedSupplierObj ? `str-pur-${Date.now()}` : null;
 
+    const registeredClientCreditResult = (linkedClientObj && remainingAmount > 0)
+      ? buildRegisteredClientPurchaseCredit({
+          client: linkedClientObj,
+          transactions,
+          purchaseId: generatedPurchaseId,
+          invoiceNumber,
+          kindLabel: isInstapayLiquidity ? 'إنستاباي' : 'فودافون كاش',
+          creditAmount: remainingAmount,
+          dateIso: purchaseData.date || new Date().toISOString(),
+          shiftMeta: resolveActiveClientShiftMeta(linkedClientObj, purchaseData.date),
+          notes: purchaseData.notes || '',
+          txId: createUniqueId('tx-pay')
+        })
+      : { creditTx: null, clientPatch: null, previousClientLedgerState: null };
+
     const newPurchase = {
-      id: `pur-${Date.now()}`,
+      id: generatedPurchaseId,
       invoiceNumber,
       type: purchaseData.type || 'inventory_goods',
       liquiditySourceType: isBalanceTopUp ? (purchaseData.liquiditySourceType || 'supplier') : null,
       supplierId: linkedSupplierObj?.id || null,
       supplierTransferId: generatedSupplierTransferId,
+      clientId: linkedClientObj?.id || null,
+      clientName: linkedClientObj?.name || null,
+      linkedClientPaymentTxId: registeredClientCreditResult.creditTx?.id || null,
+      previousClientLedgerState: registeredClientCreditResult.previousClientLedgerState || null,
       shiftId: purchaseShiftMeta.shiftId,
       shiftBusinessDate: purchaseShiftMeta.shiftBusinessDate,
       expenseCategory: purchaseData.expenseCategory || null,
       date: purchaseData.date || new Date().toISOString(),
-      supplierName: (purchaseData.supplierName || (isInstapayLiquidity ? 'موزع إنستاباي' : isInstantLiquidity ? `موزع ${instantProviderLabel}` : isLiquidity ? 'موزع فودافون كاش' : (isGoods ? 'مورد عام' : 'مصروف عام للمحل'))).trim(),
-      supplierPhone: (purchaseData.supplierPhone || '').trim(),
+      supplierName: (linkedClientObj?.name || purchaseData.supplierName || (isInstapayLiquidity ? 'موزع إنستاباي' : isInstantLiquidity ? `موزع ${instantProviderLabel}` : isLiquidity ? 'موزع فودافون كاش' : (isGoods ? 'مورد عام' : 'مصروف عام للمحل'))).trim(),
+      supplierPhone: (purchaseData.supplierPhone || (linkedClientObj ? (linkedClientObj.wallets?.[0]?.phoneNumber || linkedClientObj.phone || '') : '')).trim(),
       targetWalletId: isLiquidity ? (purchaseData.targetWalletId || null) : null,
       targetWalletPhone: isLiquidity ? (purchaseData.targetWalletPhone || null) : null,
       instantProvider: instantProviderId,
@@ -6399,10 +6435,25 @@ export function CashProvider({ children }) {
       ));
     }
 
+    if (linkedClientObj && registeredClientCreditResult.creditTx) {
+      setTransactions(prev => [registeredClientCreditResult.creditTx, ...prev]);
+      realtime.addTransaction(registeredClientCreditResult.creditTx);
+      if (registeredClientCreditResult.clientPatch) {
+        updateClient(linkedClientObj.id, registeredClientCreditResult.clientPatch, {
+          internal: true,
+          silentToast: true
+        });
+      }
+    }
+
     setPurchases(prev => [newPurchase, ...prev]);
 
     let toastMsg = `تم حفظ فاتورة المشتريات رقم ${invoiceNumber} بنجاح!`;
-    if (isInstapayLiquidity) {
+    if (linkedClientObj && remainingAmount > 0) {
+      toastMsg = isInstapayLiquidity
+        ? `تم تسجيل شراء رصيد إنستاباي بقيمة ${formatCurrency(purchasedCashAmount)} من العميل (${linkedClientObj.name}) وترحيل ${formatCurrency(remainingAmount)} لحسابه!`
+        : `تم تسجيل شراء رصيد كاش بقيمة ${formatCurrency(purchasedCashAmount)} من العميل (${linkedClientObj.name}) وترحيل ${formatCurrency(remainingAmount)} لحسابه!${liquidityCapWarningMsg}`;
+    } else if (isInstapayLiquidity) {
       toastMsg = `تم تسجيل شراء رصيد إنستاباي بقيمة ${formatCurrency(purchasedCashAmount)} وتغذية الحساب بنجاح!`;
     } else if (isInstantLiquidity) {
       toastMsg = `تم تسجيل شراء رصيد ${instantProviderLabel} بقيمة ${formatCurrency(purchasedCashAmount)} وتغذية الحساب بنجاح!`;
@@ -6653,6 +6704,26 @@ export function CashProvider({ children }) {
             : s.transfers
         };
       }));
+    }
+
+    if (purchase.clientId && (purchase.linkedClientPaymentTxId || purchase.previousClientLedgerState)) {
+      const removedCreditTxId = purchase.linkedClientPaymentTxId || null;
+      const nextTransactions = removedCreditTxId
+        ? transactions.filter(t => t.id !== removedCreditTxId)
+        : transactions;
+      if (removedCreditTxId) {
+        setTransactions(prev => prev.filter(t => t.id !== removedCreditTxId));
+        realtime.deleteTransaction(removedCreditTxId);
+      }
+      const linkedClient = clients.find(c => c.id === purchase.clientId);
+      const clientRollbackPatch = buildRegisteredClientDeletePatch({
+        client: linkedClient,
+        remainingTransactions: nextTransactions,
+        purchase
+      });
+      if (linkedClient && clientRollbackPatch) {
+        updateClient(linkedClient.id, clientRollbackPatch, { internal: true, silentToast: true });
+      }
     }
 
     setPurchases(prev => prev.filter(p => p.id !== purchaseId));

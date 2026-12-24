@@ -29,7 +29,9 @@ describe('InstaPay Optional Handle, Edit Balance Lock & Bank Accounts Tab', () =
       'utf8'
     );
 
-    expect(modalSrc).toContain('عنوان الدفع اللحظي (IPA) أو رقم الهاتف (اختياري)');
+    expect(modalSrc).toContain('عنوان الدفع');
+    expect(modalSrc).toContain('رقم الهاتف <span className="text-rose-500 font-black">*</span>');
+    expect(modalSrc).not.toContain('عنوان الدفع اللحظي (IPA) أو رقم الهاتف (اختياري)');
     expect(modalSrc).not.toContain('يرجى كتابة عنوان الدفع أو رقم الهاتف');
     expect(modalSrc).toContain('الرصيد محمي ضد التعديل');
     expect(contextSrc).toContain('if (!options?.allowBalanceChange)');

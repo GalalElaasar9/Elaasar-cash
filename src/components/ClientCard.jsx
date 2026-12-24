@@ -1031,8 +1031,11 @@ export default function ClientCard({
     const postPayouts = clientPayments
       .filter(t => t.isCreditorPayout)
       .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+    const postPayments = clientPayments
+      .filter(t => !t.isCreditorPayout)
+      .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
-    const activeCredit = clientExcessCredit - postPayouts - overallPostRecharges;
+    const activeCredit = clientExcessCredit - postPayouts - overallPostRecharges + postPayments;
     if (activeCredit > 0) {
       creditExcess = activeCredit;
       remainingDebt = 0;

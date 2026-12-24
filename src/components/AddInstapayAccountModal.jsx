@@ -95,6 +95,12 @@ export default function AddInstapayAccountModal() {
     let didComplete = false;
     try {
       const cleanH = handle.trim();
+      const cleanPhone = cleanEgyptianPhone(phone).trim();
+
+      if (!cleanPhone) {
+        showToast('يرجى إدخال رقم الهاتف المرتبط بحساب إنستاباي', 'error');
+        return;
+      }
 
       const effectiveBank = bankName === 'بنك آخر' && customBankName.trim() 
         ? customBankName.trim() 
@@ -106,7 +112,7 @@ export default function AddInstapayAccountModal() {
         updateInstapayAccount(editingAccount.id, {
           accountName: effectiveTitle,
           handle: cleanH,
-          phone: phone.trim() || (cleanH ? (cleanEgyptianPhone(cleanH) || '') : ''),
+          phone: cleanPhone,
           bankName: effectiveBank,
           isDefault,
           notes: notes.trim()
@@ -120,7 +126,7 @@ export default function AddInstapayAccountModal() {
       const res = addInstapayAccount({
         accountName: effectiveTitle,
         handle: cleanH,
-        phone: phone.trim() || (cleanH ? (cleanEgyptianPhone(cleanH) || '') : ''),
+        phone: cleanPhone,
         bankName: effectiveBank,
         initialBalance: Math.max(0, Number(initialBalance) || 0),
         isDefault,
@@ -193,17 +199,17 @@ export default function AddInstapayAccountModal() {
           </p>
         </div>
 
-        {/* Handle / IPA Address & Phone in 2 Columns */}
+        {/* Payment Address (Optional) & Required Phone in 2 Columns */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              عنوان الدفع اللحظي (IPA) أو رقم الهاتف (اختياري)
+              عنوان الدفع
             </label>
             <div className="relative">
               <input
                 type="text"
                 dir="ltr"
-                placeholder="name@instapay أو 010XXXXXXXX"
+                placeholder="name@instapay"
                 value={handle}
                 onChange={(e) => setHandle(e.target.value)}
                 className="w-full px-3.5 py-2.5 text-xs sm:text-sm font-mono font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
@@ -213,11 +219,12 @@ export default function AddInstapayAccountModal() {
 
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              رقم الهاتف المرتبط (اختياري)
+              رقم الهاتف <span className="text-rose-500 font-black">*</span>
             </label>
             <input
               type="tel"
               dir="ltr"
+              required
               maxLength={11}
               placeholder="010XXXXXXXX"
               value={phone}

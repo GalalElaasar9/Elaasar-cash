@@ -296,8 +296,16 @@ export default function PurchaseDetailsModal() {
             </div>
 
             <div className="text-center p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700">
-              <span className="text-[10px] text-slate-400 block">المتبقي (الآجل):</span>
-              <span className={`text-sm sm:text-base font-black ${purchase.remainingAmount > 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-400'}`}>
+              <span className="text-[10px] text-slate-400 block">
+                {purchase.liquiditySourceType === 'registered_client' || purchase.clientId
+                  ? 'المقيد بحساب العميل:'
+                  : 'المتبقي (الآجل):'}
+              </span>
+              <span className={`text-sm sm:text-base font-black ${
+                purchase.remainingAmount > 0
+                  ? (purchase.liquiditySourceType === 'registered_client' || purchase.clientId ? 'text-blue-600 dark:text-blue-400' : 'text-red-600 dark:text-red-400')
+                  : 'text-slate-400'
+              }`}>
                 {purchase.remainingAmount > 0 ? formatCurrency(purchase.remainingAmount) : 'خالص'}
               </span>
             </div>
@@ -364,7 +372,7 @@ export default function PurchaseDetailsModal() {
           </button>
 
           <div className="flex items-center gap-2">
-            {purchase.remainingAmount > 0 && (
+            {purchase.remainingAmount > 0 && purchase.liquiditySourceType !== 'registered_client' && !purchase.clientId && (
               <button
                 type="button"
                 onClick={handleSettlePayment}
