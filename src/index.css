@@ -96,6 +96,24 @@
     overscroll-behavior: contain;
   }
 
+  /* Strip UA [popover] box chrome while keeping Top-Layer rendering above native <dialog showModal()> */
+  [popover].ds-toast-region {
+    inset: auto;
+    margin: 0;
+    border: 0;
+    padding: 0;
+    width: auto;
+    height: auto;
+    max-width: none;
+    background: transparent;
+    color: inherit;
+    overflow: visible;
+  }
+
+  [popover].ds-toast-region:popover-open {
+    display: flex;
+  }
+
   /* Responsive Sheets (<1024px): Right Sheet Drawer sliding from right side */
   @media (max-width: 1023px) {
     dialog:not(.confirm-dialog):not(.ds-dialog):not(.ds-sheet) {

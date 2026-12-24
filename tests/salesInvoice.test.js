@@ -1,0 +1,121 @@
+import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { computeDailyProfitSummary, computePeriodProfitSummary } from '../src/utils/profitAnalytics.js';
+import { TAB_PERMISSION_DEFINITIONS, PERMISSION_PRESETS } from '../src/utils/securityPermissions.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, '..');
+
+function readSrc(relPath) {
+  return fs.readFileSync(path.join(rootDir, relPath), 'utf8');
+}
+
+describe('Masary & OPay Transfers Audit', () => {
+  it('allows 1+ char recipient codes/names and completes immediate payment crediting in CashContext', () => {
+    const modalCode = readSrc('src/components/NewTransferModal.jsx');
+    expect(modalCode).toMatch(/recipientMode === 'unregistered' && recipientPhone\.trim\(\)\.length > 0/);
+    expect(modalCode).not.toMatch(/recipientMode === 'unregistered' && recipientPhone\.trim\(\)\.length >= 3/);
+
+    const ctxCode = readSrc('src/context/CashContext.jsx');
+    expect(ctxCode).toMatch(/ch === 'vodafoneCash' && immediateShopWalletId/);
+    expect(ctxCode).toMatch(/ch === 'instapay' && immediateInstapayAccountId/);
+    expect(ctxCode).toMatch(/excessDebtDate: dateObj\.toISOString\(\)\s*\}, \{ internal: true, silentToast: true \}\)/);
+    expect(ctxCode).toMatch(/import\s*\{[\s\S]*\bgetShopWalletCostRate\b[\s\S]*\}\s*from\s*'\.\.\/utils\/formatters'/);
+
+    const toastCode = readSrc('src/design-system/components/Toast/Toast.jsx');
+    expect(toastCode).toMatch(/popover="manual"/);
+    expect(toastCode).toMatch(/el\.showPopover\(\)/);
+  });
+});
+
+describe('Sales Invoice Page & Context Integration', () => {
+  it('wires sales tab navigation, storage slice, permission presets, and context actions', () => {
+    const appCode = readSrc('src/App.jsx');
+    const sidebarCode = readSrc('src/components/Sidebar.jsx');
+    const storageCode = readSrc('src/utils/storage.js');
+    const ctxCode = readSrc('src/context/CashContext.jsx');
+    const salesViewCode = readSrc('src/components/SalesView.jsx');
+
+    const salesTab = TAB_PERMISSION_DEFINITIONS.find((t) => t.id === 'sales');
+    expect(salesTab).toBeTruthy();
+    expect(salesTab.defaultCashier).toBe(true);
+    expect(PERMISSION_PRESETS.strict.tabs.sales).toBe(true);
+    expect(PERMISSION_PRESETS.standard.tabs.sales).toBe(true);
+
+    expect(appCode).toMatch(/'sales'/);
+    expect(appCode).toMatch(/activeTab === 'sales'/);
+    expect(sidebarCode).toMatch(/id: 'sales'/);
+    expect(storageCode).toMatch(/SALES_INVOICES:\s*'elaasar_cash_sales_invoices_v1'/);
+    expect(storageCode).toMatch(/getSalesInvoices\(\)/);
+    expect(storageCode).toMatch(/saveSalesInvoices\(/);
+    expect(ctxCode).toMatch(/const addSalesInvoice =/);
+    expect(ctxCode).toMatch(/const deleteSalesInvoice =/);
+    expect(ctxCode).toMatch(/requirePermission\('allowProductSale', 'إصدار فاتورة بيع'\)/);
+    expect(ctxCode).toMatch(/const syncAffectedClientAfterTxDeletion =/);
+    expect(salesViewCode).toMatch(/hasPermission\('allowProductSale'\)/);
+    expect(salesViewCode).toMatch(/useDialogPresence\(/);
+    expect(salesViewCode).toMatch(/<dialog/);
+  });
+
+  it('aggregates pro-rated sales invoice product_sale transactions accurately in profit analytics', () => {
+    const dateOnly = '2026-12-24';
+    // 2 items on one discounted sales invoice:
+    // Item A: 1x Phone 10000 (cost 8500), Item B: 2x Cover 200 each = 400 (cost 100 each = 200)
+    // Subtotal = 10400, Discount = 400 -> Net = 10000, Cost = 8700 -> Expected Profit = 1300
+    const itemANet = Number((10000 * (10000 / 10400)).toFixed(2));
+    const itemBNet = Number((10000 - itemANet).toFixed(2));
+    const itemAProfit = Number((itemANet - 8500).toFixed(2));
+    const itemBProfit = Number((itemBNet - 200).toFixed(2));
+
+    const txs = [
+      {
+        id: 'tx-sale-a',
+        type: 'product_sale',
+        salesInvoiceId: 'sinv-1',
+        productName: 'هاتف تجريبي',
+        quantity: 1,
+        amount: itemANet,
+        costPrice: 8500,
+        profit: itemAProfit,
+        dateOnly,
+        date: '2026-12-24T12:00:00.000Z'
+      },
+      {
+        id: 'tx-sale-b',
+        type: 'product_sale',
+        salesInvoiceId: 'sinv-1',
+        productName: 'جراب حماية',
+        quantity: 2,
+        amount: itemBNet,
+        costPrice: 100,
+        profit: itemBProfit,
+        dateOnly,
+        date: '2026-12-24T12:00:00.000Z'
+      }
+    ];
+
+    const dailySummary = computeDailyProfitSummary({
+      daySalesTxs: txs,
+      dayTransactions: txs,
+      dayPurchases: [],
+      selectedDate: dateOnly
+    });
+
+    expect(dailySummary.totalSalesRevenue).toBe(10000);
+    expect(dailySummary.totalSalesCost).toBe(8700);
+    expect(dailySummary.totalSalesProfit).toBe(1300);
+    expect(dailySummary.productRows).toHaveLength(2);
+
+    const periodSummary = computePeriodProfitSummary({
+      transactions: txs,
+      purchases: [],
+      period: 'today',
+      targetDate: dateOnly
+    });
+
+    expect(periodSummary.totalSalesRevenue).toBe(10000);
+    expect(periodSummary.totalSalesProfit).toBe(1300);
+  });
+});

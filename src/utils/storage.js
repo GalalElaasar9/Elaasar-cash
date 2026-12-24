@@ -13,6 +13,7 @@ const STORAGE_KEYS = {
   CLIENT_ARCHIVES: 'elaasar_cash_client_archives_v1',
   DISMISSED_ARCHIVE_IDS: 'elaasar_cash_dismissed_archive_ids_v1',
   PURCHASES: 'elaasar_cash_purchases_v1',
+  SALES_INVOICES: 'elaasar_cash_sales_invoices_v1',
   TREASURY: 'elaasar_cash_treasury_v1',
   INSTAPAY_ACCOUNTS: 'elaasar_cash_instapay_accounts_v1',
   BANK_ACCOUNTS: 'elaasar_cash_bank_accounts_v1',
@@ -87,6 +88,7 @@ const SCOPED_DATA_KEYS = [
   STORAGE_KEYS.CLIENT_ARCHIVES,
   STORAGE_KEYS.DISMISSED_ARCHIVE_IDS,
   STORAGE_KEYS.PURCHASES,
+  STORAGE_KEYS.SALES_INVOICES,
   STORAGE_KEYS.TREASURY,
   STORAGE_KEYS.INSTAPAY_ACCOUNTS,
   STORAGE_KEYS.BANK_ACCOUNTS,
@@ -308,6 +310,22 @@ export const storage = {
 
   savePurchases(purchases) {
     return safeSetScopedJson(STORAGE_KEYS.PURCHASES, purchases || [], 'purchases');
+  },
+
+  getSalesInvoices() {
+    try {
+      const data = localStorage.getItem(getScopedStorageKey(STORAGE_KEYS.SALES_INVOICES));
+      if (data === null) return [];
+      const parsed = JSON.parse(data);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      console.error('Error reading sales invoices from storage:', e);
+      return [];
+    }
+  },
+
+  saveSalesInvoices(invoices) {
+    return safeSetScopedJson(STORAGE_KEYS.SALES_INVOICES, invoices || [], 'salesInvoices');
   },
 
   getTreasury() {
@@ -781,6 +799,7 @@ export const storage = {
       instapayAccounts: instapayAccounts || [],
       instantBalanceAccounts: instantBalanceAccounts || [],
       ...(Array.isArray(extra?.bankAccountsList) ? { bankAccountsList: extra.bankAccountsList } : {}),
+      ...(Array.isArray(extra?.salesInvoices) ? { salesInvoices: extra.salesInvoices } : {}),
       dailyAudits: dailyAudits || [],
       dailyOpeningBalances: dailyOpeningBalances || [],
       suppliers: suppliers || [],
@@ -819,6 +838,7 @@ export const storage = {
       trash: { wallets: [], clients: [], products: [] },
       clientArchives: [],
       purchases: [],
+      salesInvoices: [],
       treasury: EMPTY_TREASURY,
       instapayAccounts: [],
       bankAccountsList: [],

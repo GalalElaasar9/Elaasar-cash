@@ -24,6 +24,7 @@ import {
   ChevronRight, 
   ChevronLeft, 
   ShoppingBag,
+  Receipt,
   Coins,
   LogOut,
   Truck,
@@ -51,6 +52,7 @@ export default function Sidebar({
     lowStockProductsCount,
     totalTrashCount,
     purchases,
+    salesInvoices,
     suppliers,
     isCashierMode,
     securityConfig,
@@ -108,6 +110,13 @@ export default function Sidebar({
       icon: Smartphone, 
       badge: lowStockProductsCount > 0 ? lowStockProductsCount : null,
       isWarning: lowStockProductsCount > 0
+    },
+    { 
+      id: 'sales', 
+      label: 'فواتير البيع', 
+      shortLabel: 'فواتير البيع', 
+      icon: Receipt,
+      badge: salesInvoices?.length > 0 ? salesInvoices.length : null 
     },
     { 
       id: 'purchases', 
@@ -852,7 +861,7 @@ export default function Sidebar({
 
           {/* More Menu Button for secondary sections (suppliers, purchases, matrix, inbound, reports, trash, permissions) */}
           {(() => {
-            const isMoreActive = ['suppliers', 'purchases', 'matrix', 'inbound', 'reports', 'trash', 'permissions'].includes(activeTab);
+            const isMoreActive = ['suppliers', 'sales', 'purchases', 'matrix', 'inbound', 'reports', 'trash', 'permissions'].includes(activeTab);
             return (
               <button
                 type="button"

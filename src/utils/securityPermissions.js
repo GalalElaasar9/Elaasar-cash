@@ -33,6 +33,13 @@ export const TAB_PERMISSION_DEFINITIONS = [
     sensitive: false
   },
   {
+    id: 'sales',
+    label: 'فواتير البيع',
+    description: 'إنشاء فواتير بيع من المحل للعملاء ومتابعة سجل المبيعات',
+    defaultCashier: true,
+    sensitive: false
+  },
+  {
     id: 'matrix',
     label: 'مراقبة الليمت',
     description: 'متابعة حدود الخطوط الشهرية واليومية (مع ترحيل الرصيد)',
@@ -230,6 +237,7 @@ export const PERMISSION_PRESETS = {
       accounts: true,
       daily: true,
       inventory: true,
+      sales: true,
       matrix: true,
       inbound: true,
       suppliers: false,
@@ -269,6 +277,7 @@ export const PERMISSION_PRESETS = {
       accounts: true,
       daily: true,
       inventory: true,
+      sales: true,
       matrix: true,
       inbound: true,
       suppliers: true,

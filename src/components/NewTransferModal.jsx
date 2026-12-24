@@ -112,9 +112,20 @@ export default function NewTransferModal() {
   const [customDate, setCustomDate] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitLockRef = useRef(false);
+  const openSessionKeyRef = useRef(null);
 
   // Auto-generate transaction code on modal open and handle source line isolation
   useEffect(() => {
+    if (activeModal !== 'transfer') {
+      openSessionKeyRef.current = null;
+      submitLockRef.current = false;
+      return;
+    }
+    const nextSessionKey = `${modalData?.channel || ''}_${modalData?.instantProvider || ''}_${modalData?.instantBalanceAccountId || ''}_${modalData?.instapayAccountId || ''}_${modalData?.clientId || ''}_${modalData?.walletId || ''}_${modalData?.recipientClientId || ''}_${modalData?.recipientWalletId || ''}`;
+    if (openSessionKeyRef.current === nextSessionKey) {
+      return;
+    }
+    openSessionKeyRef.current = nextSessionKey;
     if (activeModal === 'transfer') {
       submitLockRef.current = false;
       // Check channel from modalData
@@ -251,7 +262,7 @@ export default function NewTransferModal() {
         .slice(0, 16);
       setCustomDate(localIso);
     }
-  }, [activeModal, modalData, clients, shopWallets, instapayAccounts]);
+  }, [activeModal, modalData, clients, shopWallets, instapayAccounts, instantBalanceAccounts]);
 
   // When source type or selected client changes, auto-select first wallet if needed
   useEffect(() => {
@@ -696,7 +707,7 @@ export default function NewTransferModal() {
     !isInstapayCommRateInvalid &&
     !isMissingImmediateMaster &&
     (
-      (recipientMode === 'unregistered' && recipientPhone.trim().length >= 3) ||
+      (recipientMode === 'unregistered' && recipientPhone.trim().length > 0) ||
       (recipientMode === 'client' && recipientClientId)
     )
   );
@@ -715,7 +726,7 @@ export default function NewTransferModal() {
             (recipientMode === 'retail_machine' && selectedRetailMachineObj)
           )
         : (
-            (recipientMode === 'unregistered' && recipientPhone.trim().length >= 3) ||
+            (recipientMode === 'unregistered' && recipientPhone.trim().length > 0) ||
             (recipientMode === 'client' && recipientClientId)
           )
     )
@@ -907,6 +918,9 @@ export default function NewTransferModal() {
           showToast(`تم تحويل ${formatCurrency(numAmount)} من ${provLabel} (${selectedInstantBalanceAcc.label?.trim() || selectedInstantBalanceAcc.phoneNumber}) بنجاح!`, 'success');
           handleClose();
         }
+      } catch (err) {
+        console.error('[NewTransferModal] instant_balance submit failed:', err);
+        showToast('تعذر تنفيذ التحويلة — يرجى المحاولة مرة أخرى', 'error');
       } finally {
         setIsSubmitting(false);
       }
@@ -1109,7 +1123,7 @@ export default function NewTransferModal() {
       </div>
 
       {/* Form Content */}
-      <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+      <form noValidate onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 max-h-[80vh] overflow-y-auto">
         
         {/* Main Channel Selector: Mobile Wallets vs InstaPay vs Instant Balance */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-1.5 bg-slate-100 dark:bg-slate-800/90 rounded-2xl border border-slate-200 dark:border-slate-700">
@@ -1135,6 +1149,10 @@ export default function NewTransferModal() {
             type="button"
             onClick={() => {
               setTransferChannel('instapay');
+              if (!selectedInstapayAccountId && instapayAccounts.length > 0) {
+                const def = instapayAccounts.find(a => a.isDefault) || instapayAccounts[0];
+                setSelectedInstapayAccountId(def.id);
+              }
               if (immediatePaymentMethod === 'instapay') {
                 setImmediatePaymentMethod('cash');
               }
@@ -1156,6 +1174,9 @@ export default function NewTransferModal() {
             type="button"
             onClick={() => {
               setTransferChannel('instant_balance');
+              if (!selectedInstantBalanceAccountId && instantBalanceAccounts.length > 0) {
+                setSelectedInstantBalanceAccountId(instantBalanceAccounts[0].id);
+              }
               if (transactionCode.startsWith('VF-') || transactionCode.startsWith('INSTA-')) {
                 setTransactionCode(`INST-${Math.floor(100000 + Math.random() * 900000)}`);
               }
@@ -1197,7 +1218,7 @@ export default function NewTransferModal() {
                 </div>
               ) : (
                 <select
-                  value={selectedInstapayAccountId}
+                  value={selectedInstapayAcc?.id || ''}
                   onChange={(e) => setSelectedInstapayAccountId(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl text-slate-900 dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                   required
@@ -1345,7 +1366,7 @@ export default function NewTransferModal() {
                 </div>
               ) : (
                 <select
-                  value={selectedInstantBalanceAccountId}
+                  value={selectedInstantBalanceAcc?.id || ''}
                   onChange={(e) => setSelectedInstantBalanceAccountId(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 rounded-xl text-slate-900 dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
                   required

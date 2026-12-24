@@ -17,6 +17,7 @@ const DailyLogView = lazy(() => import('./components/DailyLogView'));
 const LimitMatrixView = lazy(() => import('./components/LimitMatrixView'));
 const InboundCalculatorView = lazy(() => import('./components/InboundCalculatorView'));
 const InventoryView = lazy(() => import('./components/InventoryView'));
+const SalesView = lazy(() => import('./components/SalesView'));
 const ReportsView = lazy(() => import('./components/ReportsView'));
 const TrashView = lazy(() => import('./components/TrashView'));
 const ClientAccountsView = lazy(() => import('./components/ClientAccountsView'));
@@ -57,7 +58,7 @@ import RecordOpeningCapitalModal from './components/RecordOpeningCapitalModal';
 
 import { UserPlus, Send, Search, Users, AlertCircle, Sparkles, LayoutGrid, Table, FileSpreadsheet, X } from 'lucide-react';
 
-const VALID_TABS = ['clients', 'clientDetails', 'accounts', 'suppliers', 'supplierDetails', 'supplierAccounts', 'daily', 'inventory', 'purchases', 'capital', 'matrix', 'inbound', 'reports', 'trash', 'permissions'];
+const VALID_TABS = ['clients', 'clientDetails', 'accounts', 'suppliers', 'supplierDetails', 'supplierAccounts', 'daily', 'inventory', 'sales', 'purchases', 'capital', 'matrix', 'inbound', 'reports', 'trash', 'permissions'];
 
 function MainApp() {
   const [activeTab, setActiveTabState] = useState(() => {
@@ -768,6 +769,13 @@ function MainApp() {
         {activeTab === 'inventory' && (
           <div className="animate-view-fade">
             <InventoryView />
+          </div>
+        )}
+
+        {/* Tab: Shop-to-Client Sales Invoices (فواتير البيع للعملاء) */}
+        {activeTab === 'sales' && (
+          <div className="animate-view-fade">
+            <SalesView />
           </div>
         )}
 

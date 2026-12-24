@@ -54,12 +54,12 @@ const ICON_COLORS = {
 };
 
 const TOAST_POSITIONS = {
-  'bottom-left': 'bottom-20 sm:bottom-6 left-4 sm:left-6 right-4 sm:right-auto items-start',
-  'bottom-right': 'bottom-20 sm:bottom-6 right-4 sm:right-6 left-4 sm:left-auto items-end',
-  'bottom-center': 'bottom-20 sm:bottom-6 inset-x-4 mx-auto items-center',
-  'top-left': 'top-4 left-4 right-4 sm:right-auto items-start',
-  'top-right': 'top-4 right-4 left-4 sm:left-auto items-end',
-  'top-center': 'top-4 inset-x-4 mx-auto items-center',
+  'bottom-left': 'top-auto bottom-20 sm:bottom-6 left-4 sm:left-6 right-4 sm:right-auto items-start',
+  'bottom-right': 'top-auto bottom-20 sm:bottom-6 right-4 sm:right-6 left-4 sm:left-auto items-end',
+  'bottom-center': 'top-auto bottom-20 sm:bottom-6 inset-x-4 mx-auto items-center',
+  'top-left': 'bottom-auto top-4 left-4 right-4 sm:right-auto items-start',
+  'top-right': 'bottom-auto top-4 right-4 left-4 sm:left-auto items-end',
+  'top-center': 'bottom-auto top-4 inset-x-4 mx-auto items-center',
 };
 
 /**
@@ -164,6 +164,22 @@ export function ToastContainer({
   className = '',
 }) {
   const prevIdsRef = useRef(new Set());
+  const containerRef = useRef(null);
+
+  // Promote toast container into browser Top Layer above any active native <dialog showModal()>
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || !toasts || toasts.length === 0) return;
+    if (typeof el.showPopover !== 'function') return;
+    try {
+      if (el.matches(':popover-open')) {
+        el.hidePopover();
+      }
+      el.showPopover();
+    } catch {
+      // Fallback safely to fixed z-[9999] on unsupported browsers
+    }
+  }, [toasts]);
 
   // Announce newly added toast text to assistive tech without announcing action button labels verbatim
   useEffect(() => {
@@ -183,10 +199,12 @@ export function ToastContainer({
 
   return (
     <div
+      ref={containerRef}
+      popover="manual"
       role="region"
       aria-label="الإشعارات"
       className={cn(
-        'fixed z-[60] flex flex-col gap-2.5 max-w-md pointer-events-none',
+        'ds-toast-region fixed z-[9999] m-0 border-0 p-0 bg-transparent overflow-visible flex flex-col gap-2.5 max-w-md pointer-events-none',
         TOAST_POSITIONS[position] || TOAST_POSITIONS['bottom-left'],
         className
       )}

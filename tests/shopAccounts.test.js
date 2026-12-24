@@ -263,6 +263,9 @@ describe('InstaPay Optional Handle, Edit Balance Lock & Bank Accounts Tab', () =
     expect(transferModalSrc2).toContain('expectedRecipientWalletType');
     expect(transferModalSrc2).toContain('filterClientWalletsByServiceType(selectedRecipientClient?.wallets, expectedRecipientWalletType)');
     expect(transferModalSrc2).not.toContain('instantCommission');
+    expect(transferModalSrc2).toContain('<form noValidate onSubmit={handleSubmit}');
+    expect(transferModalSrc2).toContain('value={selectedInstantBalanceAcc?.id || \'\'}');
+    expect(transferModalSrc2).toContain('openSessionKeyRef');
 
     // OPay & Masary are named accounts (preserve spaces), and ONLY Vodafone Cash has limits
     expect(isNameClientWalletType('obay')).toBe(true);
