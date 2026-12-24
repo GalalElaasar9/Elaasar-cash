@@ -149,7 +149,8 @@ describe('InstaPay Optional Handle, Edit Balance Lock & Bank Accounts Tab', () =
     expect(contextSrc).toContain('updateInstantBalanceAccount = (id, updatedFields, options = {})');
     expect(contextSrc).toContain('delete fieldsToUpdate.balance;');
     expect(contextSrc).toContain('delete fieldsToUpdate.cardAirBalance;');
-    expect(inventorySrc).toContain("setActiveModal('addInstantLiquidity')");
+    expect(inventorySrc).toContain("setActiveModal('transfer')");
+    expect(inventorySrc).toContain('تحويل منه');
 
     const purchaseModalSrc = fs.readFileSync(
       path.resolve('src/components/AddPurchaseModal.jsx'),

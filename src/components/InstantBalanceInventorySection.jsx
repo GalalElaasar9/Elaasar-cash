@@ -25,7 +25,8 @@ import {
   Layers,
   LayoutGrid,
   Table as TableIcon,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Send
 } from 'lucide-react';
 
 export default function InstantBalanceInventorySection() {
@@ -384,15 +385,17 @@ export default function InstantBalanceInventorySection() {
                               type="button"
                               onClick={() => {
                                 setModalData({
-                                  type: 'instant_liquidity',
-                                  instantProvider: acc.provider,
-                                  targetInstantAccountId: acc.id
+                                  channel: 'instant_balance',
+                                  instantBalanceAccountId: acc.id,
+                                  instantProvider: acc.provider
                                 });
-                                setActiveModal('addInstantLiquidity');
+                                setActiveModal('transfer');
                               }}
-                              className="btn-interactive px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs"
+                              className="btn-interactive px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center gap-1"
+                              title="تحويل وخصم رصيد من هذا الخط"
                             >
-                              شحن رصيد
+                              <Send className="w-3 h-3 rotate-180" />
+                              <span>تحويل منه</span>
                             </button>
                             <button
                               type="button"
@@ -512,21 +515,22 @@ export default function InstantBalanceInventorySection() {
                 <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                   {canManageWallets && (
                     <>
-                      {/* Recharge button — takes most space */}
+                      {/* Primary transfer button */}
                       <button
                         type="button"
                         onClick={() => {
                           setModalData({
-                            type: 'instant_liquidity',
-                            instantProvider: acc.provider,
-                            targetInstantAccountId: acc.id
+                            channel: 'instant_balance',
+                            instantBalanceAccountId: acc.id,
+                            instantProvider: acc.provider
                           });
-                          setActiveModal('addInstantLiquidity');
+                          setActiveModal('transfer');
                         }}
                         className="btn-interactive flex-1 py-1.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5"
-                        title="شحن رصيد لهذا الرقم"
+                        title="تحويل وخصم رصيد من هذا الخط"
                       >
-                        <span>شحن رصيد</span>
+                        <Send className="w-3.5 h-3.5 rotate-180" />
+                        <span>تحويل منه</span>
                       </button>
 
                       {acc.provider === 'fawry' && acc.numberType === 'master' && (

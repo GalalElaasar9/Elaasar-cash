@@ -3566,6 +3566,231 @@ export function CashProvider({ children }) {
     return newTx;
   };
 
+  /**
+   * Direct transfer OUT from an Instant Balance account (Fawry / Opay / Masary).
+   */
+  const transferFromInstantBalance = ({
+    instantBalanceAccountId,
+    balanceTarget = 'main',
+    amount,
+    recipient,
+    recipientClientId = null,
+    recipientClientName = null,
+    recipientWalletId = null,
+    recordClientRecharge = false,
+    commissionMode = 'none',
+    commissionFactor = null,
+    commissionAmount = 0,
+    amountAfterCommission = null,
+    paymentType = 'deferred',
+    immediatePaymentMethod = 'cash',
+    immediatePaidAmount = null,
+    immediateRawPaidAmount = null,
+    immediateShopWalletId = null,
+    immediateInstapayAccountId = null,
+    immediateInstantBalanceAccountId = null,
+    transactionCode,
+    notes = '',
+    date = null
+  }) => {
+    if (!requirePermission('allowNewTransfer')) return null;
+    const acc = instantBalanceAccounts.find((a) => a.id === instantBalanceAccountId);
+    if (!acc) {
+      showToast('حساب الرصيد الفوري غير موجود أو تم حذفه', 'error');
+      return null;
+    }
+
+    const numAmount = Number(amount);
+    if (isNaN(numAmount) || numAmount <= 0) {
+      showToast('يرجى إدخال مبلغ تحويل صحيح أكبر من 0', 'error');
+      return null;
+    }
+
+    const resolvedTarget = acc.provider === 'fawry' && balanceTarget === 'card_air' ? 'card_air' : 'main';
+    const curAvail = resolvedTarget === 'card_air' ? (Number(acc.cardAirBalance) || 0) : (Number(acc.balance) || 0);
+    const provLabel = getInstantProvider(acc.provider)?.label || acc.provider;
+    const accDisplayName = acc.label?.trim() || acc.phoneNumber;
+
+    if (numAmount > curAvail) {
+      showToast(
+        `الرصيد المتاح في ${provLabel} (${accDisplayName}) هو ${formatCurrency(curAvail)} ولا يكفي لتحويل ${formatCurrency(numAmount)}!`,
+        'error'
+      );
+      return null;
+    }
+
+    if (!claimUniqueOperation('instant_transfer', [instantBalanceAccountId, resolvedTarget, numAmount, recipient, recipientClientId, recipientWalletId])) {
+      return null;
+    }
+
+    const dateObj = date ? new Date(date) : new Date();
+    const dateOnly = getLocalDateString(dateObj);
+    const timeStr = formatTimeArabic(dateObj);
+    const code = (transactionCode || `INST-${Math.floor(100000 + Math.random() * 900000)}`).trim();
+    const clientChargeAmount = amountAfterCommission !== null && amountAfterCommission !== undefined
+      ? Number(amountAfterCommission)
+      : numAmount;
+    const commAmtNum = Number(commissionAmount) || 0;
+    const hasSaleCommission = commissionMode !== 'none' && commAmtNum > 0;
+    const commissionNotePart = hasSaleCommission
+      ? ` (${commissionMode === 'add' ? 'إضافة عمولة' : 'خصم عمولة'} ${formatCurrency(commAmtNum)} = ${formatCurrency(clientChargeAmount)})`
+      : '';
+
+    const accCostInfo = resolvedTarget === 'card_air'
+      ? { hasCostBasis: false, costRate: 1 }
+      : getShopWalletCostRate(acc);
+    const derivedCostBasis = Number((numAmount * accCostInfo.costRate).toFixed(2));
+    const derivedSaleProfit = Number((clientChargeAmount - derivedCostBasis).toFixed(2));
+    const shouldTrackSaleProfit = accCostInfo.hasCostBasis || hasSaleCommission || Math.abs(derivedSaleProfit) >= 0.01;
+
+    setInstantBalanceAccounts((prev) => prev.map((a) => {
+      if (a.id !== acc.id) return a;
+      if (resolvedTarget === 'card_air') {
+        return {
+          ...a,
+          cardAirBalance: Math.max(0, Number(((Number(a.cardAirBalance) || 0) - numAmount).toFixed(2)))
+        };
+      }
+      return debitAccountWithCostBasis(a, numAmount, derivedCostBasis);
+    }));
+
+    const targetDesc = acc.provider === 'fawry'
+      ? (resolvedTarget === 'card_air' ? ' [كارت وهوا]' : ' [الأساسي]')
+      : '';
+
+    setTreasury((prev) => ({
+      ...prev,
+      lastUpdated: new Date().toISOString(),
+      history: [
+        {
+          id: `mov-${Date.now()}-inst-out`,
+          date: dateObj.toISOString(),
+          type: 'withdraw',
+          channel: 'instantBalance',
+          amount: numAmount,
+          notes: notes.trim()
+            ? `تحويل ${provLabel}${targetDesc}: ${notes.trim()} (من ${accDisplayName})${commissionNotePart}`
+            : `تحويل ${provLabel}${targetDesc} من ${accDisplayName} إلى ${recipientClientName ? `العميل: ${recipientClientName}` : recipient} (${formatCurrency(numAmount)})${commissionNotePart}`
+        },
+        ...(prev.history || [])
+      ]
+    }));
+
+    const newTx = {
+      id: createUniqueId('tx-inst'),
+      type: 'transfer_out',
+      paymentMethod: acc.provider,
+      instantBalanceAccountId: acc.id,
+      instantProvider: acc.provider,
+      instantProviderLabel: provLabel,
+      instantBalanceTarget: resolvedTarget,
+      walletPhone: acc.phoneNumber,
+      walletLabel: accDisplayName,
+      amount: numAmount,
+      commissionMode,
+      commissionFactor,
+      commissionAmount: commAmtNum,
+      amountAfterCommission: clientChargeAmount,
+      ...(shouldTrackSaleProfit
+        ? {
+            saleAmount: clientChargeAmount,
+            costBasis: derivedCostBasis,
+            costRate: accCostInfo.costRate,
+            saleProfit: derivedSaleProfit
+          }
+        : {}),
+      recipientPhone: recipient,
+      recipientClientId: recipientClientId || null,
+      recipientClientName: recipientClientName || null,
+      recipientWalletId: recipientWalletId || null,
+      transactionCode: code,
+      fee: 0,
+      notes: (notes.trim() || `تحويل ${provLabel}${targetDesc} من ${accDisplayName} إلى ${recipientClientName ? `العميل: ${recipientClientName}` : recipient}`) + commissionNotePart,
+      performedBy: activeActorName,
+      date: dateObj.toISOString(),
+      dateOnly,
+      time: timeStr
+    };
+
+    setTransactions((prev) => [newTx, ...prev]);
+    realtime.addTransaction(newTx);
+
+    if (recordClientRecharge && recipientClientId && recipientWalletId) {
+      addRecharge({
+        walletId: recipientWalletId,
+        amount: clientChargeAmount,
+        rawAmount: numAmount,
+        hasPresetClientCommission: hasSaleCommission,
+        clientCommissionMode: commissionMode,
+        clientCommissionFactor: commissionFactor,
+        clientCommissionAmt: commAmtNum,
+        paymentType,
+        paymentMethod: immediatePaymentMethod,
+        paidAmount: immediatePaidAmount,
+        rawPaidAmount: immediateRawPaidAmount ?? clientChargeAmount,
+        shopWalletId: immediateShopWalletId,
+        instapayAccountId: immediateInstapayAccountId,
+        instantBalanceAccountId: immediateInstantBalanceAccountId,
+        notes: `${paymentType === 'immediate' ? '(سداد فوري) ' : ''}شحن رصيد محول من ${provLabel}${targetDesc} (${accDisplayName}) - كود ${code}${commissionNotePart}`,
+        date: dateObj.toISOString()
+      });
+    } else if (recordClientRecharge && recipientClientId && !recipientWalletId) {
+      const client = clients.find((c) => c.id === recipientClientId);
+      if (client) {
+        if (paymentType === 'immediate') {
+          const chMap = {
+            cash: 'drawerCash',
+            instapay: 'instapay',
+            bank: 'bankAccounts',
+            vodafone_cash: 'vodafoneCash',
+            fawry: 'instantBalance',
+            obay: 'instantBalance',
+            opay: 'instantBalance',
+            masary: 'instantBalance'
+          };
+          const ch = chMap[immediatePaymentMethod] || 'drawerCash';
+          const collectedAmt = immediatePaidAmount !== null && immediatePaidAmount !== undefined
+            ? Number(immediatePaidAmount)
+            : clientChargeAmount;
+          const instantTarget = ch === 'instantBalance' && immediateInstantBalanceAccountId
+            ? instantBalanceAccounts.find((a) => a.id === immediateInstantBalanceAccountId)
+            : null;
+          if (ch === 'instantBalance' && instantTarget) {
+            setInstantBalanceAccounts((prev) => prev.map((a) =>
+              a.id === instantTarget.id ? { ...a, balance: (Number(a.balance) || 0) + collectedAmt } : a
+            ));
+          }
+          setTreasury((prev) => ({
+            ...prev,
+            ...(ch !== 'instantBalance' ? { [ch]: (Number(prev[ch]) || 0) + collectedAmt } : {}),
+            lastUpdated: new Date().toISOString(),
+            history: [
+              {
+                id: `mov-${Date.now()}-inst-imm`,
+                date: dateObj.toISOString(),
+                type: 'client_collection',
+                channel: ch,
+                amount: collectedAmt,
+                isIncrease: true,
+                notes: `سداد فوري من العميل (${client.name}) مقابل تحويل ${provLabel}${commissionNotePart}`
+              },
+              ...(prev.history || [])
+            ]
+          }));
+        } else {
+          updateClient(client.id, {
+            clientType: 'مدين',
+            excessDebt: (Number(client.excessDebt) || 0) + clientChargeAmount,
+            excessDebtDate: dateObj.toISOString()
+          }, { internal: true });
+        }
+      }
+    }
+
+    triggerConfetti();
+    return newTx;
+  };
+
   // Transaction Management
   const addTransaction = ({
     walletId,
@@ -5592,6 +5817,17 @@ export function CashProvider({ children }) {
       }
 
       showToast(`تم حذف حركة البيع وإعادة (${tx.quantity || 1}) قطعة إلى مخزون "${tx.productName || 'المنتج'}"`, 'info');
+    } else if (tx.type === 'transfer_out' && tx.instantBalanceAccountId) {
+      const amt = Number(tx.amount) || 0;
+      const isCardAir = tx.instantBalanceTarget === 'card_air';
+      setInstantBalanceAccounts(prev => prev.map(a => {
+        if (a.id !== tx.instantBalanceAccountId) return a;
+        if (isCardAir && a.provider === 'fawry') {
+          return { ...a, cardAirBalance: Number(((Number(a.cardAirBalance) || 0) + amt).toFixed(2)) };
+        }
+        return restoreAccountWithCostBasis(a, amt, tx.costBasis ?? null, tx.costRate || 1);
+      }));
+      showToast(`تم حذف تحويل ${tx.instantProviderLabel || 'الرصيد الفوري'} وإعادة ${formatCurrency(amt)} إلى رصيد الحساب`, 'info');
     } else if (tx.type === 'transfer_out' && tx.paymentMethod === 'instapay' && tx.instapayAccountId) {
       const amt = Number(tx.totalDebited) || ((Number(tx.amount) || 0) + (Number(tx.serviceFee) || 0) + (Number(tx.fee) || 0));
       setInstapayAccounts(prev => prev.map(a =>
@@ -11476,6 +11712,7 @@ export function CashProvider({ children }) {
         deleteInstantBalanceAccount,
         transferFawryMainToCardAir,
         transferFromInstapay,
+        transferFromInstantBalance,
         addTransaction,
         addRecharge,
         addClientPayment,

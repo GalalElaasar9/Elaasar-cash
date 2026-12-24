@@ -25,6 +25,7 @@ import {
 } from '../utils/formatters';
 import { ClientCommissionControl, useClientCommission, calculateInstapayFee } from './CommissionControl';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
+import { INSTANT_PROVIDERS, getInstantTypeLabel } from '../utils/instantBalance';
 import NumericInput from './NumericInput';
 import { 
   Send, 
@@ -65,6 +66,7 @@ export default function NewTransferModal() {
     addTransaction,
     addRecharge,
     transferFromInstapay,
+    transferFromInstantBalance,
     showToast,
     askConfirm,
     hasPermission
@@ -77,8 +79,11 @@ export default function NewTransferModal() {
   const dialogRef = useRef(null);
 
   // Form states
-  const [transferChannel, setTransferChannel] = useState('wallet'); // 'wallet' | 'instapay'
+  const [transferChannel, setTransferChannel] = useState('wallet'); // 'wallet' | 'instapay' | 'instant_balance'
   const [selectedInstapayAccountId, setSelectedInstapayAccountId] = useState('');
+  const [selectedInstantBalanceAccountId, setSelectedInstantBalanceAccountId] = useState('');
+  const [instantBalanceTarget, setInstantBalanceTarget] = useState('main'); // 'main' | 'card_air'
+  const instantCommission = useClientCommission('none', '0.995');
   const [sourceType, setSourceType] = useState('shop'); // 'shop' | 'client'
   const [selectedClientId, setSelectedClientId] = useState('');
   const [selectedWalletId, setSelectedWalletId] = useState('');
@@ -109,7 +114,16 @@ export default function NewTransferModal() {
     if (activeModal === 'transfer') {
       submitLockRef.current = false;
       // Check channel from modalData
-      if (modalData?.channel === 'instapay' || modalData?.instapayAccountId) {
+      if (modalData?.channel === 'instant_balance' || modalData?.instantBalanceAccountId) {
+        setTransferChannel('instant_balance');
+        setTransactionCode(`INST-${Math.floor(100000 + Math.random() * 900000)}`);
+        setInstantBalanceTarget(modalData?.instantBalanceTarget === 'card_air' ? 'card_air' : 'main');
+        if (modalData?.instantBalanceAccountId) {
+          setSelectedInstantBalanceAccountId(modalData.instantBalanceAccountId);
+        } else if (instantBalanceAccounts.length > 0) {
+          setSelectedInstantBalanceAccountId(instantBalanceAccounts[0].id);
+        }
+      } else if (modalData?.channel === 'instapay' || modalData?.instapayAccountId) {
         setTransferChannel('instapay');
         setTransactionCode(`INSTA-${Math.floor(100000 + Math.random() * 900000)}`);
         if (modalData?.instapayAccountId) {
@@ -124,6 +138,9 @@ export default function NewTransferModal() {
         if (instapayAccounts.length > 0 && !selectedInstapayAccountId) {
           const def = instapayAccounts.find(a => a.isDefault) || instapayAccounts[0];
           setSelectedInstapayAccountId(def.id);
+        }
+        if (instantBalanceAccounts.length > 0 && !selectedInstantBalanceAccountId) {
+          setSelectedInstantBalanceAccountId(instantBalanceAccounts[0].id);
         }
       }
 
@@ -140,6 +157,7 @@ export default function NewTransferModal() {
       setImmediateInstapayId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
       setImmediateInstantAccountId('');
       shopCommission.reset('none', '0.995');
+      instantCommission.reset('none', '0.995');
       setInstapayCommMode('none');
       setInstapayCommRate('5');
 
@@ -213,6 +231,7 @@ export default function NewTransferModal() {
     setImmediatePaymentMethod('cash');
     setNotes('');
     shopCommission.reset('none', '0.995');
+    instantCommission.reset('none', '0.995');
   };
 
   const handleClose = () => {
@@ -378,9 +397,48 @@ export default function NewTransferModal() {
   const instapaySaleFactor = hasInstapaySaleCommission && Number.isFinite(instapayCommRateNum)
     ? String(Number((1 + instapayCommRateNum / 1000).toFixed(6)))
     : null;
+  const selectedInstantBalanceAcc = useMemo(() => {
+    return (
+      instantBalanceAccounts.find((a) => a.id === selectedInstantBalanceAccountId) ||
+      instantBalanceAccounts[0] ||
+      null
+    );
+  }, [instantBalanceAccounts, selectedInstantBalanceAccountId]);
+  const resolvedInstantBalanceTarget =
+    selectedInstantBalanceAcc?.provider === 'fawry' && instantBalanceTarget === 'card_air'
+      ? 'card_air'
+      : 'main';
+  const instantBalanceAvail = resolvedInstantBalanceTarget === 'card_air'
+    ? (Number(selectedInstantBalanceAcc?.cardAirBalance) || 0)
+    : (Number(selectedInstantBalanceAcc?.balance) || 0);
+  const isInstantBalanceEmpty = Boolean(transferChannel === 'instant_balance' && instantBalanceAvail <= 0);
+  const isInstantBalanceOver = Boolean(transferChannel === 'instant_balance' && numAmount > instantBalanceAvail);
+  const instantBalanceRemainingAfter = Number((instantBalanceAvail - numAmount).toFixed(2));
+  const instantBalanceCostInfo = useMemo(() => {
+    if (!selectedInstantBalanceAcc || resolvedInstantBalanceTarget === 'card_air') {
+      return { hasCostBasis: false, costRate: 1, costBalance: 0 };
+    }
+    return getShopWalletCostRate(selectedInstantBalanceAcc);
+  }, [selectedInstantBalanceAcc, resolvedInstantBalanceTarget]);
+  const hasInstantSaleCommission = Boolean(transferChannel === 'instant_balance' && instantCommission.mode !== 'none');
+  const instantCommCalc = hasInstantSaleCommission
+    ? calculateMultiplierCommission(numAmount, instantCommission.mode, instantCommission.factor)
+    : { finalAmount: numAmount, commissionAmount: 0, effectiveMode: 'none' };
+  const effectiveInstantSaleTotal = Number((hasInstantSaleCommission ? instantCommCalc.finalAmount : numAmount).toFixed(2));
+  const instantSaleEval = useMemo(() => {
+    if (transferChannel !== 'instant_balance' || numAmount <= 0) return null;
+    return calculateShopSaleProfit({
+      faceAmount: numAmount,
+      saleAmount: effectiveInstantSaleTotal,
+      costRate: instantBalanceCostInfo.costRate
+    });
+  }, [transferChannel, numAmount, effectiveInstantSaleTotal, instantBalanceCostInfo.costRate]);
+
   const isImmediateVodafone = recordClientRecharge && paymentType === 'immediate' && immediatePaymentMethod === 'vodafone_cash';
   const immediateBaseForVodafone = transferChannel === 'instapay'
     ? effectiveInstapaySaleTotal
+    : transferChannel === 'instant_balance'
+    ? effectiveInstantSaleTotal
     : (transferChannel === 'wallet' && isShopMode)
     ? effectiveShopTotal
     : numAmount;
@@ -462,7 +520,7 @@ export default function NewTransferModal() {
     recordClientRecharge &&
     paymentType === 'immediate' &&
     isInstantMethodKey(immediatePaymentMethod) &&
-    (transferChannel === 'instapay' || isShopMode)
+    (transferChannel === 'instapay' || transferChannel === 'instant_balance' || isShopMode)
   );
   const resolvedImmediateInstantAcc = isImmediateInstant
     ? (getMasterAccountsForProvider(instantBalanceAccounts, immediatePaymentMethod).find(a => a.id === immediateInstantAccountId) ||
@@ -485,8 +543,23 @@ export default function NewTransferModal() {
     )
   );
 
+  const isInstantBalanceFormValid = Boolean(
+    transferChannel === 'instant_balance' &&
+    selectedInstantBalanceAcc &&
+    numAmount > 0 &&
+    !isInstantBalanceEmpty &&
+    !isInstantBalanceOver &&
+    !isMissingImmediateMaster &&
+    (
+      (recipientMode === 'unregistered' && recipientPhone.trim().length >= 3) ||
+      (recipientMode === 'client' && recipientClientId)
+    )
+  );
+
   const isFormValid = transferChannel === 'instapay'
     ? isInstapayFormValid
+    : transferChannel === 'instant_balance'
+    ? isInstantBalanceFormValid
     : Boolean(
         selectedWalletId &&
         numAmount > 0 &&
@@ -583,6 +656,82 @@ export default function NewTransferModal() {
         if (res) {
           didComplete = true;
           showToast(`تم تحويل ${formatCurrency(numAmount)} بنجاح وخصمها من حساب إنستاباي (${selectedInstapayAcc.accountName})!`, 'success');
+          handleClose();
+        }
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    // 1B. Handle Instant Balance (Fawry / Opay / Masary) Transfer Channel
+    if (transferChannel === 'instant_balance') {
+      if (!selectedInstantBalanceAcc) {
+        showToast('يرجى اختيار خط فوري / أوباي / مصاري المحول منه', 'error');
+        return;
+      }
+      if (numAmount <= 0) {
+        showToast('يرجى إدخال مبلغ تحويل صحيح أكبر من 0', 'error');
+        return;
+      }
+      if (isInstantBalanceEmpty || isInstantBalanceOver) {
+        showToast(`الرصيد المتاح لا يكفي لتحويل ${formatCurrency(numAmount)}!`, 'error');
+        return;
+      }
+      if (recipientMode === 'client' && !recipientClientId) {
+        showToast('يرجى اختيار العميل المستلم', 'error');
+        return;
+      }
+      if (recipientMode === 'unregistered' && !recipientPhone.trim()) {
+        showToast('يرجى إدخال رقم أو كود المستلم', 'error');
+        return;
+      }
+      if (instantSaleEval?.isLoss) {
+        const confirmedLoss = await askConfirm({
+          title: '⚠️ تحذير خسارة في بيع الرصيد!',
+          message: `سعر البيع (${formatCurrency(instantSaleEval.saleAmount)}) أقل من تكلفة شراء الرصيد عليك (${formatCurrency(instantSaleEval.costBasis)})!`,
+          details: `ستحقق هذه العملية خسارة قدرها ${formatCurrency(Math.abs(instantSaleEval.profit))}. هل تريد المتابعة وإتمام التحويل؟`,
+          type: 'danger',
+          confirmText: 'نعم، إتمام رغم الخسارة',
+          cancelText: 'تراجع وتعديل السعر'
+        });
+        if (!confirmedLoss) return;
+      }
+
+      setIsSubmitting(true);
+      try {
+        const isTransferToClient = recipientMode === 'client' && selectedRecipientClient;
+        const targetRecipient = recipientPhone.trim() || (isTransferToClient ? (selectedRecipientWallet?.phoneNumber || selectedRecipientClient.name) : '');
+        const provLabel = INSTANT_PROVIDERS[selectedInstantBalanceAcc.provider]?.label || selectedInstantBalanceAcc.provider;
+
+        const res = transferFromInstantBalance({
+          instantBalanceAccountId: selectedInstantBalanceAcc.id,
+          balanceTarget: resolvedInstantBalanceTarget,
+          amount: numAmount,
+          recipient: targetRecipient,
+          recipientClientId: isTransferToClient ? selectedRecipientClient.id : null,
+          recipientClientName: isTransferToClient ? selectedRecipientClient.name : null,
+          recipientWalletId: isTransferToClient ? selectedRecipientWallet?.id : null,
+          recordClientRecharge: isTransferToClient && recordClientRecharge,
+          commissionMode: hasInstantSaleCommission ? instantCommCalc.effectiveMode : 'none',
+          commissionFactor: hasInstantSaleCommission ? instantCommission.factor : null,
+          commissionAmount: hasInstantSaleCommission ? instantCommCalc.commissionAmount : 0,
+          amountAfterCommission: effectiveInstantSaleTotal,
+          paymentType,
+          immediatePaymentMethod,
+          immediateRawPaidAmount: effectiveInstantSaleTotal,
+          immediatePaidAmount: isImmediateVodafone ? effectiveImmediateVodafonePaid : effectiveInstantSaleTotal,
+          immediateShopWalletId: immediatePaymentMethod === 'vodafone_cash' ? immediateShopWalletId : null,
+          immediateInstapayAccountId: immediatePaymentMethod === 'instapay' ? immediateInstapayId : null,
+          immediateInstantBalanceAccountId: isImmediateInstant ? (resolvedImmediateInstantAcc?.id || null) : null,
+          transactionCode,
+          notes: notes.trim(),
+          date: customDate ? new Date(customDate).toISOString() : new Date().toISOString()
+        });
+
+        if (res) {
+          didComplete = true;
+          showToast(`تم تحويل ${formatCurrency(numAmount)} من ${provLabel} (${selectedInstantBalanceAcc.label?.trim() || selectedInstantBalanceAcc.phoneNumber}) بنجاح!`, 'success');
           handleClose();
         }
       } finally {
@@ -747,6 +896,8 @@ export default function NewTransferModal() {
           <div className="p-2.5 rounded-2xl bg-white/15 backdrop-blur-md">
             {transferChannel === 'instapay' ? (
               <Zap className="w-5 h-5 text-amber-300" />
+            ) : transferChannel === 'instant_balance' ? (
+              <Coins className="w-5 h-5 text-emerald-100" />
             ) : isShopMode ? (
               <Store className="w-5 h-5" />
             ) : (
@@ -757,6 +908,8 @@ export default function NewTransferModal() {
             <h2 id="transfer-modal-title" className="text-lg sm:text-xl font-black">
               {transferChannel === 'instapay'
                 ? 'تحويل مباشر من إنستاباي (InstaPay)'
+                : transferChannel === 'instant_balance'
+                ? 'تحويل من فوري / أوباي / مصاري'
                 : isShopMode
                 ? 'تحويل كاش من خطوط المحل'
                 : 'تسجيل تحويل فودافون كاش جديد'}
@@ -764,6 +917,8 @@ export default function NewTransferModal() {
             <p className="text-xs text-white/80 mt-0.5">
               {transferChannel === 'instapay'
                 ? 'خصم فوري من رصيد حساب إنستاباي ومزامنة كشف حساب العميل ورأس المال'
+                : transferChannel === 'instant_balance'
+                ? 'خصم مباشر من رصيد خط فوري أو أوباي أو مصاري وتحديث كشف حساب العميل'
                 : isShopMode
                 ? 'خصم فوري ومباشر من خط المحل المحدد ومراقبة حد اليوم والشهر'
                 : 'يتم خصم المبلغ مباشرة وتحديث المتبقي من الليميت فوراً'}
@@ -783,13 +938,13 @@ export default function NewTransferModal() {
       {/* Form Content */}
       <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 max-h-[80vh] overflow-y-auto">
         
-        {/* Main Channel Selector: Mobile Wallets vs InstaPay */}
-        <div className="grid grid-cols-2 gap-2 p-1.5 bg-slate-100 dark:bg-slate-800/90 rounded-2xl border border-slate-200 dark:border-slate-700">
+        {/* Main Channel Selector: Mobile Wallets vs InstaPay vs Instant Balance */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-1.5 bg-slate-100 dark:bg-slate-800/90 rounded-2xl border border-slate-200 dark:border-slate-700">
           <button
             type="button"
             onClick={() => {
               setTransferChannel('wallet');
-              if (transactionCode.startsWith('INSTA-')) {
+              if (transactionCode.startsWith('INSTA-') || transactionCode.startsWith('INST-')) {
                 setTransactionCode(`VF-${Math.floor(100000 + Math.random() * 900000)}`);
               }
             }}
@@ -799,8 +954,8 @@ export default function NewTransferModal() {
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Smartphone className="w-4 h-4" />
-            <span>فودافون كاش ومحافظ المحمول ({shopWallets.length})</span>
+            <Smartphone className="w-4 h-4 shrink-0" />
+            <span>فودافون كاش ({shopWallets.length})</span>
           </button>
 
           <button
@@ -810,7 +965,7 @@ export default function NewTransferModal() {
               if (immediatePaymentMethod === 'instapay') {
                 setImmediatePaymentMethod('cash');
               }
-              if (transactionCode.startsWith('VF-')) {
+              if (transactionCode.startsWith('VF-') || transactionCode.startsWith('INST-')) {
                 setTransactionCode(`INSTA-${Math.floor(100000 + Math.random() * 900000)}`);
               }
             }}
@@ -820,8 +975,26 @@ export default function NewTransferModal() {
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Zap className="w-4 h-4 text-amber-300" />
-            <span>إنستاباي - InstaPay ({instapayAccounts.length})</span>
+            <Zap className="w-4 h-4 text-amber-300 shrink-0" />
+            <span>إنستاباي ({instapayAccounts.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setTransferChannel('instant_balance');
+              if (transactionCode.startsWith('VF-') || transactionCode.startsWith('INSTA-')) {
+                setTransactionCode(`INST-${Math.floor(100000 + Math.random() * 900000)}`);
+              }
+            }}
+            className={`btn-interactive py-2.5 px-3 text-xs sm:text-sm font-black rounded-xl transition-all flex items-center justify-center gap-2 ${
+              transferChannel === 'instant_balance'
+                ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Coins className="w-4 h-4 shrink-0" />
+            <span>فوري / أوباي / مصاري ({instantBalanceAccounts.length})</span>
           </button>
         </div>
 
@@ -965,6 +1138,110 @@ export default function NewTransferModal() {
                     <span>تنبيه: إجمالي المخصوم ({formatCurrency(numAmount)} + رسوم {formatCurrency(instapayServiceFee)} = {formatCurrency(instapayTotalDebited)}) أكبر من الرصيد المتوفر ({formatCurrency(instapayBalance)})!</span>
                   </div>
                 )}
+              </div>
+            )}
+          </div>
+        ) : transferChannel === 'instant_balance' ? (
+          <div className="space-y-3">
+            <div className="bg-emerald-50/70 dark:bg-emerald-950/30 p-3.5 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/50 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-black text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                  <Coins className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>اختر حساب فوري / أوباي / مصاري المحول منه:</span>
+                  <span className="text-rose-500 font-black">*</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setActiveModal('addInstantBalance')}
+                  className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:underline"
+                >
+                  + إضافة رقم جديد
+                </button>
+              </div>
+
+              {instantBalanceAccounts.length === 0 ? (
+                <div className="text-center py-4 text-xs font-bold text-amber-600 dark:text-amber-400">
+                  لا توجد أرقام مسجلة لـ فوري / أوباي / مصاري حالياً.
+                </div>
+              ) : (
+                <select
+                  value={selectedInstantBalanceAccountId}
+                  onChange={(e) => setSelectedInstantBalanceAccountId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 rounded-xl text-slate-900 dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+                  required
+                >
+                  {instantBalanceAccounts.map((acc) => {
+                    const pLabel = INSTANT_PROVIDERS[acc.provider]?.label || acc.provider;
+                    const tLabel = getInstantTypeLabel(acc.numberType);
+                    const balSummary = acc.provider === 'fawry'
+                      ? `أساسي: ${formatCurrency(acc.balance || 0)} | كارت وهوا: ${formatCurrency(acc.cardAirBalance || 0)}`
+                      : `الرصيد: ${formatCurrency(acc.balance || 0)}`;
+                    return (
+                      <option key={acc.id} value={acc.id}>
+                        {pLabel} — {acc.label?.trim() || acc.phoneNumber} ({tLabel}) [{balSummary}]
+                      </option>
+                    );
+                  })}
+                </select>
+              )}
+
+              {selectedInstantBalanceAcc?.provider === 'fawry' && (
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    اختر نوع الرصيد للتحويل منه (فوري):
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setInstantBalanceTarget('main')}
+                      className={`py-2 px-3 rounded-xl border text-xs font-black transition-all ${
+                        resolvedInstantBalanceTarget === 'main'
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      الرصيد الأساسي ({formatCurrency(selectedInstantBalanceAcc.balance || 0)})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInstantBalanceTarget('card_air')}
+                      className={`py-2 px-3 rounded-xl border text-xs font-black transition-all ${
+                        resolvedInstantBalanceTarget === 'card_air'
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      رصيد كارت وهوا ({formatCurrency(selectedInstantBalanceAcc.cardAirBalance || 0)})
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {selectedInstantBalanceAcc && (
+              <div className="bg-slate-50 dark:bg-slate-800/80 p-3 rounded-2xl border border-slate-200 dark:border-slate-700 grid grid-cols-3 gap-2 text-center">
+                <div className="bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
+                  <span className="text-[10px] text-slate-400 block">الرصيد المتاح حالياً</span>
+                  <span className="text-xs sm:text-sm font-black font-mono text-slate-800 dark:text-slate-100">
+                    {formatCurrency(instantBalanceAvail)}
+                  </span>
+                </div>
+                <div className="bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
+                  <span className="text-[10px] text-rose-500 block">المبلغ المحوّل (-)</span>
+                  <span className="text-xs sm:text-sm font-black font-mono text-rose-600 dark:text-rose-400">
+                    {numAmount > 0 ? formatCurrency(numAmount) : '0 ج.م'}
+                  </span>
+                </div>
+                <div className={`p-2 rounded-xl border ${
+                  isInstantBalanceEmpty || isInstantBalanceOver
+                    ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                    : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                }`}>
+                  <span className="text-[10px] font-bold block">المتبقي بعد التحويل</span>
+                  <span className="text-xs sm:text-sm font-black font-mono">
+                    {formatCurrency(instantBalanceRemainingAfter)}
+                  </span>
+                </div>
               </div>
             )}
           </div>
@@ -1696,7 +1973,7 @@ export default function NewTransferModal() {
                   ج.م
                 </span>
               </div>
-              {(transferChannel === 'instapay' ? isInstapayBlocked : isOverLimit) && (
+              {(transferChannel === 'instapay' ? isInstapayBlocked : transferChannel === 'instant_balance' ? (isInstantBalanceEmpty || isInstantBalanceOver) : isOverLimit) && (
                 <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1 flex items-center gap-1">
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                   <span>
@@ -1706,6 +1983,8 @@ export default function NewTransferModal() {
                           : isInstapayDailyExhausted || isInstapayOverDailyLimit
                           ? `يتجاوز حد اليوم المتبقي (${formatCurrency(instapayStats.remainingDailyTransfer)} من 120,000 ج.م)`
                           : `المبلغ + الرسوم (${formatCurrency(instapayTotalDebited)}) يتجاوز الرصيد (${formatCurrency(instapayBalance)})`)
+                      : transferChannel === 'instant_balance'
+                      ? `المبلغ يتجاوز الرصيد المتاح (${formatCurrency(instantBalanceAvail)})`
                       : `المبلغ يتجاوز الليميت المتاح (${formatCurrency(currentRemaining)}). قم بتقليل المبلغ.`}
                   </span>
                 </p>
@@ -1716,7 +1995,7 @@ export default function NewTransferModal() {
             <div>
               <div className="flex items-center justify-between mb-1.5 h-6">
                 <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 whitespace-nowrap">
-                  <span>{transferChannel === 'instapay' ? 'المحول إليه (رقم / IPA)' : 'رقم المحول إليه'}</span>
+                  <span>{transferChannel === 'instapay' ? 'المحول إليه (رقم / IPA)' : transferChannel === 'instant_balance' ? 'المحول إليه (رقم / كود)' : 'رقم المحول إليه'}</span>
                   <span className="text-rose-500 font-black text-sm">*</span>
                   <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 px-1.5 py-0.2 rounded">
                     مطلوب
@@ -1747,30 +2026,30 @@ export default function NewTransferModal() {
                   </span>
                 ) : (
                   <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono shrink-0" dir="ltr">
-                    010/011/012/015
+                    {transferChannel === 'instant_balance' ? 'هاتف أو رقم حساب' : '010/011/012/015'}
                   </span>
                 )}
               </div>
 
               <div className="relative">
                 <input
-                  type={transferChannel === 'instapay' ? 'text' : 'tel'}
+                  type={transferChannel === 'wallet' ? 'tel' : 'text'}
                   required
-                  maxLength={transferChannel === 'instapay' ? 50 : 11}
-                  placeholder={transferChannel === 'instapay' ? '010XXXXXXXX أو username@instapay' : '010XXXXXXXX'}
+                  maxLength={transferChannel === 'wallet' ? 11 : 50}
+                  placeholder={transferChannel === 'instapay' ? '010XXXXXXXX أو username@instapay' : transferChannel === 'instant_balance' ? '010XXXXXXXX أو رقم الحساب' : '010XXXXXXXX'}
                   value={recipientPhone}
                   readOnly={recipientMode === 'client'}
                   onChange={(e) => {
                     if (recipientMode === 'unregistered') {
-                      if (transferChannel === 'instapay') {
-                        setRecipientPhone(e.target.value);
-                      } else {
+                      if (transferChannel === 'wallet') {
                         setRecipientPhone(cleanEgyptianPhone(e.target.value));
+                      } else {
+                        setRecipientPhone(e.target.value);
                       }
                     }
                   }}
                   className={`w-full h-11 px-3.5 text-base font-bold font-mono text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-800 border rounded-xl focus:outline-none focus:ring-2 transition-all ${
-                    (transferChannel === 'instapay' ? recipientPhone.trim().length >= 3 : isRecipientValid)
+                    (transferChannel === 'wallet' ? isRecipientValid : recipientPhone.trim().length >= 3)
                       ? 'border-emerald-500 focus:ring-emerald-500/40 bg-emerald-50/10'
                       : !recipientPhone.trim()
                       ? 'border-slate-300 dark:border-slate-700 focus:border-rose-500 focus:ring-rose-500/40'
@@ -1785,9 +2064,9 @@ export default function NewTransferModal() {
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                   <span>{recipientPhoneError}</span>
                 </p>
-              ) : (transferChannel === 'instapay' ? recipientPhone.trim().length >= 3 : isRecipientValid) ? (
+              ) : (transferChannel === 'wallet' ? isRecipientValid : recipientPhone.trim().length >= 3) ? (
                 <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold mt-1 flex items-center gap-1">
-                  <span>✓ {transferChannel === 'instapay' ? (recipientPhone.includes('@') ? 'عنوان إنستاباي صحيح' : 'رقم المستلم مدخل') : `رقم مصري صحيح (${recipientCarrier?.name})`}{recipientMode === 'client' && selectedRecipientClient ? ` - العميل: ${selectedRecipientClient.name}` : ''}</span>
+                  <span>✓ {transferChannel === 'instapay' ? (recipientPhone.includes('@') ? 'عنوان إنستاباي صحيح' : 'رقم المستلم مدخل') : transferChannel === 'instant_balance' ? 'بيان المستلم مدخل' : `رقم مصري صحيح (${recipientCarrier?.name})`}{recipientMode === 'client' && selectedRecipientClient ? ` - العميل: ${selectedRecipientClient.name}` : ''}</span>
                 </p>
               ) : null}
 
@@ -1937,6 +2216,43 @@ export default function NewTransferModal() {
           </div>
         )}
 
+        {/* Instant Balance (Fawry / Opay / Masary) Sale Commission & Cost/Profit Preview */}
+        {transferChannel === 'instant_balance' && (
+          <div className="space-y-2">
+            {canViewCostAndProfit && instantBalanceCostInfo.hasCostBasis && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                <span>متوسط تكلفة شراء الرصيد على هذا الخط:</span>
+                <span className="font-mono font-black" dir="ltr">×{Number(instantBalanceCostInfo.costRate.toFixed(4))}</span>
+              </div>
+            )}
+
+            <ClientCommissionControl
+              compact={false}
+              allowNone
+              title="عمولة البيع:"
+              baseAmount={numAmount}
+              commission={instantCommission}
+              summaryLabel="سعر البيع"
+            />
+
+            {instantSaleEval && (canViewCostAndProfit || instantSaleEval.isLoss) && (
+              instantSaleEval.isLoss ? (
+                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border-2 border-rose-400 dark:border-rose-700 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center justify-between gap-2">
+                  <span>⚠️ تنبيه: سعر البيع أقل من تكلفة الرصيد</span>
+                  {canViewCostAndProfit && (
+                    <span className="font-mono font-black" dir="ltr">{formatCurrency(instantSaleEval.profit)}</span>
+                  )}
+                </div>
+              ) : canViewCostAndProfit && instantSaleEval.profit !== 0 ? (
+                <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-[11px] font-bold flex flex-wrap items-center justify-between gap-2">
+                  <span>تكلفة الرصيد: <strong className="font-mono">{formatCurrency(instantSaleEval.costBasis)}</strong></span>
+                  <span className="font-mono font-black" dir="ltr">ربح البيع: +{formatCurrency(instantSaleEval.profit)}</span>
+                </div>
+              ) : null
+            )}
+          </div>
+        )}
+
         {/* Shop Line Transfer Commission & Cost-Based Profit/Loss Alert */}
         {transferChannel === 'wallet' && isShopMode && (
           <div className="space-y-2">
@@ -2063,6 +2379,8 @@ export default function NewTransferModal() {
                 ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed border border-slate-300 dark:border-slate-700 shadow-none opacity-60'
                 : transferChannel === 'instapay'
                 ? 'btn-interactive bg-gradient-to-r from-blue-600 via-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-700 text-white shadow-md shadow-blue-600/30'
+                : transferChannel === 'instant_balance'
+                ? 'btn-interactive bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/30'
                 : 'btn-interactive bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white shadow-md shadow-red-600/30'
             }`}
           >
@@ -2103,6 +2421,27 @@ export default function NewTransferModal() {
                 <>
                   <Zap className="w-4 h-4 text-amber-300" />
                   <span>تأكيد وتحويل إنستاباي</span>
+                </>
+              )
+            ) : transferChannel === 'instant_balance' ? (
+              isInstantBalanceEmpty || isInstantBalanceOver ? (
+                <>
+                  <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0" />
+                  <span>الرصيد المتاح لا يكفي (معطل)</span>
+                </>
+              ) : !numAmount ? (
+                <span>ادخل مبلغ التحويل</span>
+              ) : recipientMode === 'client' && !recipientClientId ? (
+                <>
+                  <User className="w-4 h-4 shrink-0 text-amber-200" />
+                  <span>اختر العميل المستلم</span>
+                </>
+              ) : !recipientPhone.trim() ? (
+                <span>ادخل رقم أو كود المستلم</span>
+              ) : (
+                <>
+                  <Send className="w-4 h-4 rotate-180" />
+                  <span>تأكيد وتحويل الرصيد</span>
                 </>
               )
             ) : isBalanceEmpty ? (
