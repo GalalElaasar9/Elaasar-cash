@@ -4515,6 +4515,106 @@ export function CashProvider({ children }) {
     }
   };
 
+  const applyAssignedDebtToClient = ({
+    recipient,
+    amount,
+    rawAmount = null,
+    paymentMethod = 'cash',
+    dateObj,
+    dateOnly,
+    timeStr,
+    assignedTxId,
+    linkedPaymentId = null,
+    linkedSupplierPaymentId = null,
+    fromClientId = null,
+    fromClientName = null,
+    fromSupplierId = null,
+    fromSupplierName = null,
+    notes = ''
+  }) => {
+    const prevExcessDebt = Math.max(0, Number(recipient.excessDebt) || 0);
+    const prevExcessCredit = Math.max(0, Number(recipient.excessCredit) || 0);
+    const wasCreditor = recipient.clientType === 'دائن' && prevExcessCredit > 0;
+
+    let nextType = 'مدين';
+    let nextExcessDebt = prevExcessDebt;
+    let nextExcessCredit = 0;
+    let assignedNet = amount;
+
+    if (wasCreditor) {
+      const leftoverCredit = prevExcessCredit - amount;
+      if (leftoverCredit > 0.009) {
+        nextType = 'دائن';
+        nextExcessCredit = leftoverCredit;
+        nextExcessDebt = 0;
+        assignedNet = 0;
+      } else if (Math.abs(leftoverCredit) <= 0.009) {
+        nextType = 'عادي';
+        nextExcessCredit = 0;
+        nextExcessDebt = 0;
+        assignedNet = 0;
+      } else {
+        nextType = 'مدين';
+        nextExcessCredit = 0;
+        nextExcessDebt = prevExcessDebt + Math.abs(leftoverCredit);
+        assignedNet = Math.abs(leftoverCredit);
+      }
+    } else {
+      nextExcessDebt = prevExcessDebt + amount;
+      assignedNet = amount;
+    }
+
+    const fromSourceLabel = fromSupplierName
+      ? `المورد (${fromSupplierName})`
+      : `العميل (${fromClientName || ''})`;
+
+    const assignedDebtTx = {
+      id: assignedTxId,
+      clientId: recipient.id,
+      customerId: recipient.id,
+      customerName: recipient.name,
+      type: 'assigned_debt',
+      amount: assignedNet > 0 ? assignedNet : amount,
+      rawAmount: rawAmount != null ? rawAmount : amount,
+      paymentMethod: paymentMethod || 'cash',
+      assignedFromClientId: fromClientId,
+      assignedFromClientName: fromClientName,
+      assignedFromSupplierId: fromSupplierId,
+      assignedFromSupplierName: fromSupplierName,
+      linkedPaymentId,
+      linkedSupplierPaymentId,
+      notes: notes.trim() || `دين محوّل من ${fromSourceLabel} — أصبح مديناً لصاحب المحل`,
+      date: dateObj.toISOString(),
+      dateOnly,
+      time: timeStr,
+      transactionCode: `DEBT-${Math.floor(100000 + Math.random() * 900000)}`
+    };
+
+    setClients(prev => prev.map(c => {
+      if (c.id !== recipient.id) return c;
+      const updated = {
+        ...c,
+        clientType: nextType,
+        excessDebt: nextType === 'مدين' ? nextExcessDebt : 0,
+        excessCredit: nextType === 'دائن' ? nextExcessCredit : 0,
+        excessCreditDate: nextType === 'دائن' ? (c.excessCreditDate || dateObj.toISOString()) : null
+      };
+      if (nextType !== 'مدين') {
+        updated.excessDebt = 0;
+      }
+      realtime.saveClient(updated);
+      return updated;
+    }));
+
+    persistAssignedRecipientMeta(
+      recipient.id,
+      nextType,
+      nextType === 'دائن' ? nextExcessCredit : nextExcessDebt
+    );
+
+    return assignedDebtTx;
+  };
+
   const addClientPayment = ({
     clientId,
     amount,
@@ -4528,6 +4628,7 @@ export function CashProvider({ children }) {
     instantBalanceAccountId = null,
     isCreditorPayout = false,
     payToClientId = null,
+    payToSupplierId = null,
     date = null,
     time = null
   }) => {
@@ -4545,12 +4646,20 @@ export function CashProvider({ children }) {
     }
 
     const recipient = payToClientId ? clients.find(c => c.id === payToClientId) : null;
+    const targetSupplier = payToSupplierId ? suppliers.find(s => s.id === payToSupplierId) : null;
     const isPayToOtherClient = Boolean(payToClientId);
+    const isPayToSupplier = Boolean(payToSupplierId);
+    const isCrossEntity = isPayToOtherClient || isPayToSupplier;
+
+    if (isPayToOtherClient && isPayToSupplier) {
+      showToast('اختر جهة تسديد واحدة فقط', 'error');
+      return null;
+    }
+    if (isCrossEntity && isCreditorPayout) {
+      showToast('صرف مستحقات الدائن يتم من خزينة المحل فقط', 'error');
+      return null;
+    }
     if (isPayToOtherClient) {
-      if (isCreditorPayout) {
-        showToast('صرف مستحقات الدائن يتم من خزينة المحل فقط', 'error');
-        return null;
-      }
       if (!recipient) {
         showToast('العميل المسدد له غير موجود', 'error');
         return null;
@@ -4560,8 +4669,13 @@ export function CashProvider({ children }) {
         return null;
       }
     }
+    if (isPayToSupplier && !targetSupplier) {
+      showToast('المورد المسدد له غير موجود', 'error');
+      return null;
+    }
 
     const treasuryAmt = Number(rawAmount) || numAmount;
+    const resolvedMethod = paymentMethod || 'cash';
     const channelMap = {
       cash: 'drawerCash',
       vodafone_cash: 'vodafoneCash',
@@ -4573,13 +4687,13 @@ export function CashProvider({ children }) {
       instapay: 'instapay',
       bank: 'bankAccounts'
     };
-    const targetChannel = isPayToOtherClient ? null : (channelMap[paymentMethod] || 'drawerCash');
+    const targetChannel = isCrossEntity ? null : (channelMap[resolvedMethod] || 'drawerCash');
 
-    const selectedShopWallet = !isPayToOtherClient && shopWalletId ? shopWallets.find(w => w.id === shopWalletId) : null;
-    const selectedInstapayAcc = !isPayToOtherClient && instapayAccountId ? instapayAccounts.find(a => a.id === instapayAccountId) : null;
-    const selectedInstantAcc = !isPayToOtherClient && instantBalanceAccountId ? instantBalanceAccounts.find(a => a.id === instantBalanceAccountId) : null;
+    const selectedShopWallet = !isCrossEntity && shopWalletId ? shopWallets.find(w => w.id === shopWalletId) : null;
+    const selectedInstapayAcc = !isCrossEntity && instapayAccountId ? instapayAccounts.find(a => a.id === instapayAccountId) : null;
+    const selectedInstantAcc = !isCrossEntity && instantBalanceAccountId ? instantBalanceAccounts.find(a => a.id === instantBalanceAccountId) : null;
 
-    if (!isPayToOtherClient && targetChannel === 'instantBalance') {
+    if (!isCrossEntity && targetChannel === 'instantBalance') {
       if (!selectedInstantAcc) {
         showToast('يرجى اختيار الرقم الماستر للخدمة أولاً', 'error');
         return null;
@@ -4599,7 +4713,7 @@ export function CashProvider({ children }) {
     }
 
     // Validate shop line liquidity & 60k/day + 200k/month limits when paying OUT to a creditor via Vodafone Cash
-    if (!isPayToOtherClient && isCreditorPayout && targetChannel === 'vodafoneCash' && selectedShopWallet) {
+    if (!isCrossEntity && isCreditorPayout && targetChannel === 'vodafoneCash' && selectedShopWallet) {
       const wBal = Math.max(0, Number(selectedShopWallet.balance) || 0);
       const wStats = calculateWalletStats({ ...selectedShopWallet, isShopWallet: true }, transactions);
       if (treasuryAmt > wBal) {
@@ -4617,7 +4731,7 @@ export function CashProvider({ children }) {
     }
 
     // Soft-warn (do not block) when collecting into a shop line above 200k/month
-    if (!isPayToOtherClient && !isCreditorPayout && targetChannel === 'vodafoneCash' && selectedShopWallet) {
+    if (!isCrossEntity && !isCreditorPayout && targetChannel === 'vodafoneCash' && selectedShopWallet) {
       const wStats = calculateWalletStats({ ...selectedShopWallet, isShopWallet: true }, transactions);
       if (treasuryAmt > wStats.remainingIncomingLimit) {
         showToast(
@@ -4627,15 +4741,18 @@ export function CashProvider({ children }) {
       }
     }
 
-    if (!claimUniqueOperation('client_payment', [clientId, numAmount, paymentMethod, isCreditorPayout ? 1 : 0, payToClientId])) {
+    if (!claimUniqueOperation('client_payment', [clientId, numAmount, resolvedMethod, isCreditorPayout ? 1 : 0, payToClientId || payToSupplierId])) {
       return null;
     }
 
     const instantProviderLabel = selectedInstantAcc
       ? (getInstantProvider(selectedInstantAcc.provider)?.label || selectedInstantAcc.provider)
       : '';
+    const methodDisplayLabel = getPaymentMethodLabel(resolvedMethod);
     const paymentSourceLabel = isPayToOtherClient
-      ? `تسديد لعميل آخر (${recipient.name})`
+      ? `${methodDisplayLabel} — تسديد لعميل آخر (${recipient.name})`
+      : isPayToSupplier
+      ? `${methodDisplayLabel} — تسديد للمورد (${targetSupplier.name})`
       : selectedInstantAcc
       ? `${instantProviderLabel} ماستر (${selectedInstantAcc.label?.trim() || selectedInstantAcc.phoneNumber})`
       : selectedInstapayAcc
@@ -4659,6 +4776,7 @@ export function CashProvider({ children }) {
     const stamp = Date.now();
     const payTxId = `tx-pay-${stamp}`;
     const assignedTxId = `tx-debt-${stamp}`;
+    const linkedSupPayId = isPayToSupplier ? createUniqueId('spay') : null;
 
     const newTx = {
       id: payTxId,
@@ -4673,7 +4791,7 @@ export function CashProvider({ children }) {
       rawAmount: treasuryAmt,
       excessDebt: Number(excessDebt) || 0,
       creditBefore: Number(creditBefore) || 0,
-      paymentMethod: isPayToOtherClient ? 'other_client' : (paymentMethod || 'cash'),
+      paymentMethod: resolvedMethod,
       paidChannel: targetChannel,
       shopWalletId: selectedShopWallet?.id || null,
       instapayAccountId: selectedInstapayAcc?.id || null,
@@ -4682,8 +4800,13 @@ export function CashProvider({ children }) {
       payToClientId: isPayToOtherClient ? recipient.id : null,
       payToClientName: isPayToOtherClient ? recipient.name : null,
       linkedAssignedDebtId: isPayToOtherClient ? assignedTxId : null,
+      payToSupplierId: isPayToSupplier ? targetSupplier.id : null,
+      payToSupplierName: isPayToSupplier ? targetSupplier.name : null,
+      linkedSupplierPaymentId: linkedSupPayId,
       notes: notes.trim() || (isPayToOtherClient
-        ? `سداد عبر تحويل للعميل (${recipient.name})`
+        ? `سداد عبر تحويل للعميل (${recipient.name}) — ${methodDisplayLabel}`
+        : isPayToSupplier
+        ? `سداد محوّل للمورد (${targetSupplier.name}) — ${methodDisplayLabel}`
         : (isCreditorPayout ? 'صرف وسداد مستحقات للعميل الدائن' : 'سداد دفعة من الحساب')),
       date: dateObj.toISOString(),
       dateOnly,
@@ -4693,81 +4816,52 @@ export function CashProvider({ children }) {
 
     let assignedDebtTx = null;
     if (isPayToOtherClient) {
-      const prevExcessDebt = Math.max(0, Number(recipient.excessDebt) || 0);
-      const prevExcessCredit = Math.max(0, Number(recipient.excessCredit) || 0);
-      const wasCreditor = recipient.clientType === 'دائن' && prevExcessCredit > 0;
-
-      let nextType = 'مدين';
-      let nextExcessDebt = prevExcessDebt;
-      let nextExcessCredit = 0;
-      let assignedNet = numAmount;
-
-      if (wasCreditor) {
-        const leftoverCredit = prevExcessCredit - numAmount;
-        if (leftoverCredit > 0.009) {
-          nextType = 'دائن';
-          nextExcessCredit = leftoverCredit;
-          nextExcessDebt = 0;
-          assignedNet = 0;
-        } else if (Math.abs(leftoverCredit) <= 0.009) {
-          nextType = 'عادي';
-          nextExcessCredit = 0;
-          nextExcessDebt = 0;
-          assignedNet = 0;
-        } else {
-          nextType = 'مدين';
-          nextExcessCredit = 0;
-          nextExcessDebt = prevExcessDebt + Math.abs(leftoverCredit);
-          assignedNet = Math.abs(leftoverCredit);
-        }
-      } else {
-        nextExcessDebt = prevExcessDebt + numAmount;
-        assignedNet = numAmount;
-      }
-
-      assignedDebtTx = {
-        id: assignedTxId,
-        clientId: recipient.id,
-        customerId: recipient.id,
-        customerName: recipient.name,
-        type: 'assigned_debt',
-        amount: assignedNet > 0 ? assignedNet : numAmount,
-        rawAmount: numAmount,
-        paymentMethod: 'other_client',
-        assignedFromClientId: client.id,
-        assignedFromClientName: client.name,
-        linkedPaymentId: payTxId,
-        notes: notes.trim() || `دين محوّل من سداد العميل (${client.name}) — أصبح مديناً لصاحب المحل`,
-        date: dateObj.toISOString(),
+      assignedDebtTx = applyAssignedDebtToClient({
+        recipient,
+        amount: numAmount,
+        rawAmount: treasuryAmt,
+        paymentMethod: resolvedMethod,
+        dateObj,
         dateOnly,
-        time: timeStr,
-        transactionCode: `DEBT-${Math.floor(100000 + Math.random() * 900000)}`
+        timeStr,
+        assignedTxId,
+        linkedPaymentId: payTxId,
+        fromClientId: client.id,
+        fromClientName: client.name,
+        notes: notes.trim()
+      });
+    }
+
+    if (isPayToSupplier && targetSupplier && linkedSupPayId) {
+      const supShiftMeta = resolveActiveEntityShiftMeta(targetSupplier, date);
+      const supPayRecord = {
+        id: linkedSupPayId,
+        supplierId: targetSupplier.id,
+        amount: numAmount,
+        rawAmount: treasuryAmt,
+        paymentMethod: resolvedMethod,
+        paidChannel: null,
+        isDebtorCollection: false,
+        fromClientId: client.id,
+        fromClientName: client.name,
+        linkedClientPaymentTxId: payTxId,
+        notes: notes.trim() || `سداد محوّل من العميل (${client.name}) — ${methodDisplayLabel}`,
+        date: dateObj.toISOString(),
+        dateOnly: supShiftMeta.shiftBusinessDate || getLocalDateString(dateObj),
+        shiftId: supShiftMeta.shiftId,
+        shiftBusinessDate: supShiftMeta.shiftBusinessDate,
+        time: timeStr
       };
-
-      setClients(prev => prev.map(c => {
-        if (c.id !== recipient.id) return c;
-        const updated = {
-          ...c,
-          clientType: nextType,
-          excessDebt: nextType === 'مدين' ? nextExcessDebt : 0,
-          excessCredit: nextType === 'دائن' ? nextExcessCredit : 0,
-          excessCreditDate: nextType === 'دائن' ? (c.excessCreditDate || dateObj.toISOString()) : null
-        };
-        if (nextType !== 'مدين') {
-          updated.excessDebt = 0;
-        }
-        realtime.saveClient(updated);
-        return updated;
-      }));
-
-      persistAssignedRecipientMeta(
-        recipient.id,
-        nextType,
-        nextType === 'دائن' ? nextExcessCredit : nextExcessDebt
+      setSuppliers(prev =>
+        prev.map(s =>
+          s.id === targetSupplier.id
+            ? { ...s, payments: [supPayRecord, ...(s.payments || [])] }
+            : s
+        )
       );
     }
 
-    if (!isPayToOtherClient) {
+    if (!isCrossEntity) {
       if (targetChannel === 'vodafoneCash' && selectedShopWallet) {
         setShopWallets(prev => prev.map(w => {
           if (w.id !== selectedShopWallet.id) return w;
@@ -5115,8 +5209,52 @@ export function CashProvider({ children }) {
         }
       }
 
+      if (debtTx?.linkedSupplierPaymentId && debtTx?.assignedFromSupplierId) {
+        const supId = debtTx.assignedFromSupplierId;
+        const supPayId = debtTx.linkedSupplierPaymentId;
+        setSuppliers(prev => prev.map(s => {
+          if (s.id !== supId) return s;
+          const nextClosings = applyRemoveOperationFromSupplierClosings({
+            supplier: s,
+            deletedIds: [supPayId],
+            purchasesBefore: purchases,
+            purchasesAfter: purchases
+          });
+          return {
+            ...s,
+            dailyClosings: nextClosings,
+            payments: (s.payments || []).filter(p => p.id !== supPayId)
+          };
+        }));
+      }
+
       syncAffectedClientAfterTxDeletion(allRelated, debtReductionMap);
-      showToast('تم حذف حركة التسديد لعميل آخر وعكس الدين المحوّل', 'info');
+      showToast('تم حذف حركة التسديد وعكس أثرها بنجاح', 'info');
+      return true;
+    }
+
+    if (tx.type === 'client_payment' && tx.payToSupplierId) {
+      const targetSupId = tx.payToSupplierId;
+      const linkedSupPayId = tx.linkedSupplierPaymentId;
+      setTransactions(prev => prev.filter(t => t.id !== txId));
+      if (linkedSupPayId) {
+        setSuppliers(prev => prev.map(s => {
+          if (s.id !== targetSupId) return s;
+          const nextClosings = applyRemoveOperationFromSupplierClosings({
+            supplier: s,
+            deletedIds: [linkedSupPayId],
+            purchasesBefore: purchases,
+            purchasesAfter: purchases
+          });
+          return {
+            ...s,
+            dailyClosings: nextClosings,
+            payments: (s.payments || []).filter(p => p.id !== linkedSupPayId)
+          };
+        }));
+      }
+      syncAffectedClientAfterTxDeletion([tx]);
+      showToast('تم حذف سداد العميل للمورد وعكس أثره من الحسابين بنجاح', 'info');
       return true;
     }
 
@@ -10407,6 +10545,8 @@ export function CashProvider({ children }) {
     commissionMode = 'none',
     commissionAmt = 0,
     isDebtorCollection = false,
+    payToClientId = null,
+    payToSupplierId = null,
     notes = '',
     date = null
   }) => {
@@ -10417,6 +10557,31 @@ export function CashProvider({ children }) {
     if (numAmount <= 0) {
       showToast('يرجى إدخال مبلغ صحيح أكبر من 0', 'error');
       return null;
+    }
+
+    const recipientClient = payToClientId ? clients.find(c => c.id === payToClientId) : null;
+    const recipientSupplier = payToSupplierId ? suppliers.find(s => s.id === payToSupplierId) : null;
+    const isPayToClient = Boolean(payToClientId);
+    const isPayToOtherSupplier = Boolean(payToSupplierId);
+    const isCrossEntity = isPayToClient || isPayToOtherSupplier;
+
+    if (isPayToClient && isPayToOtherSupplier) {
+      showToast('اختر جهة تسديد واحدة فقط', 'error');
+      return null;
+    }
+    if (isPayToClient && !recipientClient) {
+      showToast('العميل المسدد له غير موجود', 'error');
+      return null;
+    }
+    if (isPayToOtherSupplier) {
+      if (!recipientSupplier) {
+        showToast('المورد المسدد له غير موجود', 'error');
+        return null;
+      }
+      if (recipientSupplier.id === supplier.id) {
+        showToast('لا يمكن تسديد المورد لنفسه. اختر مورداً آخر.', 'error');
+        return null;
+      }
     }
 
     const cashMoved = rawAmount != null && Number(rawAmount) > 0 ? Number(rawAmount) : numAmount;
@@ -10431,20 +10596,20 @@ export function CashProvider({ children }) {
       masary: 'instantBalance',
       opay: 'instantBalance'
     };
-    const targetChannel = channelMap[paymentMethod] || 'drawerCash';
+    const targetChannel = isCrossEntity ? null : (channelMap[paymentMethod] || 'drawerCash');
 
-    const selectedWalletObj = targetChannel === 'vodafoneCash' && shopWalletId
+    const selectedWalletObj = !isCrossEntity && targetChannel === 'vodafoneCash' && shopWalletId
       ? shopWallets.find(w => w.id === shopWalletId)
-      : (targetChannel === 'vodafoneCash' && shopWallets.length === 1 ? shopWallets[0] : null);
-    const selectedInstapayObj = targetChannel === 'instapay' && instapayAccountId
+      : (!isCrossEntity && targetChannel === 'vodafoneCash' && shopWallets.length === 1 ? shopWallets[0] : null);
+    const selectedInstapayObj = !isCrossEntity && targetChannel === 'instapay' && instapayAccountId
       ? instapayAccounts.find(a => a.id === instapayAccountId)
-      : (targetChannel === 'instapay' && instapayAccounts.length === 1 ? instapayAccounts[0] : null);
-    const selectedInstantObj = targetChannel === 'instantBalance' && instantBalanceAccountId
+      : (!isCrossEntity && targetChannel === 'instapay' && instapayAccounts.length === 1 ? instapayAccounts[0] : null);
+    const selectedInstantObj = !isCrossEntity && targetChannel === 'instantBalance' && instantBalanceAccountId
       ? instantBalanceAccounts.find(a => a.id === instantBalanceAccountId)
       : null;
 
     // Validate outbound payments against sub-account / daily & monthly limits / treasury balances
-    if (!isDebtorCollection) {
+    if (!isCrossEntity && !isDebtorCollection) {
       if (targetChannel === 'vodafoneCash' && selectedWalletObj) {
         const wBal = Math.max(0, Number(selectedWalletObj.balance) || 0);
         const wStats = calculateWalletStats({ ...selectedWalletObj, isShopWallet: true }, transactions);
@@ -10479,7 +10644,7 @@ export function CashProvider({ children }) {
           return null;
         }
       }
-    } else if (targetChannel === 'vodafoneCash' && selectedWalletObj) {
+    } else if (!isCrossEntity && targetChannel === 'vodafoneCash' && selectedWalletObj) {
       const wStats = calculateWalletStats({ ...selectedWalletObj, isShopWallet: true }, transactions);
       if (cashMoved > wStats.remainingIncomingLimit) {
         showToast(
@@ -10489,13 +10654,15 @@ export function CashProvider({ children }) {
       }
     }
 
-    if (!claimUniqueOperation('supplier_payment', [supplierId, numAmount, paymentMethod, isDebtorCollection ? 1 : 0])) {
+    if (!claimUniqueOperation('supplier_payment', [supplierId, numAmount, paymentMethod, isDebtorCollection ? 1 : 0, payToClientId || payToSupplierId || ''])) {
       return null;
     }
 
     const dateObj = date ? new Date(date) : new Date();
     const supShiftMeta = resolveActiveEntityShiftMeta(supplier, date);
     const payId = createUniqueId('spay');
+    const assignedTxId = isPayToClient ? `tx-sdebt-${Date.now()}` : null;
+    const targetPayId = isPayToOtherSupplier ? createUniqueId('spay-t') : null;
     const commissionNote = commissionMode !== 'none' && commissionAmt > 0
       ? ` — ${commissionMode === 'add' ? 'إضافة' : 'خصم'} عمولة ${formatCurrency(commissionAmt)}`
       : '';
@@ -10507,88 +10674,110 @@ export function CashProvider({ children }) {
       ? `فودافون كاش (${selectedWalletObj.label || selectedWalletObj.phoneNumber})`
       : getPaymentMethodLabel(paymentMethod);
 
-    // 1. Update linked sub-account + Vodafone Cash daily transfer/receive log
+    // Cross-entity settlements do NOT touch shop treasury, shop wallets, or instapay accounts
     let linkedTxId = null;
-    if (targetChannel === 'vodafoneCash' && selectedWalletObj) {
-      setShopWallets(prev => prev.map(w =>
-        w.id === selectedWalletObj.id
-          ? {
-              ...w,
-              balance: isDebtorCollection
-                ? ((Number(w.balance) || 0) + cashMoved)
-                : Math.max(0, (Number(w.balance) || 0) - cashMoved)
-            }
-          : w
-      ));
+    if (!isCrossEntity) {
+      // 1. Update linked sub-account + Vodafone Cash daily transfer/receive log
+      if (targetChannel === 'vodafoneCash' && selectedWalletObj) {
+        setShopWallets(prev => prev.map(w =>
+          w.id === selectedWalletObj.id
+            ? {
+                ...w,
+                balance: isDebtorCollection
+                  ? ((Number(w.balance) || 0) + cashMoved)
+                  : Math.max(0, (Number(w.balance) || 0) - cashMoved)
+              }
+            : w
+        ));
 
-      const linkedTx = addTransaction({
-        walletId: selectedWalletObj.id,
-        amount: cashMoved,
-        recipientPhone: supplier.phone || '',
-        type: isDebtorCollection ? 'recharge' : 'purchase_payment',
-        allowEmptyRecipient: true,
-        skipBalanceSync: true,
-        paymentType: 'immediate',
-        paymentMethod: 'vodafone_cash',
-        notes: `${isDebtorCollection ? 'تحصيل من مورد مدين' : 'سداد دفعة للمورد'}: ${supplier.name}${commissionNote}`,
-        date: dateObj.toISOString()
-      });
-      linkedTxId = linkedTx?.id || null;
-    }
+        const linkedTx = addTransaction({
+          walletId: selectedWalletObj.id,
+          amount: cashMoved,
+          recipientPhone: supplier.phone || '',
+          type: isDebtorCollection ? 'recharge' : 'purchase_payment',
+          allowEmptyRecipient: true,
+          skipBalanceSync: true,
+          paymentType: 'immediate',
+          paymentMethod: 'vodafone_cash',
+          notes: `${isDebtorCollection ? 'تحصيل من مورد مدين' : 'سداد دفعة للمورد'}: ${supplier.name}${commissionNote}`,
+          date: dateObj.toISOString()
+        });
+        linkedTxId = linkedTx?.id || null;
+      }
 
-    if (targetChannel === 'instapay' && selectedInstapayObj) {
-      setInstapayAccounts(prev => prev.map(acc =>
-        acc.id === selectedInstapayObj.id
-          ? {
-              ...acc,
-              balance: isDebtorCollection
-                ? ((Number(acc.balance) || 0) + cashMoved)
-                : Math.max(0, (Number(acc.balance) || 0) - cashMoved)
-            }
-          : acc
-      ));
-    }
+      if (targetChannel === 'instapay' && selectedInstapayObj) {
+        setInstapayAccounts(prev => prev.map(acc =>
+          acc.id === selectedInstapayObj.id
+            ? {
+                ...acc,
+                balance: isDebtorCollection
+                  ? ((Number(acc.balance) || 0) + cashMoved)
+                  : Math.max(0, (Number(acc.balance) || 0) - cashMoved)
+              }
+            : acc
+        ));
+      }
 
-    if (targetChannel === 'instantBalance' && selectedInstantObj) {
-      setInstantBalanceAccounts(prev => prev.map(acc =>
-        acc.id === selectedInstantObj.id
-          ? {
-              ...acc,
-              balance: isDebtorCollection
-                ? ((Number(acc.balance) || 0) + cashMoved)
-                : Math.max(0, (Number(acc.balance) || 0) - cashMoved)
-            }
-          : acc
-      ));
-    }
+      if (targetChannel === 'instantBalance' && selectedInstantObj) {
+        setInstantBalanceAccounts(prev => prev.map(acc =>
+          acc.id === selectedInstantObj.id
+            ? {
+                ...acc,
+                balance: isDebtorCollection
+                  ? ((Number(acc.balance) || 0) + cashMoved)
+                  : Math.max(0, (Number(acc.balance) || 0) - cashMoved)
+              }
+            : acc
+        ));
+      }
 
-    // 2. Update Treasury & Treasury History
-    setTreasury(prev => {
-      const histRec = {
-        id: `mov-${Date.now()}-${isDebtorCollection ? 'supcol' : 'suppay'}`,
-        date: dateObj.toISOString(),
-        type: isDebtorCollection ? 'supplier_collection' : 'supplier_payment',
-        channel: targetChannel,
-        amount: cashMoved,
-        isIncrease: Boolean(isDebtorCollection),
-        notes: `${isDebtorCollection ? 'تحصيل مستحقات المحل من المورد' : 'سداد دفعة للمورد'}: ${supplier.name} عبر ${sourceDetail}${commissionNote}`
-      };
-      if (targetChannel === 'instantBalance') {
+      // 2. Update Treasury & Treasury History
+      setTreasury(prev => {
+        const histRec = {
+          id: `mov-${Date.now()}-${isDebtorCollection ? 'supcol' : 'suppay'}`,
+          date: dateObj.toISOString(),
+          type: isDebtorCollection ? 'supplier_collection' : 'supplier_payment',
+          channel: targetChannel,
+          amount: cashMoved,
+          isIncrease: Boolean(isDebtorCollection),
+          notes: `${isDebtorCollection ? 'تحصيل مستحقات المحل من المورد' : 'سداد دفعة للمورد'}: ${supplier.name} عبر ${sourceDetail}${commissionNote}`
+        };
+        if (targetChannel === 'instantBalance') {
+          return {
+            ...prev,
+            lastUpdated: new Date().toISOString(),
+            history: [histRec, ...(prev.history || [])]
+          };
+        }
+        const curBal = Number(prev[targetChannel]) || 0;
+        const nextBal = isDebtorCollection ? (curBal + cashMoved) : Math.max(0, curBal - cashMoved);
         return {
           ...prev,
+          [targetChannel]: nextBal,
           lastUpdated: new Date().toISOString(),
           history: [histRec, ...(prev.history || [])]
         };
-      }
-      const curBal = Number(prev[targetChannel]) || 0;
-      const nextBal = isDebtorCollection ? (curBal + cashMoved) : Math.max(0, curBal - cashMoved);
-      return {
-        ...prev,
-        [targetChannel]: nextBal,
-        lastUpdated: new Date().toISOString(),
-        history: [histRec, ...(prev.history || [])]
-      };
-    });
+      });
+    } else if (isPayToClient && recipientClient && assignedTxId) {
+      const assignedDebtTx = applyAssignedDebtToClient({
+        recipient: recipientClient,
+        amount: numAmount,
+        rawAmount: cashMoved,
+        paymentMethod,
+        dateObj,
+        dateOnly: supShiftMeta.shiftBusinessDate || getLocalDateString(dateObj),
+        timeStr: formatTimeArabic(dateObj),
+        assignedTxId,
+        linkedSupplierPaymentId: payId,
+        fromSupplierId: supplier.id,
+        fromSupplierName: supplier.name,
+        notes: notes.trim()
+      });
+      setTransactions(prev => [assignedDebtTx, ...prev]);
+      realtime.addTransaction(assignedDebtTx);
+    }
+
+    const effectiveIsCollection = isCrossEntity ? true : Boolean(isDebtorCollection);
 
     const payRecord = {
       id: payId,
@@ -10597,7 +10786,7 @@ export function CashProvider({ children }) {
       rawAmount: cashMoved,
       paymentMethod,
       paidChannel: targetChannel,
-      isDebtorCollection: Boolean(isDebtorCollection),
+      isDebtorCollection: effectiveIsCollection,
       shopWalletId: selectedWalletObj?.id || null,
       shopWalletLabel: selectedWalletObj ? (selectedWalletObj.label || selectedWalletObj.phoneNumber) : null,
       instapayAccountId: selectedInstapayObj?.id || null,
@@ -10605,9 +10794,19 @@ export function CashProvider({ children }) {
       instantBalanceAccountId: selectedInstantObj?.id || null,
       instantBalanceAccountLabel: selectedInstantObj ? (selectedInstantObj.label || selectedInstantObj.phoneNumber) : null,
       linkedTransactionId: linkedTxId,
+      payToClientId: isPayToClient ? recipientClient.id : null,
+      payToClientName: isPayToClient ? recipientClient.name : null,
+      linkedAssignedDebtId: assignedTxId,
+      payToSupplierId: isPayToOtherSupplier ? recipientSupplier.id : null,
+      payToSupplierName: isPayToOtherSupplier ? recipientSupplier.name : null,
+      linkedTargetSupplierPaymentId: targetPayId,
       commissionMode,
       commissionAmt,
-      notes: (notes.trim() || (isDebtorCollection ? 'تحصيل مستحقات المحل من المورد (مدين)' : 'سداد دفعة من حساب المورد')) + commissionNote,
+      notes: (notes.trim() || (isPayToClient
+        ? `تسديد من المورد للعميل (${recipientClient.name}) عبر ${sourceDetail}`
+        : isPayToOtherSupplier
+        ? `تسديد من المورد إلى المورد (${recipientSupplier.name}) عبر ${sourceDetail}`
+        : (effectiveIsCollection ? 'تحصيل مستحقات المحل من المورد (مدين)' : 'سداد دفعة من حساب المورد'))) + commissionNote,
       date: dateObj.toISOString(),
       dateOnly: supShiftMeta.shiftBusinessDate || getLocalDateString(dateObj),
       shiftId: supShiftMeta.shiftId,
@@ -10615,16 +10814,49 @@ export function CashProvider({ children }) {
       time: formatTimeArabic(dateObj)
     };
 
+    let targetPayRecord = null;
+    if (isPayToOtherSupplier && recipientSupplier && targetPayId) {
+      const targetShiftMeta = resolveActiveEntityShiftMeta(recipientSupplier, date);
+      targetPayRecord = {
+        id: targetPayId,
+        supplierId: recipientSupplier.id,
+        amount: numAmount,
+        rawAmount: cashMoved,
+        paymentMethod,
+        paidChannel: null,
+        isDebtorCollection: false,
+        fromSupplierId: supplier.id,
+        fromSupplierName: supplier.name,
+        linkedSourceSupplierPaymentId: payId,
+        commissionMode,
+        commissionAmt,
+        notes: (notes.trim() || `سداد محوّل من المورد (${supplier.name}) عبر ${sourceDetail}`) + commissionNote,
+        date: dateObj.toISOString(),
+        dateOnly: targetShiftMeta.shiftBusinessDate || getLocalDateString(dateObj),
+        shiftId: targetShiftMeta.shiftId,
+        shiftBusinessDate: targetShiftMeta.shiftBusinessDate,
+        time: formatTimeArabic(dateObj)
+      };
+    }
+
     setSuppliers(prev =>
-      prev.map(s =>
-        s.id === supplierId
-          ? { ...s, payments: [payRecord, ...(s.payments || [])] }
-          : s
-      )
+      prev.map(s => {
+        if (s.id === supplierId) {
+          return { ...s, payments: [payRecord, ...(s.payments || [])] };
+        }
+        if (targetPayRecord && s.id === recipientSupplier.id) {
+          return { ...s, payments: [targetPayRecord, ...(s.payments || [])] };
+        }
+        return s;
+      })
     );
     triggerConfetti();
     showToast(
-      isDebtorCollection
+      isPayToClient
+        ? `تم تسجيل تسديد من المورد "${supplier.name}" للعميل "${recipientClient.name}" بمبلغ ${formatCurrency(numAmount)} (بدون مساس بالخزينة)`
+        : isPayToOtherSupplier
+        ? `تم تسجيل تسديد من المورد "${supplier.name}" للمورد "${recipientSupplier.name}" بمبلغ ${formatCurrency(numAmount)} (بدون مساس بالخزينة)`
+        : isDebtorCollection
         ? `تم تحصيل مبلغ ${formatCurrency(numAmount)} من المورد "${supplier.name}" وإضافته إلى ${sourceDetail} بنجاح`
         : `تم تسجيل سداد بمبلغ ${formatCurrency(numAmount)} للمورد "${supplier.name}" وخصمه من ${sourceDetail}`,
       'success'
@@ -10640,6 +10872,9 @@ export function CashProvider({ children }) {
 
     const revertAmt = Number(pay.rawAmount ?? pay.amount) || 0;
     const isCollection = Boolean(pay.isDebtorCollection);
+    const isCrossEntityPay =
+      pay.paidChannel === null ||
+      Boolean(pay.payToClientId || pay.payToSupplierId || pay.fromClientId || pay.fromSupplierId);
     const channelMap = {
       cash: 'drawerCash',
       vodafone_cash: 'vodafoneCash',
@@ -10653,7 +10888,7 @@ export function CashProvider({ children }) {
     };
     const ch = pay.paidChannel || channelMap[pay.paymentMethod] || 'drawerCash';
 
-    if (revertAmt > 0) {
+    if (!isCrossEntityPay && revertAmt > 0) {
       if (ch === 'vodafoneCash' && pay.shopWalletId) {
         setShopWallets(prev => prev.map(w =>
           w.id === pay.shopWalletId
@@ -10723,23 +10958,89 @@ export function CashProvider({ children }) {
       });
     }
 
+    if (pay.linkedClientPaymentTxId) {
+      const linkedTx = transactions.find(t => t.id === pay.linkedClientPaymentTxId);
+      if (linkedTx) {
+        setTransactions(prev => prev.filter(t => t.id !== linkedTx.id));
+        realtime.deleteTransaction(linkedTx.id);
+        syncAffectedClientAfterTxDeletion([linkedTx]);
+      }
+    }
+
+    if (pay.linkedAssignedDebtId) {
+      const linkedDebtTx = transactions.find(t => t.id === pay.linkedAssignedDebtId);
+      if (linkedDebtTx) {
+        setTransactions(prev => prev.filter(t => t.id !== linkedDebtTx.id));
+        realtime.deleteTransaction(linkedDebtTx.id);
+        const amt = Number(linkedDebtTx.amount) || 0;
+        const debtReductionMap = linkedDebtTx.clientId ? { [linkedDebtTx.clientId]: amt } : {};
+        if (linkedDebtTx.clientId) {
+          setClients(prev => prev.map(c => {
+            if (c.id !== linkedDebtTx.clientId) return c;
+            const nextDebt = Math.max(0, (Number(c.excessDebt) || 0) - amt);
+            const updated = {
+              ...c,
+              excessDebt: nextDebt,
+              clientType: nextDebt > 0 ? 'مدين' : c.clientType
+            };
+            realtime.saveClient(updated);
+            return updated;
+          }));
+        }
+        syncAffectedClientAfterTxDeletion([linkedDebtTx], debtReductionMap);
+      }
+    }
+
+    const counterpartSupplierId =
+      pay.payToSupplierId && pay.linkedTargetSupplierPaymentId
+        ? pay.payToSupplierId
+        : pay.fromSupplierId && pay.linkedSourceSupplierPaymentId
+        ? pay.fromSupplierId
+        : null;
+    const counterpartPaymentId =
+      pay.payToSupplierId && pay.linkedTargetSupplierPaymentId
+        ? pay.linkedTargetSupplierPaymentId
+        : pay.fromSupplierId && pay.linkedSourceSupplierPaymentId
+        ? pay.linkedSourceSupplierPaymentId
+        : null;
+
     setSuppliers(prev =>
       prev.map(s => {
-        if (s.id !== supplierId) return s;
-        const nextClosings = applyRemoveOperationFromSupplierClosings({
-          supplier: s,
-          deletedIds: [paymentId],
-          purchasesBefore: purchases,
-          purchasesAfter: purchases
-        });
-        return {
-          ...s,
-          dailyClosings: nextClosings,
-          payments: (s.payments || []).filter(p => p.id !== paymentId)
-        };
+        if (s.id === supplierId) {
+          const nextClosings = applyRemoveOperationFromSupplierClosings({
+            supplier: s,
+            deletedIds: [paymentId],
+            purchasesBefore: purchases,
+            purchasesAfter: purchases
+          });
+          return {
+            ...s,
+            dailyClosings: nextClosings,
+            payments: (s.payments || []).filter(p => p.id !== paymentId)
+          };
+        }
+        if (counterpartSupplierId && counterpartPaymentId && s.id === counterpartSupplierId) {
+          const nextClosings = applyRemoveOperationFromSupplierClosings({
+            supplier: s,
+            deletedIds: [counterpartPaymentId],
+            purchasesBefore: purchases,
+            purchasesAfter: purchases
+          });
+          return {
+            ...s,
+            dailyClosings: nextClosings,
+            payments: (s.payments || []).filter(p => p.id !== counterpartPaymentId)
+          };
+        }
+        return s;
       })
     );
-    showToast('تم حذف دفعة السداد وعكس أثرها من الخزينة والحساب بنجاح', 'info');
+    showToast(
+      isCrossEntityPay
+        ? 'تم حذف حركة التسديد المتبادلة وعكس أثرها من الطرفين بنجاح'
+        : 'تم حذف دفعة السداد وعكس أثرها من الخزينة والحساب بنجاح',
+      'info'
+    );
   };
 
   return (
