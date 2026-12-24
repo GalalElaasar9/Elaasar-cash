@@ -14,6 +14,7 @@ import {
   getEgyptianPhoneError,
   getEgyptianCarrier,
   resolveWalletCarrier,
+  isNameClientWalletType,
   getPaginationItems
 } from '../utils/formatters';
 import {
@@ -1005,8 +1006,10 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                   {paginatedWallets.map((w, idx) => {
                     const st = calculateWalletStats(w, transactions);
                     const carrier = resolveWalletCarrier(w) || getEgyptianCarrier(w.phoneNumber);
+                    const isNameAcc = isNameClientWalletType(w.walletType);
+                    const hasLim = st.hasLimit !== false;
                     const rowNum = (safeWalletPage - 1) * walletsPerPage + idx + 1;
-                    const monthlyPct = Math.min(100, (st.totalRecharges / st.clientMonthlyLimit) * 100);
+                    const monthlyPct = hasLim && st.clientMonthlyLimit > 0 ? Math.min(100, (st.totalRecharges / st.clientMonthlyLimit) * 100) : 0;
                     return (
                       <tr key={w.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
                         <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-400 whitespace-nowrap">
@@ -1014,7 +1017,7 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                         </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono font-black text-sm text-slate-900 dark:text-white" dir="ltr">
+                            <span className={`${isNameAcc ? '' : 'font-mono'} font-black text-sm text-slate-900 dark:text-white`} dir={isNameAcc ? 'rtl' : 'ltr'}>
                               {formatPhone(w.phoneNumber)}
                             </span>
                             <button
@@ -1042,53 +1045,66 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <div className="font-mono font-black text-slate-800 dark:text-slate-200">
                             {formatCurrency(st.todayRecharges)}
-                            <span className="text-[10px] text-slate-400 font-normal mr-1">/ 60,000 ج.م</span>
+                            {hasLim && <span className="text-[10px] text-slate-400 font-normal mr-1">/ 60,000 ج.م</span>}
                           </div>
-                          <div
-                            className={`text-[10px] font-mono ${
-                              st.isClientDailyOver
-                                ? 'text-amber-600 dark:text-amber-400 font-bold'
-                                : 'text-emerald-600 dark:text-emerald-400'
-                            }`}
-                          >
-                            {st.isClientDailyOver
-                              ? `تجاوز (+${formatCurrency(st.clientDailyOverAmount)})`
-                              : `باقي اليوم: ${formatCurrency(st.remainingClientDaily)}`}
-                          </div>
+                          {hasLim ? (
+                            <div
+                              className={`text-[10px] font-mono ${
+                                st.isClientDailyOver
+                                  ? 'text-amber-600 dark:text-amber-400 font-bold'
+                                  : 'text-emerald-600 dark:text-emerald-400'
+                              }`}
+                            >
+                              {st.isClientDailyOver
+                                ? `تجاوز (+${formatCurrency(st.clientDailyOverAmount)})`
+                                : `باقي اليوم: ${formatCurrency(st.remainingClientDaily)}`}
+                            </div>
+                          ) : (
+                            <div className="text-[10px] text-slate-400">بدون ليميت</div>
+                          )}
                         </td>
                         <td className="py-2.5 px-3 min-w-[200px]">
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between text-[11px]">
-                              <span className="font-mono font-black text-slate-800 dark:text-slate-200">
+                          {hasLim ? (
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="font-mono font-black text-slate-800 dark:text-slate-200">
+                                  {formatCurrency(st.totalRecharges)}
+                                </span>
+                                <span className="text-[10px] text-slate-400 font-mono">
+                                  {monthlyPct.toFixed(0)}%
+                                </span>
+                              </div>
+                              <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-300 ${
+                                    st.isClientMonthlyOver ? 'bg-amber-500' : 'bg-emerald-500'
+                                  }`}
+                                  style={{ width: `${monthlyPct}%` }}
+                                />
+                              </div>
+                              <div className="flex items-center justify-between text-[10px] gap-2 whitespace-nowrap">
+                                <span className="text-slate-400">الليميت: {formatCurrency(st.clientMonthlyLimit)}</span>
+                                <span
+                                  className={`font-black ${
+                                    st.isClientMonthlyOver
+                                      ? 'text-amber-600 dark:text-amber-400'
+                                      : 'text-emerald-600 dark:text-emerald-400'
+                                  }`}
+                                >
+                                  {st.isClientMonthlyOver
+                                    ? `تجاوز: +${formatCurrency(st.clientMonthlyOverAmount)}`
+                                    : `متبقي: ${formatCurrency(st.remainingClientMonthly)}`}
+                                </span>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="space-y-0.5">
+                              <div className="font-mono font-black text-slate-800 dark:text-slate-200">
                                 {formatCurrency(st.totalRecharges)}
-                              </span>
-                              <span className="text-[10px] text-slate-400 font-mono">
-                                {monthlyPct.toFixed(0)}%
-                              </span>
+                              </div>
+                              <div className="text-[10px] text-slate-400">بدون ليميت شهري</div>
                             </div>
-                            <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
-                              <div
-                                className={`h-full rounded-full transition-all duration-300 ${
-                                  st.isClientMonthlyOver ? 'bg-amber-500' : 'bg-emerald-500'
-                                }`}
-                                style={{ width: `${monthlyPct}%` }}
-                              />
-                            </div>
-                            <div className="flex items-center justify-between text-[10px] gap-2 whitespace-nowrap">
-                              <span className="text-slate-400">الليميت: {formatCurrency(st.clientMonthlyLimit)}</span>
-                              <span
-                                className={`font-black ${
-                                  st.isClientMonthlyOver
-                                    ? 'text-amber-600 dark:text-amber-400'
-                                    : 'text-emerald-600 dark:text-emerald-400'
-                                }`}
-                              >
-                                {st.isClientMonthlyOver
-                                  ? `تجاوز: +${formatCurrency(st.clientMonthlyOverAmount)}`
-                                  : `متبقي: ${formatCurrency(st.remainingClientMonthly)}`}
-                              </span>
-                            </div>
-                          </div>
+                          )}
                         </td>
                       </tr>
                     );
@@ -1102,6 +1118,8 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
               {paginatedWallets.map((w, idx) => {
                 const st = calculateWalletStats(w, transactions);
                 const carrier = resolveWalletCarrier(w) || getEgyptianCarrier(w.phoneNumber);
+                const isNameAcc = isNameClientWalletType(w.walletType);
+                const hasLim = st.hasLimit !== false;
                 const cardNum = (safeWalletPage - 1) * walletsPerPage + idx + 1;
                 return (
                   <div
@@ -1111,16 +1129,16 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                     <div>
                       <div className="flex items-center gap-1.5">
                         <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-900 dark:bg-slate-700 text-white text-[10px] font-mono font-black shrink-0">
-                          رقم {cardNum}
+                          {isNameAcc ? `حساب ${cardNum}` : `رقم ${cardNum}`}
                         </span>
-                        <span className="font-mono font-black text-slate-900 dark:text-white" dir="ltr">
+                        <span className={`${isNameAcc ? '' : 'font-mono'} font-black text-slate-900 dark:text-white`} dir={isNameAcc ? 'rtl' : 'ltr'}>
                           {formatPhone(w.phoneNumber)}
                         </span>
                         <button
                           type="button"
                           onClick={() => handleCopyWalletPhone(w.phoneNumber)}
                           className="p-1 rounded text-slate-400 hover:text-emerald-600 transition-colors"
-                          title="نسخ الرقم"
+                          title="نسخ"
                         >
                           {copiedWalletPhone === w.phoneNumber ? (
                             <Check className="w-3 h-3 text-emerald-600" />
@@ -1130,28 +1148,34 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                         </button>
                       </div>
                       <div className="text-[10px] text-slate-400 font-bold mt-0.5">
-                        {w.label || carrier?.name || 'محفظة'} • اليوم: {formatCurrency(st.todayRecharges)} • الشهر: {formatCurrency(st.totalRecharges)}
+                        {carrier?.name || w.label || 'محفظة'} • اليوم: {formatCurrency(st.todayRecharges)} • الشهر: {formatCurrency(st.totalRecharges)}
                       </div>
                     </div>
                     <div className="text-left">
-                      <span className="text-[10px] text-slate-400 block">
-                        {st.isClientMonthlyOver ? 'تجاوز الليميت الشهري' : 'متبقي الليميت الشهري'}
-                      </span>
-                      <span
-                        className={`font-mono font-black ${
-                          st.isClientMonthlyOver
-                            ? 'text-amber-600 dark:text-amber-400'
-                            : 'text-emerald-600 dark:text-emerald-400'
-                        }`}
-                        dir="ltr"
-                      >
-                        {st.isClientMonthlyOver
-                          ? `+${formatCurrency(st.clientMonthlyOverAmount)}`
-                          : formatCurrency(st.remainingClientMonthly)}
-                      </span>
-                      <span className="text-[10px] text-slate-400 block mt-0.5">
-                        باقي اليوم: {formatCurrency(st.remainingClientDaily)}
-                      </span>
+                      {hasLim ? (
+                        <>
+                          <span className="text-[10px] text-slate-400 block">
+                            {st.isClientMonthlyOver ? 'تجاوز الليميت الشهري' : 'متبقي الليميت الشهري'}
+                          </span>
+                          <span
+                            className={`font-mono font-black ${
+                              st.isClientMonthlyOver
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                            }`}
+                            dir="ltr"
+                          >
+                            {st.isClientMonthlyOver
+                              ? `+${formatCurrency(st.clientMonthlyOverAmount)}`
+                              : formatCurrency(st.remainingClientMonthly)}
+                          </span>
+                          <span className="text-[10px] text-slate-400 block mt-0.5">
+                            باقي اليوم: {formatCurrency(st.remainingClientDaily)}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-[10px] font-bold text-slate-400 block">بدون ليميت</span>
+                      )}
                     </div>
                   </div>
                 );

@@ -5,6 +5,7 @@ import {
   formatCurrency,
   formatPhone,
   calculateWalletStats,
+  hasWalletLimit,
   cleanEgyptianPhone,
   isValidEgyptianPhone,
   getEgyptianPhoneError,
@@ -357,14 +358,15 @@ export default function RechargeWalletModal() {
   const isOverMaxBalance = false;
   const overBalanceAmount = 0;
 
-  // Client line limits (60k daily recharge, 200k monthly recharge)
+  // Client line limits apply ONLY to Vodafone Cash (60k daily recharge, 200k monthly recharge)
+  const walletHasLimit = isShopWallet || hasWalletLimit(wallet);
   const clientDailyCap = 60000;
   const clientMonthlyCap = wallet?.totalLimit || 200000;
   const newClientDailyTotal = stats ? stats.todayRecharges + numAmount : 0;
   const newClientMonthTotal = stats ? stats.totalRecharges + numAmount : 0;
-  const isOverClientDaily = isClientWallet && numAmount > 0 && newClientDailyTotal > clientDailyCap;
+  const isOverClientDaily = isClientWallet && walletHasLimit && numAmount > 0 && newClientDailyTotal > clientDailyCap;
   const overClientDailyAmount = isOverClientDaily ? newClientDailyTotal - clientDailyCap : 0;
-  const isOverClientMonthly = isClientWallet && numAmount > 0 && newClientMonthTotal > clientMonthlyCap;
+  const isOverClientMonthly = isClientWallet && walletHasLimit && numAmount > 0 && newClientMonthTotal > clientMonthlyCap;
   const overClientMonthlyAmount = isOverClientMonthly ? newClientMonthTotal - clientMonthlyCap : 0;
 
   const hasWarning = isShopWallet 
@@ -582,39 +584,59 @@ export default function RechargeWalletModal() {
         
         {/* Rules & Status Summary Cards */}
         {isClientWallet ? (
-          <div className="grid grid-cols-2 gap-2.5">
-            {/* Monthly Limit Card */}
-            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-              <span className="text-[10px] sm:text-[11px] text-slate-400 block font-medium">الليميت الشهري (200,000 ج.م):</span>
-              <span className={`text-sm sm:text-base font-black font-mono block ${
-                stats.totalRecharges > clientMonthlyCap ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-white'
-              }`}>
-                {formatCurrency(stats.totalRecharges)}
-              </span>
-              <span className="text-[10px] text-slate-400 block">
-                متبقي للشحن: <strong className="text-emerald-600 dark:text-emerald-400 font-mono">{formatCurrency(Math.max(0, clientMonthlyCap - stats.totalRecharges))}</strong>
-              </span>
-            </div>
+          walletHasLimit ? (
+            <div className="grid grid-cols-2 gap-2.5">
+              {/* Monthly Limit Card */}
+              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                <span className="text-[10px] sm:text-[11px] text-slate-400 block font-medium">الليميت الشهري (200,000 ج.م):</span>
+                <span className={`text-sm sm:text-base font-black font-mono block ${
+                  stats.totalRecharges > clientMonthlyCap ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-white'
+                }`}>
+                  {formatCurrency(stats.totalRecharges)}
+                </span>
+                <span className="text-[10px] text-slate-400 block">
+                  متبقي للشحن: <strong className="text-emerald-600 dark:text-emerald-400 font-mono">{formatCurrency(Math.max(0, clientMonthlyCap - stats.totalRecharges))}</strong>
+                </span>
+              </div>
 
-            {/* Daily Limit Card */}
-            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-              <span className="text-[10px] sm:text-[11px] text-slate-400 block font-medium">الحد اليومي (60,000 ج.م/يوم):</span>
-              <span className={`text-sm sm:text-base font-black font-mono block ${
-                stats.todayRecharges > clientDailyCap ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'
-              }`}>
-                {formatCurrency(stats.todayRecharges)}
-              </span>
-              <span className="text-[10px] text-slate-400 block">
-                متبقي اليوم: <strong className="text-emerald-600 dark:text-emerald-400 font-mono">{formatCurrency(Math.max(0, clientDailyCap - stats.todayRecharges))}</strong>
-              </span>
-            </div>
+              {/* Daily Limit Card */}
+              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                <span className="text-[10px] sm:text-[11px] text-slate-400 block font-medium">الحد اليومي (60,000 ج.م/يوم):</span>
+                <span className={`text-sm sm:text-base font-black font-mono block ${
+                  stats.todayRecharges > clientDailyCap ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'
+                }`}>
+                  {formatCurrency(stats.todayRecharges)}
+                </span>
+                <span className="text-[10px] text-slate-400 block">
+                  متبقي اليوم: <strong className="text-emerald-600 dark:text-emerald-400 font-mono">{formatCurrency(Math.max(0, clientDailyCap - stats.todayRecharges))}</strong>
+                </span>
+              </div>
 
-            {/* Client rules banner */}
-            <div className="col-span-2 p-2.5 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-800/40 text-[11px] text-emerald-800 dark:text-emerald-300 flex items-center justify-between font-bold">
-              <span>شحن خط العميل: حد يومي 60,000 ج.م • حد شهري 200,000 ج.م</span>
-              <span className="text-[10px] text-emerald-600 font-medium">يقبل الزيادة مع التنبيه</span>
+              {/* Client rules banner */}
+              <div className="col-span-2 p-2.5 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-800/40 text-[11px] text-emerald-800 dark:text-emerald-300 flex items-center justify-between font-bold">
+                <span>شحن خط العميل: حد يومي 60,000 ج.م • حد شهري 200,000 ج.م</span>
+                <span className="text-[10px] text-emerald-600 font-medium">يقبل الزيادة مع التنبيه</span>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                <span className="text-[10px] sm:text-[11px] text-slate-400 block font-medium">إجمالي الشحن هذا الشهر:</span>
+                <span className="text-sm sm:text-base font-black font-mono text-slate-900 dark:text-white block">
+                  {formatCurrency(stats.totalRecharges)}
+                </span>
+                <span className="text-[10px] text-slate-400 block">بدون ليميت شهري</span>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                <span className="text-[10px] sm:text-[11px] text-slate-400 block font-medium">إجمالي الشحن اليوم:</span>
+                <span className="text-sm sm:text-base font-black font-mono text-emerald-600 dark:text-emerald-400 block">
+                  {formatCurrency(stats.todayRecharges)}
+                </span>
+                <span className="text-[10px] text-slate-400 block">بدون حد يومي</span>
+              </div>
+            </div>
+          )
         ) : (
           <div className="grid grid-cols-2 gap-2.5">
             {/* Current Actual Liquidity Balance */}

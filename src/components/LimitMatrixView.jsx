@@ -5,6 +5,7 @@ import {
   formatPhone, 
   convertArabicDigits,
   calculateWalletStats,
+  hasWalletLimit,
   getPaginationItems
 } from '../utils/formatters';
 import { 
@@ -47,7 +48,7 @@ export default function LimitMatrixView() {
       });
     });
     (clients || []).forEach(c => {
-      (c.wallets || []).forEach(w => {
+      (c.wallets || []).filter(w => hasWalletLimit(w)).forEach(w => {
         const stats = calculateWalletStats(w, transactions);
         list.push({
           ...w,

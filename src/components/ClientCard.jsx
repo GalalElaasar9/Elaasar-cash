@@ -12,6 +12,7 @@ import {
   getCurrentMonthKey,
   getEgyptianCarrier,
   resolveWalletCarrier,
+  isNameClientWalletType,
   buildWhatsAppUrl,
   cleanEgyptianPhone,
   isValidEgyptianPhone,
@@ -2437,9 +2438,12 @@ export default function ClientCard({
                       const isHistoryOpen = activeHistoryWalletId === wallet.id;
                       const walletTxList = getClientWalletTransactions(wallet);
                       const carrier = resolveWalletCarrier(wallet);
+                      const isNameAcc = !wallet.isShopWallet && isNameClientWalletType(wallet.walletType);
+                      const hasLim = stats.hasLimit !== false;
+                      const statsLimit = stats.clientMonthlyLimit || 1;
                       const stats = calculateWalletStats(wallet, transactions);
                       const rowNumber = (validWalletPage - 1) * WALLETS_PER_PAGE + index + 1;
-                      const monthlyPct = Math.min(100, (stats.totalRecharges / stats.clientMonthlyLimit) * 100);
+                      const monthlyPct = hasLim ? Math.min(100, (stats.totalRecharges / statsLimit) * 100) : 0;
 
                       return (
                         <div
