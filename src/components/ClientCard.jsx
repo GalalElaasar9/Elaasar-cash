@@ -144,6 +144,10 @@ export default function ClientCard({
     () => activeOpenShiftId || 'all',
     { scopeId: activeOpenShiftId, persistOnlyWhenScoped: true }
   );
+  const [searchShiftOverride, setSearchShiftOverride] = useState(null);
+  const isSearchActive = Boolean((searchQuery || '').trim());
+  const effectiveShiftFilter =
+    isSearchActive && searchShiftOverride !== null ? searchShiftOverride : selectedShiftFilter;
   const [shiftFilterSearch, setShiftFilterSearch] = useState('');
   const [showArchiveModal, setShowArchiveModal] = useState(false);
   const [closingArchiveModal, setClosingArchiveModal] = useState(false);
@@ -832,6 +836,7 @@ export default function ClientCard({
     const trimmed = (searchQuery || '').trim();
     if (!trimmed) {
       lastAutoSearchRef.current = { clientId: client?.id, query: '' };
+      setSearchShiftOverride(null);
       return;
     }
     if (!searchWalletResolution.hasWalletMatches) return;
@@ -843,18 +848,14 @@ export default function ClientCard({
     }
     lastAutoSearchRef.current = { clientId: client?.id, query: trimmed };
     const nextShiftVal = searchWalletResolution.autoShiftValue || 'all';
-    if (nextShiftVal !== selectedShiftFilter) {
-      setSelectedShiftFilter(nextShiftVal);
-    }
+    setSearchShiftOverride(nextShiftVal);
     setWalletPage(1);
     setIsExpanded(true);
   }, [
     client?.id,
     searchQuery,
     searchWalletResolution.hasWalletMatches,
-    searchWalletResolution.autoShiftValue,
-    selectedShiftFilter,
-    setSelectedShiftFilter
+    searchWalletResolution.autoShiftValue
   ]);
 
   const {
@@ -867,9 +868,9 @@ export default function ClientCard({
         client,
         wallets,
         transactions,
-        shiftFilterValue: selectedShiftFilter
+        shiftFilterValue: effectiveShiftFilter
       }),
-    [client, wallets, transactions, selectedShiftFilter]
+    [client, wallets, transactions, effectiveShiftFilter]
   );
 
   const displayedWallets = useMemo(
@@ -894,14 +895,18 @@ export default function ClientCard({
     return (
       <div className="flex flex-wrap items-center gap-1 mt-1">
         {matchedShifts.map((opt) => {
-          const isCurrent = selectedShiftFilter === opt.value || (opt.shiftId && selectedShiftFilter === opt.shiftId);
+          const isCurrent = effectiveShiftFilter === opt.value || (opt.shiftId && effectiveShiftFilter === opt.shiftId);
           return (
             <button
               key={opt.value}
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setSelectedShiftFilter(opt.value);
+                if (isSearchActive) {
+                  setSearchShiftOverride(opt.value);
+                } else {
+                  setSelectedShiftFilter(opt.value);
+                }
                 setWalletPage(1);
               }}
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-black transition-colors ${
@@ -2037,7 +2042,7 @@ export default function ClientCard({
                       triggerProps.onClick?.(e);
                     }}
                     className={`w-full sm:w-auto sm:max-w-[220px] inline-flex items-center justify-between gap-2 px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-[11px] font-bold border transition-colors focus:outline-none ${
-                      selectedShiftFilter !== 'all'
+                      effectiveShiftFilter !== 'all'
                         ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 font-black'
                         : 'bg-slate-100 dark:bg-slate-800 border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700/70'
                     }`}
@@ -2084,12 +2089,13 @@ export default function ClientCard({
                             type="button"
                             onClick={() => {
                               setSelectedShiftFilter('all');
+                              setSearchShiftOverride(null);
                               setShiftFilterSearch('');
                               setWalletPage(1);
                               close();
                             }}
                             className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-right text-xs font-bold transition-colors ${
-                              selectedShiftFilter === 'all'
+                              effectiveShiftFilter === 'all'
                                 ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-black'
                                 : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                             }`}
@@ -2097,7 +2103,7 @@ export default function ClientCard({
                             <span className="truncate">
                               كل اليوميات ({wallets.length} {wallets.length === 1 ? 'رقم' : 'أرقام'})
                             </span>
-                            {selectedShiftFilter === 'all' && <Check className="w-3.5 h-3.5 shrink-0 text-blue-600 dark:text-blue-400" />}
+                            {effectiveShiftFilter === 'all' && <Check className="w-3.5 h-3.5 shrink-0 text-blue-600 dark:text-blue-400" />}
                           </button>
                         )}
 
@@ -2111,13 +2117,14 @@ export default function ClientCard({
                           </div>
                         ) : (
                           visibleShiftOptions.map((opt) => {
-                            const isSelected = selectedShiftFilter === opt.value || (opt.shiftId && selectedShiftFilter === opt.shiftId);
+                            const isSelected = effectiveShiftFilter === opt.value || (opt.shiftId && effectiveShiftFilter === opt.shiftId);
                             return (
                               <button
                                 key={opt.value}
                                 type="button"
                                 onClick={() => {
                                   setSelectedShiftFilter(opt.value);
+                                  setSearchShiftOverride(null);
                                   setShiftFilterSearch('');
                                   setWalletPage(1);
                                   setIsExpanded(true);
@@ -2304,7 +2311,11 @@ export default function ClientCard({
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedShiftFilter('all');
+                    if (isSearchActive) {
+                      setSearchShiftOverride('all');
+                    } else {
+                      setSelectedShiftFilter('all');
+                    }
                     setWalletPage(1);
                   }}
                   className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700 hover:bg-blue-100 text-[10px] font-black transition-colors"
@@ -2343,11 +2354,11 @@ export default function ClientCard({
                         key={opt.value}
                         type="button"
                         onClick={() => {
-                          setSelectedShiftFilter(opt.value);
+                          setSearchShiftOverride(opt.value);
                           setWalletPage(1);
                         }}
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10px] font-bold transition-colors ${
-                          selectedShiftFilter === opt.value
+                          effectiveShiftFilter === opt.value
                             ? 'bg-blue-600 text-white border-blue-600'
                             : 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-200 border-blue-200 dark:border-blue-700 hover:bg-blue-100'
                         }`}
@@ -2359,11 +2370,15 @@ export default function ClientCard({
                   </div>
                 )}
               </div>
-              {selectedShiftFilter !== 'all' && (
+              {effectiveShiftFilter !== 'all' && (
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedShiftFilter('all');
+                    if (isSearchActive) {
+                      setSearchShiftOverride('all');
+                    } else {
+                      setSelectedShiftFilter('all');
+                    }
                     setWalletPage(1);
                   }}
                   className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700 hover:bg-blue-100 text-[10px] font-black transition-colors shrink-0"
@@ -2398,7 +2413,11 @@ export default function ClientCard({
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedShiftFilter('all');
+                    if (isSearchActive) {
+                      setSearchShiftOverride('all');
+                    } else {
+                      setSelectedShiftFilter('all');
+                    }
                     setWalletPage(1);
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-black rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs"

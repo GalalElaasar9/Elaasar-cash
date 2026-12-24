@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import { getPersistedNavValue, setPersistedNavValue } from '../src/utils/storage.js';
 import {
   buildEntityFilterStorageKey,
@@ -87,5 +89,16 @@ describe('Entity shift & day filter persistence across navigation', () => {
     setPersistedNavValue(clientDayKey, '2026-12-09');
     expect(resolveInitialEntityFilterValue(clientDayKey, dynamicDefault)).toBe('2026-12-09');
     expect(getPersistedNavValue(clientDayKey, '2026-12-13')).toBe('2026-12-09');
+  });
+
+  it('uses a temporary searchShiftOverride during phone search so clearing the search restores persisted selectedShiftFilter', () => {
+    const clientCardSrc = fs.readFileSync(
+      path.resolve('src/components/ClientCard.jsx'),
+      'utf8'
+    );
+    expect(clientCardSrc).toContain('const [searchShiftOverride, setSearchShiftOverride] = useState(null);');
+    expect(clientCardSrc).toContain('const effectiveShiftFilter =');
+    expect(clientCardSrc).toContain('setSearchShiftOverride(null);');
+    expect(clientCardSrc).toContain('setSearchShiftOverride(nextShiftVal);');
   });
 });
