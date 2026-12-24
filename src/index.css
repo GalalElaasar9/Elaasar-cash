@@ -90,10 +90,9 @@
     touch-action: none;
   }
 
-  [data-modal-overlay="true"] .overflow-y-auto,
-  [data-modal-overlay="true"] .overflow-auto,
-  dialog[open] .overflow-y-auto,
-  dialog[open] .overflow-auto {
+  [data-modal-overlay="true"] > div > .overflow-y-auto,
+  dialog[open] > .overflow-y-auto,
+  dialog[open] > div > .overflow-y-auto {
     overscroll-behavior: contain;
   }
 

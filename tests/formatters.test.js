@@ -19,6 +19,7 @@ import {
   toggleCommissionFactor,
   calculateClientCycleTotals,
   extractSupplierAttribution,
+  isInstapayFundedRecord,
   getClientSupplierSummary,
   getSupplierTransferShopProfit,
   calculateWalletStats,
@@ -724,5 +725,14 @@ describe('Latin Digits Normalization (convertArabicDigits & sanitizeDecimalInput
     expect(sanitizeDecimalInput('-500', { allowNegative: true })).toBe('-500');
     expect(sanitizeDecimalInput('12-34', { allowNegative: true })).toBe('1234');
     expect(sanitizeDecimalInput(null)).toBe('');
+  });
+
+  it('identifies client recharges and transfers funded via InstaPay', () => {
+    expect(isInstapayFundedRecord({ isInstapayFunded: true })).toBe(true);
+    expect(isInstapayFundedRecord({ sourceChannel: 'instapay' })).toBe(true);
+    expect(isInstapayFundedRecord({ sourceInstapayAccountId: 'ipa-1' })).toBe(true);
+    expect(isInstapayFundedRecord({ notes: 'شحن رصيد محول من إنستاباي المحل (CIB)' })).toBe(true);
+    expect(isInstapayFundedRecord({ notes: 'شحن من أرصدة المحل (إنستاباي CIB)' })).toBe(true);
+    expect(isInstapayFundedRecord({ sourceChannel: 'vodafone_cash', notes: 'شحن من أرصدة المحل' })).toBe(false);
   });
 });

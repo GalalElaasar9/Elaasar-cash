@@ -21,6 +21,7 @@ import {
   calculateClientCycleTotals,
   toggleCommissionFactor,
   extractSupplierAttribution,
+  isInstapayFundedRecord,
   getClientSupplierSummary,
   buildClientWhatsAppStatement,
   resolveArchiveRechargeAmounts,
@@ -251,6 +252,8 @@ export default function ClientCard({
           supplierId: t.supplierId || null,
           supplierName: t.supplierName || null,
           rechargeSource: t.rechargeSource || null,
+          sourceChannel: t.sourceChannel || null,
+          isInstapayFunded: isInstapayFundedRecord(t),
           reroutedFromLabel: t.reroutedFromLabel || null,
           reroutedToLabel: t.reroutedToLabel || null,
           rerouteNote: t.rerouteNote || null,
@@ -1405,6 +1408,11 @@ export default function ClientCard({
               {isRecharge ? (
                 <div className="flex flex-wrap items-center gap-1">
                   <span className="text-emerald-600 dark:text-emerald-400 font-bold whitespace-nowrap">شحن وإيداع رصيد</span>
+                  {isInstapayFundedRecord(tx) && (
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-black">
+                      <span>من إنستاباي</span>
+                    </span>
+                  )}
                   {supAttr && (
                     <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-black">
                       <Truck className="w-2.5 h-2.5 shrink-0" />
@@ -3049,7 +3057,7 @@ export default function ClientCard({
             onClick={handleCloseArchiveModal}
           />
 
-          <div className={`fixed top-0 bottom-0 right-0 left-auto h-full max-h-dvh rounded-none sm:rounded-l-3xl border-l z-10 w-full max-w-full sm:max-w-3xl lg:max-w-5xl bg-white dark:bg-slate-900 shadow-2xl border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden ${
+          <div className={`fixed top-0 bottom-0 right-0 left-auto h-full max-h-dvh rounded-none sm:rounded-l-3xl border-l z-10 w-full max-w-full sm:max-w-3xl lg:max-w-6xl xl:max-w-7xl bg-white dark:bg-slate-900 shadow-2xl border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden ${
             closingArchiveModal ? 'animate-right-sheet-out' : 'animate-right-sheet'
           }`}>
               {/* Mobile Drag Handle Indicator */}
@@ -3111,8 +3119,8 @@ export default function ClientCard({
                 </div>
               </div>
 
-              {/* Scrollable Sheet Body with Responsive Max-Height */}
-              <div className="p-3.5 sm:p-6 space-y-4 flex-1 overflow-y-auto overflow-x-hidden min-h-0">
+              {/* Scrollable Sheet Body with Single Unified Vertical Scroll */}
+              <div className="p-3.5 sm:p-5 space-y-3.5 flex-1 overflow-y-auto overflow-x-hidden min-h-0 overscroll-contain">
                 {/* Stats Summary: 3 Clean KPI Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">
                   <div className="p-3.5 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60 flex items-center justify-between">
@@ -3234,7 +3242,7 @@ export default function ClientCard({
                 </div>
 
                 {/* Body Content: Active Tab Content */}
-                <div className="flex-1 w-full min-w-0 overflow-auto border border-slate-200 dark:border-slate-800 rounded-2xl min-h-[220px]">
+                <div className="w-full min-w-0 overflow-x-auto overscroll-y-auto border border-slate-200 dark:border-slate-800 rounded-2xl">
                   
                   {/* TAB 1: Sequential Steps */}
                   {archiveModalTab === 'steps' && (
@@ -3301,6 +3309,11 @@ export default function ClientCard({
                                         });
                                         return (
                                           <>
+                                            {isInstapayFundedRecord(arch) && (
+                                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
+                                                <span>من إنستاباي</span>
+                                              </span>
+                                            )}
                                             {supAttr && (
                                               <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
                                                 <Truck className="w-2.5 h-2.5" />
@@ -3444,13 +3457,13 @@ export default function ClientCard({
                       <table className="w-full text-right border-collapse text-xs">
                         <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-black border-b border-slate-200 dark:border-slate-750">
                           <tr>
-                            <th className="py-2.5 px-3 w-12 text-center">#</th>
-                            <th className="py-2.5 px-3 min-w-[130px]">التاريخ والوقت</th>
-                            <th className="py-2.5 px-3 min-w-[170px]">رقم الخط / المحفظة</th>
-                            <th className="py-2.5 px-3 min-w-[130px] text-blue-700 dark:text-blue-300">مبلغ الشحن (+)</th>
-                            <th className="py-2.5 px-3 min-w-[150px]">الرصيد التراكمي</th>
-                            <th className="py-2.5 px-3 min-w-[180px]">الملاحظات</th>
-                            <th className="py-2.5 px-3 w-12 text-center">حذف</th>
+                            <th className="py-2.5 px-2.5 w-10 text-center">#</th>
+                            <th className="py-2.5 px-2.5 min-w-[115px]">التاريخ والوقت</th>
+                            <th className="py-2.5 px-2.5 min-w-[140px]">رقم الخط / المحفظة</th>
+                            <th className="py-2.5 px-2.5 min-w-[115px] text-blue-700 dark:text-blue-300">مبلغ الشحن (+)</th>
+                            <th className="py-2.5 px-2.5 min-w-[120px]">الرصيد التراكمي</th>
+                            <th className="py-2.5 px-2.5 min-w-[140px]">الملاحظات</th>
+                            <th className="py-2.5 px-2.5 w-11 text-center">حذف</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -3484,6 +3497,11 @@ export default function ClientCard({
                                     });
                                     return (
                                       <div className="flex flex-wrap items-center gap-1 mt-1">
+                                        {isInstapayFundedRecord(rc) && (
+                                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
+                                            <span>من إنستاباي</span>
+                                          </span>
+                                        )}
                                         {supAttr && (
                                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black">
                                             <Truck className="w-2.5 h-2.5" />

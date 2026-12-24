@@ -3433,6 +3433,10 @@ export function CashProvider({ children }) {
     }));
 
     // 3. Record in Transactions Ledger
+    const isInstapayOrigin = Boolean(
+      isInstapayFunded || (!isShopWallet && rechargeSource === 'shop_balances' && sourceChannel === 'instapay')
+    );
+
     const newTx = {
       id: createUniqueId('tx-insta'),
       type: 'transfer_out',
@@ -3491,6 +3495,7 @@ export function CashProvider({ children }) {
         shopWalletId: immediateShopWalletId,
         instapayAccountId: immediateInstapayAccountId,
         instantBalanceAccountId: immediateInstantBalanceAccountId,
+        isInstapayFunded: true,
         notes: `${paymentType === 'immediate' ? '(سداد فوري) ' : ''}شحن رصيد محول من إنستاباي المحل (${acc.accountName}) - كود ${code}${commissionNotePart}`,
         date: dateObj.toISOString()
       });
@@ -3661,6 +3666,10 @@ export function CashProvider({ children }) {
       ? (costBasis !== null && costBasis !== undefined ? Number(costBasis) : Number((numAmount * resolvedCostRate).toFixed(2)))
       : 0;
 
+    const isInstapayOrigin = Boolean(
+      isInstapayFunded || (!isShopWallet && rechargeSource === 'shop_balances' && sourceChannel === 'instapay')
+    );
+
     const newTx = {
       id: createUniqueId('tx'),
       walletId,
@@ -3804,6 +3813,7 @@ export function CashProvider({ children }) {
     shopSaleCostRate = null,
     shopSaleAmount = null,
     shopSaleProfit = null,
+    isInstapayFunded = false,
     explicitClient = null,
     explicitWallet = null
   }) => {
@@ -4026,6 +4036,10 @@ export function CashProvider({ children }) {
     // For shop lines, monthly limit is only an outgoing transfer counter (not increased by recharging liquidity)
     const limitAfter = isShopWallet ? stats.remainingLimit : (stats.remainingLimit + physicalSimAmount);
 
+    const isInstapayOrigin = Boolean(
+      isInstapayFunded || (!isShopWallet && rechargeSource === 'shop_balances' && sourceChannel === 'instapay')
+    );
+
     const newTx = {
       id: createUniqueId('tx-rc'),
       walletId,
@@ -4058,6 +4072,7 @@ export function CashProvider({ children }) {
       sourceShopWalletId: !isShopWallet && rechargeSource === 'shop_balances' && sourceChannel === 'vodafone_cash' ? (srcShopWalletObj?.id || null) : null,
       sourceInstapayAccountId: !isShopWallet && rechargeSource === 'shop_balances' && sourceChannel === 'instapay' ? (srcInstapayObj?.id || null) : null,
       sourceInstantBalanceAccountId: !isShopWallet && rechargeSource === 'shop_balances' && ['fawry', 'obay', 'opay', 'masary'].includes(sourceChannel) ? (srcInstantObj?.id || null) : null,
+      isInstapayFunded: isInstapayOrigin,
       unregisteredPhone: !isShopWallet && rechargeSource === 'unregistered_client' ? cleanUnregPhone : null,
       unregisteredPayMethod: !isShopWallet && rechargeSource === 'unregistered_client' ? unregisteredPayMethod : null,
       unregisteredInstapayAccountId: !isShopWallet && rechargeSource === 'unregistered_client' && unregisteredPayMethod === 'instapay' ? (srcInstapayObj?.id || null) : null,
@@ -4403,6 +4418,8 @@ export function CashProvider({ children }) {
         walletPhone: wallet.phoneNumber,
         walletLabel: wallet.label,
         transactionId: newTx.id,
+        sourceChannel: !isShopWallet && rechargeSource === 'shop_balances' ? sourceChannel : null,
+        isInstapayFunded: isInstapayOrigin,
         isClosedCycle: false
       });
 
@@ -4520,6 +4537,8 @@ export function CashProvider({ children }) {
             walletPhone: wallet.phoneNumber,
             walletLabel: wallet.label,
             transactionId: newTx.id,
+            sourceChannel: !isShopWallet && rechargeSource === 'shop_balances' ? sourceChannel : null,
+            isInstapayFunded: isInstapayOrigin,
             isClosedCycle: false
           });
         } else if (creditAfter === 0) {
@@ -4563,6 +4582,8 @@ export function CashProvider({ children }) {
             walletPhone: wallet.phoneNumber,
             walletLabel: wallet.label,
             transactionId: newTx.id,
+            sourceChannel: !isShopWallet && rechargeSource === 'shop_balances' ? sourceChannel : null,
+            isInstapayFunded: isInstapayOrigin,
             isClosedCycle: true
           });
         } else {
@@ -4607,6 +4628,8 @@ export function CashProvider({ children }) {
             walletPhone: wallet.phoneNumber,
             walletLabel: wallet.label,
             transactionId: newTx.id,
+            sourceChannel: !isShopWallet && rechargeSource === 'shop_balances' ? sourceChannel : null,
+            isInstapayFunded: isInstapayOrigin,
             isClosedCycle: false
           });
         }
@@ -4652,6 +4675,8 @@ export function CashProvider({ children }) {
           walletPhone: wallet.phoneNumber,
           walletLabel: wallet.label,
           transactionId: newTx.id,
+          sourceChannel: !isShopWallet && rechargeSource === 'shop_balances' ? sourceChannel : null,
+          isInstapayFunded: isInstapayOrigin,
           isClosedCycle: false
         });
       }
@@ -4969,6 +4994,10 @@ export function CashProvider({ children }) {
     const assignedTxId = `tx-debt-${stamp}`;
     const linkedSupPayId = isPayToSupplier ? createUniqueId('spay') : null;
 
+    const isInstapayOrigin = Boolean(
+      isInstapayFunded || (!isShopWallet && rechargeSource === 'shop_balances' && sourceChannel === 'instapay')
+    );
+
     const newTx = {
       id: payTxId,
       clientId: client.id,
@@ -5142,6 +5171,8 @@ export function CashProvider({ children }) {
     walletPhone = '',
     walletLabel = '',
     transactionId = null,
+    sourceChannel = null,
+    isInstapayFunded = false,
     isClosedCycle = false
   }) => {
     const dateObj = date ? new Date(date) : new Date();
@@ -5166,6 +5197,8 @@ export function CashProvider({ children }) {
       resultingType: resultingType || 'عادي',
       walletPhone: walletPhone || '',
       walletLabel: walletLabel || '',
+      sourceChannel: sourceChannel || null,
+      isInstapayFunded: Boolean(isInstapayFunded),
       notes: notes.trim(),
       performedBy: activeActorName,
       date: dateObj.toISOString(),
@@ -10082,6 +10115,7 @@ export function CashProvider({ children }) {
         supplierTransferId: createdSupTransfer.id,
         supplierTransactionCode: createdSupTransfer.transactionCode,
         sourceChannel: null,
+        isInstapayFunded: false,
         sourceShopWalletId: null,
         sourceInstapayAccountId: null,
         sourceInstantBalanceAccountId: null,
@@ -10218,6 +10252,7 @@ export function CashProvider({ children }) {
         ...updatedTxFields,
         rechargeSource: 'shop_balances',
         sourceChannel,
+        isInstapayFunded: sourceChannel === 'instapay',
         sourceShopWalletId: sourceChannel === 'vodafone_cash' ? (nextShopWalletObj?.id || null) : null,
         sourceInstapayAccountId: sourceChannel === 'instapay' ? (nextInstapayObj?.id || null) : null,
         sourceInstantBalanceAccountId: ['fawry', 'obay', 'opay', 'masary'].includes(sourceChannel) ? (nextInstantObj?.id || null) : null,
@@ -10270,6 +10305,7 @@ export function CashProvider({ children }) {
         supplierTransferId: null,
         supplierTransactionCode: null,
         sourceChannel: null,
+        isInstapayFunded: false,
         sourceShopWalletId: null,
         sourceInstapayAccountId: null,
         sourceInstantBalanceAccountId: null,

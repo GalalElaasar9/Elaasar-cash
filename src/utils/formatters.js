@@ -830,6 +830,24 @@ export function extractSupplierAttribution(record) {
 }
 
 /**
+ * Detects whether a client recharge / archive / timeline record was funded from InstaPay
+ * (either direct InstaPay transfer or `shop_balances -> instapay`).
+ */
+export function isInstapayFundedRecord(record) {
+  if (!record) return false;
+  if (record.isInstapayFunded) return true;
+  if (record.sourceChannel === 'instapay') return true;
+  if (record.sourceInstapayAccountId) return true;
+  const notes = typeof record.notes === 'string' ? record.notes : '';
+  const cycleType = typeof record.cycleType === 'string' ? record.cycleType : '';
+  return (
+    notes.includes('محول من إنستاباي') ||
+    notes.includes('من أرصدة المحل (إنستاباي') ||
+    cycleType.includes('من إنستاباي')
+  );
+}
+
+/**
  * Computes active supplier-funded attribution summary and any unlinked supplier transfers
  * for a given client so both ClientAccountsView and ClientCard stay consistent without duplication.
  */

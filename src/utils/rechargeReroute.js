@@ -693,6 +693,7 @@ export function applyRerouteToClientArchives(clientArchives = [], originalTx, up
       supplierTransactionCode: updatedTx.supplierTransactionCode || null,
       rechargeSource: updatedTx.rechargeSource || null,
       sourceChannel: updatedTx.sourceChannel || null,
+      isInstapayFunded: Boolean(updatedTx.isInstapayFunded || updatedTx.sourceChannel === 'instapay'),
       unregisteredPhone: updatedTx.unregisteredPhone || null,
       reroutedFromLabel: updatedTx.reroutedFromLabel || arch.reroutedFromLabel || null,
       reroutedToLabel: updatedTx.reroutedToLabel || arch.reroutedToLabel || null,
