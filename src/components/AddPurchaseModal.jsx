@@ -179,17 +179,17 @@ export default function AddPurchaseModal() {
   const [purchasedCashAmount, setPurchasedCashAmount] = useState('');
   const [cashCostAmount, setCashCostAmount] = useState('');
   const [isCustomCost, setIsCustomCost] = useState(false);
-  const [applyVodafoneDiscount, setApplyVodafoneDiscount] = useState(true); // × 0.99 default
+  const [applyVodafoneDiscount, setApplyVodafoneDiscount] = useState(false); // Commission control handles × 0.99 default
   const [instapayFeeRate, setInstapayFeeRate] = useState('5'); // 5 / 1000 default
-  // Commission for cash_liquidity, instant_liquidity (default 0.999) & wallet payments
-  const cashCommission = useClientCommission('none', '0.995');
+  // Commission for cash_liquidity (default ×0.99 deduct), instant_liquidity (default none ×1.001, no deduct) & instapay_liquidity (default ×0.99 deduct)
+  const cashCommission = useClientCommission('deduct', '0.99');
   const [instantProvider, setInstantProvider] = useState('obay'); // 'obay' | 'masary' | 'fawry'
   const [targetInstantAccountId, setTargetInstantAccountId] = useState('');
   const [purchasedInstantAmount, setPurchasedInstantAmount] = useState('');
   const instantCommission = useClientCommission('none', '1.001', { allowDeduct: false });
   const [targetInstapayAccountId, setTargetInstapayAccountId] = useState('');
   const [purchasedInstapayAmount, setPurchasedInstapayAmount] = useState('');
-  const instapayBuyCommission = useClientCommission('none', '0.995');
+  const instapayBuyCommission = useClientCommission('deduct', '0.99');
   const walletPayCommission = useClientCommission('none', '0.995');
 
   // General Expense Specific State
@@ -259,7 +259,7 @@ export default function AddPurchaseModal() {
       const defaultInstaAccId = modalData?.targetInstapayAccountId || instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '';
       setTargetInstapayAccountId(defaultInstaAccId);
       setPurchasedInstapayAmount(defaultType === 'instapay_liquidity' && modalData?.amount ? String(modalData.amount) : '');
-      instapayBuyCommission.reset('none', '0.995');
+      instapayBuyCommission.reset('deduct', '0.99');
 
       setSupplierName(
         modalData?.supplierName ||
@@ -316,21 +316,26 @@ export default function AddPurchaseModal() {
       setTargetWalletId(modalData?.targetWalletId || shopWallets?.[0]?.id || '');
       const initAmt = modalData?.amount ? String(modalData.amount) : '';
       setPurchasedCashAmount(initAmt);
-      setApplyVodafoneDiscount(true);
-      setCashCostAmount(initAmt ? String(Number((Number(initAmt) * 0.99).toFixed(2))) : '');
+      setApplyVodafoneDiscount(false);
+      setCashCostAmount(initAmt);
       setIsCustomCost(false);
       setInstapayFeeRate('5');
+
+      const isBalanceDefault =
+        defaultType === 'cash_liquidity' ||
+        defaultType === 'instant_liquidity' ||
+        defaultType === 'instapay_liquidity';
 
       setExpenseCategory('other');
       setExpenseStatement('');
       setExpenseAmount('');
-      setPaymentMethod('cash');
+      setPaymentMethod(isBalanceDefault ? 'credit' : 'cash');
       setSelectedPaidChannel('drawerCash');
       setSelectedWalletId(shopWallets?.[0]?.id || '');
       setSelectedInstapayAccountId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
       setSelectedInstantAccountId('');
       setCustomPaidAmount('');
-      cashCommission.reset('none', '0.995');
+      cashCommission.reset('deduct', '0.99');
       walletPayCommission.reset('none', '0.995');
     }
   }, [isOpen, activeModal, modalData, shopWallets, instapayAccounts]);
@@ -353,12 +358,15 @@ export default function AddPurchaseModal() {
       }
       if (paymentMethod === 'wallet') setPaymentMethod('cash');
       if (selectedPaidChannel === 'vodafoneCash') setSelectedPaidChannel('drawerCash');
-      if (liquiditySourceType === 'walkin_client' && paymentMethod !== 'cash' && paymentMethod !== 'instapay') {
+      if (liquiditySourceType === 'supplier') {
+        setPaymentMethod('credit');
+      } else if (liquiditySourceType === 'walkin_client' && paymentMethod !== 'cash' && paymentMethod !== 'instapay') {
         setPaymentMethod('cash');
       }
     } else if (newType === 'instant_liquidity') {
       const provLabel = INSTANT_PROVIDERS[instantProvider]?.label || 'أوباي / مصاري / فوري';
       setLiquiditySourceType('supplier');
+      setPaymentMethod('credit');
       if (!supplierName.trim() || supplierName.startsWith('موزع ') || supplierName === 'عميل داخل المحل') {
         setSupplierName(`موزع ${provLabel}`);
       }
@@ -376,16 +384,22 @@ export default function AddPurchaseModal() {
         setTargetInstapayAccountId(resolvedTargetInstaId);
       }
       const otherInsta = (instapayAccounts || []).filter(a => a.id !== resolvedTargetInstaId);
-      if (paymentMethod === 'instapay') {
-        if (otherInsta.length === 0) setPaymentMethod('cash');
-        else if (!otherInsta.some(a => a.id === selectedInstapayAccountId)) setSelectedInstapayAccountId(otherInsta[0].id);
+      if (liquiditySourceType === 'supplier') {
+        setPaymentMethod('credit');
+      } else {
+        if (paymentMethod === 'instapay') {
+          if (otherInsta.length === 0) setPaymentMethod('cash');
+          else if (!otherInsta.some(a => a.id === selectedInstapayAccountId)) setSelectedInstapayAccountId(otherInsta[0].id);
+        }
+        if (selectedPaidChannel === 'instapay' && otherInsta.length === 0) {
+          setSelectedPaidChannel('drawerCash');
+        }
+        if (liquiditySourceType === 'walkin_client' && paymentMethod !== 'cash') {
+          setPaymentMethod('cash');
+        }
       }
-      if (selectedPaidChannel === 'instapay' && otherInsta.length === 0) {
-        setSelectedPaidChannel('drawerCash');
-      }
-      if (liquiditySourceType === 'walkin_client' && paymentMethod !== 'cash') {
-        setPaymentMethod('cash');
-      }
+    } else {
+      setPaymentMethod('cash');
     }
   };
 
@@ -1122,7 +1136,7 @@ export default function AddPurchaseModal() {
         : isInstapayLiquidity
         ? Number(purchasedInstapayAmount)
         : 0,
-      applyVodafoneDiscount: purchaseType === 'cash_liquidity' ? applyVodafoneDiscount : false,
+      applyVodafoneDiscount: purchaseType === 'cash_liquidity' ? (applyVodafoneDiscount || cashCommission.mode === 'deduct') : false,
       instapayFeeRate: isBalanceTopUp && isPayingViaInstapay ? instapayFeeCalc.rateNum : 0,
       instapayFeeAmount: isBalanceTopUp && isPayingViaInstapay ? instapayFeeCalc.feeAmount : 0,
       expenseCategory: purchaseType === 'general_expense' ? expenseCategory : null,
@@ -1404,6 +1418,7 @@ export default function AddPurchaseModal() {
                       type="button"
                       onClick={() => {
                         setLiquiditySourceType('supplier');
+                        setPaymentMethod('credit');
                         if (supplierName === 'عميل داخل المحل') setSupplierName('');
                       }}
                       className={`py-2 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
@@ -1424,7 +1439,7 @@ export default function AddPurchaseModal() {
                         if (!supplierName.trim() || supplierName.startsWith('موزع ')) {
                           setSupplierName('عميل داخل المحل');
                         }
-                        if (paymentMethod !== 'cash' && paymentMethod !== 'instapay') {
+                        if (isInstapayLiquidity || (paymentMethod !== 'cash' && paymentMethod !== 'instapay')) {
                           setPaymentMethod('cash');
                         }
                       }}
@@ -1452,6 +1467,9 @@ export default function AddPurchaseModal() {
                       clearLabel="-- أو كتابة اسم مورد / موزع آخر يدوياً بالأسفل --"
                       onSelectSupplier={(sid) => {
                         setSelectedSupplierId(sid);
+                        if (sid) {
+                          setPaymentMethod('credit');
+                        }
                         const sup = suppliers.find((s) => s.id === sid);
                         if (sup) {
                           setSupplierName(sup.name || '');
@@ -1723,6 +1741,7 @@ export default function AddPurchaseModal() {
                       onChange={(e) => {
                         setIsCustomCost(true);
                         setCashCostAmount(e.target.value);
+                        cashCommission.selectMode('none');
                       }}
                       placeholder="مثال: 50000"
                       className="w-full pl-3 pr-9 py-2 text-xs sm:text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-amber-500/20 focus:outline-none font-black text-slate-800 dark:text-slate-100"
@@ -2021,7 +2040,7 @@ export default function AddPurchaseModal() {
 
                   {/* Quick Presets */}
                   <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                    {[5000, 10000, 25000, 50000].map(amt => (
+                    {[5000, 10000, 15000, 20000, 25000, 30000, 40000, 50000, 60000].map(amt => (
                       <button
                         key={amt}
                         type="button"
@@ -2981,7 +3000,8 @@ export default function AddPurchaseModal() {
               const payingInstapayAccounts = isInstapayLiquidity
                 ? instapayAccounts.filter(a => a.id !== targetInstapayAccountId)
                 : instapayAccounts;
-              const canPayViaInstapayMethod = !isInstapayLiquidity || payingInstapayAccounts.length > 0;
+              const canPayViaInstapayMethod =
+                !isInstapayLiquidity || (!isCashWalkin && payingInstapayAccounts.length > 0);
               return (
             <div
               className={`grid gap-2 ${
