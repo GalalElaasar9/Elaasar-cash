@@ -1910,9 +1910,10 @@ export default function NewTransferModal() {
                       >
                         {filteredRecipientWallets.map(w => {
                           const carrier = resolveWalletCarrier(w);
+                          const typeName = carrier?.name || expectedRecipientTypeMeta.name;
                           return (
                             <option key={w.id} value={w.id}>
-                              {w.phoneNumber} ({carrier?.name || expectedRecipientTypeMeta.name}) - {w.label || expectedRecipientTypeMeta.name}
+                              {w.phoneNumber} ({typeName}){w.label && w.label !== typeName ? ` - ${w.label}` : ''}
                             </option>
                           );
                         })}

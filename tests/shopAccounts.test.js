@@ -12,7 +12,11 @@ import {
   isValidClientWalletNumber,
   resolveWalletCarrier,
   findClientSameShiftDuplicateWallet,
-  filterClientWalletsByServiceType
+  filterClientWalletsByServiceType,
+  isNameClientWalletType,
+  hasWalletLimit,
+  calculateWalletStats,
+  getTodayString
 } from '../src/utils/formatters.js';
 
 describe('InstaPay Optional Handle, Edit Balance Lock & Bank Accounts Tab', () => {
@@ -257,5 +261,46 @@ describe('InstaPay Optional Handle, Edit Balance Lock & Bank Accounts Tab', () =
     const transferModalSrc2 = fs.readFileSync(path.resolve('src/components/NewTransferModal.jsx'), 'utf8');
     expect(transferModalSrc2).toContain('expectedRecipientWalletType');
     expect(transferModalSrc2).toContain('filterClientWalletsByServiceType(selectedRecipientClient?.wallets, expectedRecipientWalletType)');
+
+    // OPay & Masary are named accounts (preserve spaces), and ONLY Vodafone Cash has limits
+    expect(isNameClientWalletType('obay')).toBe(true);
+    expect(isNameClientWalletType('masary')).toBe(true);
+    expect(isNameClientWalletType('fawry')).toBe(false);
+    expect(isNameClientWalletType('instapay')).toBe(false);
+    expect(isNameClientWalletType('vodafone_cash')).toBe(false);
+
+    expect(cleanClientWalletNumber('أحمد   محمد - أوباي', 'obay', { trim: true })).toBe('أحمد محمد - أوباي');
+    expect(cleanClientWalletNumber('فرع مصاري الرئيسي', 'masary', { trim: true })).toBe('فرع مصاري الرئيسي');
+    expect(isValidClientWalletNumber('أحمد محمد', 'obay')).toBe(true);
+    expect(isValidClientWalletNumber('   ', 'masary')).toBe(false);
+
+    expect(hasWalletLimit('vodafone_cash')).toBe(true);
+    expect(hasWalletLimit({ id: 'shop-wallet-1', phoneNumber: '01012345678' })).toBe(true);
+    expect(hasWalletLimit('instapay')).toBe(false);
+    expect(hasWalletLimit('fawry')).toBe(false);
+    expect(hasWalletLimit('masary')).toBe(false);
+    expect(hasWalletLimit('obay')).toBe(false);
+
+    const today = getTodayString();
+    const txs = [
+      { id: 't1', walletId: 'w-vc', type: 'recharge', amount: 250000, dateOnly: today, date: `${today}T10:00:00Z` },
+      { id: 't2', walletId: 'w-obay', type: 'recharge', amount: 250000, dateOnly: today, date: `${today}T10:00:00Z` }
+    ];
+    const vcStats = calculateWalletStats({ id: 'w-vc', walletType: 'vodafone_cash', totalLimit: 200000 }, txs);
+    expect(vcStats.hasLimit).toBe(true);
+    expect(vcStats.isClientMonthlyOver).toBe(true);
+
+    const obayStats = calculateWalletStats({ id: 'w-obay', walletType: 'obay', totalLimit: 0 }, txs);
+    expect(obayStats.hasLimit).toBe(false);
+    expect(obayStats.isClientMonthlyOver).toBe(false);
+    expect(obayStats.isClientDailyOver).toBe(false);
+    expect(obayStats.isLocked).toBe(false);
+
+    const rechargeSrc = fs.readFileSync(path.resolve('src/components/RechargeWalletModal.jsx'), 'utf8');
+    const matrixSrc = fs.readFileSync(path.resolve('src/components/LimitMatrixView.jsx'), 'utf8');
+    expect(rechargeSrc).toContain('walletHasLimit');
+    expect(matrixSrc).toContain('hasWalletLimit');
+    expect(addWalletSrc).toContain('walletUsesLimit');
+    expect(editLimitSrc).toContain('walletUsesLimit');
   });
 });

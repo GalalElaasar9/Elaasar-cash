@@ -2438,10 +2438,10 @@ export default function ClientCard({
                       const isHistoryOpen = activeHistoryWalletId === wallet.id;
                       const walletTxList = getClientWalletTransactions(wallet);
                       const carrier = resolveWalletCarrier(wallet);
+                      const stats = calculateWalletStats(wallet, transactions);
                       const isNameAcc = !wallet.isShopWallet && isNameClientWalletType(wallet.walletType);
                       const hasLim = stats.hasLimit !== false;
                       const statsLimit = stats.clientMonthlyLimit || 1;
-                      const stats = calculateWalletStats(wallet, transactions);
                       const rowNumber = (validWalletPage - 1) * WALLETS_PER_PAGE + index + 1;
                       const monthlyPct = hasLim ? Math.min(100, (stats.totalRecharges / statsLimit) * 100) : 0;
 
@@ -2454,19 +2454,19 @@ export default function ClientCard({
                               : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200/90 dark:border-slate-700/80'
                           }`}
                         >
-                          {/* Top Line: Index, Phone, Copy, Carrier */}
+                          {/* Top Line: Index, Phone/Name, Copy, Carrier */}
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
                               <span className="px-2 py-0.5 rounded-lg bg-slate-900 dark:bg-slate-700 text-white text-[11px] font-mono font-black flex items-center justify-center shrink-0">
-                                رقم {rowNumber}
+                                {isNameAcc ? `حساب ${rowNumber}` : `رقم ${rowNumber}`}
                               </span>
-                              <span className="font-mono font-black text-sm tracking-wide text-slate-900 dark:text-white truncate" dir="ltr">
+                              <span className={`${isNameAcc ? '' : 'font-mono tracking-wide'} font-black text-sm text-slate-900 dark:text-white truncate`} dir={isNameAcc ? 'rtl' : 'ltr'}>
                                 {formatPhone(wallet.phoneNumber)}
                               </span>
                               <button
                                 onClick={(e) => handleCopyPhone(wallet.phoneNumber, e)}
                                 className="p-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-emerald-600 transition-colors shrink-0"
-                                title="نسخ الرقم"
+                                title={isNameAcc ? 'نسخ الاسم' : 'نسخ الرقم'}
                               >
                                 {copiedPhone === wallet.phoneNumber ? (
                                   <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -2486,37 +2486,50 @@ export default function ClientCard({
                           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-white dark:bg-slate-900/70 px-2.5 py-1.5 rounded-xl border border-slate-200/70 dark:border-slate-700/60">
                             <span className="inline-flex items-center gap-1 font-bold text-slate-700 dark:text-slate-200">
                               <Smartphone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                              <span>{wallet.label || 'محفظة العميل'}</span>
+                              <span>{wallet.label || carrier?.name || 'محفظة العميل'}</span>
                             </span>
                             <span className="font-mono text-slate-600 dark:text-slate-300">
-                              اليوم: <strong className={stats.isClientDailyOver ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-white'}>{formatCurrency(stats.todayRecharges)}</strong>
-                              <span className="text-[10px] text-slate-400 mr-1">
-                                ({stats.isClientDailyOver ? `+${formatCurrency(stats.clientDailyOverAmount)}` : `باقي ${formatCurrency(stats.remainingClientDaily)}`})
-                              </span>
+                              اليوم: <strong className={hasLim && stats.isClientDailyOver ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-white'}>{formatCurrency(stats.todayRecharges)}</strong>
+                              {hasLim ? (
+                                <span className="text-[10px] text-slate-400 mr-1">
+                                  ({stats.isClientDailyOver ? `+${formatCurrency(stats.clientDailyOverAmount)}` : `باقي ${formatCurrency(stats.remainingClientDaily)}`})
+                                </span>
+                              ) : (
+                                <span className="text-[10px] text-slate-400 mr-1">(بدون ليميت)</span>
+                              )}
                             </span>
                           </div>
                           {renderWalletSearchShiftBadges(wallet.id)}
 
-                          {/* Monthly Progress */}
-                          <div className="space-y-1">
+                          {/* Monthly Summary / Progress */}
+                          {hasLim ? (
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                                <span className="text-slate-500 dark:text-slate-400">
+                                  الشهر: <strong className="font-mono text-slate-800 dark:text-slate-200">{formatCurrency(stats.totalRecharges)}</strong>
+                                  <span className="text-[10px] text-slate-400 mr-1">({monthlyPct.toFixed(0)}%)</span>
+                                </span>
+                                <span className={`font-semibold text-[10px] ${stats.isClientMonthlyOver ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                                  {stats.isClientMonthlyOver
+                                    ? `تجاوز: ${formatCurrency(stats.clientMonthlyOverAmount)}`
+                                    : `متبقي: ${formatCurrency(stats.remainingClientMonthly)}`}
+                                </span>
+                              </div>
+                              <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-300 ${stats.isClientMonthlyOver ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                                  style={{ width: `${monthlyPct}%` }}
+                                />
+                              </div>
+                            </div>
+                          ) : (
                             <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
                               <span className="text-slate-500 dark:text-slate-400">
-                                الشهر: <strong className="font-mono text-slate-800 dark:text-slate-200">{formatCurrency(stats.totalRecharges)}</strong>
-                                <span className="text-[10px] text-slate-400 mr-1">({monthlyPct.toFixed(0)}%)</span>
+                                إجمالي الشهر: <strong className="font-mono text-slate-800 dark:text-slate-200">{formatCurrency(stats.totalRecharges)}</strong>
                               </span>
-                              <span className={`font-semibold text-[10px] ${stats.isClientMonthlyOver ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                                {stats.isClientMonthlyOver
-                                  ? `تجاوز: ${formatCurrency(stats.clientMonthlyOverAmount)}`
-                                  : `متبقي: ${formatCurrency(stats.remainingClientMonthly)}`}
-                              </span>
+                              <span className="text-[10px] text-slate-400">بدون ليميت شهري</span>
                             </div>
-                            <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
-                              <div
-                                className={`h-full rounded-full transition-all duration-300 ${stats.isClientMonthlyOver ? 'bg-amber-500' : 'bg-emerald-500'}`}
-                                style={{ width: `${monthlyPct}%` }}
-                              />
-                            </div>
-                          </div>
+                          )}
 
                           {/* Actions */}
                           <div className="flex items-center gap-1.5 pt-1">
@@ -2589,6 +2602,8 @@ export default function ClientCard({
                           const walletTxList = getClientWalletTransactions(wallet);
                           const carrier = resolveWalletCarrier(wallet);
                           const stats = calculateWalletStats(wallet, transactions);
+                          const isNameAcc = !wallet.isShopWallet && isNameClientWalletType(wallet.walletType);
+                          const hasLim = stats.hasLimit !== false;
                           const rowNumber = (validWalletPage - 1) * WALLETS_PER_PAGE + index + 1;
 
                           return (
@@ -2601,16 +2616,16 @@ export default function ClientCard({
                                   {rowNumber}
                                 </td>
 
-                                {/* Phone Number & Carrier */}
+                                {/* Phone Number / Name & Carrier */}
                                 <td className="py-3 px-3">
                                   <div className="flex items-center gap-2">
-                                    <span className="font-mono font-black text-sm tracking-wide text-slate-900 dark:text-white" dir="ltr">
+                                    <span className={`${isNameAcc ? '' : 'font-mono tracking-wide'} font-black text-sm text-slate-900 dark:text-white`} dir={isNameAcc ? 'rtl' : 'ltr'}>
                                       {formatPhone(wallet.phoneNumber)}
                                     </span>
                                     <button
                                       onClick={(e) => handleCopyPhone(wallet.phoneNumber, e)}
                                       className="p-1 rounded text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                                      title="نسخ الرقم"
+                                      title={isNameAcc ? 'نسخ الاسم' : 'نسخ الرقم'}
                                     >
                                       {copiedPhone === wallet.phoneNumber ? (
                                         <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -2630,54 +2645,67 @@ export default function ClientCard({
                                 <td className="py-3 px-3">
                                   <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-200">
                                     <Smartphone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                    <span>{wallet.label || 'محفظة العميل'}</span>
+                                    <span>{wallet.label || carrier?.name || 'محفظة العميل'}</span>
                                   </div>
                                   {renderWalletSearchShiftBadges(wallet.id)}
                                 </td>
 
-                                {/* Today Recharges (Limit: 60k) */}
+                                {/* Today Recharges (Limit: 60k only for Vodafone Cash) */}
                                 <td className="py-3 px-3">
                                   <div className="space-y-0.5">
                                     <div className="font-black font-mono text-xs text-slate-800 dark:text-slate-200">
                                       {formatCurrency(stats.todayRecharges)}
-                                      <span className="text-[10px] text-slate-400 font-normal mr-1">/ 60,000 ج.م</span>
+                                      {hasLim && <span className="text-[10px] text-slate-400 font-normal mr-1">/ 60,000 ج.م</span>}
                                     </div>
-                                    <div className={`text-[10px] font-mono ${
-                                      stats.isClientDailyOver ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-emerald-600 dark:text-emerald-400'
-                                    }`}>
-                                      {stats.isClientDailyOver ? `تجاوز (+${formatCurrency(stats.clientDailyOverAmount)})` : `متبقي: ${formatCurrency(stats.remainingClientDaily)}`}
-                                    </div>
+                                    {hasLim ? (
+                                      <div className={`text-[10px] font-mono ${
+                                        stats.isClientDailyOver ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-emerald-600 dark:text-emerald-400'
+                                      }`}>
+                                        {stats.isClientDailyOver ? `تجاوز (+${formatCurrency(stats.clientDailyOverAmount)})` : `متبقي: ${formatCurrency(stats.remainingClientDaily)}`}
+                                      </div>
+                                    ) : (
+                                      <div className="text-[10px] text-slate-400">بدون ليميت</div>
+                                    )}
                                   </div>
                                 </td>
 
-                                {/* Monthly Recharges (Limit: 200k) */}
+                                {/* Monthly Recharges (Limit: 200k only for Vodafone Cash) */}
                                 <td className="py-3 px-3 min-w-[150px]">
-                                  <div className="space-y-1">
-                                    <div className="flex items-center justify-between text-[11px]">
-                                      <span className="font-black font-mono text-slate-800 dark:text-slate-200">
+                                  {hasLim ? (
+                                    <div className="space-y-1">
+                                      <div className="flex items-center justify-between text-[11px]">
+                                        <span className="font-black font-mono text-slate-800 dark:text-slate-200">
+                                          {formatCurrency(stats.totalRecharges)}
+                                        </span>
+                                        <span className="text-[10px] text-slate-400 font-mono">
+                                          {((stats.totalRecharges / (stats.clientMonthlyLimit || 1)) * 100).toFixed(0)}%
+                                        </span>
+                                      </div>
+                                      <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
+                                        <div
+                                          className={`h-full rounded-full transition-all duration-300 ${
+                                            stats.isClientMonthlyOver ? 'bg-amber-500' : 'bg-emerald-500'
+                                          }`}
+                                          style={{ width: `${Math.min(100, (stats.totalRecharges / (stats.clientMonthlyLimit || 1)) * 100)}%` }}
+                                        />
+                                      </div>
+                                      <div className="flex items-center justify-between text-[9px] text-slate-400">
+                                        <span>الليميت: {formatCurrency(stats.clientMonthlyLimit)}</span>
+                                        <span className={`font-semibold ${stats.isClientMonthlyOver ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                                          {stats.isClientMonthlyOver
+                                            ? `تجاوز: ${formatCurrency(stats.clientMonthlyOverAmount)}`
+                                            : `متبقي: ${formatCurrency(stats.remainingClientMonthly)}`}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-0.5">
+                                      <div className="font-black font-mono text-xs text-slate-800 dark:text-slate-200">
                                         {formatCurrency(stats.totalRecharges)}
-                                      </span>
-                                      <span className="text-[10px] text-slate-400 font-mono">
-                                        {((stats.totalRecharges / stats.clientMonthlyLimit) * 100).toFixed(0)}%
-                                      </span>
+                                      </div>
+                                      <div className="text-[10px] text-slate-400">بدون ليميت شهري</div>
                                     </div>
-                                    <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
-                                      <div
-                                        className={`h-full rounded-full transition-all duration-300 ${
-                                          stats.isClientMonthlyOver ? 'bg-amber-500' : 'bg-emerald-500'
-                                        }`}
-                                        style={{ width: `${Math.min(100, (stats.totalRecharges / stats.clientMonthlyLimit) * 100)}%` }}
-                                      />
-                                    </div>
-                                    <div className="flex items-center justify-between text-[9px] text-slate-400">
-                                      <span>الليميت: {formatCurrency(stats.clientMonthlyLimit)}</span>
-                                      <span className={`font-semibold ${stats.isClientMonthlyOver ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                                        {stats.isClientMonthlyOver
-                                          ? `تجاوز: ${formatCurrency(stats.clientMonthlyOverAmount)}`
-                                          : `متبقي: ${formatCurrency(stats.remainingClientMonthly)}`}
-                                      </span>
-                                    </div>
-                                  </div>
+                                  )}
                                 </td>
 
                                 {/* Quick Actions */}
@@ -2756,6 +2784,8 @@ export default function ClientCard({
                     const walletTxList = getClientWalletTransactions(wallet);
                     const carrier = resolveWalletCarrier(wallet);
                     const stats = calculateWalletStats(wallet, transactions);
+                    const isNameAcc = !wallet.isShopWallet && isNameClientWalletType(wallet.walletType);
+                    const hasLim = stats.hasLimit !== false;
                     const cardNumber = (validWalletPage - 1) * WALLETS_PER_PAGE + index + 1;
 
                     return (
@@ -2767,11 +2797,11 @@ export default function ClientCard({
                         <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2.5">
                           <div className="flex items-center gap-1.5 min-w-0">
                             <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-slate-900 dark:bg-slate-700 text-white text-[11px] font-mono font-black shrink-0">
-                              رقم {cardNumber}
+                              {isNameAcc ? `حساب ${cardNumber}` : `رقم ${cardNumber}`}
                             </span>
                             <Smartphone className="w-4 h-4 text-emerald-600 shrink-0" />
                             <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200 truncate">
-                              {wallet.label || 'محفظة العميل'}
+                              {wallet.label || carrier?.name || 'محفظة العميل'}
                             </span>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
@@ -2783,15 +2813,15 @@ export default function ClientCard({
                           </div>
                         </div>
 
-                        {/* Phone Number Display Box */}
+                        {/* Phone Number / Name Display Box */}
                         <div className="bg-white dark:bg-slate-900/90 p-2.5 sm:p-3 rounded-xl border border-slate-200/80 dark:border-slate-750 flex items-center justify-between gap-2 mb-2.5">
-                          <span className="text-base sm:text-lg xl:text-xl font-black font-mono tracking-wider text-slate-900 dark:text-white truncate" dir="ltr">
+                          <span className={`text-base sm:text-lg xl:text-xl font-black ${isNameAcc ? '' : 'font-mono tracking-wider'} text-slate-900 dark:text-white truncate`} dir={isNameAcc ? 'rtl' : 'ltr'}>
                             {formatPhone(wallet.phoneNumber)}
                           </span>
                           <button
                             onClick={(e) => handleCopyPhone(wallet.phoneNumber, e)}
                             className="btn-interactive shrink-0 flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 bg-slate-100 dark:bg-slate-800 rounded-lg transition-colors"
-                            title="نسخ الرقم"
+                            title={isNameAcc ? 'نسخ الاسم' : 'نسخ الرقم'}
                           >
                             {copiedPhone === wallet.phoneNumber ? (
                               <>
@@ -2814,44 +2844,57 @@ export default function ClientCard({
                         {/* Daily Liquidity / Recharge Tracker */}
                         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] bg-slate-100/90 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-slate-200/60 dark:border-slate-700/60 mb-2">
                           <span className="text-slate-500 dark:text-slate-400">
-                            {wallet.isShopWallet ? 'استقبال اليوم:' : 'شحن اليوم:'} <strong className={stats.isClientDailyOver ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-800 dark:text-slate-200'}>{formatCurrency(stats.todayRecharges)}</strong> / 60,000 ج.م
+                            {wallet.isShopWallet ? 'استقبال اليوم:' : 'شحن اليوم:'} <strong className={hasLim && stats.isClientDailyOver ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-800 dark:text-slate-200'}>{formatCurrency(stats.todayRecharges)}</strong>{hasLim ? ' / 60,000 ج.م' : ''}
                           </span>
-                          <span className={`font-bold font-mono ${stats.isClientDailyOver ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                            {stats.isClientDailyOver ? `تجاوز (+${formatCurrency(stats.clientDailyOverAmount)})` : `متبقي: ${formatCurrency(stats.remainingClientDaily)}`}
-                          </span>
+                          {hasLim ? (
+                            <span className={`font-bold font-mono ${stats.isClientDailyOver ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                              {stats.isClientDailyOver ? `تجاوز (+${formatCurrency(stats.clientDailyOverAmount)})` : `متبقي: ${formatCurrency(stats.remainingClientDaily)}`}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold text-slate-400">بدون ليميت</span>
+                          )}
                         </div>
 
                         {/* Monthly Liquidity / Recharge Tracker */}
-                        <div className="space-y-1 mb-3 bg-white dark:bg-slate-900/60 p-2.5 rounded-xl border border-slate-200/70 dark:border-slate-750">
-                          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                            <span>
-                              {wallet.isShopWallet ? 'استقبال الشهر:' : 'شحن الشهر:'} <strong className={stats.isClientMonthlyOver ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-800 dark:text-slate-200'}>{formatCurrency(stats.totalRecharges)}</strong>
-                            </span>
-                            <span>
-                              {wallet.isShopWallet ? 'حد الاستقبال (مرجعي):' : 'الليميت الشهري:'} <strong className="text-slate-800 dark:text-slate-200">{formatCurrency(stats.clientMonthlyLimit)}</strong>
-                            </span>
+                        {hasLim ? (
+                          <div className="space-y-1 mb-3 bg-white dark:bg-slate-900/60 p-2.5 rounded-xl border border-slate-200/70 dark:border-slate-750">
+                            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                              <span>
+                                {wallet.isShopWallet ? 'استقبال الشهر:' : 'شحن الشهر:'} <strong className={stats.isClientMonthlyOver ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-800 dark:text-slate-200'}>{formatCurrency(stats.totalRecharges)}</strong>
+                              </span>
+                              <span>
+                                {wallet.isShopWallet ? 'حد الاستقبال (مرجعي):' : 'الليميت الشهري:'} <strong className="text-slate-800 dark:text-slate-200">{formatCurrency(stats.clientMonthlyLimit)}</strong>
+                              </span>
+                            </div>
+                            <div className="w-full bg-slate-200 dark:bg-slate-700 h-2 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all duration-300 ${
+                                  stats.isClientMonthlyOver ? 'bg-amber-500' : 'bg-emerald-500'
+                                }`}
+                                style={{ width: `${Math.min(100, (stats.totalRecharges / (stats.clientMonthlyLimit || 1)) * 100)}%` }}
+                              />
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px]">
+                              <span className="text-slate-400">
+                                نسبة الاستقبال: {((stats.totalRecharges / (stats.clientMonthlyLimit || 1)) * 100).toFixed(0)}%
+                              </span>
+                              <span className={`font-bold ${stats.isClientMonthlyOver ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                                {stats.isClientMonthlyOver
+                                  ? `تجاوز بمقدار ${formatCurrency(stats.clientMonthlyOverAmount)}`
+                                  : wallet.isShopWallet
+                                  ? `متبقي للاستقبال: ${formatCurrency(stats.remainingClientMonthly)}`
+                                  : `متبقي للشحن: ${formatCurrency(stats.remainingClientMonthly)}`}
+                              </span>
+                            </div>
                           </div>
-                          <div className="w-full bg-slate-200 dark:bg-slate-700 h-2 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full rounded-full transition-all duration-300 ${
-                                stats.isClientMonthlyOver ? 'bg-amber-500' : 'bg-emerald-500'
-                              }`}
-                              style={{ width: `${Math.min(100, (stats.totalRecharges / stats.clientMonthlyLimit) * 100)}%` }}
-                            />
-                          </div>
-                          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px]">
-                            <span className="text-slate-400">
-                              نسبة الاستقبال: {((stats.totalRecharges / stats.clientMonthlyLimit) * 100).toFixed(0)}%
+                        ) : (
+                          <div className="flex items-center justify-between gap-2 text-[11px] mb-3 bg-white dark:bg-slate-900/60 p-2.5 rounded-xl border border-slate-200/70 dark:border-slate-750">
+                            <span className="text-slate-500 dark:text-slate-400">
+                              إجمالي الشهر: <strong className="font-mono text-slate-800 dark:text-slate-200">{formatCurrency(stats.totalRecharges)}</strong>
                             </span>
-                            <span className={`font-bold ${stats.isClientMonthlyOver ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                              {stats.isClientMonthlyOver
-                                ? `تجاوز بمقدار ${formatCurrency(stats.clientMonthlyOverAmount)}`
-                                : wallet.isShopWallet
-                                ? `متبقي للاستقبال: ${formatCurrency(stats.remainingClientMonthly)}`
-                                : `متبقي للشحن: ${formatCurrency(stats.remainingClientMonthly)}`}
-                            </span>
+                            <span className="text-[10px] font-bold text-slate-400">بدون ليميت شهري</span>
                           </div>
-                        </div>
+                        )}
 
                         {/* Action buttons for this wallet */}
                         <div className="flex items-center justify-between gap-1.5 sm:gap-2 pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
@@ -2860,7 +2903,7 @@ export default function ClientCard({
                           <button
                             onClick={() => handleRechargeWallet(wallet)}
                             className="btn-interactive flex-1 min-w-0 h-9 sm:h-10 flex items-center justify-center gap-1.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white font-bold text-xs shadow-sm shadow-emerald-600/25 whitespace-nowrap"
-                            title="شحن وإضافة رصيد لهذا الخط (حد يومي 60,000 ج.م وشهري 200,000 ج.م)"
+                            title={hasLim ? 'شحن وإضافة رصيد لهذا الخط (حد يومي 60,000 ج.م وشهري 200,000 ج.م)' : 'شحن وإضافة رصيد لهذا الحساب'}
                           >
                             <ArrowDownToLine className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">شحن رصيد</span>
