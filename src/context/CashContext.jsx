@@ -38,6 +38,8 @@ import {
   rollbackInstantAccountPurchase,
   creditInstapayAccountBalance,
   rollbackInstapayAccountPurchase,
+  debitAccountWithCostBasis,
+  restoreAccountWithCostBasis,
   getInstantAccountTotalBalance,
   transferFawryMainToCardAirBalance
 } from '../utils/instantBalance';
@@ -2889,6 +2891,9 @@ export function CashProvider({ children }) {
       phone: phone?.trim() || (cleanHandle ? (cleanEgyptianPhone(cleanHandle) || '') : ''),
       bankName: cleanBank,
       balance: initBal,
+      costBalance: initBal,
+      lastCostRate: 1,
+      hasTrackedCostBasis: false,
       isDefault: Boolean(isDefault),
       notes: notes?.trim() || '',
       createdAt: new Date().toISOString()
@@ -3191,7 +3196,7 @@ export function CashProvider({ children }) {
     return newAccount;
   };
 
-  const updateInstantBalanceAccount = (id, updatedFields) => {
+  const updateInstantBalanceAccount = (id, updatedFields, options = {}) => {
     if (!requirePermission('allowManageWalletsAndTreasury')) return false;
     const existing = instantBalanceAccounts.find((a) => a.id === id);
     if (!existing) return;
@@ -3224,15 +3229,20 @@ export function CashProvider({ children }) {
       }
       fieldsToUpdate.phoneNumber = cleanPhone;
     }
-    if (fieldsToUpdate.balance !== undefined) {
-      fieldsToUpdate.balance = Math.max(0, Number(fieldsToUpdate.balance) || 0);
-    }
-    if (nextProvider === 'fawry') {
-      if (fieldsToUpdate.cardAirBalance !== undefined) {
-        fieldsToUpdate.cardAirBalance = Math.max(0, Number(fieldsToUpdate.cardAirBalance) || 0);
-      }
+    if (!options?.allowBalanceChange) {
+      delete fieldsToUpdate.balance;
+      delete fieldsToUpdate.cardAirBalance;
     } else {
-      fieldsToUpdate.cardAirBalance = 0;
+      if (fieldsToUpdate.balance !== undefined) {
+        fieldsToUpdate.balance = Math.max(0, Number(fieldsToUpdate.balance) || 0);
+      }
+      if (nextProvider === 'fawry') {
+        if (fieldsToUpdate.cardAirBalance !== undefined) {
+          fieldsToUpdate.cardAirBalance = Math.max(0, Number(fieldsToUpdate.cardAirBalance) || 0);
+        }
+      } else {
+        fieldsToUpdate.cardAirBalance = 0;
+      }
     }
 
     setInstantBalanceAccounts((prev) =>
@@ -3389,11 +3399,16 @@ export function CashProvider({ children }) {
       ? ` (${commissionMode === 'add' ? 'إضافة عمولة' : 'خصم عمولة'} ${formatCurrency(commAmtNum)} = ${formatCurrency(clientChargeAmount)})`
       : '';
 
-    // 1. Update InstaPay Account Balance (principal + service fee)
-    const nextBalance = Math.max(0, Number((curBal - totalDebited).toFixed(2)));
-    setInstapayAccounts(prev => prev.map(a => 
-      a.id === instapayAccountId 
-        ? { ...a, balance: nextBalance } 
+    const accCostInfo = getShopWalletCostRate(acc);
+    const derivedCostBasis = Number((totalDebited * accCostInfo.costRate).toFixed(2));
+    const derivedSaleProfit = Number((clientChargeAmount - derivedCostBasis).toFixed(2));
+    const shouldTrackSaleProfit =
+      accCostInfo.hasCostBasis || hasSaleCommission || serviceFee > 0 || Math.abs(derivedSaleProfit) >= 0.01;
+
+    // 1. Update InstaPay Account Balance & proportional costBalance (principal + service fee)
+    setInstapayAccounts(prev => prev.map(a =>
+      a.id === instapayAccountId
+        ? debitAccountWithCostBasis(a, totalDebited, derivedCostBasis)
         : a
     ));
 
@@ -3435,11 +3450,12 @@ export function CashProvider({ children }) {
       commissionFactor,
       commissionAmount: commAmtNum,
       amountAfterCommission: clientChargeAmount,
-      ...(hasSaleCommission
+      ...(shouldTrackSaleProfit
         ? {
             saleAmount: clientChargeAmount,
-            costBasis: totalDebited,
-            saleProfit: Number((clientChargeAmount - totalDebited).toFixed(2))
+            costBasis: derivedCostBasis,
+            costRate: accCostInfo.costRate,
+            saleProfit: derivedSaleProfit
           }
         : {}),
       limitAfter: Math.max(0, Number((instaStats.remainingDailyTransfer - numAmount).toFixed(2))),
@@ -4128,11 +4144,56 @@ export function CashProvider({ children }) {
             isSettled: false
           };
         } else if (sourceChannel === 'instapay' && srcInstapayObj) {
+          const instaCostInfo = getShopWalletCostRate(srcInstapayObj);
+          const derivedSrcRate = shopSaleCostRate > 0 ? Number(shopSaleCostRate) : instaCostInfo.costRate;
+          const derivedCostBasis = shopSaleCostBasis !== null && shopSaleCostBasis !== undefined
+            ? Number(shopSaleCostBasis)
+            : Number((numAmount * derivedSrcRate).toFixed(2));
+          const derivedSaleAmount = shopSaleAmount !== null && shopSaleAmount !== undefined
+            ? Number(shopSaleAmount)
+            : finalClientAmt;
+          const derivedSaleProfit = shopSaleProfit !== null && shopSaleProfit !== undefined
+            ? Number(shopSaleProfit)
+            : Number((derivedSaleAmount - derivedCostBasis).toFixed(2));
+
           setInstapayAccounts(prev => prev.map(acc =>
             acc.id === srcInstapayObj.id
-              ? { ...acc, balance: Math.max(0, (Number(acc.balance) || 0) - numAmount) }
+              ? debitAccountWithCostBasis(acc, numAmount, derivedCostBasis)
               : acc
           ));
+
+          if (instaCostInfo.hasCostBasis || shopSaleProfit !== null || Math.abs(derivedSaleProfit) >= 0.01) {
+            shopOutgoingTx = {
+              id: `tx-${Date.now()}-instasrc`,
+              linkedRechargeTxId: newTx.id,
+              walletId: srcInstapayObj.id,
+              walletPhone: srcInstapayObj.handle || srcInstapayObj.phone || '',
+              walletLabel: srcInstapayObj.accountName || 'إنستاباي',
+              customerId: 'shop',
+              customerName: 'أرقام وخطوط المحل',
+              type: 'transfer_out',
+              paymentMethod: 'instapay',
+              instapayAccountId: srcInstapayObj.id,
+              instapayAccountName: srcInstapayObj.accountName || 'إنستاباي',
+              isShopInstapayOutgoing: true,
+              amount: numAmount,
+              fee: 0,
+              costBasis: derivedCostBasis,
+              costRate: derivedSrcRate,
+              saleAmount: derivedSaleAmount,
+              saleProfit: derivedSaleProfit,
+              recipientPhone: wallet.phoneNumber,
+              recipientClientId: client.id,
+              recipientClientName: client.name,
+              recipientWalletId: wallet.id,
+              transactionCode: `INSTA-${Math.floor(100000 + Math.random() * 900000)}`,
+              notes: `تحويل شحن إنستاباي للعميل (${client.name} - ${wallet.phoneNumber})`,
+              date: new Date(txTime - 50).toISOString(),
+              dateOnly,
+              time: formatTimeArabic(dateObj),
+              isSettled: false
+            };
+          }
         } else if (['fawry', 'obay', 'opay', 'masary'].includes(sourceChannel) && srcInstantObj) {
           setInstantBalanceAccounts(prev => prev.map(acc =>
             acc.id === srcInstantObj.id
@@ -5505,7 +5566,9 @@ export function CashProvider({ children }) {
     } else if (tx.type === 'transfer_out' && tx.paymentMethod === 'instapay' && tx.instapayAccountId) {
       const amt = Number(tx.totalDebited) || ((Number(tx.amount) || 0) + (Number(tx.serviceFee) || 0) + (Number(tx.fee) || 0));
       setInstapayAccounts(prev => prev.map(a =>
-        a.id === tx.instapayAccountId ? { ...a, balance: Number(((Number(a.balance) || 0) + amt).toFixed(2)) } : a
+        a.id === tx.instapayAccountId
+          ? restoreAccountWithCostBasis(a, amt, tx.costBasis ?? null, tx.costRate || 1)
+          : a
       ));
       setTreasury(prev => ({
         ...prev,
@@ -9293,9 +9356,15 @@ export function CashProvider({ children }) {
         shopWalletDeltas[wId].balDelta += balD;
         shopWalletDeltas[wId].costDelta += costD;
       },
-      addInstapayDelta: (accId, d) => {
+      addInstapayDelta: (accId, balD, costD = 0) => {
         if (!accId) return;
-        instapayDeltas[accId] = (instapayDeltas[accId] || 0) + d;
+        const prev = instapayDeltas[accId];
+        if (!prev || typeof prev === 'number') {
+          instapayDeltas[accId] = { balDelta: (Number(prev) || 0) + balD, costDelta: costD };
+        } else {
+          prev.balDelta += balD;
+          prev.costDelta += costD;
+        }
       },
       addInstantDelta: (accId, d) => {
         if (!accId) return;
@@ -9393,7 +9462,18 @@ export function CashProvider({ children }) {
         addShopDelta(refundShopWalletId, rawAmt, revCost);
         addTreasuryDelta('vodafoneCash', rawAmt);
       } else if (currentInfo.sourceChannel === 'instapay') {
-        addInstapayDelta(refundInstapayId, rawAmt);
+        const revInstaAcc = instapayAccounts.find(x => x.id === refundInstapayId);
+        const curB = Math.max(0, Number(revInstaAcc?.balance) || 0);
+        const curCB = revInstaAcc?.costBalance !== undefined && revInstaAcc?.costBalance !== null
+          ? Math.max(0, Number(revInstaAcc.costBalance) || 0)
+          : curB;
+        const revRate = Number(currentInfo.linkedShopOutgoingTx?.costRate) > 0
+          ? Number(currentInfo.linkedShopOutgoingTx.costRate)
+          : (curB > 0 ? curCB / curB : (Number(revInstaAcc?.lastCostRate) || 1));
+        const revCost = currentInfo.linkedShopOutgoingTx?.costBasis != null
+          ? Number(currentInfo.linkedShopOutgoingTx.costBasis)
+          : Number((rawAmt * revRate).toFixed(2));
+        addInstapayDelta(refundInstapayId, rawAmt, revCost);
         addTreasuryDelta('instapay', rawAmt);
       } else if (currentInfo.detectedAccountKind === 'instantBalance') {
         addInstantDelta(refundInstantId, rawAmt);
@@ -9452,7 +9532,19 @@ export function CashProvider({ children }) {
       setInstapayAccounts(prev => prev.map(acc => {
         const d = instapayDeltas[acc.id];
         if (!d) return acc;
-        return { ...acc, balance: Math.max(0, Number(((Number(acc.balance) || 0) + d).toFixed(2))) };
+        if (typeof d === 'number') {
+          return { ...acc, balance: Math.max(0, Number(((Number(acc.balance) || 0) + d).toFixed(2))) };
+        }
+        const curB = Math.max(0, Number(acc.balance) || 0);
+        const curCB = acc.costBalance !== undefined && acc.costBalance !== null ? Math.max(0, Number(acc.costBalance) || 0) : curB;
+        const nextB = Math.max(0, Number((curB + (Number(d.balDelta) || 0)).toFixed(2)));
+        const nextCB = nextB <= 0 ? 0 : Math.max(0, Number((curCB + (Number(d.costDelta) || 0)).toFixed(2)));
+        return {
+          ...acc,
+          balance: nextB,
+          costBalance: nextCB,
+          lastCostRate: nextB > 0 ? Number((nextCB / nextB).toFixed(6)) : (Number(acc.lastCostRate) || 1)
+        };
       }));
     }
 
@@ -9828,10 +9920,16 @@ export function CashProvider({ children }) {
       shopWalletDeltas[wId].costDelta += costD;
     };
 
-    const instapayDeltas = {}; // accId -> delta
-    const addInstapayDelta = (accId, d) => {
+    const instapayDeltas = {}; // accId -> { balDelta, costDelta } | delta
+    const addInstapayDelta = (accId, balD, costD = 0) => {
       if (!accId) return;
-      instapayDeltas[accId] = (instapayDeltas[accId] || 0) + d;
+      const prev = instapayDeltas[accId];
+      if (!prev || typeof prev === 'number') {
+        instapayDeltas[accId] = { balDelta: (Number(prev) || 0) + balD, costDelta: costD };
+      } else {
+        prev.balDelta += balD;
+        prev.costDelta += costD;
+      }
     };
 
     const instantDeltas = {}; // accId -> delta
@@ -10051,8 +10149,61 @@ export function CashProvider({ children }) {
         };
         newExtraTxs.push(newOutgoingTx);
       } else if (sourceChannel === 'instapay') {
-        addInstapayDelta(nextInstapayObj?.id, -rawAmt);
+        const curInstaCostBal = (nextInstapayObj?.costBalance !== undefined && nextInstapayObj?.costBalance !== null
+          ? Math.max(0, Number(nextInstapayObj.costBalance) || 0)
+          : Math.max(0, Number(nextInstapayObj?.balance) || 0)) +
+          (typeof instapayDeltas[nextInstapayObj?.id] === 'object' ? (instapayDeltas[nextInstapayObj?.id]?.costDelta || 0) : 0);
+        const curInstaBal = (Math.max(0, Number(nextInstapayObj?.balance) || 0)) +
+          (typeof instapayDeltas[nextInstapayObj?.id] === 'object'
+            ? (instapayDeltas[nextInstapayObj?.id]?.balDelta || 0)
+            : (Number(instapayDeltas[nextInstapayObj?.id]) || 0));
+        const derivedSrcRate = shopSaleCostRate > 0
+          ? Number(shopSaleCostRate)
+          : (curInstaBal > 0 ? Number((curInstaCostBal / curInstaBal).toFixed(6)) : (Number(nextInstapayObj?.lastCostRate) || 1));
+        const derivedCostBasis = shopSaleCostBasis != null
+          ? Number(shopSaleCostBasis)
+          : Number((rawAmt * derivedSrcRate).toFixed(2));
+        const derivedSaleAmount = shopSaleAmount != null ? Number(shopSaleAmount) : finalClientAmt;
+        const derivedSaleProfit = shopSaleProfit != null
+          ? Number(shopSaleProfit)
+          : Number((derivedSaleAmount - derivedCostBasis).toFixed(2));
+
+        addInstapayDelta(nextInstapayObj?.id, -rawAmt, -derivedCostBasis);
         addTreasuryDelta('instapay', -rawAmt);
+
+        if (nextInstapayObj && (nextInstapayObj.hasTrackedCostBasis || Math.abs(derivedSrcRate - 1) > 0.00001 || shopSaleProfit != null || Math.abs(derivedSaleProfit) >= 0.01)) {
+          newOutgoingTx = {
+            id: `tx-${Date.now()}-instasrc`,
+            linkedRechargeTxId: tx.id,
+            walletId: nextInstapayObj.id,
+            walletPhone: nextInstapayObj.handle || nextInstapayObj.phone || '',
+            walletLabel: nextInstapayObj.accountName || 'إنستاباي',
+            customerId: 'shop',
+            customerName: 'أرقام وخطوط المحل',
+            type: 'transfer_out',
+            paymentMethod: 'instapay',
+            instapayAccountId: nextInstapayObj.id,
+            instapayAccountName: nextInstapayObj.accountName || 'إنستاباي',
+            isShopInstapayOutgoing: true,
+            amount: rawAmt,
+            fee: 0,
+            costBasis: derivedCostBasis,
+            costRate: derivedSrcRate,
+            saleAmount: derivedSaleAmount,
+            saleProfit: derivedSaleProfit,
+            recipientPhone: resolvedWallet?.phoneNumber || tx.walletPhone || '',
+            recipientClientId: resolvedClient?.id || tx.clientId || null,
+            recipientClientName: resolvedClient?.name || tx.customerName || '',
+            recipientWalletId: resolvedWallet?.id || null,
+            transactionCode: `INSTA-${Math.floor(100000 + Math.random() * 900000)}`,
+            notes: `تحويل شحن إنستاباي للعميل (${resolvedClient?.name || tx.customerName || ''} - ${resolvedWallet?.phoneNumber || ''})`,
+            date: new Date(txTime - 50).toISOString(),
+            dateOnly: txDateOnly,
+            time: tx.time || formatTimeArabic(txDateIso),
+            isSettled: false
+          };
+          newExtraTxs.push(newOutgoingTx);
+        }
       } else if (['fawry', 'obay', 'opay', 'masary'].includes(sourceChannel) && nextInstantObj) {
         addInstantDelta(nextInstantObj.id, -rawAmt);
       }

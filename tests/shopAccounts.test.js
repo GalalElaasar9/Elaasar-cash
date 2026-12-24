@@ -129,4 +129,33 @@ describe('InstaPay Optional Handle, Edit Balance Lock & Bank Accounts Tab', () =
     expect(transferModalSrc).toContain('[5, 6, 7, 8, 9, 10]');
     expect(transferModalSrc).toContain('instapayCommRateNum < 5 || instapayCommRateNum > 10');
   });
+
+  it('locks Fawry/Opay/Masary balances when editing while allowing initial balance on creation', () => {
+    const modalSrc = fs.readFileSync(
+      path.resolve('src/components/AddInstantBalanceModal.jsx'),
+      'utf8'
+    );
+    const contextSrc = fs.readFileSync(
+      path.resolve('src/context/CashContext.jsx'),
+      'utf8'
+    );
+    const inventorySrc = fs.readFileSync(
+      path.resolve('src/components/InstantBalanceInventorySection.jsx'),
+      'utf8'
+    );
+
+    expect(modalSrc).toContain('isEdit ?');
+    expect(modalSrc).toContain('الرصيد محمي ضد التعديل');
+    expect(contextSrc).toContain('updateInstantBalanceAccount = (id, updatedFields, options = {})');
+    expect(contextSrc).toContain('delete fieldsToUpdate.balance;');
+    expect(contextSrc).toContain('delete fieldsToUpdate.cardAirBalance;');
+    expect(inventorySrc).toContain("setActiveModal('addInstantLiquidity')");
+
+    const purchaseModalSrc = fs.readFileSync(
+      path.resolve('src/components/AddPurchaseModal.jsx'),
+      'utf8'
+    );
+    expect(purchaseModalSrc).toContain('!isCashWalkin && !isInstantLiquidity');
+    expect(purchaseModalSrc).not.toContain('رصيد كارت وهوا');
+  });
 });

@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
 import { useDialogPresence } from '../design-system';
 import {
-  cleanInstantAccountNumber
+  cleanInstantAccountNumber,
+  formatCurrency
 } from '../utils/formatters';
 import {
   INSTANT_PROVIDER_ORDER,
@@ -12,7 +13,7 @@ import {
   getDefaultInstantType,
   isValidInstantType
 } from '../utils/instantBalance';
-import { X, Zap, AlertCircle, Smartphone } from 'lucide-react';
+import { X, Zap, AlertCircle, Smartphone, Lock } from 'lucide-react';
 import NumericInput from './NumericInput';
 
 export default function AddInstantBalanceModal() {
@@ -124,6 +125,19 @@ export default function AddInstantBalanceModal() {
         return;
       }
 
+      if (isEdit && editingAccount) {
+        updateInstantBalanceAccount(editingAccount.id, {
+          provider,
+          numberType,
+          phoneNumber: clean,
+          label: label.trim(),
+          notes: notes.trim()
+        });
+        didComplete = true;
+        handleClose();
+        return;
+      }
+
       const payload = {
         provider,
         numberType,
@@ -133,13 +147,6 @@ export default function AddInstantBalanceModal() {
         balance: Math.max(0, Number(balance) || 0),
         cardAirBalance: provider === 'fawry' ? Math.max(0, Number(cardAirBalance) || 0) : 0
       };
-
-      if (isEdit && editingAccount) {
-        updateInstantBalanceAccount(editingAccount.id, payload);
-        didComplete = true;
-        handleClose();
-        return;
-      }
 
       const added = addInstantBalanceAccount({
         ...payload,
@@ -284,7 +291,66 @@ export default function AddInstantBalanceModal() {
           />
         </div>
 
-        {provider === 'fawry' ? (
+        {isEdit ? (
+          <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/40 space-y-2">
+            {(editingAccount?.provider === 'fawry' || provider === 'fawry') ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <div>
+                      <span className="text-[11px] font-bold text-amber-900 dark:text-amber-200 block">
+                        الرصيد الأساسي الحالي
+                      </span>
+                      <span className="text-[10px] text-amber-700 dark:text-amber-400">
+                        الرصيد محمي ضد التعديل
+                      </span>
+                    </div>
+                  </div>
+                  <span className="font-mono font-black text-sm text-amber-900 dark:text-amber-100">
+                    {formatCurrency(editingAccount?.balance || 0)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 sm:border-r sm:border-amber-200/80 dark:sm:border-amber-800/50 sm:pr-2.5">
+                  <div className="flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <div>
+                      <span className="text-[11px] font-bold text-blue-900 dark:text-blue-200 block">
+                        رصيد كارت وهوا الحالي
+                      </span>
+                      <span className="text-[10px] text-blue-700 dark:text-blue-400">
+                        الرصيد محمي ضد التعديل
+                      </span>
+                    </div>
+                  </div>
+                  <span className="font-mono font-black text-sm text-blue-900 dark:text-blue-100">
+                    {formatCurrency(editingAccount?.cardAirBalance || 0)}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <div>
+                    <span className="text-xs font-bold text-amber-900 dark:text-amber-200 block">
+                      الرصيد الحالي (محمي ضد التعديل)
+                    </span>
+                    <span className="text-[10px] text-amber-700 dark:text-amber-400">
+                      لا يمكن تعديل الرصيد عند التعديل؛ استخدم سجل المشتريات للشحن
+                    </span>
+                  </div>
+                </div>
+                <span className="font-mono font-black text-sm text-amber-900 dark:text-amber-100">
+                  {formatCurrency(editingAccount?.balance || 0)}
+                </span>
+              </div>
+            )}
+            <p className="text-[10px] text-amber-700 dark:text-amber-400 font-bold">
+              لا يمكن تعديل الرصيد بالزيادة أو النقصان من التعديل؛ استخدم زر «شحن رصيد» أو سجل المشتريات.
+            </p>
+          </div>
+        ) : provider === 'fawry' ? (
           <div className="space-y-1.5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>

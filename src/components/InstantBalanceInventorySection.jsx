@@ -383,8 +383,12 @@ export default function InstantBalanceInventorySection() {
                             <button
                               type="button"
                               onClick={() => {
-                                setModalData({ account: acc, defaultTab: 'recharge' });
-                                setActiveModal('editInstantBalance');
+                                setModalData({
+                                  type: 'instant_liquidity',
+                                  instantProvider: acc.provider,
+                                  targetInstantAccountId: acc.id
+                                });
+                                setActiveModal('addInstantLiquidity');
                               }}
                               className="btn-interactive px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs"
                             >
@@ -512,8 +516,12 @@ export default function InstantBalanceInventorySection() {
                       <button
                         type="button"
                         onClick={() => {
-                          setModalData({ account: acc, defaultTab: 'recharge' });
-                          setActiveModal('editInstantBalance');
+                          setModalData({
+                            type: 'instant_liquidity',
+                            instantProvider: acc.provider,
+                            targetInstantAccountId: acc.id
+                          });
+                          setActiveModal('addInstantLiquidity');
                         }}
                         className="btn-interactive flex-1 py-1.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5"
                         title="شحن رصيد لهذا الرقم"

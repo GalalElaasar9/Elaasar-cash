@@ -189,7 +189,6 @@ export default function AddPurchaseModal() {
   const cashCommission = useClientCommission('deduct', '0.99');
   const [instantProvider, setInstantProvider] = useState('obay'); // 'obay' | 'masary' | 'fawry'
   const [targetInstantAccountId, setTargetInstantAccountId] = useState('');
-  const [targetFawryBalanceType, setTargetFawryBalanceType] = useState('main'); // 'main' | 'card_air'
   const [purchasedInstantAmount, setPurchasedInstantAmount] = useState('');
   const instantCommission = useClientCommission('none', '1.001', { allowDeduct: false });
   const [targetInstapayAccountId, setTargetInstapayAccountId] = useState('');
@@ -258,7 +257,6 @@ export default function AddPurchaseModal() {
       setInstantProvider(initProv);
       const firstInitInst = instantBalanceAccounts.find(a => a.provider === initProv) || null;
       setTargetInstantAccountId(modalData?.targetInstantAccountId || firstInitInst?.id || '');
-      setTargetFawryBalanceType('main');
       setPurchasedInstantAmount(defaultType === 'instant_liquidity' && modalData?.amount ? String(modalData.amount) : '');
       instantCommission.reset('none', '1.001');
 
@@ -386,6 +384,9 @@ export default function AddPurchaseModal() {
       setLiquiditySourceType('supplier');
       setSelectedClientId('');
       setPaymentMethod('credit');
+      if (isInstantMethodKey(selectedPaidChannel)) {
+        setSelectedPaidChannel('drawerCash');
+      }
       if (!supplierName.trim() || supplierName.startsWith('موزع ') || supplierName === 'عميل داخل المحل' || supplierName === 'عميل خارج المحل' || supplierName === 'عميل غير مسجل') {
         setSupplierName(`موزع ${provLabel}`);
       }
@@ -496,7 +497,7 @@ export default function AddPurchaseModal() {
   const isCashWalkin = isBalanceTopUp && liquiditySourceType === 'walkin_client';
   const isPayingViaWallet = (paymentMethod === 'wallet' || (paymentMethod === 'partial' && selectedPaidChannel === 'vodafoneCash')) && purchaseType !== 'cash_liquidity';
   const isPayingViaInstapay = (paymentMethod === 'instapay' || (paymentMethod === 'partial' && selectedPaidChannel === 'instapay')) && !isInstapayLiquidity;
-  const isPayingViaInstant = (isInstantMethodKey(paymentMethod) || (paymentMethod === 'partial' && isInstantMethodKey(selectedPaidChannel))) && !isCashWalkin;
+  const isPayingViaInstant = (isInstantMethodKey(paymentMethod) || (paymentMethod === 'partial' && isInstantMethodKey(selectedPaidChannel))) && !isCashWalkin && !isInstantLiquidity;
   const chosenInstantObj = isPayingViaInstant ? instantBalanceAccounts.find(a => a.id === selectedInstantAccountId) : null;
 
   const instapayFeeCalc = (isBalanceTopUp && isPayingViaInstapay && finalPaidAmount > 0)
@@ -1162,7 +1163,7 @@ export default function AddPurchaseModal() {
       targetWalletPhone: purchaseType === 'cash_liquidity' ? (targetWalletObj?.phoneNumber || '') : null,
       instantProvider: isInstantLiquidity ? instantProvider : null,
       targetInstantAccountId: isInstantLiquidity ? targetInstantAccountId : null,
-      targetInstantBalanceType: isInstantLiquidity && instantProvider === 'fawry' ? targetFawryBalanceType : null,
+      targetInstantBalanceType: null,
       targetInstapayAccountId: isInstapayLiquidity ? (targetInstapayAccountId || null) : null,
       purchasedCashAmount: purchaseType === 'cash_liquidity'
         ? Number(purchasedCashAmount)
@@ -2020,52 +2021,14 @@ export default function AddPurchaseModal() {
 
                   {selectedAcc && numInstantAmt > 0 && (
                     <p className="text-[11px] text-emerald-700 dark:text-emerald-300 font-bold mt-1.5">
-                      💡 الرصيد بعد التغذية:{' '}
+                      💡 الرصيد{instantProvider === 'fawry' ? ' الأساسي' : ''} بعد التغذية:{' '}
                       <span className="font-mono">
-                        {formatCurrency(
-                          (Number(
-                            instantProvider === 'fawry' && targetFawryBalanceType === 'card_air'
-                              ? selectedAcc.cardAirBalance
-                              : selectedAcc.balance
-                          ) || 0) + numInstantAmt
-                        )}
+                        {formatCurrency((Number(selectedAcc.balance) || 0) + numInstantAmt)}
                       </span>{' '}
                       (إجمالي رصيد {provMeta.label} في رأس المال يتحدث فورياً)
                     </p>
                   )}
                 </div>
-
-                {instantProvider === 'fawry' && (
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                      نوع الرصيد المراد تغذيته (فوري):
-                    </label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setTargetFawryBalanceType('main')}
-                        className={`py-2 px-3 rounded-xl border text-xs font-black transition-all ${
-                          targetFawryBalanceType === 'main'
-                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        الرصيد الأساسي ({formatCurrency(selectedAcc?.balance || 0)})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTargetFawryBalanceType('card_air')}
-                        className={`py-2 px-3 rounded-xl border text-xs font-black transition-all ${
-                          targetFawryBalanceType === 'card_air'
-                            ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        رصيد كارت وهوا ({formatCurrency(selectedAcc?.cardAirBalance || 0)})
-                      </button>
-                    </div>
-                  </div>
-                )}
 
                 {/* Purchased Instant Balance Amount */}
                 <div>
@@ -3276,8 +3239,8 @@ export default function AddPurchaseModal() {
               );
             })()}
 
-            {/* Instant Balance picker (فوري / أوباي / مصاري) */}
-            {!isCashWalkin && (
+            {/* Instant Balance picker (فوري / أوباي / مصاري) — disabled when purchasing instant liquidity */}
+            {!isCashWalkin && !isInstantLiquidity && (
               <div className="mt-2">
                 <InstantMasterPicker
                   paymentMethod={paymentMethod}
@@ -3287,7 +3250,7 @@ export default function AddPurchaseModal() {
                   }}
                   selectedAccountId={selectedInstantAccountId}
                   onSelectAccountId={setSelectedInstantAccountId}
-                  accounts={isInstantLiquidity ? instantBalanceAccounts.filter(a => a.id !== targetInstantAccountId) : instantBalanceAccounts}
+                  accounts={instantBalanceAccounts}
                 />
               </div>
             )}
@@ -3345,7 +3308,7 @@ export default function AddPurchaseModal() {
                       {purchaseType !== 'cash_liquidity' && (
                         <option value="vodafoneCash">فودافون كاش ومحافظ المحمول ({formatCurrency(treasury?.vodafoneCash || 0)})</option>
                       )}
-                      {!isCashWalkin && (
+                      {!isCashWalkin && !isInstantLiquidity && (
                         <>
                           <option value="fawry">فوري (ماستر)</option>
                           <option value="obay">أوباي (ماستر)</option>
@@ -3356,11 +3319,8 @@ export default function AddPurchaseModal() {
                   </div>
                 </div>
 
-                {!isCashWalkin && isInstantMethodKey(selectedPaidChannel) && (() => {
-                  const pool = isInstantLiquidity
-                    ? instantBalanceAccounts.filter(a => a.id !== targetInstantAccountId)
-                    : instantBalanceAccounts;
-                  const partialMasters = getMasterAccountsForProvider(pool, selectedPaidChannel);
+                {!isCashWalkin && !isInstantLiquidity && isInstantMethodKey(selectedPaidChannel) && (() => {
+                  const partialMasters = getMasterAccountsForProvider(instantBalanceAccounts, selectedPaidChannel);
                   const providerName = selectedPaidChannel === 'fawry' ? 'فوري' : selectedPaidChannel === 'obay' ? 'أوباي' : 'مصاري';
                   return (
                     <div className="pt-2 border-t border-blue-200/70 dark:border-blue-800/50 space-y-1.5">

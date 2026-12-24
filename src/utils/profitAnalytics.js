@@ -134,13 +134,18 @@ export function computeDailyProfitSummary({
         const profit = Number(t.saleProfit) || 0;
         const revenue = Number(t.saleAmount ?? t.amount) || 0;
         const cost = Number(t.costBasis) || 0;
+        const isInstapayRow = t.paymentMethod === 'instapay' || Boolean(t.instapayAccountId);
         return {
           id: `prof-liq-${t.id}`,
           sourceType: 'cash_liquidity',
-          sourceLabel: profit < 0 ? 'خسارة بيع رصيد كاش' : 'ربح بيع رصيد كاش',
+          sourceLabel: isInstapayRow
+            ? (profit < 0 ? 'خسارة بيع رصيد إنستاباي' : 'ربح بيع رصيد إنستاباي')
+            : (profit < 0 ? 'خسارة بيع رصيد كاش' : 'ربح بيع رصيد كاش'),
           date: t.date,
-          title: `بيع رصيد ${formatCurrency(t.amount)} (${t.walletLabel || 'خط المحل'})${t.recipientPhone ? ` → ${t.recipientPhone}` : ''}`,
-          party: t.recipientClientName || t.customerName || t.walletLabel || 'عميل',
+          title: isInstapayRow
+            ? `بيع رصيد إنستاباي ${formatCurrency(t.amount)} (${t.instapayAccountName || t.walletLabel || 'إنستاباي'})${t.recipientPhone ? ` → ${t.recipientPhone}` : ''}`
+            : `بيع رصيد ${formatCurrency(t.amount)} (${t.walletLabel || 'خط المحل'})${t.recipientPhone ? ` → ${t.recipientPhone}` : ''}`,
+          party: t.recipientClientName || t.customerName || t.instapayAccountName || t.walletLabel || 'عميل',
           revenue,
           cost,
           profit,

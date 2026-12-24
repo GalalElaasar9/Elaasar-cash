@@ -181,4 +181,73 @@ describe('Daily Profit Analytics & Sale-Time Margin Computation', () => {
     expect(periodResult.grossDailyProfit).toBe(145);
     expect(periodResult.netDailyProfit).toBe(145);
   });
+
+  it('computes realized profit when buying 100,000 InstaPay for 99,000 and transferring/recharging from it', () => {
+    const today = '2026-12-24';
+    // Account credited with 100,000 for 99,000 -> costRate = 0.99
+    const ipaCostInfo = getShopWalletCostRate({
+      balance: 100000,
+      costBalance: 99000,
+      hasTrackedCostBasis: true
+    });
+    expect(ipaCostInfo.costRate).toBeCloseTo(0.99, 5);
+    expect(ipaCostInfo.hasCostBasis).toBe(true);
+
+    // Selling 50,000 at par (50,000) with 20 EGP bank fee (50,020 total debited):
+    // costBasis = 50,020 * 0.99 = 49,519.80 -> net profit = +480.20
+    const totalDebited = 50020;
+    const costBasis = Number((totalDebited * ipaCostInfo.costRate).toFixed(2));
+    const saleProfit = Number((50000 - costBasis).toFixed(2));
+    expect(saleProfit).toBe(480.2);
+
+    // Recharging client 50,000 at par from InstaPay (no fee) -> costBasis = 49,500 -> profit = +500
+    const rechargeEval = calculateShopSaleProfit({
+      faceAmount: 50000,
+      saleAmount: 50000,
+      costRate: ipaCostInfo.costRate
+    });
+    expect(rechargeEval.costBasis).toBe(49500);
+    expect(rechargeEval.profit).toBe(500);
+
+    const summary = computePeriodProfitSummary({
+      transactions: [
+        {
+          id: 'tx-insta-sale-1',
+          type: 'transfer_out',
+          paymentMethod: 'instapay',
+          instapayAccountId: 'ipa-1',
+          instapayAccountName: 'إنستاباي الرئيسي',
+          amount: 50000,
+          costBasis,
+          costRate: ipaCostInfo.costRate,
+          saleAmount: 50000,
+          saleProfit,
+          dateOnly: today,
+          date: '2026-12-24T10:00:00Z'
+        },
+        {
+          id: 'tx-insta-rc-1',
+          type: 'transfer_out',
+          paymentMethod: 'instapay',
+          instapayAccountId: 'ipa-1',
+          instapayAccountName: 'إنستاباي الرئيسي',
+          isShopInstapayOutgoing: true,
+          amount: 50000,
+          costBasis: rechargeEval.costBasis,
+          costRate: ipaCostInfo.costRate,
+          saleAmount: rechargeEval.saleAmount,
+          saleProfit: rechargeEval.profit,
+          dateOnly: today,
+          date: '2026-12-24T11:00:00Z'
+        }
+      ],
+      period: 'today',
+      targetDate: today
+    });
+
+    expect(summary.totalLiquidityMargin).toBe(980.2);
+    expect(summary.grossDailyProfit).toBe(980.2);
+    expect(summary.netDailyProfit).toBe(980.2);
+    expect(summary.liquidityRows[0].sourceLabel).toBe('ربح بيع رصيد إنستاباي');
+  });
 });

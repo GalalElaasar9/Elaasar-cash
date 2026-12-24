@@ -7,6 +7,8 @@ import {
   rollbackInstantAccountPurchase,
   creditInstapayAccountBalance,
   rollbackInstapayAccountPurchase,
+  debitAccountWithCostBasis,
+  restoreAccountWithCostBasis,
   getInstantAccountTotalBalance,
   transferFawryMainToCardAirBalance
 } from '../src/utils/instantBalance.js';
@@ -210,5 +212,23 @@ describe('Instant Balance Purchase (Opay / Masary / Fawry)', () => {
     expect(creditedCardAir.cardAirBalance).toBe(4500);
     const rolledCardAir = rollbackInstantAccountPurchase(creditedCardAir, 2000, 1998, 'card_air');
     expect(rolledCardAir.cardAirBalance).toBe(2500);
+  });
+
+  it('debits and restores InstaPay account cost basis proportionally after discounted purchase (100k for 99k)', () => {
+    const ipaZero = { id: 'ipa-z', accountName: 'إنستاباي', balance: 0, costBalance: 0, lastCostRate: 1 };
+    const funded = creditInstapayAccountBalance(ipaZero, 100000, 99000);
+    expect(funded.balance).toBe(100000);
+    expect(funded.costBalance).toBe(99000);
+    expect(funded.lastCostRate).toBe(0.99);
+
+    const afterTransfer = debitAccountWithCostBasis(funded, 50020);
+    expect(afterTransfer.balance).toBe(49980);
+    expect(afterTransfer.costBalance).toBe(49480.2);
+    expect(afterTransfer.lastCostRate).toBe(0.99);
+
+    const restored = restoreAccountWithCostBasis(afterTransfer, 50020, 49519.8, 0.99);
+    expect(restored.balance).toBe(100000);
+    expect(restored.costBalance).toBe(99000);
+    expect(restored.lastCostRate).toBe(0.99);
   });
 });

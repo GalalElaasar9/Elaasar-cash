@@ -218,16 +218,16 @@ export default function RechargeWalletModal() {
 
   const numAmount = Number(amount) || 0;
   const isClientWallet = !isShopWallet;
-  const isShopVodafoneRecharge = isClientWallet && rechargeSource === 'shop_balances' && srcShopChannel === 'vodafone_cash';
-  const shopBalCommCalc = isShopVodafoneRecharge && shopBalanceCommission.mode !== 'none'
+  const isShopCommissionSource = isClientWallet && rechargeSource === 'shop_balances' && (srcShopChannel === 'vodafone_cash' || srcShopChannel === 'instapay');
+  const shopBalCommCalc = isShopCommissionSource && shopBalanceCommission.mode !== 'none'
     ? calculateMultiplierCommission(numAmount, shopBalanceCommission.mode, shopBalanceCommission.factor)
     : { finalAmount: numAmount, commissionAmount: 0, effectiveMode: 'none' };
-  const effectiveShopVodafoneClientAmt = isShopVodafoneRecharge && shopBalanceCommission.mode !== 'none'
+  const effectiveShopVodafoneClientAmt = isShopCommissionSource && shopBalanceCommission.mode !== 'none'
     ? shopBalCommCalc.finalAmount
     : numAmount;
   const effectiveClientPaymentType = rechargeSource === 'unregistered_client' ? 'deferred' : paymentType;
   const isImmediateVodafone = isClientWallet && effectiveClientPaymentType === 'immediate' && paymentMethod === 'vodafone_cash';
-  const immediateSettlementBase = isShopVodafoneRecharge ? effectiveShopVodafoneClientAmt : numAmount;
+  const immediateSettlementBase = isShopCommissionSource ? effectiveShopVodafoneClientAmt : numAmount;
   const effectiveVodafonePaid = isImmediateVodafone ? Number((immediateSettlementBase * 0.99).toFixed(2)) : immediateSettlementBase;
   const vodafoneTaxDiff = isImmediateVodafone ? Math.max(0, Number((immediateSettlementBase - effectiveVodafonePaid).toFixed(2))) : 0;
 
@@ -238,16 +238,17 @@ export default function RechargeWalletModal() {
   const srcShopWalletStats = srcShopWalletObj
     ? calculateWalletStats({ ...srcShopWalletObj, isShopWallet: true }, transactions)
     : null;
-  const srcShopCostInfo = srcShopWalletObj ? getShopWalletCostRate(srcShopWalletObj) : { hasCostBasis: false, costRate: 1 };
-  const srcShopSaleEval = (isShopVodafoneRecharge && numAmount > 0 && srcShopWalletObj)
+  const srcInstapayObj = rechargeSource === 'shop_balances' && srcShopChannel === 'instapay'
+    ? (instapayAccounts.find(a => a.id === srcInstapayId) || instapayAccounts[0] || null)
+    : null;
+  const srcActiveCostObj = srcShopChannel === 'vodafone_cash' ? srcShopWalletObj : (srcShopChannel === 'instapay' ? srcInstapayObj : null);
+  const srcShopCostInfo = srcActiveCostObj ? getShopWalletCostRate(srcActiveCostObj) : { hasCostBasis: false, costRate: 1 };
+  const srcShopSaleEval = (isShopCommissionSource && numAmount > 0 && srcActiveCostObj)
     ? calculateShopSaleProfit({
         faceAmount: numAmount,
         saleAmount: effectiveShopVodafoneClientAmt,
         costRate: srcShopCostInfo.costRate
       })
-    : null;
-  const srcInstapayObj = rechargeSource === 'shop_balances' && srcShopChannel === 'instapay'
-    ? (instapayAccounts.find(a => a.id === srcInstapayId) || instapayAccounts[0] || null)
     : null;
   const isSrcInstant = rechargeSource === 'shop_balances' && isInstantMethodKey(srcShopChannel);
   const resolvedSrcInstantAcc = isSrcInstant
@@ -459,7 +460,7 @@ export default function RechargeWalletModal() {
       }
     }
 
-    if (isShopVodafoneRecharge && srcShopSaleEval?.isLoss) {
+    if (isShopCommissionSource && srcShopSaleEval?.isLoss) {
       const confirmedLoss = await askConfirm({
         title: '⚠️ تحذير خسارة في بيع الرصيد!',
         message: `سعر البيع للعميل (${formatCurrency(srcShopSaleEval.saleAmount)}) أقل من تكلفة شراء الرصيد عليك (${formatCurrency(srcShopSaleEval.costBasis)} بمعدل ×${Number(srcShopCostInfo.costRate.toFixed(4))})!`,
@@ -474,12 +475,12 @@ export default function RechargeWalletModal() {
     setIsSubmitting(true);
     try {
       const isUnregSrc = isClientWallet && rechargeSource === 'unregistered_client';
-      const finalAmtToClient = isShopVodafoneRecharge
+      const finalAmtToClient = isShopCommissionSource
         ? effectiveShopVodafoneClientAmt
         : isUnregSrc
         ? effectiveUnregClientAmt
         : numAmount;
-      const hasPresetShopBalComm = Boolean(isShopVodafoneRecharge && shopBalanceCommission.mode !== 'none');
+      const hasPresetShopBalComm = Boolean(isShopCommissionSource && shopBalanceCommission.mode !== 'none');
       const hasPresetCommFlag = isUnregSrc ? true : hasPresetShopBalComm;
       const activeClientCommMode = isUnregSrc
         ? (unregClientCommission.mode !== 'none' ? unregClientCommCalc.effectiveMode : 'none')
@@ -499,10 +500,10 @@ export default function RechargeWalletModal() {
         clientCommissionMode: activeClientCommMode,
         clientCommissionFactor: activeClientCommFactor,
         clientCommissionAmt: activeClientCommAmt,
-        shopSaleCostBasis: isShopVodafoneRecharge && srcShopSaleEval ? srcShopSaleEval.costBasis : null,
-        shopSaleCostRate: isShopVodafoneRecharge ? srcShopCostInfo.costRate : null,
-        shopSaleAmount: isShopVodafoneRecharge && srcShopSaleEval ? srcShopSaleEval.saleAmount : null,
-        shopSaleProfit: isShopVodafoneRecharge && srcShopSaleEval ? srcShopSaleEval.profit : null,
+        shopSaleCostBasis: isShopCommissionSource && srcShopSaleEval ? srcShopSaleEval.costBasis : null,
+        shopSaleCostRate: isShopCommissionSource ? srcShopCostInfo.costRate : null,
+        shopSaleAmount: isShopCommissionSource && srcShopSaleEval ? srcShopSaleEval.saleAmount : null,
+        shopSaleProfit: isShopCommissionSource && srcShopSaleEval ? srcShopSaleEval.profit : null,
         notes,
         paymentType: isClientWallet ? effectiveClientPaymentType : 'deferred',
         paymentMethod: isClientWallet && effectiveClientPaymentType === 'immediate' ? paymentMethod : 'cash',
@@ -923,22 +924,70 @@ export default function RechargeWalletModal() {
                 )}
 
                 {srcShopChannel === 'instapay' && (
-                  <div className="p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/35 border border-blue-200 dark:border-blue-900/50 space-y-1.5">
-                    <label className="text-xs font-bold text-blue-900 dark:text-blue-200 block">
-                      اختر حساب إنستاباي المحوّل منه ({formatCurrency(treasury?.instapay || 0)}):
-                    </label>
-                    <select
-                      value={srcInstapayObj?.id || ''}
-                      onChange={(e) => setSrcInstapayId(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl"
-                    >
-                      {instapayAccounts.length === 0 && <option value="">إجمالي إنستاباي العام ({formatCurrency(treasury?.instapay || 0)})</option>}
-                      {instapayAccounts.map((acc) => (
-                        <option key={acc.id} value={acc.id}>
-                          {acc.accountName}{acc.handle ? ` (${acc.handle})` : ''} — المتاح: {formatCurrency(acc.balance || 0)}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="space-y-2.5">
+                    <div className="p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/35 border border-blue-200 dark:border-blue-900/50 space-y-1.5">
+                      <label className="text-xs font-bold text-blue-900 dark:text-blue-200 flex items-center justify-between gap-2">
+                        <span>اختر حساب إنستاباي المحوّل منه ({formatCurrency(treasury?.instapay || 0)}):</span>
+                        {canViewCostAndProfit && srcShopCostInfo.hasCostBasis && (
+                          <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300" dir="ltr">
+                            تكلفة: ×{Number(srcShopCostInfo.costRate.toFixed(4))}
+                          </span>
+                        )}
+                      </label>
+                      <select
+                        value={srcInstapayObj?.id || ''}
+                        onChange={(e) => setSrcInstapayId(e.target.value)}
+                        className="w-full px-3 py-2 text-xs font-bold font-mono bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl"
+                      >
+                        {instapayAccounts.length === 0 && <option value="">إجمالي إنستاباي العام ({formatCurrency(treasury?.instapay || 0)})</option>}
+                        {instapayAccounts.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.accountName}{acc.handle ? ` (${acc.handle})` : ''} — المتاح: {formatCurrency(acc.balance || 0)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <ClientCommissionControl
+                      compact={false}
+                      allowNone
+                      title="عمولة البيع:"
+                      baseAmount={numAmount}
+                      commission={shopBalanceCommission}
+                      summaryLabel="على العميل"
+                    />
+
+                    {srcShopSaleEval && (
+                      srcShopSaleEval.isLoss ? (
+                        <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border-2 border-rose-400 dark:border-rose-700 text-rose-800 dark:text-rose-200 text-xs font-bold space-y-1">
+                          <div className="flex items-center justify-between font-black">
+                            <span>⚠️ تحذير خسارة في البيع!</span>
+                            {canViewCostAndProfit && (
+                              <span className="font-mono" dir="ltr">{formatCurrency(srcShopSaleEval.profit)}</span>
+                            )}
+                          </div>
+                          {canViewCostAndProfit ? (
+                            <p className="text-[11px]">
+                              تكلفة الرصيد عليك <strong>{formatCurrency(srcShopSaleEval.costBasis)}</strong> (×{Number(srcShopCostInfo.costRate.toFixed(4))}) وسعر البيع <strong>{formatCurrency(srcShopSaleEval.saleAmount)}</strong>!
+                            </p>
+                          ) : (
+                            <p className="text-[11px]">
+                              سعر البيع أقل من التكلفة المعتمدة — يرجى مراجعة المدير!
+                            </p>
+                          )}
+                        </div>
+                      ) : canViewCostAndProfit && srcShopSaleEval.isBreakEven ? (
+                        <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[11px] font-bold flex items-center justify-between gap-2">
+                          <span>⚠️ تعادل بدون ربح (نفس نسبة الشراء ×{Number(srcShopCostInfo.costRate.toFixed(4))})</span>
+                          <span className="font-mono font-black">0 ج.م</span>
+                        </div>
+                      ) : canViewCostAndProfit ? (
+                        <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-[11px] font-bold flex items-center justify-between gap-2">
+                          <span>التكلفة: <strong className="font-mono">{formatCurrency(srcShopSaleEval.costBasis)}</strong></span>
+                          <span className="font-mono font-black" dir="ltr">ربح البيع: +{formatCurrency(srcShopSaleEval.profit)}</span>
+                        </div>
+                      ) : null
+                    )}
                   </div>
                 )}
 

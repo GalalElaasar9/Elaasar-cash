@@ -200,3 +200,63 @@ export function rollbackInstantAccountPurchase(account, receivedBalance = 0, pur
 export const calculateBalancePurchaseCost = calculateInstantLiquidityCost;
 export const creditInstapayAccountBalance = creditInstantAccountBalance;
 export const rollbackInstapayAccountPurchase = rollbackInstantAccountPurchase;
+
+/**
+ * Debits `amount` from an account (e.g. InstaPay or Shop Wallet) and reduces proportional `costBalance`
+ * while preserving the weighted cost rate on remaining liquidity.
+ */
+export function debitAccountWithCostBasis(account, amount = 0, explicitCostBasis = null) {
+  if (!account) return account;
+  const debitAmt = Math.max(0, Number(amount) || 0);
+  if (debitAmt <= 0) return account;
+  const curBal = Math.max(0, Number(account.balance) || 0);
+  const curCostBal =
+    account.costBalance !== undefined && account.costBalance !== null
+      ? Math.max(0, Number(account.costBalance) || 0)
+      : curBal;
+  const rate = curBal > 0 ? curCostBal / curBal : (Number(account.lastCostRate) > 0 ? Number(account.lastCostRate) : 1);
+  const costBasis =
+    explicitCostBasis !== null && explicitCostBasis !== undefined
+      ? Math.max(0, Number(explicitCostBasis) || 0)
+      : Number((debitAmt * rate).toFixed(2));
+  const nextBal = Math.max(0, Number((curBal - debitAmt).toFixed(2)));
+  const nextCostBal = nextBal <= 0 ? 0 : Math.max(0, Number((curCostBal - costBasis).toFixed(2)));
+
+  return {
+    ...account,
+    balance: nextBal,
+    costBalance: nextCostBal,
+    lastCostRate: nextBal > 0 ? Number((nextCostBal / nextBal).toFixed(6)) : (Number(account.lastCostRate) || 1)
+  };
+}
+
+/**
+ * Restores `amount` and its `costBasis` back onto an account (used on transaction deletion / reversal).
+ */
+export function restoreAccountWithCostBasis(account, amount = 0, explicitCostBasis = null, fallbackRate = 1) {
+  if (!account) return account;
+  const restoreAmt = Math.max(0, Number(amount) || 0);
+  if (restoreAmt <= 0) return account;
+  const curBal = Math.max(0, Number(account.balance) || 0);
+  const curCostBal =
+    account.costBalance !== undefined && account.costBalance !== null
+      ? Math.max(0, Number(account.costBalance) || 0)
+      : curBal;
+  const revertRate =
+    Number(fallbackRate) > 0
+      ? Number(fallbackRate)
+      : (curBal > 0 ? curCostBal / curBal : (Number(account.lastCostRate) > 0 ? Number(account.lastCostRate) : 1));
+  const restoreCost =
+    explicitCostBasis !== null && explicitCostBasis !== undefined
+      ? Math.max(0, Number(explicitCostBasis) || 0)
+      : Number((restoreAmt * revertRate).toFixed(2));
+  const nextBal = Number((curBal + restoreAmt).toFixed(2));
+  const nextCostBal = nextBal <= 0 ? 0 : Number((curCostBal + restoreCost).toFixed(2));
+
+  return {
+    ...account,
+    balance: nextBal,
+    costBalance: nextCostBal,
+    lastCostRate: nextBal > 0 ? Number((nextCostBal / nextBal).toFixed(6)) : (Number(account.lastCostRate) || 1)
+  };
+}
