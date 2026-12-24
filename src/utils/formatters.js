@@ -172,6 +172,63 @@ export function getEgyptianPhoneError(phone) {
   return null;
 }
 
+export const CLIENT_WALLET_TYPES = [
+  { id: 'vodafone_cash', name: 'فودافون كاش', shortName: 'فودافون كاش', requiresEgyptianPhone: true, color: 'rose' },
+  { id: 'instapay', name: 'إنستاباي', shortName: 'إنستاباي', requiresEgyptianPhone: true, color: 'blue' },
+  { id: 'masary', name: 'مصاري', shortName: 'مصاري', requiresEgyptianPhone: false, color: 'amber' },
+  { id: 'fawry', name: 'فوري', shortName: 'فوري', requiresEgyptianPhone: false, color: 'amber' },
+  { id: 'obay', name: 'أوباي', shortName: 'أوباي', requiresEgyptianPhone: false, color: 'emerald' }
+];
+
+export function normalizeClientWalletType(walletType) {
+  const key = String(walletType || '').trim().toLowerCase();
+  if (key === 'opay') return 'obay';
+  if (CLIENT_WALLET_TYPES.some((t) => t.id === key)) return key;
+  return 'vodafone_cash';
+}
+
+export function getClientWalletTypeMeta(walletType = 'vodafone_cash') {
+  const normalized = normalizeClientWalletType(walletType);
+  return CLIENT_WALLET_TYPES.find((t) => t.id === normalized) || CLIENT_WALLET_TYPES[0];
+}
+
+export function isEgyptianPhoneRequiredForWalletType(walletType = 'vodafone_cash') {
+  return Boolean(getClientWalletTypeMeta(walletType).requiresEgyptianPhone);
+}
+
+/**
+ * Normalizes a client wallet/account identifier according to its service type:
+ * - Vodafone Cash / InstaPay: strict 11-digit Egyptian mobile normalization
+ * - Masary / Fawry / OPay: any mobile or arbitrary account/terminal number
+ */
+export function cleanClientWalletNumber(value, walletType = 'vodafone_cash') {
+  if (isEgyptianPhoneRequiredForWalletType(walletType)) {
+    return cleanEgyptianPhone(value);
+  }
+  if (!value) return '';
+  return convertArabicDigits(String(value)).replace(/\s+/g, '');
+}
+
+export function isValidClientWalletNumber(value, walletType = 'vodafone_cash') {
+  if (isEgyptianPhoneRequiredForWalletType(walletType)) {
+    return isValidEgyptianPhone(value);
+  }
+  return cleanInstantAccountNumber(value).length > 0;
+}
+
+export function getClientWalletNumberError(value, walletType = 'vodafone_cash') {
+  if (isEgyptianPhoneRequiredForWalletType(walletType)) {
+    return getEgyptianPhoneError(value);
+  }
+  return cleanInstantAccountNumber(value).length > 0 ? null : 'يرجى إدخال الرقم أو الكود';
+}
+
+export function filterClientWalletsByServiceType(wallets = [], serviceType = 'vodafone_cash') {
+  const list = Array.isArray(wallets) ? wallets : [];
+  const targetType = normalizeClientWalletType(serviceType);
+  return list.filter((w) => w && normalizeClientWalletType(w.walletType) === targetType);
+}
+
 export const EGYPTIAN_CARRIERS = [
   { id: 'vodafone', name: 'فودافون كاش', shortName: 'فودافون', code: '010', color: 'rose' },
   { id: 'etisalat', name: 'اتصالات كاش', shortName: 'اتصالات', code: '011', color: 'emerald' },
@@ -226,10 +283,23 @@ export function getEgyptianCarrier(phone, customCarrier = null) {
 }
 
 /**
- * Resolves a saved wallet object's effective carrier (explicit override > phone prefix).
+ * Resolves a saved wallet object's effective carrier/channel (service type > explicit override > phone prefix).
  */
 export function resolveWalletCarrier(wallet) {
   if (!wallet) return null;
+  const wt = normalizeClientWalletType(wallet.walletType);
+  if (wt !== 'vodafone_cash') {
+    const meta = getClientWalletTypeMeta(wt);
+    return {
+      id: meta.id,
+      name: meta.name,
+      shortName: meta.shortName,
+      code: '',
+      color: meta.color,
+      walletType: wt,
+      isCustom: false
+    };
+  }
   return getEgyptianCarrier(wallet.phoneNumber, wallet.carrier);
 }
 
@@ -1304,9 +1374,14 @@ export function findClientSameShiftDuplicateWallet(
   client,
   phoneNumber,
   excludeWalletId = null,
-  now = new Date()
+  now = new Date(),
+  walletType = null
 ) {
-  const cleanPhone = cleanEgyptianPhone(phoneNumber);
+  const hasExplicitType = walletType !== null && walletType !== undefined;
+  const resolvedType = hasExplicitType ? normalizeClientWalletType(walletType) : 'vodafone_cash';
+  const cleanPhone = hasExplicitType
+    ? cleanClientWalletNumber(phoneNumber, resolvedType)
+    : cleanEgyptianPhone(phoneNumber);
   if (!cleanPhone || !client) return null;
   const wallets = client.wallets || [];
   const editingWallet = excludeWalletId
@@ -1317,11 +1392,15 @@ export function findClientSameShiftDuplicateWallet(
     : null;
 
   return wallets.find(
-    w =>
-      w &&
-      w.id !== excludeWalletId &&
-      cleanEgyptianPhone(w.phoneNumber) === cleanPhone &&
-      isWalletInSameClientShift(w, client, refWallet, now)
+    w => {
+      if (!w || w.id === excludeWalletId) return false;
+      const wType = normalizeClientWalletType(w.walletType);
+      if (hasExplicitType && wType !== resolvedType) return false;
+      const wClean = hasExplicitType
+        ? cleanClientWalletNumber(w.phoneNumber, wType)
+        : cleanEgyptianPhone(w.phoneNumber);
+      return wClean === cleanPhone && isWalletInSameClientShift(w, client, refWallet, now);
+    }
   ) || null;
 }
 

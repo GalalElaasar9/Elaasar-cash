@@ -6,7 +6,13 @@ import {
   INSTAPAY_SINGLE_TX_LIMIT,
   INSTAPAY_DAILY_TRANSFER_LIMIT,
   calculateInstapayServiceFee,
-  calculateInstapayAccountStats
+  calculateInstapayAccountStats,
+  CLIENT_WALLET_TYPES,
+  cleanClientWalletNumber,
+  isValidClientWalletNumber,
+  resolveWalletCarrier,
+  findClientSameShiftDuplicateWallet,
+  filterClientWalletsByServiceType
 } from '../src/utils/formatters.js';
 
 describe('InstaPay Optional Handle, Edit Balance Lock & Bank Accounts Tab', () => {
@@ -171,5 +177,85 @@ describe('InstaPay Optional Handle, Edit Balance Lock & Bank Accounts Tab', () =
     expect(transferModalSrc).toContain('isFawryTransfer');
     expect(transferModalSrc).toContain("recipientMode === 'retail_machine'");
     expect(contextSrc).toContain('targetRetailMachineId');
+  });
+
+  it('supports 5 client number service types with strict Egyptian mobile validation only on Vodafone Cash and InstaPay', () => {
+    expect(CLIENT_WALLET_TYPES.map((t) => t.id)).toEqual([
+      'vodafone_cash',
+      'instapay',
+      'masary',
+      'fawry',
+      'obay'
+    ]);
+
+    // Strict validation on Vodafone Cash & InstaPay
+    expect(isValidClientWalletNumber('01012345678', 'vodafone_cash')).toBe(true);
+    expect(isValidClientWalletNumber('554433', 'vodafone_cash')).toBe(false);
+    expect(isValidClientWalletNumber('01298765432', 'instapay')).toBe(true);
+    expect(isValidClientWalletNumber('998877', 'instapay')).toBe(false);
+
+    // Flexible validation on Masary / Fawry / OPay (mobile or any other number/code)
+    expect(isValidClientWalletNumber('01012345678', 'fawry')).toBe(true);
+    expect(isValidClientWalletNumber('554433', 'fawry')).toBe(true);
+    expect(isValidClientWalletNumber('١٢٣٤٥٦٧٨٩٠١٢٣', 'masary')).toBe(true);
+    expect(cleanClientWalletNumber('١٢٣٤٥٦٧٨٩٠١٢٣', 'masary')).toBe('1234567890123');
+    expect(isValidClientWalletNumber('OP-9021', 'obay')).toBe(true);
+    expect(isValidClientWalletNumber('', 'fawry')).toBe(false);
+
+    // Carrier/channel label resolution
+    expect(resolveWalletCarrier({ phoneNumber: '554433', walletType: 'fawry' })?.name).toBe('فوري');
+    expect(resolveWalletCarrier({ phoneNumber: '123456', walletType: 'masary' })?.name).toBe('مصاري');
+    expect(resolveWalletCarrier({ phoneNumber: '778899', walletType: 'obay' })?.name).toBe('أوباي');
+    expect(resolveWalletCarrier({ phoneNumber: '01012345678', walletType: 'instapay' })?.name).toBe('إنستاباي');
+
+    // Same-shift duplicate detection respects walletType and long Fawry numbers (>11 digits)
+    const client = {
+      id: 'c-1',
+      dailyShift: { isActive: true, shiftId: 's-1', businessDate: '2026-12-24' },
+      wallets: [
+        { id: 'w-f1', phoneNumber: '12345678901234', walletType: 'fawry', shiftId: 's-1', shiftBusinessDate: '2026-12-24' },
+        { id: 'w-vc1', phoneNumber: '01012345678', walletType: 'vodafone_cash', shiftId: 's-1', shiftBusinessDate: '2026-12-24' }
+      ]
+    };
+    const now = new Date('2026-12-24T12:00:00Z');
+    expect(findClientSameShiftDuplicateWallet(client, '12345678901234', null, now, 'fawry')?.id).toBe('w-f1');
+    expect(findClientSameShiftDuplicateWallet(client, '12345678901299', null, now, 'fawry')).toBeNull();
+    // Same mobile allowed across different service types (Vodafone Cash vs InstaPay)
+    expect(findClientSameShiftDuplicateWallet(client, '01012345678', null, now, 'instapay')).toBeNull();
+    expect(findClientSameShiftDuplicateWallet(client, '01012345678', null, now, 'vodafone_cash')?.id).toBe('w-vc1');
+
+    // Modal contracts
+    const addWalletSrc = fs.readFileSync(path.resolve('src/components/AddWalletModal.jsx'), 'utf8');
+    const addClientSrc = fs.readFileSync(path.resolve('src/components/AddClientModal.jsx'), 'utf8');
+    const editLimitSrc = fs.readFileSync(path.resolve('src/components/EditLimitModal.jsx'), 'utf8');
+    const contextSrc2 = fs.readFileSync(path.resolve('src/context/CashContext.jsx'), 'utf8');
+    expect(addWalletSrc).toContain('CLIENT_WALLET_TYPES');
+    expect(addWalletSrc).toContain('isValidClientWalletNumber');
+    expect(addClientSrc).toContain('CLIENT_WALLET_TYPES');
+    expect(editLimitSrc).toContain('CLIENT_WALLET_TYPES');
+    expect(contextSrc2).toContain('isValidClientWalletNumber');
+
+    // Channel-scoped client recipient wallet filtering (Fawry -> only Fawry numbers, etc.)
+    const mixedWallets = [
+      { id: 'w-legacy', phoneNumber: '01011111111' },
+      { id: 'w-vc', phoneNumber: '01022222222', walletType: 'vodafone_cash' },
+      { id: 'w-ipa', phoneNumber: '01133333333', walletType: 'instapay' },
+      { id: 'w-fawry', phoneNumber: '554433', walletType: 'fawry' },
+      { id: 'w-masary', phoneNumber: '776655', walletType: 'masary' },
+      { id: 'w-obay', phoneNumber: '998877', walletType: 'obay' }
+    ];
+    expect(filterClientWalletsByServiceType(mixedWallets, 'fawry').map((w) => w.id)).toEqual(['w-fawry']);
+    expect(filterClientWalletsByServiceType(mixedWallets, 'masary').map((w) => w.id)).toEqual(['w-masary']);
+    expect(filterClientWalletsByServiceType(mixedWallets, 'obay').map((w) => w.id)).toEqual(['w-obay']);
+    expect(filterClientWalletsByServiceType(mixedWallets, 'opay').map((w) => w.id)).toEqual(['w-obay']);
+    expect(filterClientWalletsByServiceType(mixedWallets, 'instapay').map((w) => w.id)).toEqual(['w-ipa']);
+    expect(filterClientWalletsByServiceType(mixedWallets, 'vodafone_cash').map((w) => w.id)).toEqual([
+      'w-legacy',
+      'w-vc'
+    ]);
+
+    const transferModalSrc2 = fs.readFileSync(path.resolve('src/components/NewTransferModal.jsx'), 'utf8');
+    expect(transferModalSrc2).toContain('expectedRecipientWalletType');
+    expect(transferModalSrc2).toContain('filterClientWalletsByServiceType(selectedRecipientClient?.wallets, expectedRecipientWalletType)');
   });
 });

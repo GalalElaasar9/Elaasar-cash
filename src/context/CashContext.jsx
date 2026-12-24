@@ -16,6 +16,12 @@ import {
   isValidEgyptianPhone,
   getEgyptianPhoneError,
   getEgyptianCarrier,
+  CLIENT_WALLET_TYPES,
+  normalizeClientWalletType,
+  getClientWalletTypeMeta,
+  cleanClientWalletNumber,
+  isValidClientWalletNumber,
+  getClientWalletNumberError,
   getPaymentMethodLabel,
   calculateClientCycleTotals,
   resolveActiveEntityShiftMeta,
@@ -2001,13 +2007,16 @@ export function CashProvider({ children }) {
 
     if (Array.isArray(wallets) && wallets.length > 0) {
       wallets.forEach((w, idx) => {
-        const clean = cleanEgyptianPhone(w.phoneNumber);
-        if (clean && isValidEgyptianPhone(clean)) {
+        const resolvedType = normalizeClientWalletType(w.walletType);
+        const typeMeta = getClientWalletTypeMeta(resolvedType);
+        const clean = cleanClientWalletNumber(w.phoneNumber, resolvedType);
+        if (clean && isValidClientWalletNumber(clean, resolvedType)) {
           newClient.wallets.push({
             id: `wallet-${Date.now()}-${idx}`,
             phoneNumber: clean,
-            carrier: w.carrier || getEgyptianCarrier(clean)?.id || '',
-            label: (w.label || `محفظة ${idx + 1}`).trim(),
+            walletType: resolvedType,
+            carrier: resolvedType === 'vodafone_cash' ? (w.carrier || getEgyptianCarrier(clean)?.id || '') : resolvedType,
+            label: (w.label || (resolvedType === 'vodafone_cash' ? `محفظة ${idx + 1}` : `${typeMeta.name} ${idx + 1}`)).trim(),
             totalLimit: Number(w.totalLimit) || 200000,
             shiftId: null,
             shiftBusinessDate: getTodayString(),
@@ -2021,6 +2030,7 @@ export function CashProvider({ children }) {
         newClient.wallets.push({
           id: `wallet-${Date.now()}`,
           phoneNumber: clean,
+          walletType: 'vodafone_cash',
           carrier: getEgyptianCarrier(clean)?.id || '',
           label: initialWalletLabel.trim() || 'المحفظة الأساسية',
           totalLimit: Number(initialLimit) || 200000,
@@ -2556,17 +2566,23 @@ export function CashProvider({ children }) {
   };
 
   // Wallet Management
-  const addWallet = (clientId, { phoneNumber, label = 'محفظة جديدة', totalLimit = 200000, carrier = '' }) => {
+  const addWallet = (clientId, { phoneNumber, label = '', totalLimit = 200000, carrier = '', walletType = 'vodafone_cash' }) => {
     if (!requirePermission('allowAddClient')) return null;
-    const cleanPhone = cleanEgyptianPhone(phoneNumber);
-    if (!isValidEgyptianPhone(cleanPhone)) {
-      showToast(getEgyptianPhoneError(cleanPhone) || 'رقم المحفظة غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً', 'error');
+    const resolvedType = normalizeClientWalletType(walletType);
+    const typeMeta = getClientWalletTypeMeta(resolvedType);
+    const cleanPhone = cleanClientWalletNumber(phoneNumber, resolvedType);
+    if (!isValidClientWalletNumber(cleanPhone, resolvedType)) {
+      showToast(
+        getClientWalletNumberError(cleanPhone, resolvedType) ||
+          'رقم المحفظة غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً',
+        'error'
+      );
       return null;
     }
 
     // ✅ Allow client numbers to repeat across DIFFERENT daily shifts, but block duplicates in the SAME shift
     const targetClient = clients.find(c => c.id === clientId);
-    const sameShiftDup = findClientSameShiftDuplicateWallet(targetClient, cleanPhone);
+    const sameShiftDup = findClientSameShiftDuplicateWallet(targetClient, cleanPhone, null, new Date(), resolvedType);
     if (sameShiftDup) {
       showToast(`⚠️ تنبيه: الرقم (${cleanPhone}) مكرر ومسجل بالفعل لنفس العميل "${targetClient?.name || ''}" في نفس اليومية الحالية!`, 'error');
       return null;
@@ -2578,8 +2594,9 @@ export function CashProvider({ children }) {
     const newWallet = {
       id: `wallet-${Date.now()}`,
       phoneNumber: cleanPhone,
-      carrier: carrier || getEgyptianCarrier(cleanPhone)?.id || '',
-      label: label.trim() || 'محفظة جديدة',
+      walletType: resolvedType,
+      carrier: resolvedType === 'vodafone_cash' ? (carrier || getEgyptianCarrier(cleanPhone)?.id || '') : resolvedType,
+      label: (label || '').trim() || (resolvedType === 'vodafone_cash' ? 'محفظة جديدة' : typeMeta.name),
       totalLimit: cleanLimit,
       shiftId: activeShift?.shiftId || null,
       shiftBusinessDate: activeShift?.businessDate || getTodayString(),
@@ -2601,28 +2618,40 @@ export function CashProvider({ children }) {
       return next;
     });
 
-    showToast(`تمت إضافة الرقم ${cleanPhone} بليميت ${formatCurrency(cleanLimit)}`);
+    showToast(`تمت إضافة رقم ${typeMeta.name} (${cleanPhone}) بليميت ${formatCurrency(cleanLimit)}`);
     return newWallet;
   };
 
   const updateWallet = (clientId, walletId, updatedFields) => {
     if (!requirePermission('allowEdit')) return false;
     const fieldsToUpdate = { ...updatedFields };
-    if (fieldsToUpdate.phoneNumber) {
-      const cleanPhone = cleanEgyptianPhone(fieldsToUpdate.phoneNumber);
-      if (!isValidEgyptianPhone(cleanPhone)) {
-        showToast(getEgyptianPhoneError(cleanPhone) || 'رقم المحفظة غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً', 'error');
+    const targetClient = clients.find(c => c.id === clientId);
+    const existingWallet = targetClient?.wallets?.find(w => w.id === walletId);
+    const resolvedType = normalizeClientWalletType(fieldsToUpdate.walletType ?? existingWallet?.walletType ?? 'vodafone_cash');
+
+    if (fieldsToUpdate.phoneNumber !== undefined || fieldsToUpdate.walletType !== undefined) {
+      const rawPhone = fieldsToUpdate.phoneNumber !== undefined ? fieldsToUpdate.phoneNumber : (existingWallet?.phoneNumber || '');
+      const cleanPhone = cleanClientWalletNumber(rawPhone, resolvedType);
+      if (!isValidClientWalletNumber(cleanPhone, resolvedType)) {
+        showToast(
+          getClientWalletNumberError(cleanPhone, resolvedType) ||
+            'رقم المحفظة غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً',
+          'error'
+        );
         return false;
       }
 
-      const targetClient = clients.find(c => c.id === clientId);
-      const sameShiftDup = findClientSameShiftDuplicateWallet(targetClient, cleanPhone, walletId);
+      const sameShiftDup = findClientSameShiftDuplicateWallet(targetClient, cleanPhone, walletId, new Date(), resolvedType);
       if (sameShiftDup) {
         showToast(`⚠️ تنبيه: الرقم (${cleanPhone}) مكرر ومسجل بالفعل لنفس العميل "${targetClient?.name || ''}" في نفس اليومية!`, 'error');
         return false;
       }
 
       fieldsToUpdate.phoneNumber = cleanPhone;
+      fieldsToUpdate.walletType = resolvedType;
+      fieldsToUpdate.carrier = resolvedType === 'vodafone_cash'
+        ? (fieldsToUpdate.carrier ?? existingWallet?.carrier ?? getEgyptianCarrier(cleanPhone)?.id ?? '')
+        : resolvedType;
     }
 
     setClients(prev => {

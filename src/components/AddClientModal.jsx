@@ -7,6 +7,12 @@ import {
   getEgyptianPhoneError, 
   getEgyptianCarrier,
   EGYPTIAN_CARRIERS,
+  CLIENT_WALLET_TYPES,
+  normalizeClientWalletType,
+  getClientWalletTypeMeta,
+  cleanClientWalletNumber,
+  isValidClientWalletNumber,
+  getClientWalletNumberError,
   resolveEntityCommissionPreset,
   getTodayString,
   isWalletInSameClientShift
@@ -29,7 +35,7 @@ export default function AddClientModal() {
   const [clientType, setClientType] = useState('عادي');
   const defaultCommission = useClientCommission('none', '0.995');
   const [wallets, setWallets] = useState([
-    { phoneNumber: '', label: 'محفظة 1', totalLimit: 200000, carrier: '' }
+    { phoneNumber: '', label: 'محفظة 1', totalLimit: 200000, carrier: '', walletType: 'vodafone_cash' }
   ]);
 
   const resetForm = () => {
@@ -38,7 +44,7 @@ export default function AddClientModal() {
     setNotes('');
     setClientType('عادي');
     defaultCommission.reset('none', '0.995');
-    setWallets([{ phoneNumber: '', label: 'محفظة 1', totalLimit: 200000, carrier: '' }]);
+    setWallets([{ phoneNumber: '', label: 'محفظة 1', totalLimit: 200000, carrier: '', walletType: 'vodafone_cash' }]);
   };
 
   const handleClose = () => {
@@ -70,12 +76,13 @@ export default function AddClientModal() {
         phoneNumber: w.phoneNumber || '',
         label: w.label || `محفظة ${idx + 1}`,
         totalLimit: Number(w.totalLimit) || 200000,
-        carrier: w.carrier || ''
+        carrier: w.carrier || '',
+        walletType: normalizeClientWalletType(w.walletType)
       }));
       setWallets(
         existingWallets.length > 0
           ? existingWallets
-          : [{ phoneNumber: '', label: 'محفظة 1', totalLimit: 200000, carrier: '' }]
+          : [{ phoneNumber: '', label: 'محفظة 1', totalLimit: 200000, carrier: '', walletType: 'vodafone_cash' }]
       );
     } else if (activeModal === 'addClient') {
       resetForm();
@@ -89,7 +96,7 @@ export default function AddClientModal() {
   const handleAddWalletRow = () => {
     setWallets(prev => [
       ...prev,
-      { phoneNumber: '', label: `محفظة ${prev.length + 1}`, totalLimit: 200000, carrier: '' }
+      { phoneNumber: '', label: `محفظة ${prev.length + 1}`, totalLimit: 200000, carrier: '', walletType: 'vodafone_cash' }
     ]);
   };
 
@@ -98,9 +105,23 @@ export default function AddClientModal() {
   };
 
   const handleWalletChange = (index, field, value) => {
-    const finalVal = field === 'phoneNumber' ? cleanEgyptianPhone(value) : value;
     setWallets(prev =>
-      prev.map((w, i) => (i === index ? { ...w, [field]: finalVal } : w))
+      prev.map((w, i) => {
+        if (i !== index) return w;
+        if (field === 'walletType') {
+          const nextType = normalizeClientWalletType(value);
+          return {
+            ...w,
+            walletType: nextType,
+            phoneNumber: cleanClientWalletNumber(w.phoneNumber, nextType),
+            carrier: nextType === 'vodafone_cash' ? (w.carrier || '') : nextType
+          };
+        }
+        if (field === 'phoneNumber') {
+          return { ...w, phoneNumber: cleanClientWalletNumber(value, w.walletType || 'vodafone_cash') };
+        }
+        return { ...w, [field]: value };
+      })
     );
   };
 
@@ -115,18 +136,25 @@ export default function AddClientModal() {
       // Filter out rows where phone is empty
       const filledWallets = wallets.filter(w => w.phoneNumber.trim().length > 0);
 
-      // Validate that all entered wallets are strictly valid 11-digit Egyptian numbers
+      // Validate each entered wallet using its chosen service type
       for (let i = 0; i < filledWallets.length; i++) {
-        const clean = cleanEgyptianPhone(filledWallets[i].phoneNumber);
-        if (!isValidEgyptianPhone(clean)) {
+        const resolvedType = normalizeClientWalletType(filledWallets[i].walletType);
+        const typeMeta = getClientWalletTypeMeta(resolvedType);
+        const clean = cleanClientWalletNumber(filledWallets[i].phoneNumber, resolvedType);
+        if (!isValidClientWalletNumber(clean, resolvedType)) {
           showToast(
-            `رقم المحفظة #${i + 1} (${filledWallets[i].phoneNumber}) غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً`,
+            typeMeta.requiresEgyptianPhone
+              ? `رقم ${typeMeta.name} #${i + 1} (${filledWallets[i].phoneNumber}) غير صحيح! يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً`
+              : (getClientWalletNumberError(clean, resolvedType) || `يرجى إدخال رقم ${typeMeta.name} #${i + 1}`),
             'error'
           );
           return;
         }
+        filledWallets[i].walletType = resolvedType;
         filledWallets[i].phoneNumber = clean;
-        filledWallets[i].carrier = filledWallets[i].carrier || getEgyptianCarrier(clean)?.id || '';
+        filledWallets[i].carrier = resolvedType === 'vodafone_cash'
+          ? (filledWallets[i].carrier || getEgyptianCarrier(clean)?.id || '')
+          : resolvedType;
       }
 
       // Validate WhatsApp number if entered
@@ -156,6 +184,7 @@ export default function AddClientModal() {
         for (let j = i + 1; j < resolvedRows.length; j++) {
           if (
             resolvedRows[i].phoneNumber === resolvedRows[j].phoneNumber &&
+            normalizeClientWalletType(resolvedRows[i].walletType) === normalizeClientWalletType(resolvedRows[j].walletType) &&
             isWalletInSameClientShift(resolvedRows[i], editingClient, resolvedRows[j])
           ) {
             showToast(`⚠️ لا يمكن تكرار الرقم (${resolvedRows[i].phoneNumber}) مرتين في نفس اليومية!`, 'error');
@@ -169,16 +198,21 @@ export default function AddClientModal() {
 
       if (isEdit && editingClient) {
         const nowStamp = Date.now();
-        const updatedWallets = resolvedRows.map((w, idx) => ({
-          id: w.id || `wallet-${nowStamp}-${idx}`,
-          phoneNumber: w.phoneNumber,
-          carrier: w.carrier || getEgyptianCarrier(w.phoneNumber)?.id || '',
-          label: (w.label || `محفظة ${idx + 1}`).trim(),
-          totalLimit: Number(w.totalLimit) || 200000,
-          shiftId: w.shiftId || null,
-          shiftBusinessDate: w.shiftBusinessDate || todayStr,
-          createdAt: w.createdAt || new Date().toISOString()
-        }));
+        const updatedWallets = resolvedRows.map((w, idx) => {
+          const wt = normalizeClientWalletType(w.walletType);
+          const wtMeta = getClientWalletTypeMeta(wt);
+          return {
+            id: w.id || `wallet-${nowStamp}-${idx}`,
+            phoneNumber: w.phoneNumber,
+            walletType: wt,
+            carrier: wt === 'vodafone_cash' ? (w.carrier || getEgyptianCarrier(w.phoneNumber)?.id || '') : wt,
+            label: (w.label || (wt === 'vodafone_cash' ? `محفظة ${idx + 1}` : `${wtMeta.name} ${idx + 1}`)).trim(),
+            totalLimit: Number(w.totalLimit) || 200000,
+            shiftId: w.shiftId || null,
+            shiftBusinessDate: w.shiftBusinessDate || todayStr,
+            createdAt: w.createdAt || new Date().toISOString()
+          };
+        });
 
         updateClient(editingClient.id, {
           name: name.trim(),
@@ -384,11 +418,14 @@ export default function AddClientModal() {
 
           <div className="space-y-3">
             {wallets.map((wallet, idx) => {
-              const cleanVal = cleanEgyptianPhone(wallet.phoneNumber);
-              const carrier = getEgyptianCarrier(wallet.phoneNumber, wallet.carrier);
-              const isValid = isValidEgyptianPhone(wallet.phoneNumber);
+              const rowWalletType = normalizeClientWalletType(wallet.walletType);
+              const rowTypeMeta = getClientWalletTypeMeta(rowWalletType);
+              const requiresEgyptian = rowTypeMeta.requiresEgyptianPhone;
+              const cleanVal = cleanClientWalletNumber(wallet.phoneNumber, rowWalletType);
+              const carrier = rowWalletType === 'vodafone_cash' ? getEgyptianCarrier(wallet.phoneNumber, wallet.carrier) : null;
+              const isValid = isValidClientWalletNumber(wallet.phoneNumber, rowWalletType);
               const hasInput = wallet.phoneNumber.length > 0;
-              const hasError = hasInput && !isValid && wallet.phoneNumber.length >= 3;
+              const hasError = requiresEgyptian && hasInput && !isValid && wallet.phoneNumber.length >= 3;
               const activeShiftObj = isEdit && editingClient?.dailyShift?.isActive ? editingClient.dailyShift : null;
               const curRowRef = wallet.id
                 ? wallet
@@ -399,7 +436,10 @@ export default function AddClientModal() {
                     createdAt: new Date().toISOString()
                   };
               const isDupInForm = isValid && wallets.some((other, oIdx) => {
-                if (oIdx === idx || cleanEgyptianPhone(other.phoneNumber) !== cleanVal) return false;
+                if (oIdx === idx) return false;
+                const otherType = normalizeClientWalletType(other.walletType);
+                if (otherType !== rowWalletType) return false;
+                if (cleanClientWalletNumber(other.phoneNumber, otherType) !== cleanVal) return false;
                 const otherRef = other.id
                   ? other
                   : {
@@ -420,18 +460,32 @@ export default function AddClientModal() {
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold">الرقم #{idx + 1}</span>
                       <select
-                        value={carrier?.id || ''}
-                        onChange={(e) => handleWalletChange(idx, 'carrier', e.target.value)}
-                        className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-900/50 focus:outline-none focus:ring-1 focus:ring-red-400"
-                        title="نوع الشبكة المقترح تلقائياً (يمكنك تغييره لو الرقم محوّل لشبكة أخرى)"
+                        value={rowWalletType}
+                        onChange={(e) => handleWalletChange(idx, 'walletType', e.target.value)}
+                        className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-1 focus:ring-red-400"
+                        title="اختر نوع الخدمة / الحساب"
                       >
-                        {!carrier && <option value="">الشبكة (تلقائي)</option>}
-                        {EGYPTIAN_CARRIERS.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
+                        {CLIENT_WALLET_TYPES.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
                           </option>
                         ))}
                       </select>
+                      {rowWalletType === 'vodafone_cash' && (
+                        <select
+                          value={carrier?.id || ''}
+                          onChange={(e) => handleWalletChange(idx, 'carrier', e.target.value)}
+                          className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-900/50 focus:outline-none focus:ring-1 focus:ring-red-400"
+                          title="نوع الشبكة المقترح تلقائياً (يمكنك تغييره لو الرقم محوّل لشبكة أخرى)"
+                        >
+                          {!carrier && <option value="">الشبكة (تلقائي)</option>}
+                          {EGYPTIAN_CARRIERS.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </div>
                     {wallets.length > 1 && (
                       <button
@@ -447,9 +501,9 @@ export default function AddClientModal() {
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div className="sm:col-span-1">
                       <input
-                        type="tel"
-                        maxLength={11}
-                        placeholder="010XXXXXXXX"
+                        type={requiresEgyptian ? 'tel' : 'text'}
+                        maxLength={requiresEgyptian ? 11 : undefined}
+                        placeholder={requiresEgyptian ? '010XXXXXXXX' : `رقم ${rowTypeMeta.name}`}
                         value={wallet.phoneNumber}
                         onChange={(e) => handleWalletChange(idx, 'phoneNumber', e.target.value)}
                         className={`w-full px-2.5 py-1.5 text-xs font-bold font-mono bg-white dark:bg-slate-900 border rounded-lg text-slate-900 dark:text-white transition-colors ${

@@ -6,6 +6,11 @@ import {
   isValidEgyptianPhone, 
   getEgyptianPhoneError, 
   getEgyptianCarrier,
+  CLIENT_WALLET_TYPES,
+  getClientWalletTypeMeta,
+  cleanClientWalletNumber,
+  isValidClientWalletNumber,
+  getClientWalletNumberError,
   findShopDuplicateWallet,
   findClientSameShiftDuplicateWallet
 } from '../utils/formatters';
@@ -18,6 +23,7 @@ export default function AddWalletModal() {
   const dialogRef = useRef(null);
   const submitLockRef = useRef(false);
 
+  const [walletType, setWalletType] = useState('vodafone_cash');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [customCarrier, setCustomCarrier] = useState('');
   const [label, setLabel] = useState('');
@@ -25,6 +31,10 @@ export default function AddWalletModal() {
   const [initialBalance, setInitialBalance] = useState('0');
 
   const isShopWallet = modalData?.isShopWallet;
+  const activeWalletType = isShopWallet ? 'vodafone_cash' : walletType;
+  const typeMeta = getClientWalletTypeMeta(activeWalletType);
+  const requiresEgyptianPhone = typeMeta.requiresEgyptianPhone;
+
   const handleClose = () => {
     setActiveModal(null);
   };
@@ -37,6 +47,7 @@ export default function AddWalletModal() {
   useEffect(() => {
     if (isOpen) {
       submitLockRef.current = false;
+      setWalletType('vodafone_cash');
       setPhoneNumber('');
       setCustomCarrier('');
       setLabel(isShopWallet ? 'خط مبيعات المحل' : '');
@@ -45,10 +56,20 @@ export default function AddWalletModal() {
     }
   }, [isOpen, isShopWallet]);
 
-  const clean = cleanEgyptianPhone(phoneNumber);
-  const carrier = getEgyptianCarrier(phoneNumber, customCarrier);
-  const phoneError = phoneNumber.length >= 3 ? getEgyptianPhoneError(phoneNumber) : null;
-  const isPhoneValid = isValidEgyptianPhone(phoneNumber);
+  const handleWalletTypeChange = (nextType) => {
+    setWalletType(nextType);
+    setPhoneNumber((prev) => cleanClientWalletNumber(prev, nextType));
+    if (nextType !== 'vodafone_cash') {
+      setCustomCarrier('');
+    }
+  };
+
+  const clean = cleanClientWalletNumber(phoneNumber, activeWalletType);
+  const carrier = activeWalletType === 'vodafone_cash' ? getEgyptianCarrier(phoneNumber, customCarrier) : null;
+  const phoneError = requiresEgyptianPhone && phoneNumber.length >= 3
+    ? getClientWalletNumberError(phoneNumber, activeWalletType)
+    : null;
+  const isPhoneValid = isValidClientWalletNumber(phoneNumber, activeWalletType);
 
   // Live duplicate detection:
   // - Shop wallets: strictly unique across all shop wallets
@@ -59,7 +80,7 @@ export default function AddWalletModal() {
   const isDuplicateSameClient = Boolean(
     !isShopWallet &&
     isPhoneValid &&
-    findClientSameShiftDuplicateWallet(currentClient, clean)
+    findClientSameShiftDuplicateWallet(currentClient, clean, null, new Date(), activeWalletType)
   );
   const duplicateShopWallet = isPhoneValid && isShopWallet
     ? findShopDuplicateWallet(shopWallets, clean)
@@ -71,8 +92,12 @@ export default function AddWalletModal() {
     submitLockRef.current = true;
     let didComplete = false;
     try {
-      if (!isValidEgyptianPhone(clean)) {
-        showToast(getEgyptianPhoneError(clean) || 'يجب أن يبدأ الرقم بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً', 'error');
+      if (!isValidClientWalletNumber(clean, activeWalletType)) {
+        showToast(
+          getClientWalletNumberError(clean, activeWalletType) ||
+            'يجب أن يبدأ الرقم بـ 010 أو 011 أو 012 أو 015 ويتكون من 11 رقماً',
+          'error'
+        );
         return;
       }
 
@@ -102,8 +127,9 @@ export default function AddWalletModal() {
 
       const added = addWallet(modalData.clientId, {
         phoneNumber: clean,
-        carrier: carrier?.id || '',
-        label: label || 'محفظة جديدة',
+        walletType: activeWalletType,
+        carrier: activeWalletType === 'vodafone_cash' ? (carrier?.id || '') : activeWalletType,
+        label: label || (activeWalletType === 'vodafone_cash' ? 'محفظة جديدة' : typeMeta.name),
         totalLimit: Number(totalLimit) || 200000
       });
 
@@ -150,30 +176,53 @@ export default function AddWalletModal() {
       </div>
 
       <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        {!isShopWallet && (
+          <div>
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              نوع المحفظة / الخدمة *
+            </label>
+            <select
+              value={walletType}
+              onChange={(e) => handleWalletTypeChange(e.target.value)}
+              className="w-full px-3.5 py-2.5 text-sm font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-red-500/40"
+            >
+              {CLIENT_WALLET_TYPES.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
         <div>
           <div className="flex items-center justify-between mb-1.5">
             <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-              رقم المحفظة (رقم مصري 11 رقم) *
+              {requiresEgyptianPhone
+                ? (activeWalletType === 'instapay' ? 'رقم إنستاباي (رقم مصري 11 رقم) *' : 'رقم المحفظة (رقم مصري 11 رقم) *')
+                : `رقم ${typeMeta.name} *`}
             </label>
-            {carrier ? (
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/50">
-                {carrier.name} ({carrier.code})
-              </span>
-            ) : (
-              <span className="text-[10px] text-slate-400 font-mono">
-                010 / 011 / 012 / 015
-              </span>
+            {requiresEgyptianPhone && (
+              carrier ? (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/50">
+                  {carrier.name} ({carrier.code})
+                </span>
+              ) : (
+                <span className="text-[10px] text-slate-400 font-mono">
+                  010 / 011 / 012 / 015
+                </span>
+              )
             )}
           </div>
           <div>
             <input
-              type="tel"
+              type={requiresEgyptianPhone ? 'tel' : 'text'}
               required
               autoFocus
-              maxLength={11}
-              placeholder="010XXXXXXXX"
+              maxLength={requiresEgyptianPhone ? 11 : undefined}
+              placeholder={requiresEgyptianPhone ? '010XXXXXXXX' : `ادخل رقم ${typeMeta.name}`}
               value={phoneNumber}
-              onChange={(e) => setPhoneNumber(cleanEgyptianPhone(e.target.value))}
+              onChange={(e) => setPhoneNumber(cleanClientWalletNumber(e.target.value, activeWalletType))}
               className={`w-full px-3.5 py-2.5 text-base font-bold font-mono bg-slate-50 dark:bg-slate-800 border rounded-xl text-slate-900 dark:text-white transition-colors ${
                 isPhoneValid
                   ? 'border-emerald-500 focus:ring-2 focus:ring-emerald-500/40'
@@ -193,7 +242,11 @@ export default function AddWalletModal() {
           {isPhoneValid && !isDuplicateSameClient && !duplicateShopWallet && (
             <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold mt-1 flex items-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              <span>رقم مصري صحيح ({carrier?.name})</span>
+              <span>
+                {requiresEgyptianPhone
+                  ? `رقم مصري صحيح (${activeWalletType === 'instapay' ? 'إنستاباي' : (carrier?.name || '')})`
+                  : `رقم ${typeMeta.name} جاهز للحفظ`}
+              </span>
             </p>
           )}
           {(isDuplicateSameClient || duplicateShopWallet) && (
@@ -208,11 +261,13 @@ export default function AddWalletModal() {
           )}
         </div>
 
-        <CarrierSelector
-          phoneNumber={phoneNumber}
-          value={customCarrier}
-          onChange={setCustomCarrier}
-        />
+        {(isShopWallet || activeWalletType === 'vodafone_cash') && (
+          <CarrierSelector
+            phoneNumber={phoneNumber}
+            value={customCarrier}
+            onChange={setCustomCarrier}
+          />
+        )}
 
         <div>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">

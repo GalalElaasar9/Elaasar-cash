@@ -13,6 +13,9 @@ import {
   getEgyptianPhoneError,
   getEgyptianCarrier,
   resolveWalletCarrier,
+  normalizeClientWalletType,
+  getClientWalletTypeMeta,
+  filterClientWalletsByServiceType,
   calculateMultiplierCommission,
   getShopWalletCostRate,
   calculateShopSaleProfit,
@@ -63,6 +66,7 @@ export default function NewTransferModal() {
     activeModal, 
     setActiveModal, 
     modalData, 
+    setModalData,
     addTransaction,
     addRecharge,
     transferFromInstapay,
@@ -160,12 +164,14 @@ export default function NewTransferModal() {
 
       if (initIsFawry) {
         if (clients.length > 0) {
-          const firstClient = clients[0];
-          const firstWallet = firstClient.wallets?.[0] || null;
+          const firstClient =
+            clients.find((c) => filterClientWalletsByServiceType(c?.wallets, 'fawry').length > 0) ||
+            clients[0];
+          const firstFawryWallet = filterClientWalletsByServiceType(firstClient?.wallets, 'fawry')[0] || null;
           setRecipientMode('client');
           setRecipientClientId(firstClient.id);
-          setRecipientWalletId(firstWallet?.id || '');
-          setRecipientPhone(firstWallet?.phoneNumber || firstClient.whatsappPhone || '');
+          setRecipientWalletId(firstFawryWallet?.id || '');
+          setRecipientPhone(firstFawryWallet?.phoneNumber || '');
         } else {
           setRecipientMode('retail_machine');
           setRecipientClientId('');
@@ -300,21 +306,54 @@ export default function NewTransferModal() {
     return clients.find(c => c.id === selectedClientId);
   }, [isShopMode, clients, selectedClientId]);
 
+  // Active source/recipient service type filtering:
+  // Fawry -> only Fawry numbers, Masary -> only Masary numbers, OPay -> only OPay numbers,
+  // InstaPay -> only InstaPay numbers, Wallet -> only Vodafone Cash numbers
+  const selectedInstantBalanceAcc = useMemo(() => {
+    return (
+      instantBalanceAccounts.find((a) => a.id === selectedInstantBalanceAccountId) ||
+      instantBalanceAccounts[0] ||
+      null
+    );
+  }, [instantBalanceAccounts, selectedInstantBalanceAccountId]);
+
+  const expectedRecipientWalletType = useMemo(() => {
+    if (transferChannel === 'instapay') return 'instapay';
+    if (transferChannel === 'instant_balance') {
+      return normalizeClientWalletType(selectedInstantBalanceAcc?.provider || 'fawry');
+    }
+    return 'vodafone_cash';
+  }, [transferChannel, selectedInstantBalanceAcc?.provider]);
+
+  const expectedRecipientTypeMeta = useMemo(
+    () => getClientWalletTypeMeta(expectedRecipientWalletType),
+    [expectedRecipientWalletType]
+  );
+
   // Recipient client & wallet lookups
   const selectedRecipientClient = useMemo(() => {
     if (recipientMode !== 'client' || !recipientClientId) return null;
     return clients.find(c => c.id === recipientClientId) || null;
   }, [recipientMode, recipientClientId, clients]);
 
+  const channelMatchedRecipientWallets = useMemo(
+    () => filterClientWalletsByServiceType(selectedRecipientClient?.wallets, expectedRecipientWalletType),
+    [selectedRecipientClient, expectedRecipientWalletType]
+  );
+
   const selectedRecipientWallet = useMemo(() => {
     if (!selectedRecipientClient) return null;
-    return selectedRecipientClient.wallets?.find(w => w.id === recipientWalletId) || null;
-  }, [selectedRecipientClient, recipientWalletId]);
+    return channelMatchedRecipientWallets.find(w => w.id === recipientWalletId) || null;
+  }, [selectedRecipientClient, channelMatchedRecipientWallets, recipientWalletId]);
 
-  const filteredRecipientClients = useMemo(
-    () => clients.filter(c => matchesClientSearch(c, clientSearch)),
-    [clients, clientSearch]
-  );
+  const filteredRecipientClients = useMemo(() => {
+    const matched = clients.filter(c => matchesClientSearch(c, clientSearch));
+    return [...matched].sort((a, b) => {
+      const aHas = filterClientWalletsByServiceType(a.wallets, expectedRecipientWalletType).length > 0 ? 1 : 0;
+      const bHas = filterClientWalletsByServiceType(b.wallets, expectedRecipientWalletType).length > 0 ? 1 : 0;
+      return bHas - aHas;
+    });
+  }, [clients, clientSearch, expectedRecipientWalletType]);
 
   const filteredSourceClients = useMemo(
     () => clients.filter(c => matchesClientSearch(c, sourceClientSearch)),
@@ -322,13 +361,18 @@ export default function NewTransferModal() {
   );
 
   const filteredSourceWallets = useMemo(
-    () => filterClientWalletsForQuery(currentClient, currentClient?.wallets, sourceClientSearch),
+    () =>
+      filterClientWalletsForQuery(
+        currentClient,
+        filterClientWalletsByServiceType(currentClient?.wallets, 'vodafone_cash'),
+        sourceClientSearch
+      ),
     [currentClient, sourceClientSearch]
   );
 
   const filteredRecipientWallets = useMemo(
-    () => filterClientWalletsForQuery(selectedRecipientClient, selectedRecipientClient?.wallets, clientSearch),
-    [selectedRecipientClient, clientSearch]
+    () => filterClientWalletsForQuery(selectedRecipientClient, channelMatchedRecipientWallets, clientSearch),
+    [selectedRecipientClient, channelMatchedRecipientWallets, clientSearch]
   );
 
   useEffect(() => {
@@ -336,8 +380,12 @@ export default function NewTransferModal() {
     if (!filteredSourceClients.some(c => c.id === selectedClientId)) {
       const next = filteredSourceClients[0];
       setSelectedClientId(next.id);
-      const nextWallets = filterClientWalletsForQuery(next, next.wallets, sourceClientSearch);
-      setSelectedWalletId(nextWallets[0]?.id || next.wallets?.[0]?.id || '');
+      const nextWallets = filterClientWalletsForQuery(
+        next,
+        filterClientWalletsByServiceType(next.wallets, 'vodafone_cash'),
+        sourceClientSearch
+      );
+      setSelectedWalletId(nextWallets[0]?.id || '');
     }
   }, [isShopMode, filteredSourceClients, selectedClientId, sourceClientSearch]);
 
@@ -349,20 +397,32 @@ export default function NewTransferModal() {
   }, [isShopMode, filteredSourceWallets, selectedWalletId]);
 
   useEffect(() => {
-    if (recipientMode !== 'client' || filteredRecipientWallets.length === 0) return;
+    if (recipientMode !== 'client') return;
+    if (filteredRecipientWallets.length === 0) {
+      if (recipientWalletId) setRecipientWalletId('');
+      if (recipientPhone) setRecipientPhone('');
+      return;
+    }
     if (!filteredRecipientWallets.some(w => w.id === recipientWalletId)) {
       const nextW = filteredRecipientWallets[0];
       setRecipientWalletId(nextW.id);
       setRecipientPhone(nextW.phoneNumber || '');
     }
-  }, [recipientMode, filteredRecipientWallets, recipientWalletId]);
+  }, [recipientMode, filteredRecipientWallets, recipientWalletId, recipientPhone]);
 
   const handleSwitchToClientRecipient = (clientToSelect = null, walletToSelect = null) => {
     setRecipientMode('client');
-    const targetClient = clientToSelect || (clients.length > 0 ? clients[0] : null);
+    const targetClient =
+      clientToSelect ||
+      clients.find((c) => filterClientWalletsByServiceType(c?.wallets, expectedRecipientWalletType).length > 0) ||
+      (clients.length > 0 ? clients[0] : null);
     if (targetClient) {
       setRecipientClientId(targetClient.id);
-      const targetWallet = walletToSelect || (targetClient.wallets?.length > 0 ? targetClient.wallets[0] : null);
+      const matchingWallets = filterClientWalletsByServiceType(targetClient.wallets, expectedRecipientWalletType);
+      const targetWallet =
+        walletToSelect && normalizeClientWalletType(walletToSelect.walletType) === expectedRecipientWalletType
+          ? walletToSelect
+          : (matchingWallets[0] || null);
       if (targetWallet) {
         setRecipientWalletId(targetWallet.id);
         setRecipientPhone(targetWallet.phoneNumber);
@@ -376,9 +436,10 @@ export default function NewTransferModal() {
   const handleSelectRecipientClient = (clientId) => {
     setRecipientClientId(clientId);
     const client = clients.find(c => c.id === clientId);
-    if (client?.wallets?.length > 0) {
-      setRecipientWalletId(client.wallets[0].id);
-      setRecipientPhone(client.wallets[0].phoneNumber);
+    const matchingWallets = filterClientWalletsByServiceType(client?.wallets, expectedRecipientWalletType);
+    if (matchingWallets.length > 0) {
+      setRecipientWalletId(matchingWallets[0].id);
+      setRecipientPhone(matchingWallets[0].phoneNumber);
     } else {
       setRecipientWalletId('');
       setRecipientPhone('');
@@ -428,13 +489,6 @@ export default function NewTransferModal() {
   const instapaySaleFactor = hasInstapaySaleCommission && Number.isFinite(instapayCommRateNum)
     ? String(Number((1 + instapayCommRateNum / 1000).toFixed(6)))
     : null;
-  const selectedInstantBalanceAcc = useMemo(() => {
-    return (
-      instantBalanceAccounts.find((a) => a.id === selectedInstantBalanceAccountId) ||
-      instantBalanceAccounts[0] ||
-      null
-    );
-  }, [instantBalanceAccounts, selectedInstantBalanceAccountId]);
   const isFawryTransfer = Boolean(
     transferChannel === 'instant_balance' && selectedInstantBalanceAcc?.provider === 'fawry'
   );
@@ -455,12 +509,14 @@ export default function NewTransferModal() {
     if (isFawryTransfer) {
       if (recipientMode === 'unregistered') {
         if (clients.length > 0) {
-          const fc = clients[0];
-          const fw = fc.wallets?.[0] || null;
+          const fc =
+            clients.find((c) => filterClientWalletsByServiceType(c?.wallets, 'fawry').length > 0) ||
+            clients[0];
+          const fw = filterClientWalletsByServiceType(fc?.wallets, 'fawry')[0] || null;
           setRecipientMode('client');
           setRecipientClientId(fc.id);
           setRecipientWalletId(fw?.id || '');
-          setRecipientPhone(fw?.phoneNumber || fc.whatsappPhone || '');
+          setRecipientPhone(fw?.phoneNumber || '');
         } else {
           setRecipientMode('retail_machine');
           setRecipientClientId('');
@@ -1816,11 +1872,14 @@ export default function NewTransferModal() {
                     required
                   >
                     <option value="" disabled>-- اضغط لاختيار العميل --</option>
-                    {filteredRecipientClients.map(c => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} ({c.wallets?.length || 0} {c.wallets?.length === 1 ? 'رقم' : 'أرقام'})
-                      </option>
-                    ))}
+                    {filteredRecipientClients.map(c => {
+                      const matchCount = filterClientWalletsByServiceType(c.wallets, expectedRecipientWalletType).length;
+                      return (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({matchCount} {expectedRecipientTypeMeta.name})
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 
@@ -1829,12 +1888,12 @@ export default function NewTransferModal() {
                   <div className="flex items-center justify-between mb-1.5 h-6">
                     <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                       <Smartphone className={`w-3.5 h-3.5 ${transferChannel === 'instapay' ? 'text-blue-600' : 'text-red-600'}`} />
-                      <span>اختر رقم أو محفظة المستلم:</span>
+                      <span>اختر رقم ({expectedRecipientTypeMeta.name}):</span>
                       <span className="text-rose-500 font-black">*</span>
                     </label>
                     {selectedRecipientWallet && (
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
-                        {resolveWalletCarrier(selectedRecipientWallet)?.name || 'محفظة'}
+                        {resolveWalletCarrier(selectedRecipientWallet)?.name || expectedRecipientTypeMeta.name}
                       </span>
                     )}
                   </div>
@@ -1842,7 +1901,7 @@ export default function NewTransferModal() {
                   {clients.length > 5 && <div className="hidden sm:block h-[30px]" />}
 
                   {selectedRecipientClient ? (
-                    (selectedRecipientClient.wallets || []).length > 0 ? (
+                    channelMatchedRecipientWallets.length > 0 ? (
                       <select
                         value={recipientWalletId}
                         onChange={(e) => handleSelectRecipientWallet(e.target.value)}
@@ -1853,14 +1912,14 @@ export default function NewTransferModal() {
                           const carrier = resolveWalletCarrier(w);
                           return (
                             <option key={w.id} value={w.id}>
-                              {w.phoneNumber} ({carrier?.name || 'محفظة'}) - {w.label || 'محفظة'}
+                              {w.phoneNumber} ({carrier?.name || expectedRecipientTypeMeta.name}) - {w.label || expectedRecipientTypeMeta.name}
                             </option>
                           );
                         })}
                       </select>
                     ) : (
                       <div className="h-11 px-3 flex items-center text-xs font-bold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl">
-                        لا توجد أرقام مسجلة لهذا العميل حالياً.
+                        لا توجد أرقام ({expectedRecipientTypeMeta.name}) مسجلة لهذا العميل حالياً.
                       </div>
                     )
                   ) : (
@@ -2609,7 +2668,7 @@ export default function NewTransferModal() {
                   <User className="w-4 h-4 shrink-0 text-amber-300" />
                   <span>اختر العميل المستلم</span>
                 </>
-              ) : !recipientPhone.trim() ? (
+              ) : recipientMode === 'unregistered' && !recipientPhone.trim() ? (
                 <>
                   <Zap className="w-4 h-4 shrink-0 text-amber-300" />
                   <span>ادخل مستلم إنستاباي</span>
@@ -2638,7 +2697,7 @@ export default function NewTransferModal() {
                   <User className="w-4 h-4 shrink-0 text-amber-200" />
                   <span>اختر العميل المستلم</span>
                 </>
-              ) : !recipientPhone.trim() ? (
+              ) : recipientMode === 'unregistered' && !recipientPhone.trim() ? (
                 <span>ادخل رقم أو كود المستلم</span>
               ) : (
                 <>
