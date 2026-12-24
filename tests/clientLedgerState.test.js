@@ -5,6 +5,7 @@ import {
   resolveClientLedgerSnapshot,
   reconcileCorruptedClientCycles
 } from '../src/utils/purchaseClientCredit.js';
+import { calculateClientCycleTotals } from '../src/utils/formatters.js';
 import { resolveClientStatStripSummary } from '../src/utils/entityDetails.js';
 
 describe('Client Active Ledger Resolution (Fawry/Instant Deferred Recharges & Excess Debt)', () => {
@@ -363,5 +364,45 @@ describe('Client Active Ledger Resolution (Fawry/Instant Deferred Recharges & Ex
     });
     expect(partialLedger.effectiveClientType).toBe('مدين');
     expect(partialLedger.remainingDebt).toBe(600);
+  });
+
+  it('applies zero client commission on Fawry/Masary/OPay while keeping Vodafone Cash commission active', () => {
+    const client = {
+      id: 'cli-mixed',
+      name: 'عميل متنوع',
+      clientType: 'مدين',
+      commissionMode: 'deduct',
+      commissionPercent: '0.995',
+      wallets: [
+        { id: 'w-vf', phoneNumber: '01010101010', walletType: 'vodafone_cash' },
+        { id: 'w-fawry', phoneNumber: '235689', walletType: 'fawry' },
+        { id: 'w-masary', phoneNumber: 'حساب مصاري', walletType: 'masary' },
+        { id: 'w-obay', phoneNumber: 'حساب أوباي', walletType: 'obay' }
+      ]
+    };
+
+    // 1) Fawry/Masary/OPay only -> 0 commission even when client default is × 0.995
+    const instantOnlyTxs = [
+      { id: 't-f', walletId: 'w-fawry', customerId: 'cli-mixed', type: 'recharge', amount: 200, isSettled: false, date: '2026-12-24T12:00:00.000Z' },
+      { id: 't-m', walletId: 'w-masary', customerId: 'cli-mixed', type: 'recharge', amount: 300, isSettled: false, date: '2026-12-24T12:01:00.000Z' },
+      { id: 't-o', walletId: 'w-obay', customerId: 'cli-mixed', type: 'recharge', amount: 500, isSettled: false, date: '2026-12-24T12:02:00.000Z' }
+    ];
+    const instantTotals = calculateClientCycleTotals(instantOnlyTxs, 'deduct', '0.995', { clientWallets: client.wallets });
+    expect(instantTotals.baseAmount).toBe(1000);
+    expect(instantTotals.finalAmount).toBe(1000);
+    expect(instantTotals.commissionAmount).toBe(0);
+    expect(instantTotals.effectiveMode).toBe('none');
+    expect(instantTotals.hasOnlyPreset).toBe(true);
+
+    // 2) Mixed Vodafone Cash (5000 -> 4975) + Fawry (200 -> 200) = 5175
+    const mixedTxs = [
+      ...instantOnlyTxs.slice(0, 1),
+      { id: 't-vf', walletId: 'w-vf', customerId: 'cli-mixed', type: 'recharge', amount: 5000, isSettled: false, date: '2026-12-24T12:05:00.000Z' }
+    ];
+    const mixedLedger = resolveClientLedgerSnapshot(client, mixedTxs, { defaultClientType: 'مدين' });
+    expect(mixedLedger.totals.baseAmount).toBe(5200);
+    expect(mixedLedger.totals.finalAmount).toBe(5175);
+    expect(mixedLedger.totals.commissionAmount).toBe(25);
+    expect(mixedLedger.remainingDebt).toBe(5175);
   });
 });

@@ -1225,17 +1225,66 @@ export function getClientSupplierSummary({
   };
 }
 
+export const NO_COMMISSION_INSTANT_CHANNELS = new Set(['fawry', 'masary', 'obay', 'opay']);
+
+/**
+ * Returns true if a client recharge belongs to Fawry / Masary / OPay (zero client commission by business rule).
+ * Vodafone Cash continues using normal client commission.
+ */
+export function isNoCommissionInstantTx(tx, clientWallets = null) {
+  if (!tx) return false;
+  const srcCh = String(tx.sourceChannel || '').toLowerCase();
+  const wType = String(tx.walletType || '').toLowerCase();
+  const instProv = String(tx.instantProvider || '').toLowerCase();
+  if (
+    NO_COMMISSION_INSTANT_CHANNELS.has(srcCh) ||
+    NO_COMMISSION_INSTANT_CHANNELS.has(wType) ||
+    NO_COMMISSION_INSTANT_CHANNELS.has(instProv)
+  ) {
+    return true;
+  }
+  if (Array.isArray(clientWallets) && tx.walletId) {
+    const matchedWallet = clientWallets.find((w) => w && w.id === tx.walletId);
+    if (matchedWallet) {
+      const normType = normalizeClientWalletType(matchedWallet.walletType);
+      if (NO_COMMISSION_INSTANT_CHANNELS.has(normType)) {
+        return true;
+      }
+    }
+  }
+  if (typeof tx.notes === 'string') {
+    const notes = tx.notes;
+    if (
+      notes.includes('محول من فوري') ||
+      notes.includes('محول من مصاري') ||
+      notes.includes('محول من أوباي')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Computes client cycle totals while respecting transactions that already carry a preset
  * per-transfer commission (`hasPresetClientCommission: true`, e.g. from supplier-to-client transfers)
- * so they are never double-multiplied by the client row's default commission factor.
+ * and forcing zero client commission on Fawry / Masary / OPay recharges while keeping Vodafone Cash commission active.
  */
-export function calculateClientCycleTotals(txList = [], commissionMode = 'deduct', commissionPercent = '0.995') {
+export function calculateClientCycleTotals(
+  txList = [],
+  commissionMode = 'deduct',
+  commissionPercent = '0.995',
+  options = {}
+) {
   const list = Array.isArray(txList) ? txList : [];
+  const clientWallets = options?.clientWallets || null;
   const presetTx = [];
+  const zeroCommInstantTx = [];
   const regularTx = [];
   for (const t of list) {
-    if (t?.hasPresetClientCommission) {
+    if (isNoCommissionInstantTx(t, clientWallets)) {
+      zeroCommInstantTx.push(t);
+    } else if (t?.hasPresetClientCommission) {
       presetTx.push(t);
     } else {
       regularTx.push(t);
@@ -1248,10 +1297,19 @@ export function calculateClientCycleTotals(txList = [], commissionMode = 'deduct
   const presetRawBase = presetTx.reduce((s, t) => s + (Number(t.rawAmount ?? t.amount) || 0), 0);
   const presetFinal = presetTx.reduce((s, t) => s + (Number(t.amount) || 0), 0);
 
-  const baseAmount = regularBase + presetRawBase;
-  const finalAmount = Number((regularCalc.finalAmount + presetFinal).toFixed(2));
+  const zeroInstantRawBase = zeroCommInstantTx.reduce((s, t) => s + (Number(t.rawAmount ?? t.amount) || 0), 0);
+  const normalizedZeroInstantTx = zeroCommInstantTx.map((t) => ({
+    ...t,
+    clientCommissionMode: 'none',
+    clientCommissionFactor: null,
+    clientCommissionAmt: 0
+  }));
+
+  const baseAmount = regularBase + presetRawBase + zeroInstantRawBase;
+  const finalAmount = Number((regularCalc.finalAmount + presetFinal + zeroInstantRawBase).toFixed(2));
   const commissionAmount = Math.abs(Number((baseAmount - finalAmount).toFixed(2)));
-  const hasOnlyPreset = regularTx.length === 0 && presetTx.length > 0;
+  const allPresetEntries = [...presetTx, ...normalizedZeroInstantTx];
+  const hasOnlyPreset = regularTx.length === 0 && allPresetEntries.length > 0;
   const effectiveMode = hasOnlyPreset
     ? (finalAmount > baseAmount ? 'add' : finalAmount < baseAmount ? 'deduct' : 'none')
     : regularCalc.effectiveMode;
@@ -1262,8 +1320,8 @@ export function calculateClientCycleTotals(txList = [], commissionMode = 'deduct
     commissionAmount,
     effectiveMode,
     hasOnlyPreset,
-    hasAnyPreset: presetTx.length > 0,
-    presetTx,
+    hasAnyPreset: allPresetEntries.length > 0,
+    presetTx: allPresetEntries,
   };
 }
 
@@ -1651,7 +1709,8 @@ export function computeClientMultiDayBreakdown({
   excessDebt = 0,
   excessDebtDate = null,
   remainingDebt = 0,
-  currentDayKey = null
+  currentDayKey = null,
+  clientWallets = null
 } = {}) {
   const todayKey = currentDayKey || getLocalDateString(new Date());
   const dayBuckets = new Map();
@@ -1676,7 +1735,7 @@ export function computeClientMultiDayBreakdown({
   const sortedRaw = Array.from(dayBuckets.values())
     .sort((a, b) => a.dayKey.localeCompare(b.dayKey))
     .map((bucket) => {
-      const totals = calculateClientCycleTotals(bucket.txs, commissionMode, commissionPercent);
+      const totals = calculateClientCycleTotals(bucket.txs, commissionMode, commissionPercent, { clientWallets });
       const grossDue = Number((totals.finalAmount + bucket.priorCarriedDebt).toFixed(2));
       return {
         dayKey: bucket.dayKey,
@@ -1752,7 +1811,8 @@ export function buildClientWhatsAppStatement({
   payments = [],
   excessDebt = 0,
   excessDebtDate = null,
-  currentDayKey = null
+  currentDayKey = null,
+  clientWallets = null
 } = {}) {
   const isAdd = effectiveMode === 'add';
   const modeText = isAdd ? 'إضافة' : 'خصم';
@@ -1767,7 +1827,8 @@ export function buildClientWhatsAppStatement({
       excessDebt: hasExcessDebt ? excessDebt : 0,
       excessDebtDate,
       remainingDebt,
-      currentDayKey
+      currentDayKey,
+      clientWallets
     });
 
     const showMultiDay =

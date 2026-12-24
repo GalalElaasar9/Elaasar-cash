@@ -407,5 +407,13 @@ describe('InstaPay Optional Handle, Edit Balance Lock & Bank Accounts Tab', () =
 
     const ctxSrc = fs.readFileSync(path.resolve('src/context/CashContext.jsx'), 'utf8');
     expect(ctxSrc).toContain('skipDuplicateCheck: true');
+
+    const cardSrc = fs.readFileSync(path.resolve('src/components/ClientCard.jsx'), 'utf8');
+    const detailsSrc = fs.readFileSync(path.resolve('src/components/ClientDetailsView.jsx'), 'utf8');
+    const accountsSrc = fs.readFileSync(path.resolve('src/components/ClientAccountsView.jsx'), 'utf8');
+    expect(cardSrc).toContain('handleSetClientTier');
+    expect(detailsSrc).toContain('handleSetClientTier');
+    expect(accountsSrc).toContain('handleSetClientTier');
+    expect(addClientSrc).toContain('preservedExtraWallets');
   });
 });

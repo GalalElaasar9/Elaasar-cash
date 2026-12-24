@@ -24,6 +24,7 @@ import {
   getTxRawRechargeAmount,
   matchesClientSearch,
   filterClientWalletsForQuery,
+  normalizeClientTier,
   resolveClientWalletRechargeNavigation,
   getPaginationItems
 } from '../utils/formatters';
@@ -300,7 +301,9 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
         return true;
       });
 
-      const periodCycleTotals = calculateClientCycleTotals(clientTxList, commissionMode, commissionPercent);
+      const periodCycleTotals = calculateClientCycleTotals(clientTxList, commissionMode, commissionPercent, {
+        clientWallets: wallets
+      });
       const overallCycleTotals = ledger.totals;
 
       const effectivePeriodBase = periodCycleTotals.baseAmount;
@@ -1304,6 +1307,19 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
     showToast(`تم نقل العميل (${client.name}) إلى ${label}`);
   };
 
+  const handleSetClientTier = (client, nextTier) => {
+    if (!canEdit || !client) return;
+    const current = normalizeClientTier(client.clientTier);
+    const normalized = normalizeClientTier(nextTier);
+    if (current === normalized) return;
+    updateClient(client.id, { clientTier: normalized }, { silentToast: true });
+    showToast(
+      normalized === 'regular'
+        ? `تم تحويل (${client.name}) إلى عملاء عاديين`
+        : `تم تحويل (${client.name}) إلى كبار عملاء`
+    );
+  };
+
   // Quick action: Open dedicated recharge/transfer modal for a client wallet/account
   const handleQuickRecharge = (client, wallet) => {
     const nav = resolveClientWalletRechargeNavigation(wallet, client, {
@@ -1334,7 +1350,8 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
       payments: item.payments || [],
       excessDebt: item.hasExcessDebt ? item.excessDebt : 0,
       excessDebtDate: item.excessDebtDate,
-      currentDayKey: item.currentDayKey || todayKey
+      currentDayKey: item.currentDayKey || todayKey,
+      clientWallets: item.client?.wallets || []
     });
   };
 
@@ -2320,6 +2337,23 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                           </div>
                           <span className="text-[11px] text-slate-400 block mt-0.5">
                             {wallets.length} {wallets.length === 1 ? 'رقم مسجل' : 'أرقام مسجلة'}
+                            {canEdit && (() => {
+                              const isReg = normalizeClientTier(client.clientTier) === 'regular';
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSetClientTier(client, isReg ? 'vip' : 'regular')}
+                                  className={`mr-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-black border transition-colors ${
+                                    isReg
+                                      ? 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800'
+                                      : 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                                  }`}
+                                  title={isReg ? 'اضغط للتحويل إلى كبار عملاء' : 'اضغط للتحويل إلى عميل عادي'}
+                                >
+                                  {isReg ? 'عميل عادي ⇄' : 'كبار عملاء ⇄'}
+                                </button>
+                              );
+                            })()}
                           </span>
                           {(item.supplierAttributions?.length > 0 || item.rerouteAttributions?.length > 0) && (
                             <SupplierAttributionBadges
@@ -2601,8 +2635,25 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                               )}
                             </div>
 
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                              {wallets.length} {wallets.length === 1 ? 'رقم مسجل' : 'أرقام مسجلة'}
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-1.5">
+                              <span>{wallets.length} {wallets.length === 1 ? 'رقم مسجل' : 'أرقام مسجلة'}</span>
+                              {canEdit && (() => {
+                                const isReg = normalizeClientTier(client.clientTier) === 'regular';
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSetClientTier(client, isReg ? 'vip' : 'regular')}
+                                    className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-black border transition-colors ${
+                                      isReg
+                                        ? 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800 hover:bg-red-100'
+                                        : 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800 hover:bg-blue-100'
+                                    }`}
+                                    title={isReg ? 'اضغط للتحويل إلى كبار عملاء' : 'اضغط للتحويل إلى عميل عادي'}
+                                  >
+                                    {isReg ? 'عميل عادي ⇄' : 'كبار عملاء ⇄'}
+                                  </button>
+                                );
+                              })()}
                             </div>
 
                             {(item.supplierAttributions?.length > 0 || item.rerouteAttributions?.length > 0) && (

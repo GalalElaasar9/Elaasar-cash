@@ -480,21 +480,32 @@ export default function RechargeWalletModal() {
 
     setIsSubmitting(true);
     try {
+      const isInstantNoCommWallet = isClientWallet && ['fawry', 'obay', 'masary', 'opay'].includes(String(wallet?.walletType || '').toLowerCase());
+      const isInstantNoCommSource = rechargeSource === 'shop_balances' && ['fawry', 'obay', 'masary', 'opay'].includes(srcShopChannel);
+      const forceZeroClientComm = Boolean(isInstantNoCommWallet || isInstantNoCommSource);
       const isUnregSrc = isClientWallet && rechargeSource === 'unregistered_client';
-      const finalAmtToClient = isShopCommissionSource
+      const finalAmtToClient = forceZeroClientComm
+        ? numAmount
+        : isShopCommissionSource
         ? effectiveShopVodafoneClientAmt
         : isUnregSrc
         ? effectiveUnregClientAmt
         : numAmount;
       const hasPresetShopBalComm = Boolean(isShopCommissionSource && shopBalanceCommission.mode !== 'none');
-      const hasPresetCommFlag = isUnregSrc ? true : hasPresetShopBalComm;
-      const activeClientCommMode = isUnregSrc
+      const hasPresetCommFlag = forceZeroClientComm ? true : (isUnregSrc ? true : hasPresetShopBalComm);
+      const activeClientCommMode = forceZeroClientComm
+        ? 'none'
+        : isUnregSrc
         ? (unregClientCommission.mode !== 'none' ? unregClientCommCalc.effectiveMode : 'none')
         : (hasPresetShopBalComm ? shopBalCommCalc.effectiveMode : 'none');
-      const activeClientCommFactor = isUnregSrc
+      const activeClientCommFactor = forceZeroClientComm
+        ? null
+        : isUnregSrc
         ? (unregClientCommission.mode !== 'none' ? unregClientCommission.factor : null)
         : (hasPresetShopBalComm ? shopBalanceCommission.factor : null);
-      const activeClientCommAmt = isUnregSrc
+      const activeClientCommAmt = forceZeroClientComm
+        ? 0
+        : isUnregSrc
         ? (unregClientCommission.mode !== 'none' ? unregClientCommCalc.commissionAmount : 0)
         : (hasPresetShopBalComm ? shopBalCommCalc.commissionAmount : 0);
 

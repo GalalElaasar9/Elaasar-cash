@@ -14,6 +14,7 @@ import {
   getEgyptianPhoneError,
   getEgyptianCarrier,
   resolveWalletCarrier,
+  normalizeClientTier,
   isNameClientWalletType,
   resolveClientWalletRechargeNavigation,
   getPaginationItems
@@ -145,7 +146,22 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
   }, [client, transactions]);
 
   const { shiftCards, unshiftedItems, availableDayKeys } = useMemo(() => {
-    if (!client || !clientStatus) {
+    const resolvedClientTier = normalizeClientTier(client?.clientTier);
+  const isRegularClient = resolvedClientTier === 'regular';
+
+  const handleSetClientTier = (nextTier) => {
+    if (!client || !canEdit) return;
+    const normalized = normalizeClientTier(nextTier);
+    if (normalized === resolvedClientTier) return;
+    updateClient(client.id, { clientTier: normalized }, { silentToast: true });
+    showToast(
+      normalized === 'regular'
+        ? `تم تحويل (${client.name}) إلى عملاء عاديين`
+        : `تم تحويل (${client.name}) إلى كبار عملاء`
+    );
+  };
+
+  if (!client || !clientStatus) {
       return { shiftCards: [], unshiftedItems: [], availableDayKeys: [] };
     }
     return buildEntityDayShiftsAndUnshifted({
@@ -481,6 +497,21 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
     return filteredWallets.slice(start, start + walletsPerPage);
   }, [filteredWallets, safeWalletPage, walletsPerPage]);
 
+  const resolvedClientTier = normalizeClientTier(client?.clientTier);
+  const isRegularClient = resolvedClientTier === 'regular';
+
+  const handleSetClientTier = (nextTier) => {
+    if (!client || !canEdit) return;
+    const normalized = normalizeClientTier(nextTier);
+    if (normalized === resolvedClientTier) return;
+    updateClient(client.id, { clientTier: normalized }, { silentToast: true });
+    showToast(
+      normalized === 'regular'
+        ? `تم تحويل (${client.name}) إلى عملاء عاديين`
+        : `تم تحويل (${client.name}) إلى كبار عملاء`
+    );
+  };
+
   if (!client || !clientStatus) {
     return (
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-8 text-center border border-slate-200 dark:border-slate-800 space-y-3">
@@ -532,6 +563,39 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
                   >
                     {clientStatus.effectiveType}
                   </span>
+                  {canEdit ? (
+                    <div
+                      className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-[10px] font-black border border-slate-200/80 dark:border-slate-700"
+                      title="تحويل تصنيف العميل بين كبار عملاء وعميل عادي"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSetClientTier('vip')}
+                        className={`px-2 py-0.5 rounded-md transition-colors ${
+                          !isRegularClient
+                            ? 'bg-blue-600 text-white shadow-2xs'
+                            : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'
+                        }`}
+                      >
+                        كبار عملاء
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSetClientTier('regular')}
+                        className={`px-2 py-0.5 rounded-md transition-colors ${
+                          isRegularClient
+                            ? 'bg-red-600 text-white shadow-2xs'
+                            : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'
+                        }`}
+                      >
+                        عميل عادي
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                      {isRegularClient ? 'عميل عادي' : 'كبار عملاء'}
+                    </span>
+                  )}
                   {canDailyShifts && (
                     <DailyShiftButton entity={client} labelPrefix="يومية العميل" onToggle={handleToggleShift} />
                   )}

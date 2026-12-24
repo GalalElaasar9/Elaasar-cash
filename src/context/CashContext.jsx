@@ -25,6 +25,7 @@ import {
   getClientWalletNumberError,
   getPaymentMethodLabel,
   calculateClientCycleTotals,
+  isNoCommissionInstantTx,
   resolveActiveEntityShiftMeta,
   createDailyShiftSession,
   closeDailyShiftSession,
@@ -2591,7 +2592,9 @@ export function CashProvider({ children }) {
     const remAssigned = remainingClientTxs.filter(t => t.type === 'assigned_debt');
     const cMode = targetClient.commissionMode || storage.getScopedMeta(`elaasar_client_commission_mode_${targetClient.id}`) || 'deduct';
     const cFactor = targetClient.commissionPercent || storage.getScopedMeta(`elaasar_client_commission_${targetClient.id}`) || '0.995';
-    const remTot = calculateClientCycleTotals(remRecharges, cMode, cFactor);
+    const remTot = calculateClientCycleTotals(remRecharges, cMode, cFactor, {
+      clientWallets: targetClient.wallets
+    });
     const remPaid = remPayments.reduce((s, p) => s + (p.isCreditorPayout ? -(Number(p.amount) || 0) : (Number(p.amount) || 0)), 0);
     const remAssignAmt = remAssigned.reduce((s, a) => s + (Number(a.amount) || 0), 0);
     const remNet = exDebt > 0
@@ -3846,12 +3849,12 @@ export function CashProvider({ children }) {
         walletId: recipientWalletId || null,
         explicitClient: !recipientWalletId ? targetClient : null,
         explicitWallet: directWalletFallback,
-        amount: clientChargeAmount,
+        amount: numAmount,
         rawAmount: numAmount,
-        hasPresetClientCommission: hasSaleCommission,
-        clientCommissionMode: commissionMode,
-        clientCommissionFactor: commissionFactor,
-        clientCommissionAmt: commAmtNum,
+        hasPresetClientCommission: true,
+        clientCommissionMode: 'none',
+        clientCommissionFactor: null,
+        clientCommissionAmt: 0,
         paymentType,
         paymentMethod: immediatePaymentMethod,
         paidAmount: immediatePaidAmount,
@@ -4347,11 +4350,23 @@ export function CashProvider({ children }) {
       isInstapayFunded || (!isShopWallet && rechargeSource === 'shop_balances' && sourceChannel === 'instapay')
     );
 
+    const resolvedWalletType = wallet?.walletType ? normalizeClientWalletType(wallet.walletType) : null;
+    const isInstantNoComm =
+      !isShopWallet &&
+      isNoCommissionInstantTx({
+        sourceChannel: rechargeSource === 'shop_balances' ? sourceChannel : null,
+        walletType: resolvedWalletType,
+        notes
+      });
+    const effectivePresetClientComm = Boolean(hasPresetClientCommission || isInstantNoComm);
+    const effectiveTxAmount = isInstantNoComm ? physicalSimAmount : numAmount;
+
     const newTx = {
       id: createUniqueId('tx-rc'),
       walletId,
       walletPhone: wallet.phoneNumber || '',
       walletLabel: wallet.label || '',
+      walletType: resolvedWalletType,
       customerId: client?.id || null,
       clientId: client?.id || null,
       customerName: client?.name || null,
@@ -4359,12 +4374,12 @@ export function CashProvider({ children }) {
       shiftBusinessDate: activeShiftMeta.shiftBusinessDate,
       type: 'recharge',
       isShopWallet,
-      amount: numAmount,
-      rawAmount: rawAmount != null ? Number(rawAmount) : numAmount,
-      hasPresetClientCommission: Boolean(hasPresetClientCommission),
-      clientCommissionMode: hasPresetClientCommission ? clientCommissionMode : 'none',
-      clientCommissionFactor: hasPresetClientCommission ? clientCommissionFactor : null,
-      clientCommissionAmt: hasPresetClientCommission ? (Number(clientCommissionAmt) || 0) : 0,
+      amount: effectiveTxAmount,
+      rawAmount: rawAmount != null ? Number(rawAmount) : effectiveTxAmount,
+      hasPresetClientCommission: effectivePresetClientComm,
+      clientCommissionMode: isInstantNoComm ? 'none' : (effectivePresetClientComm ? clientCommissionMode : 'none'),
+      clientCommissionFactor: isInstantNoComm ? null : (effectivePresetClientComm ? clientCommissionFactor : null),
+      clientCommissionAmt: isInstantNoComm ? 0 : (effectivePresetClientComm ? (Number(clientCommissionAmt) || 0) : 0),
       limitAfter,
       transactionCode: `RC-${Math.floor(100000 + Math.random() * 900000)}`,
       paymentType: isShopWallet ? 'shop' : effectivePaymentType,
@@ -5678,7 +5693,9 @@ export function CashProvider({ children }) {
     const remRecharges = remainingClientTxs.filter(t => t.type === 'recharge' || t.type === 'limit_reset');
     const remPayments = remainingClientTxs.filter(t => t.type === 'client_payment');
     const remAssigned = remainingClientTxs.filter(t => t.type === 'assigned_debt');
-    const remTot = calculateClientCycleTotals(remRecharges, cMode, cFactor);
+    const remTot = calculateClientCycleTotals(remRecharges, cMode, cFactor, {
+      clientWallets: targetClient.wallets
+    });
     const remPaid = remPayments.reduce((s, p) => s + (p.isCreditorPayout ? -(Number(p.amount) || 0) : (Number(p.amount) || 0)), 0);
     const remAssignAmt = remAssigned.reduce((s, a) => s + (Number(a.amount) || 0), 0);
     const remNet = exDebt > 0
@@ -11281,7 +11298,9 @@ export function CashProvider({ children }) {
 
       const cMode = resolvedClient.commissionMode || storage.getScopedMeta(`elaasar_client_commission_mode_${resolvedClient.id}`) || 'deduct';
       const cFactor = resolvedClient.commissionPercent || storage.getScopedMeta(`elaasar_client_commission_${resolvedClient.id}`) || '0.995';
-      const remTot = calculateClientCycleTotals(remRecharges, cMode, cFactor);
+      const remTot = calculateClientCycleTotals(remRecharges, cMode, cFactor, {
+        clientWallets: resolvedClient.wallets
+      });
       const remPaid = remPayments.reduce((s, p) => s + (p.isCreditorPayout ? -(Number(p.amount) || 0) : (Number(p.amount) || 0)), 0);
       const remAssignAmt = remAssigned.reduce((s, a) => s + (Number(a.amount) || 0), 0);
       const remNet = exDebt > 0

@@ -195,6 +195,10 @@ export default function AddClientModal() {
         });
 
         if (isEdit && editingClient) {
+          const regularIds = new Set(regularWallets.map((w) => w.id).filter(Boolean));
+          const preservedExtraWallets = (editingClient.wallets || []).filter(
+            (w) => w && w.id && !regularIds.has(w.id)
+          );
           updateClient(editingClient.id, {
             name: name.trim(),
             notes: notes.trim(),
@@ -202,7 +206,7 @@ export default function AddClientModal() {
             clientTier: 'regular',
             commissionMode: nextCommMode,
             commissionPercent: nextCommPercent,
-            wallets: regularWallets
+            wallets: [...regularWallets, ...preservedExtraWallets]
           });
           didComplete = true;
           handleClose();

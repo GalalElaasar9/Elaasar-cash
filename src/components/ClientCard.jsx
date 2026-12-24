@@ -613,6 +613,19 @@ export default function ClientCard({
     showToast(`تم تحديد العميل (${client.name}) كـ ${type === 'مدين' ? 'مدين (عليه آجل)' : 'عادي (حساب خالص)'}`);
   };
 
+  const handleSetClientTier = (nextTier, e) => {
+    if (e) e.stopPropagation();
+    if (!canEdit) return;
+    const normalized = normalizeClientTier(nextTier);
+    if (normalized === resolvedClientTier) return;
+    updateClient(client.id, { clientTier: normalized }, { silentToast: true });
+    showToast(
+      normalized === 'regular'
+        ? `تم تحويل (${client.name}) إلى عملاء عاديين`
+        : `تم تحويل (${client.name}) إلى كبار عملاء`
+    );
+  };
+
   // Toggle or explicitly set commission mode (supports 'none' | 'add' | 'deduct')
   const handleToggleMode = () => {
     const nextMode = commissionMode === 'add' ? 'deduct' : 'add';
@@ -882,8 +895,12 @@ export default function ClientCard({
     return clientCycleActiveTx;
   }, [clientCycleActiveTx, timeRange, activeBusinessDayKey]);
 
-  const periodTotals = calculateClientCycleTotals(periodCycleTx, commissionMode, commissionPercent);
-  const overallTotals = calculateClientCycleTotals(clientCycleActiveTx, commissionMode, commissionPercent);
+  const periodTotals = calculateClientCycleTotals(periodCycleTx, commissionMode, commissionPercent, {
+    clientWallets: wallets
+  });
+  const overallTotals = calculateClientCycleTotals(clientCycleActiveTx, commissionMode, commissionPercent, {
+    clientWallets: wallets
+  });
 
   const baseAmount = periodTotals.baseAmount;
   let finalAmount = periodTotals.finalAmount;
@@ -1117,7 +1134,8 @@ export default function ClientCard({
       payments: clientPayments,
       excessDebt: hasExcessDebt ? clientExcessDebt : 0,
       excessDebtDate: clientExcessDate,
-      currentDayKey: activeBusinessDayKey
+      currentDayKey: activeBusinessDayKey,
+      clientWallets: wallets
     });
   };
 
@@ -1412,15 +1430,46 @@ export default function ClientCard({
                 <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white leading-tight truncate">
                   {client.name}
                 </h3>
-                <span
-                  className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black border shrink-0 ${
-                    isRegularClient
-                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                      : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
-                  }`}
-                >
-                  {isRegularClient ? 'عميل عادي' : 'كبار عملاء'}
-                </span>
+                {canEdit ? (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-[10px] font-black border border-slate-200/80 dark:border-slate-700 shrink-0"
+                    title="تحويل تصنيف العميل بين كبار عملاء وعميل عادي"
+                  >
+                    <button
+                      type="button"
+                      onClick={(e) => handleSetClientTier('vip', e)}
+                      className={`px-2 py-0.5 rounded-md transition-colors ${
+                        !isRegularClient
+                          ? 'bg-blue-600 text-white shadow-2xs'
+                          : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'
+                      }`}
+                    >
+                      كبار عملاء
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => handleSetClientTier('regular', e)}
+                      className={`px-2 py-0.5 rounded-md transition-colors ${
+                        isRegularClient
+                          ? 'bg-red-600 text-white shadow-2xs'
+                          : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'
+                      }`}
+                    >
+                      عميل عادي
+                    </button>
+                  </div>
+                ) : (
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black border shrink-0 ${
+                      isRegularClient
+                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                    }`}
+                  >
+                    {isRegularClient ? 'عميل عادي' : 'كبار عملاء'}
+                  </span>
+                )}
                 {isPinned && (
                   <span
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/70 shrink-0"

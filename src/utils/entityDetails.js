@@ -145,7 +145,8 @@ export function getClientShiftOperations({
       ? calculateClientCycleTotals(
           liveRechargeTxs,
           closing?.commissionMode || commissionMode,
-          closing?.commissionPercent || commissionPercent
+          closing?.commissionPercent || commissionPercent,
+          { clientWallets: client?.wallets }
         )
       : null;
 

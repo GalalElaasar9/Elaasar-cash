@@ -221,7 +221,9 @@ export function resolveClientLedgerSnapshot(client, transactions = [], options =
   );
   const assignedDebtsSum = activeAssignedDebts.reduce((s, t) => s + (Number(t.amount) || 0), 0);
 
-  const totals = calculateClientCycleTotals(activeRecharges, commissionMode, commissionPercent);
+  const totals = calculateClientCycleTotals(activeRecharges, commissionMode, commissionPercent, {
+    clientWallets: client.wallets
+  });
   const postRechargesAmt = activeRecharges.reduce((s, t) => s + (Number(t.amount) || 0), 0);
   const paidSum = activePayments.filter(t => !t.isCreditorPayout).reduce((s, t) => s + (Number(t.amount) || 0), 0);
   const payoutSum = activePayments.filter(t => t.isCreditorPayout).reduce((s, t) => s + (Number(t.amount) || 0), 0);
