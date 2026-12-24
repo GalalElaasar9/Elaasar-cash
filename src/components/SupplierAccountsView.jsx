@@ -19,6 +19,7 @@ import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider }
 import { ClientCommissionControl, useClientCommission } from './CommissionControl';
 import DailyShiftButton from './DailyShiftButton';
 import NumericInput from './NumericInput';
+import CrossEntityDestinationPicker from './CrossEntityDestinationPicker';
 import {
   computeSupplierAccounts,
   buildSupplierWhatsAppStatement,
@@ -55,6 +56,7 @@ import {
 export default function SupplierAccountsView({ embedded = false, onNavigateToSuppliers, onOpenSupplierDetails = null }) {
   const {
     suppliers = [],
+    clients = [],
     purchases = [],
     treasury = {},
     shopWallets = [],
@@ -93,6 +95,9 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
   const [payInstapayId, setPayInstapayId] = useState('');
   const [payInstantId, setPayInstantId] = useState('');
   const [payNotes, setPayNotes] = useState('');
+  const [payDestination, setPayDestination] = useState('shop'); // 'shop' | 'client' | 'supplier'
+  const [payToClientId, setPayToClientId] = useState('');
+  const [payToSupplierId, setPayToSupplierId] = useState('');
   const payCommission = useClientCommission('none', '0.995');
   const payDialogRef = useRef(null);
   const paySubmitLockRef = useRef(false);
@@ -229,6 +234,9 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
     setPayInstapayId(instapayAccounts[0]?.id || '');
     setPayInstantId('');
     setPayNotes('');
+    setPayDestination('shop');
+    setPayToClientId('');
+    setPayToSupplierId('');
     payCommission.reset('none', '0.995');
   };
 
@@ -243,16 +251,27 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
         showToast('يرجى إدخال مبلغ صحيح أكبر من 0', 'error');
         return;
       }
+      const isCrossEntity = !payTarget.isInvoiceOnly && payDestination !== 'shop';
+      const isPayToClient = isCrossEntity && payDestination === 'client';
+      const isPayToOtherSupplier = isCrossEntity && payDestination === 'supplier';
+      if (isPayToClient && !payToClientId) {
+        showToast('يرجى اختيار العميل المسدد له', 'error');
+        return;
+      }
+      if (isPayToOtherSupplier && !payToSupplierId) {
+        showToast('يرجى اختيار المورد المسدد له', 'error');
+        return;
+      }
       const isInstant = isInstantMethodKey(payMethod);
-      if (payMethod === 'vodafone_cash' && shopWallets.length > 0 && !payWalletId) {
+      if (!isCrossEntity && payMethod === 'vodafone_cash' && shopWallets.length > 0 && !payWalletId) {
         showToast('يرجى اختيار خط فودافون كاش لإتمام العملية', 'error');
         return;
       }
-      if (payMethod === 'instapay' && instapayAccounts.length > 0 && !payInstapayId) {
+      if (!isCrossEntity && payMethod === 'instapay' && instapayAccounts.length > 0 && !payInstapayId) {
         showToast('يرجى اختيار حساب إنستاباي لإتمام العملية', 'error');
         return;
       }
-      if (isInstant && getMasterAccountsForProvider(instantBalanceAccounts, payMethod).length > 0 && !payInstantId) {
+      if (!isCrossEntity && isInstant && getMasterAccountsForProvider(instantBalanceAccounts, payMethod).length > 0 && !payInstantId) {
         showToast('يرجى اختيار حساب ماستر لإتمام العملية', 'error');
         return;
       }
@@ -282,19 +301,23 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
         });
         if (!paidOk) return;
       } else {
-        const nextNet = isDebtorMode
+        const nextNet = isCrossEntity
+          ? payTarget.netBalance + effectiveAmt
+          : isDebtorMode
           ? payTarget.netBalance + effectiveAmt
           : payTarget.netBalance - effectiveAmt;
         const result = addSupplierPayment(payTarget.supplier.id, {
           amount: effectiveAmt,
           rawAmount: rawAmt,
           paymentMethod: payMethod,
-          shopWalletId: payMethod === 'vodafone_cash' ? payWalletId : null,
-          instapayAccountId: payMethod === 'instapay' ? payInstapayId : null,
-          instantBalanceAccountId: isInstant ? payInstantId : null,
+          shopWalletId: !isCrossEntity && payMethod === 'vodafone_cash' ? payWalletId : null,
+          instapayAccountId: !isCrossEntity && payMethod === 'instapay' ? payInstapayId : null,
+          instantBalanceAccountId: !isCrossEntity && isInstant ? payInstantId : null,
           commissionMode: payMethod === 'vodafone_cash' ? payCommCalc.effectiveMode : 'none',
           commissionAmt: payMethod === 'vodafone_cash' && payCommission.mode !== 'none' ? payCommCalc.commissionAmount : 0,
           isDebtorCollection: isDebtorMode,
+          payToClientId: isPayToClient ? payToClientId : null,
+          payToSupplierId: isPayToOtherSupplier ? payToSupplierId : null,
           notes: payNotes.trim()
         });
         if (!result) return;
@@ -1384,9 +1407,36 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
               />
             </div>
 
+            {!payTarget.isInvoiceOnly && (
+              <CrossEntityDestinationPicker
+                destination={payDestination}
+                onChangeDestination={(next) => {
+                  setPayDestination(next);
+                  if (next === 'shop') {
+                    setPayToClientId('');
+                    setPayToSupplierId('');
+                  }
+                }}
+                title="جهة السداد / التحصيل"
+                shopLabel={payTarget.effectiveType === 'مدين' ? 'تحصيل للمحل' : 'سداد من المحل'}
+                clientLabel="المورد يسد لعميل"
+                supplierLabel="المورد يسد لمورد آخر"
+                clients={clients}
+                suppliers={suppliers}
+                excludeSupplierId={payTarget?.supplier?.id}
+                selectedClientId={payToClientId}
+                onSelectClientId={setPayToClientId}
+                selectedSupplierId={payToSupplierId}
+                onSelectSupplierId={setPayToSupplierId}
+                effectiveAmount={Number(payAmount) || 0}
+                clientBannerText="الفلوس مش هتدخل الخزينة: يُسجَّل للمورد أنه سدّ لعميل، ويصبح العميل مديناً بالمبلغ للمحل."
+                supplierBannerText="الفلوس مش هتدخل الخزينة: يُسجَّل تسديد من هذا المورد إلى المورد المختار تلقائياً."
+              />
+            )}
+
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                وسيلة الدفع / التحصيل:
+                {payDestination !== 'shop' ? 'طريقة الدفع المسجلة:' : 'وسيلة الدفع / التحصيل:'}
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2">
                 {[
@@ -1419,9 +1469,11 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
                 selectedAccountId={payInstantId}
                 onSelectAccountId={setPayInstantId}
                 accounts={instantBalanceAccounts}
+                showMasterSelect={payDestination === 'shop' || Boolean(payTarget.isInvoiceOnly)}
+                showBalances={payDestination === 'shop' || Boolean(payTarget.isInvoiceOnly)}
               />
 
-              {payMethod === 'vodafone_cash' && shopWallets.length > 0 && (
+              {(payDestination === 'shop' || payTarget.isInvoiceOnly) && payMethod === 'vodafone_cash' && shopWallets.length > 0 && (
                 <div className="mt-2.5">
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                     اختر خط فودافون كاش المحل:
@@ -1440,7 +1492,7 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
                 </div>
               )}
 
-              {payMethod === 'instapay' && instapayAccounts.length > 0 && (
+              {(payDestination === 'shop' || payTarget.isInvoiceOnly) && payMethod === 'instapay' && instapayAccounts.length > 0 && (
                 <div className="mt-2.5">
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                     اختر حساب إنستاباي:
@@ -1497,7 +1549,11 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
                     : 'bg-blue-600 hover:bg-blue-700'
                 }`}
               >
-                {payTarget.effectiveType === 'مدين'
+                {payDestination === 'client'
+                  ? 'تأكيد التسديد للعميل'
+                  : payDestination === 'supplier'
+                  ? 'تأكيد التسديد للمورد الآخر'
+                  : payTarget.effectiveType === 'مدين'
                   ? 'تأكيد التحصيل'
                   : payTarget.effectiveType === 'دائن'
                   ? 'تأكيد السداد'

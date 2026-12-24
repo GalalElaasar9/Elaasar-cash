@@ -231,7 +231,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
   // Financial Totals
   const dayTotalTransfers = dayTransferTxs.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const dayTotalRecharges = dayRechargeTxs.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-  const dayTotalCollections = dayPaymentTxs.filter(t => !t.isCreditorPayout && !t.payToClientId).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  const dayTotalCollections = dayPaymentTxs.filter(t => !t.isCreditorPayout && !t.payToClientId && !t.payToSupplierId).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const dayTotalCreditorPayouts = dayPaymentTxs.filter(t => t.isCreditorPayout).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const dayTotalSalesAmount = daySalesTxs.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const dayTotalFees = dayTransactions.reduce((sum, t) => sum + (Number(t.fee) || 0), 0);
@@ -246,11 +246,18 @@ export default function DailyLogView({ onNavigateToInbound }) {
   const daySupplierImmediatePaidOutflow = daySupplierTransfers
     .filter(tr => tr.paymentStatus === 'paid' || tr.paymentStatus === 'partial')
     .reduce((sum, tr) => sum + (Number(tr.supplierPayRawAmount ?? tr.supplierPaidAmount ?? (tr.paymentStatus === 'paid' ? tr.amount : 0)) || 0), 0);
+  const isTreasurySupplierPayment = (pm) =>
+    pm &&
+    pm.paidChannel !== null &&
+    !pm.payToClientId &&
+    !pm.payToSupplierId &&
+    !pm.fromClientId &&
+    !pm.fromSupplierId;
   const daySupplierExplicitPaidOutflow = daySupplierPayments
-    .filter(pm => !pm.isDebtorCollection)
+    .filter(pm => !pm.isDebtorCollection && isTreasurySupplierPayment(pm))
     .reduce((sum, pm) => sum + (Number(pm.rawAmount ?? pm.amount) || 0), 0);
   const daySupplierCollectionsInflow = daySupplierPayments
-    .filter(pm => pm.isDebtorCollection)
+    .filter(pm => pm.isDebtorCollection && isTreasurySupplierPayment(pm))
     .reduce((sum, pm) => sum + (Number(pm.rawAmount ?? pm.amount) || 0), 0);
   const dayTotalPurchasesPaid =
     dayPurchases.reduce((sum, p) => sum + (Number(p.paidAmount ?? p.totalAmount) || 0), 0) +
@@ -290,12 +297,14 @@ export default function DailyLogView({ onNavigateToInbound }) {
         title: isSale 
           ? `مبيعات أجهزة: ${t.productName || 'جهاز / إكسسوار'}`
           : isAssignedDebt
-          ? `دين محوّل إلى ${t.customerName} من ${t.assignedFromClientName || 'عميل'}`
+          ? `دين محوّل إلى ${t.customerName} من ${t.assignedFromSupplierName ? `المورد ${t.assignedFromSupplierName}` : (t.assignedFromClientName || 'عميل')}`
           : isPurchasePay
           ? `سداد لمورد من المحفظة: ${t.notes || t.walletPhone || ''}`
           : isPayment
           ? (t.payToClientId
-            ? `سداد ${t.customerName} عبر العميل ${t.payToClientName}`
+            ? `سداد ${t.customerName} لـ ${t.payToClientName}`
+            : t.payToSupplierId
+            ? `سداد ${t.customerName} للمورد ${t.payToSupplierName}`
             : (t.isCreditorPayout ? `صرف لمستحق دائن: ${t.customerName}` : `سداد من العميل: ${t.customerName}`))
           : isRecharge
           ? `شحن خط/محفظة: ${t.walletPhone || t.customerName || ''}`
@@ -303,7 +312,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
         party: isSale ? (t.customerName || 'عميل نقدي') : (t.customerName || 'المورد'),
         phone: t.walletPhone || t.recipientPhone,
         amount: Number(t.amount) || 0,
-        isInflow: (isAssignedDebt || isPurchasePay) ? false : isPayment ? (!t.isCreditorPayout && !t.payToClientId) : isSale || isRecharge,
+        isInflow: (isAssignedDebt || isPurchasePay) ? false : isPayment ? (!t.isCreditorPayout && !t.payToClientId && !t.payToSupplierId) : isSale || isRecharge,
         fee: t.fee || 0,
         notes: t.notes || '',
         code: t.transactionCode,
@@ -332,17 +341,26 @@ export default function DailyLogView({ onNavigateToInbound }) {
 
     // Supplier Explicit Payments & Collections
     daySupplierPayments.forEach(pm => {
+      const isCrossSup = !isTreasurySupplierPayment(pm);
       list.push({
         id: `suppay-${pm.id}`,
         timestamp: new Date(pm.date || Date.now()).getTime(),
         dateStr: pm.date,
-        stream: pm.isDebtorCollection ? 'collections' : 'purchases',
-        title: pm.isDebtorCollection
+        stream: (pm.isDebtorCollection || pm.fromClientId) ? 'collections' : 'purchases',
+        title: pm.payToClientId
+          ? `تسديد من المورد ${pm.supplierName} للعميل ${pm.payToClientName}`
+          : pm.payToSupplierId
+          ? `تسديد من المورد ${pm.supplierName} للمورد ${pm.payToSupplierName}`
+          : pm.fromClientId
+          ? `سداد محوّل للمورد ${pm.supplierName} من العميل ${pm.fromClientName}`
+          : pm.fromSupplierId
+          ? `سداد محوّل للمورد ${pm.supplierName} من المورد ${pm.fromSupplierName}`
+          : pm.isDebtorCollection
           ? `تحصيل مستحقات المحل من المورد: ${pm.supplierName}`
           : `سداد دفعة للمورد: ${pm.supplierName}`,
         party: pm.supplierName,
         amount: Number(pm.rawAmount ?? pm.amount) || 0,
-        isInflow: Boolean(pm.isDebtorCollection),
+        isInflow: isCrossSup ? false : Boolean(pm.isDebtorCollection),
         fee: 0,
         notes: pm.notes || '',
         raw: pm
@@ -1746,7 +1764,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
               </h3>
             </div>
             <span className="text-xs font-bold text-emerald-600 font-mono">
-              إجمالي التحصيل: +{formatCurrency(filteredPaymentTxs.filter(t => !t.isCreditorPayout && !t.payToClientId).reduce((s, t) => s + (Number(t.amount) || 0), 0))}
+              إجمالي التحصيل: +{formatCurrency(filteredPaymentTxs.filter(t => !t.isCreditorPayout && !t.payToClientId && !t.payToSupplierId).reduce((s, t) => s + (Number(t.amount) || 0), 0))}
             </span>
           </div>
 
@@ -1770,11 +1788,11 @@ export default function DailyLogView({ onNavigateToInbound }) {
                           {renderActorBadge(t, true)}
                         </div>
                         <span className="text-[11px] text-slate-400 block">
-                          {t.isCreditorPayout ? 'صرف لمستحق دائن' : t.payToClientId ? `تسديد لـ ${t.payToClientName}` : 'سداد دين عميل'} • {formatTimeArabic(t.date)}
+                          {t.isCreditorPayout ? 'صرف لمستحق دائن' : t.payToClientId ? `تسديد لـ ${t.payToClientName}` : t.payToSupplierId ? `تسديد للمورد ${t.payToSupplierName}` : 'سداد دين عميل'} • {formatTimeArabic(t.date)}
                         </span>
                       </div>
-                      <span className={`font-mono font-black text-sm shrink-0 ${t.isCreditorPayout || t.payToClientId ? 'text-amber-600' : 'text-emerald-600'}`} dir="ltr">
-                        {t.isCreditorPayout ? '- ' : t.payToClientId ? '' : '+ '}{formatCurrency(t.amount)}
+                      <span className={`font-mono font-black text-sm shrink-0 ${t.isCreditorPayout || t.payToClientId || t.payToSupplierId ? 'text-amber-600' : 'text-emerald-600'}`} dir="ltr">
+                        {t.isCreditorPayout ? '- ' : (t.payToClientId || t.payToSupplierId) ? '' : '+ '}{formatCurrency(t.amount)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
@@ -1812,15 +1830,15 @@ export default function DailyLogView({ onNavigateToInbound }) {
                         <span className={`px-2 py-0.5 rounded-full font-bold ${
                           t.isCreditorPayout 
                             ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-                            : t.payToClientId
+                            : (t.payToClientId || t.payToSupplierId)
                             ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
                             : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                         }`}>
-                          {t.isCreditorPayout ? 'صرف لمستحق دائن' : t.payToClientId ? `تسديد لـ ${t.payToClientName}` : 'سداد دين عميل'}
+                          {t.isCreditorPayout ? 'صرف لمستحق دائن' : t.payToClientId ? `تسديد لـ ${t.payToClientName}` : t.payToSupplierId ? `تسديد للمورد ${t.payToSupplierName}` : 'سداد دين عميل'}
                         </span>
                       </td>
-                      <td className={`py-3 px-4 font-mono font-black text-sm ${t.isCreditorPayout || t.payToClientId ? 'text-amber-600' : 'text-emerald-600'}`}>
-                        {t.isCreditorPayout ? '- ' : t.payToClientId ? '' : '+ '}{formatCurrency(t.amount)}
+                      <td className={`py-3 px-4 font-mono font-black text-sm ${t.isCreditorPayout || t.payToClientId || t.payToSupplierId ? 'text-amber-600' : 'text-emerald-600'}`}>
+                        {t.isCreditorPayout ? '- ' : (t.payToClientId || t.payToSupplierId) ? '' : '+ '}{formatCurrency(t.amount)}
                       </td>
                       <td className="py-3 px-4 text-xs font-mono text-slate-500">
                         {t.paymentSourceLabel || t.walletPhone || 'كاش بالدرج'}

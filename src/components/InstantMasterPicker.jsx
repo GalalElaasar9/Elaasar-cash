@@ -26,6 +26,8 @@ export default function InstantMasterPicker({
   onSelectAccountId,
   accounts = [],
   selectLabel,
+  showMasterSelect = true,
+  showBalances = true,
 }) {
   const isInstantActive = isInstantMethodKey(paymentMethod);
   const masterAccounts = isInstantActive ? getMasterAccountsForProvider(accounts, paymentMethod) : [];
@@ -59,19 +61,21 @@ export default function InstantMasterPicker({
                 <Zap className="w-3.5 h-3.5" />
                 <span>{label}</span>
               </div>
-              <span
-                className={`text-[10px] font-mono font-bold px-1.5 rounded-full ${
-                  active ? 'bg-black/20 text-white' : 'text-slate-500 bg-slate-100 dark:bg-slate-800'
-                }`}
-              >
-                {formatCurrency(providerBal)}
-              </span>
+              {showBalances && (
+                <span
+                  className={`text-[10px] font-mono font-bold px-1.5 rounded-full ${
+                    active ? 'bg-black/20 text-white' : 'text-slate-500 bg-slate-100 dark:bg-slate-800'
+                  }`}
+                >
+                  {formatCurrency(providerBal)}
+                </span>
+              )}
             </button>
           );
         })}
       </div>
 
-      {isInstantActive && (
+      {showMasterSelect && isInstantActive && (
         <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/50 space-y-2">
           <div className="flex items-center justify-between">
             <label className="text-xs font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">

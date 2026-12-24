@@ -27,6 +27,7 @@ import {
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import { ClientCommissionControl, useClientCommission } from './CommissionControl';
 import { computeSupplierAccounts } from '../utils/supplierAccounting';
+import CrossEntityDestinationPicker from './CrossEntityDestinationPicker';
 
 export default function SupplierPaymentModal() {
   const { 
@@ -34,6 +35,7 @@ export default function SupplierPaymentModal() {
     setActiveModal, 
     modalData, 
     suppliers = [],
+    clients = [],
     purchases = [],
     shopWallets = [], 
     instapayAccounts = [],
@@ -72,6 +74,9 @@ export default function SupplierPaymentModal() {
   const [selectedInstapayAccountId, setSelectedInstapayAccountId] = useState('');
   const [selectedInstantAccountId, setSelectedInstantAccountId] = useState('');
   const [notes, setNotes] = useState('');
+  const [paymentDestination, setPaymentDestination] = useState('shop'); // 'shop' | 'client' | 'supplier'
+  const [selectedPayToClientId, setSelectedPayToClientId] = useState('');
+  const [selectedPayToSupplierId, setSelectedPayToSupplierId] = useState('');
   // Commission state (unified multiplier control)
   const walletCommission = useClientCommission('none', '0.995');
 
@@ -98,6 +103,9 @@ export default function SupplierPaymentModal() {
       setSelectedInstapayAccountId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
       setSelectedInstantAccountId('');
       setNotes('');
+      setPaymentDestination('shop');
+      setSelectedPayToClientId('');
+      setSelectedPayToSupplierId('');
       walletCommission.reset('none', '0.995');
     }
   }, [isOpen, purchase?.id, targetSupplier?.id]);
@@ -105,10 +113,13 @@ export default function SupplierPaymentModal() {
   if (!shouldRender || (!purchase && !targetSupplier)) return null;
 
   const payAmt = Number(amount) || 0;
+  const isCrossEntity = isSupplierMode && paymentDestination !== 'shop';
+  const isPayToClient = isSupplierMode && paymentDestination === 'client';
+  const isPayToOtherSupplier = isSupplierMode && paymentDestination === 'supplier';
   const isInstant = isInstantMethodKey(paymentMethod);
-  const selectedWalletObj = paymentMethod === 'wallet' ? shopWallets.find(w => w.id === selectedWalletId) : null;
-  const selectedInstapayObj = paymentMethod === 'instapay' ? instapayAccounts.find(a => a.id === selectedInstapayAccountId) : null;
-  const selectedInstantObj = isInstant ? instantBalanceAccounts.find(a => a.id === selectedInstantAccountId) : null;
+  const selectedWalletObj = !isCrossEntity && paymentMethod === 'wallet' ? shopWallets.find(w => w.id === selectedWalletId) : null;
+  const selectedInstapayObj = !isCrossEntity && paymentMethod === 'instapay' ? instapayAccounts.find(a => a.id === selectedInstapayAccountId) : null;
+  const selectedInstantObj = !isCrossEntity && isInstant ? instantBalanceAccounts.find(a => a.id === selectedInstantAccountId) : null;
   const selectedWalletStats = selectedWalletObj ? calculateWalletStats({ ...selectedWalletObj, isShopWallet: true }, transactions) : null;
 
   // Commission calculation (wallet)
@@ -145,11 +156,12 @@ export default function SupplierPaymentModal() {
       ? (paymentMethod === 'fawry' ? 'فوري' : paymentMethod === 'obay' ? 'أوباي' : 'مصاري')
       : paymentMethod;
 
-  // Balance & limit checks apply to outbound payments (not inbound collections from a debtor supplier)
+  // Balance & limit checks apply to outbound payments (not inbound collections or cross-entity settlements)
   const amtToCheck = isSupplierMode ? payAmt : (paymentMethod === 'wallet' ? effectivePayAmt : payAmt);
-  const isInsufficientFunds = !isDebtorCollection && amtToCheck > 0 && amtToCheck > sourceAvailableBalance;
+  const isInsufficientFunds = !isCrossEntity && !isDebtorCollection && amtToCheck > 0 && amtToCheck > sourceAvailableBalance;
   const walletCheckAmt = isSupplierMode ? payAmt : effectivePayAmt;
   const isWalletDailyExceeded = Boolean(
+    !isCrossEntity &&
     !isDebtorCollection &&
     paymentMethod === 'wallet' &&
     selectedWalletStats &&
@@ -157,18 +169,23 @@ export default function SupplierPaymentModal() {
     walletCheckAmt > selectedWalletStats.remainingDailyTransfer
   );
   const isWalletLimitExceeded = Boolean(
+    !isCrossEntity &&
     !isDebtorCollection &&
     paymentMethod === 'wallet' &&
     selectedWalletStats &&
     walletCheckAmt > 0 &&
     (walletCheckAmt > selectedWalletStats.remainingLimit || isWalletDailyExceeded)
   );
-  const isMissingSubAccount =
+  const isMissingSubAccount = !isCrossEntity && (
     (paymentMethod === 'wallet' && shopWallets.length > 0 && !selectedWalletId) ||
-    (paymentMethod === 'instapay' && instapayAccounts.length > 0 && !selectedInstapayAccountId);
-  const isMissingInstantAccount = isInstant && getMasterAccountsForProvider(instantBalanceAccounts, paymentMethod).length > 0 && !selectedInstantAccountId;
+    (paymentMethod === 'instapay' && instapayAccounts.length > 0 && !selectedInstapayAccountId)
+  );
+  const isMissingInstantAccount = !isCrossEntity && isInstant && getMasterAccountsForProvider(instantBalanceAccounts, paymentMethod).length > 0 && !selectedInstantAccountId;
+  const isMissingCrossTarget =
+    (isPayToClient && !selectedPayToClientId) ||
+    (isPayToOtherSupplier && !selectedPayToSupplierId);
   const isOverRemainingDebt = isPurchaseMode && payAmt > (Number(purchase.remainingAmount) || 0);
-  const isSubmitDisabled = payAmt <= 0 || isOverRemainingDebt || isInsufficientFunds || isWalletLimitExceeded || isMissingSubAccount || isMissingInstantAccount;
+  const isSubmitDisabled = payAmt <= 0 || isOverRemainingDebt || isInsufficientFunds || isWalletLimitExceeded || isMissingSubAccount || isMissingInstantAccount || isMissingCrossTarget;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -186,8 +203,16 @@ export default function SupplierPaymentModal() {
         return;
       }
 
-      if (isMissingInstantAccount) {
+      if (!isCrossEntity && isMissingInstantAccount) {
         showToast('يرجى اختيار حساب ماستر لإتمام العملية', 'error');
+        return;
+      }
+      if (isPayToClient && !selectedPayToClientId) {
+        showToast('يرجى اختيار العميل المسدد له', 'error');
+        return;
+      }
+      if (isPayToOtherSupplier && !selectedPayToSupplierId) {
+        showToast('يرجى اختيار المورد المسدد له', 'error');
         return;
       }
 
@@ -217,12 +242,14 @@ export default function SupplierPaymentModal() {
           amount: paymentMethod === 'wallet' ? effectivePayAmt : payAmt,
           rawAmount: payAmt,
           paymentMethod: paymentMethod === 'wallet' ? 'vodafone_cash' : paymentMethod,
-          shopWalletId: paymentMethod === 'wallet' ? selectedWalletId : null,
-          instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayAccountId : null,
-          instantBalanceAccountId: isInstant ? selectedInstantAccountId : null,
+          shopWalletId: !isCrossEntity && paymentMethod === 'wallet' ? selectedWalletId : null,
+          instapayAccountId: !isCrossEntity && paymentMethod === 'instapay' ? selectedInstapayAccountId : null,
+          instantBalanceAccountId: !isCrossEntity && isInstant ? selectedInstantAccountId : null,
           commissionMode: paymentMethod === 'wallet' ? walletCommCalc.effectiveMode : 'none',
           commissionAmt: paymentMethod === 'wallet' && walletCommission.mode !== 'none' ? walletCommCalc.commissionAmount : 0,
           isDebtorCollection,
+          payToClientId: isPayToClient ? selectedPayToClientId : null,
+          payToSupplierId: isPayToOtherSupplier ? selectedPayToSupplierId : null,
           notes: notes.trim()
         }));
       }
@@ -415,10 +442,38 @@ export default function SupplierPaymentModal() {
             </div>
           </div>
 
+          {/* Cross-entity destination picker for Supplier mode */}
+          {isSupplierMode && (
+            <CrossEntityDestinationPicker
+              destination={paymentDestination}
+              onChangeDestination={(next) => {
+                setPaymentDestination(next);
+                if (next === 'shop') {
+                  setSelectedPayToClientId('');
+                  setSelectedPayToSupplierId('');
+                }
+              }}
+              title="جهة السداد / التحصيل"
+              shopLabel={isDebtorCollection ? 'تحصيل للمحل' : 'سداد من المحل'}
+              clientLabel="المورد يسد لعميل"
+              supplierLabel="المورد يسد لمورد آخر"
+              clients={clients}
+              suppliers={suppliers}
+              excludeSupplierId={targetSupplier?.id}
+              selectedClientId={selectedPayToClientId}
+              onSelectClientId={setSelectedPayToClientId}
+              selectedSupplierId={selectedPayToSupplierId}
+              onSelectSupplierId={setSelectedPayToSupplierId}
+              effectiveAmount={paymentMethod === 'wallet' ? effectivePayAmt : payAmt}
+              clientBannerText="الفلوس مش هتدخل الخزينة: يُسجَّل للمورد أنه سدّ لعميل، ويصبح العميل مديناً بالمبلغ للمحل."
+              supplierBannerText="الفلوس مش هتدخل الخزينة: يُسجَّل تسديد من هذا المورد إلى المورد المختار تلقائياً."
+            />
+          )}
+
           {/* Payment Method Selector Grid */}
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              {isDebtorCollection ? 'وسيلة التحصيل والخزينة المضاف إليها:' : 'وسيلة السداد والخزينة المخصوم منها:'}
+              {isCrossEntity ? 'طريقة الدفع المسجلة:' : isDebtorCollection ? 'وسيلة التحصيل والخزينة المضاف إليها:' : 'وسيلة السداد والخزينة المخصوم منها:'}
             </label>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -432,7 +487,7 @@ export default function SupplierPaymentModal() {
               >
                 <DollarSign className="w-4 h-4 mx-auto mb-1 text-emerald-600" />
                 <span className="text-xs block font-bold">كاش الدرج</span>
-                <span className="text-[10px] font-mono text-slate-400 block mt-0.5">{formatCurrency(treasury?.drawerCash || 0)}</span>
+                {!isCrossEntity && <span className="text-[10px] font-mono text-slate-400 block mt-0.5">{formatCurrency(treasury?.drawerCash || 0)}</span>}
               </button>
 
               <button
@@ -446,7 +501,7 @@ export default function SupplierPaymentModal() {
               >
                 <Smartphone className="w-4 h-4 mx-auto mb-1 text-blue-600" />
                 <span className="text-xs block font-bold">إنستاباي</span>
-                <span className="text-[10px] font-mono text-slate-400 block mt-0.5">{formatCurrency(treasury?.instapay || 0)}</span>
+                {!isCrossEntity && <span className="text-[10px] font-mono text-slate-400 block mt-0.5">{formatCurrency(treasury?.instapay || 0)}</span>}
               </button>
 
               <button
@@ -460,7 +515,7 @@ export default function SupplierPaymentModal() {
               >
                 <Landmark className="w-4 h-4 mx-auto mb-1 text-blue-600" />
                 <span className="text-xs block font-bold">حساب بنكي</span>
-                <span className="text-[10px] font-mono text-slate-400 block mt-0.5">{formatCurrency(treasury?.bankAccounts || 0)}</span>
+                {!isCrossEntity && <span className="text-[10px] font-mono text-slate-400 block mt-0.5">{formatCurrency(treasury?.bankAccounts || 0)}</span>}
               </button>
 
               <button
@@ -474,7 +529,7 @@ export default function SupplierPaymentModal() {
               >
                 <Wallet className="w-4 h-4 mx-auto mb-1 text-rose-600" />
                 <span className="text-xs block font-bold">فودافون كاش</span>
-                <span className="text-[10px] font-mono text-slate-400 block mt-0.5">{formatCurrency(treasury?.vodafoneCash || 0)}</span>
+                {!isCrossEntity && <span className="text-[10px] font-mono text-slate-400 block mt-0.5">{formatCurrency(treasury?.vodafoneCash || 0)}</span>}
               </button>
             </div>
 
@@ -489,6 +544,8 @@ export default function SupplierPaymentModal() {
                 selectedAccountId={selectedInstantAccountId}
                 onSelectAccountId={setSelectedInstantAccountId}
                 accounts={instantBalanceAccounts}
+                showMasterSelect={!isCrossEntity}
+                showBalances={!isCrossEntity}
               />
             </div>
           </div>
@@ -496,45 +553,49 @@ export default function SupplierPaymentModal() {
           {/* Wallet selection */}
           {paymentMethod === 'wallet' && (
             <div className="p-3 bg-rose-50/50 dark:bg-rose-950/30 rounded-xl border border-rose-200/80 dark:border-rose-900/50 space-y-3">
-              <div className="flex items-center justify-between">
-                <label className="block text-xs font-bold text-rose-900 dark:text-rose-200">
-                  {isDebtorCollection ? 'اختر خط فودافون كاش المحصّل عليه:' : 'اختر خط فودافون كاش المحوّل منه:'}
-                </label>
-                <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400">
-                  {shopWallets.length} خط
-                </span>
-              </div>
-              <select
-                value={selectedWalletId}
-                onChange={(e) => setSelectedWalletId(e.target.value)}
-                className="w-full px-2.5 py-2 text-xs bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 rounded-xl focus:outline-none font-bold"
-                required
-              >
-                {shopWallets.map(w => {
-                  const stats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
-                  return (
-                    <option key={w.id} value={w.id}>
-                      {w.label} ({formatPhoneLtr(w.phoneNumber)}) - رصيد السيولة: {formatCurrency(w.balance || 0)} | متاح تحويل اليوم: {formatCurrency(stats.availableToTransfer)}
-                    </option>
-                  );
-                })}
-              </select>
+              {!isCrossEntity && (
+                <>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-bold text-rose-900 dark:text-rose-200">
+                      {isDebtorCollection ? 'اختر خط فودافون كاش المحصّل عليه:' : 'اختر خط فودافون كاش المحوّل منه:'}
+                    </label>
+                    <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                      {shopWallets.length} خط
+                    </span>
+                  </div>
+                  <select
+                    value={selectedWalletId}
+                    onChange={(e) => setSelectedWalletId(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 rounded-xl focus:outline-none font-bold"
+                    required
+                  >
+                    {shopWallets.map(w => {
+                      const stats = calculateWalletStats({ ...w, isShopWallet: true }, transactions);
+                      return (
+                        <option key={w.id} value={w.id}>
+                          {w.label} ({formatPhoneLtr(w.phoneNumber)}) - رصيد السيولة: {formatCurrency(w.balance || 0)} | متاح تحويل اليوم: {formatCurrency(stats.availableToTransfer)}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </>
+              )}
 
               {/* Commission Section */}
-              <div className="border-t border-rose-200/60 dark:border-rose-900/50 pt-2">
+              <div className={!isCrossEntity ? 'border-t border-rose-200/60 dark:border-rose-900/50 pt-2' : ''}>
                 <ClientCommissionControl
                   compact={false}
                   allowNone
                   baseAmount={payAmt}
                   commission={walletCommission}
-                  summaryLabel={isDebtorCollection ? 'المحصّل' : 'المخصوم'}
+                  summaryLabel={isCrossEntity ? 'المسدد' : isDebtorCollection ? 'المحصّل' : 'المخصوم'}
                 />
               </div>
             </div>
           )}
 
           {/* InstaPay Account selection */}
-          {paymentMethod === 'instapay' && (
+          {!isCrossEntity && paymentMethod === 'instapay' && (
             <div className="p-3 bg-blue-50/50 dark:bg-blue-950/30 rounded-xl border border-blue-200/80 dark:border-blue-900/50 space-y-2">
               <div className="flex items-center justify-between">
                 <label className="block text-xs font-bold text-blue-900 dark:text-blue-200">
@@ -631,7 +692,15 @@ export default function SupplierPaymentModal() {
               }`}
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>{isDebtorCollection ? 'تأكيد التحصيل والإضافة' : 'تأكيد خصم وسداد الدفعة'}</span>
+              <span>
+                {isPayToClient
+                  ? 'تأكيد التسديد للعميل'
+                  : isPayToOtherSupplier
+                  ? 'تأكيد التسديد للمورد الآخر'
+                  : isDebtorCollection
+                  ? 'تأكيد التحصيل والإضافة'
+                  : 'تأكيد خصم وسداد الدفعة'}
+              </span>
             </button>
           </div>
 
