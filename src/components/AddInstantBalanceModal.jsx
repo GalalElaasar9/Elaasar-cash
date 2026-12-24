@@ -36,6 +36,7 @@ export default function AddInstantBalanceModal() {
   const [phoneNumber, setPhoneNumber] = useState('');
   const [label, setLabel] = useState('');
   const [balance, setBalance] = useState('0');
+  const [cardAirBalance, setCardAirBalance] = useState('0');
   const [notes, setNotes] = useState('');
 
   const isOpen = activeModal === 'addInstantBalance' || activeModal === 'editInstantBalance';
@@ -62,6 +63,7 @@ export default function AddInstantBalanceModal() {
         setPhoneNumber(editingAccount.phoneNumber || '');
         setLabel(editingAccount.label || '');
         setBalance(String(editingAccount.balance ?? 0));
+        setCardAirBalance(String(editingAccount.cardAirBalance ?? 0));
         setNotes(editingAccount.notes || '');
       } else {
         const nextProvider = modalData?.provider && INSTANT_PROVIDERS[modalData.provider]
@@ -76,6 +78,7 @@ export default function AddInstantBalanceModal() {
         setPhoneNumber('');
         setLabel('');
         setBalance('0');
+        setCardAirBalance('0');
         setNotes('');
       }
     }
@@ -127,7 +130,8 @@ export default function AddInstantBalanceModal() {
         phoneNumber: clean,
         label: label.trim(),
         notes: notes.trim(),
-        balance: Math.max(0, Number(balance) || 0)
+        balance: Math.max(0, Number(balance) || 0),
+        cardAirBalance: provider === 'fawry' ? Math.max(0, Number(cardAirBalance) || 0) : 0
       };
 
       if (isEdit && editingAccount) {
@@ -280,19 +284,49 @@ export default function AddInstantBalanceModal() {
           />
         </div>
 
-        <div>
-          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-            الرصيد الحالي (ج.م)
-          </label>
-          <NumericInput
-            value={balance}
-            onChange={(e) => setBalance(e.target.value)}
-            className="w-full px-3.5 py-2 text-base font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-emerald-700 dark:text-emerald-300"
-          />
-          <p className="text-[11px] text-slate-400 mt-1">
-            يظهر ضمن تابة المخزون وإجمالي السيولة في رأس المال.
-          </p>
-        </div>
+        {provider === 'fawry' ? (
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  الرصيد الأساسي (ج.م)
+                </label>
+                <NumericInput
+                  value={balance}
+                  onChange={(e) => setBalance(e.target.value)}
+                  className="w-full px-3.5 py-2 text-base font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-emerald-700 dark:text-emerald-300"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  رصيد كارت وهوا (ج.م)
+                </label>
+                <NumericInput
+                  value={cardAirBalance}
+                  onChange={(e) => setCardAirBalance(e.target.value)}
+                  className="w-full px-3.5 py-2 text-base font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-blue-700 dark:text-blue-300"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              يظهر الرصيدان ضمن خط فوري وتُضاف قيمتهما الإجمالية إلى إجمالي السيولة في رأس المال.
+            </p>
+          </div>
+        ) : (
+          <div>
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              الرصيد الحالي (ج.م)
+            </label>
+            <NumericInput
+              value={balance}
+              onChange={(e) => setBalance(e.target.value)}
+              className="w-full px-3.5 py-2 text-base font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-emerald-700 dark:text-emerald-300"
+            />
+            <p className="text-[11px] text-slate-400 mt-1">
+              يظهر ضمن تابة المخزون وإجمالي السيولة في رأس المال.
+            </p>
+          </div>
+        )}
 
         <div>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">

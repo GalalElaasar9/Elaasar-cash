@@ -7,8 +7,10 @@ import {
   INSTANT_PROVIDERS,
   getInstantTypeLabel,
   getInstantProviderTypes,
-  formatInstantAccountLabel
+  formatInstantAccountLabel,
+  getInstantAccountTotalBalance
 } from '../utils/instantBalance';
+import FawryCardAirTransferModal from './FawryCardAirTransferModal';
 import {
   Zap,
   Plus,
@@ -22,13 +24,15 @@ import {
   Smartphone,
   Layers,
   LayoutGrid,
-  Table as TableIcon
+  Table as TableIcon,
+  ArrowLeftRight
 } from 'lucide-react';
 
 export default function InstantBalanceInventorySection() {
   const {
     instantBalanceAccounts = [],
     deleteInstantBalanceAccount,
+    transferFawryMainToCardAir,
     setActiveModal,
     setModalData,
     showToast,
@@ -43,6 +47,7 @@ export default function InstantBalanceInventorySection() {
   const [typeFilter, setTypeFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedId, setCopiedId] = useState(null);
+  const [transferTargetAccount, setTransferTargetAccount] = useState(null);
   const [viewMode, setViewMode] = useState(() =>
     getPersistedNavValue('elaasar_instant_view', 'cards', ['cards', 'table'])
   );
@@ -75,7 +80,7 @@ export default function InstantBalanceInventorySection() {
   }, [instantBalanceAccounts, providerFilter, typeFilter, searchQuery]);
 
   const totalBalance = useMemo(
-    () => instantBalanceAccounts.reduce((sum, a) => sum + (Number(a.balance) || 0), 0),
+    () => instantBalanceAccounts.reduce((sum, a) => sum + getInstantAccountTotalBalance(a), 0),
     [instantBalanceAccounts]
   );
 
@@ -85,7 +90,7 @@ export default function InstantBalanceInventorySection() {
       const list = instantBalanceAccounts.filter((a) => a.provider === id);
       map[id] = {
         count: list.length,
-        balance: list.reduce((sum, a) => sum + (Number(a.balance) || 0), 0)
+        balance: list.reduce((sum, a) => sum + getInstantAccountTotalBalance(a), 0)
       };
     });
     return map;
@@ -351,12 +356,30 @@ export default function InstantBalanceInventorySection() {
                       </div>
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap font-mono font-black text-emerald-700 dark:text-emerald-300">
-                      {formatCurrency(acc.balance || 0)}
+                      {acc.provider === 'fawry' ? (
+                        <div className="space-y-0.5 text-xs">
+                          <div>أساسي: {formatCurrency(acc.balance || 0)}</div>
+                          <div className="text-blue-700 dark:text-blue-300">كارت وهوا: {formatCurrency(acc.cardAirBalance || 0)}</div>
+                        </div>
+                      ) : (
+                        formatCurrency(acc.balance || 0)
+                      )}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       <div className="flex items-center justify-center gap-1.5">
                         {canManageWallets && (
                           <>
+                            {acc.provider === 'fawry' && acc.numberType === 'master' && (
+                              <button
+                                type="button"
+                                onClick={() => setTransferTargetAccount(acc)}
+                                className="btn-interactive px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white dark:bg-blue-950/60 dark:hover:bg-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-black text-xs flex items-center gap-1 transition-colors"
+                                title="تحويل رصيد من الأساسي إلى رصيد كارت وهوا (ماستر فقط)"
+                              >
+                                <ArrowLeftRight className="w-3 h-3" />
+                                <span>كارت وهوا</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -442,15 +465,38 @@ export default function InstantBalanceInventorySection() {
                 </button>
               </div>
 
-              <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/40 flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-                  <Coins className="w-3.5 h-3.5 text-emerald-600" />
-                  الرصيد المتاح
-                </span>
-                <span className="text-base font-black text-emerald-700 dark:text-emerald-300 font-mono">
-                  {formatCurrency(acc.balance || 0)}
-                </span>
-              </div>
+              {acc.provider === 'fawry' ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/40">
+                    <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                      <Coins className="w-3 h-3 text-emerald-600 shrink-0" />
+                      <span>الرصيد الأساسي</span>
+                    </span>
+                    <span className="text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-300 font-mono block mt-1">
+                      {formatCurrency(acc.balance || 0)}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900/40">
+                    <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                      <Coins className="w-3 h-3 text-blue-600 shrink-0" />
+                      <span>رصيد كارت وهوا</span>
+                    </span>
+                    <span className="text-sm sm:text-base font-black text-blue-700 dark:text-blue-300 font-mono block mt-1">
+                      {formatCurrency(acc.cardAirBalance || 0)}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/40 flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                    <Coins className="w-3.5 h-3.5 text-emerald-600" />
+                    الرصيد المتاح
+                  </span>
+                  <span className="text-base font-black text-emerald-700 dark:text-emerald-300 font-mono">
+                    {formatCurrency(acc.balance || 0)}
+                  </span>
+                </div>
+              )}
 
               {acc.notes && (
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 italic line-clamp-2">
@@ -474,6 +520,18 @@ export default function InstantBalanceInventorySection() {
                       >
                         <span>شحن رصيد</span>
                       </button>
+
+                      {acc.provider === 'fawry' && acc.numberType === 'master' && (
+                        <button
+                          type="button"
+                          onClick={() => setTransferTargetAccount(acc)}
+                          className="btn-interactive py-1.5 px-2.5 rounded-xl bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white dark:bg-blue-950/60 dark:hover:bg-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-black text-xs flex items-center justify-center gap-1 transition-colors"
+                          title="تحويل من الرصيد الأساسي إلى رصيد كارت وهوا (ماستر فقط)"
+                        >
+                          <ArrowLeftRight className="w-3.5 h-3.5" />
+                          <span>كارت وهوا</span>
+                        </button>
+                      )}
 
                       {/* Edit button — icon only, separate */}
                       <button
@@ -507,6 +565,11 @@ export default function InstantBalanceInventorySection() {
           ))}
         </div>
       )}
+      <FawryCardAirTransferModal
+        account={transferTargetAccount}
+        onClose={() => setTransferTargetAccount(null)}
+        onConfirm={transferFawryMainToCardAir}
+      />
     </div>
   );
 }

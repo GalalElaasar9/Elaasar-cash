@@ -7,6 +7,7 @@ import {
   formatPhone, 
   calculateWalletStats, 
   getTodayString,
+  getLocalDateString,
   cleanEgyptianPhone,
   isValidEgyptianPhone,
   getEgyptianPhoneError,
@@ -16,9 +17,13 @@ import {
   getShopWalletCostRate,
   calculateShopSaleProfit,
   matchesClientSearch,
-  filterClientWalletsForQuery
+  filterClientWalletsForQuery,
+  INSTAPAY_SINGLE_TX_LIMIT,
+  INSTAPAY_DAILY_TRANSFER_LIMIT,
+  calculateInstapayServiceFee,
+  calculateInstapayAccountStats
 } from '../utils/formatters';
-import { ClientCommissionControl, useClientCommission } from './CommissionControl';
+import { ClientCommissionControl, useClientCommission, calculateInstapayFee } from './CommissionControl';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
 import NumericInput from './NumericInput';
 import { 
@@ -92,6 +97,8 @@ export default function NewTransferModal() {
   const [immediateInstantAccountId, setImmediateInstantAccountId] = useState('');
   const [transactionCode, setTransactionCode] = useState('');
   const shopCommission = useClientCommission('none', '0.995');
+  const [instapayCommMode, setInstapayCommMode] = useState('none'); // 'none' | 'add' (5..10 EGP / 1000)
+  const [instapayCommRate, setInstapayCommRate] = useState('5');
   const [notes, setNotes] = useState('');
   const [customDate, setCustomDate] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -133,6 +140,8 @@ export default function NewTransferModal() {
       setImmediateInstapayId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
       setImmediateInstantAccountId('');
       shopCommission.reset('none', '0.995');
+      setInstapayCommMode('none');
+      setInstapayCommRate('5');
 
       const isShop = Boolean(modalData?.isShopWallet || modalData?.clientId === 'shop');
       if (isShop) {
@@ -356,8 +365,25 @@ export default function NewTransferModal() {
       costRate: shopCostInfo.costRate
     });
   }, [transferChannel, isShopMode, numAmount, shopSaleAmountTotal, shopCostInfo.costRate]);
+  const hasInstapaySaleCommission = Boolean(transferChannel === 'instapay' && instapayCommMode === 'add');
+  const instapayCommRateNum = Number(instapayCommRate);
+  const isInstapayCommRateInvalid = Boolean(
+    hasInstapaySaleCommission &&
+    (!Number.isFinite(instapayCommRateNum) || instapayCommRateNum < 5 || instapayCommRateNum > 10)
+  );
+  const instapaySaleCommCalc = hasInstapaySaleCommission
+    ? calculateInstapayFee(numAmount, Math.max(0, instapayCommRateNum || 0))
+    : { base: numAmount, rateNum: 0, feeAmount: 0, totalWithFee: numAmount };
+  const effectiveInstapaySaleTotal = Number((hasInstapaySaleCommission ? instapaySaleCommCalc.totalWithFee : numAmount).toFixed(2));
+  const instapaySaleFactor = hasInstapaySaleCommission && Number.isFinite(instapayCommRateNum)
+    ? String(Number((1 + instapayCommRateNum / 1000).toFixed(6)))
+    : null;
   const isImmediateVodafone = recordClientRecharge && paymentType === 'immediate' && immediatePaymentMethod === 'vodafone_cash';
-  const immediateBaseForVodafone = (transferChannel === 'wallet' && isShopMode) ? effectiveShopTotal : numAmount;
+  const immediateBaseForVodafone = transferChannel === 'instapay'
+    ? effectiveInstapaySaleTotal
+    : (transferChannel === 'wallet' && isShopMode)
+    ? effectiveShopTotal
+    : numAmount;
   const effectiveImmediateVodafonePaid = isImmediateVodafone
     ? Number((immediateBaseForVodafone * 0.99).toFixed(2))
     : immediateBaseForVodafone;
@@ -387,14 +413,31 @@ export default function NewTransferModal() {
     immediateShopWalletStats && numAmount > 0 && (numAmount > immediateShopWalletStats.remainingIncomingLimit || ((Number(immediateShopWalletObj?.balance) || 0) + numAmount) > (immediateShopWalletStats.monthlyReceiveLimit || 200000))
   );
 
-  // InstaPay Account Math & Selection
+  // InstaPay Account Math, Service Fee (1/1000 max 20) & Limits (70k/tx, 120k/day)
   const selectedInstapayAcc = useMemo(() => {
     return instapayAccounts.find(a => a.id === selectedInstapayAccountId) || (instapayAccounts.length > 0 ? instapayAccounts[0] : null);
   }, [instapayAccounts, selectedInstapayAccountId]);
 
+  const instapayTargetDateKey = customDate ? getLocalDateString(customDate) : getTodayString();
+  const instapayStats = useMemo(
+    () => calculateInstapayAccountStats(selectedInstapayAcc, transactions, instapayTargetDateKey),
+    [selectedInstapayAcc, transactions, instapayTargetDateKey]
+  );
   const instapayBalance = Number(selectedInstapayAcc?.balance) || 0;
-  const isInstapayOverBalance = transferChannel === 'instapay' && numAmount > instapayBalance;
-  const instapayRemainingAfter = instapayBalance - numAmount;
+  const instapayServiceFee = transferChannel === 'instapay' ? calculateInstapayServiceFee(numAmount) : 0;
+  const instapayTotalDebited = transferChannel === 'instapay'
+    ? Number((numAmount + instapayServiceFee).toFixed(2))
+    : 0;
+  const isInstapayOverSingleLimit = transferChannel === 'instapay' && numAmount > INSTAPAY_SINGLE_TX_LIMIT;
+  const isInstapayDailyExhausted = transferChannel === 'instapay' && instapayStats.isDailyTransferExhausted;
+  const isInstapayOverDailyLimit = transferChannel === 'instapay' && numAmount > instapayStats.remainingDailyTransfer;
+  const isInstapayOverBalance = transferChannel === 'instapay' && instapayTotalDebited > instapayBalance;
+  const isInstapayBlocked =
+    isInstapayOverSingleLimit ||
+    isInstapayDailyExhausted ||
+    isInstapayOverDailyLimit ||
+    isInstapayOverBalance;
+  const instapayRemainingAfter = Number((instapayBalance - instapayTotalDebited).toFixed(2));
 
   // Recipient phone validation
   const cleanRecipient = cleanEgyptianPhone(recipientPhone);
@@ -433,7 +476,8 @@ export default function NewTransferModal() {
     transferChannel === 'instapay' &&
     selectedInstapayAcc &&
     numAmount > 0 &&
-    !isInstapayOverBalance &&
+    !isInstapayBlocked &&
+    !isInstapayCommRateInvalid &&
     !isMissingImmediateMaster &&
     (
       (recipientMode === 'unregistered' && recipientPhone.trim().length >= 3) ||
@@ -472,8 +516,28 @@ export default function NewTransferModal() {
         return;
       }
 
+      if (isInstapayOverSingleLimit) {
+        showToast(`الحد الأقصى للتحويل في العملية الواحدة عبر إنستاباي هو ${formatCurrency(INSTAPAY_SINGLE_TX_LIMIT)}!`, 'error');
+        return;
+      }
+
+      if (isInstapayDailyExhausted) {
+        showToast(`تم بلوغ الحد الأقصى للتحويل اليومي من حساب (${selectedInstapayAcc.accountName}) (${formatCurrency(INSTAPAY_DAILY_TRANSFER_LIMIT)} في اليوم).`, 'error');
+        return;
+      }
+
+      if (isInstapayOverDailyLimit) {
+        showToast(`عفواً، المبلغ يتجاوز المتبقي من الحد اليومي لحساب (${selectedInstapayAcc.accountName}) (${formatCurrency(instapayStats.remainingDailyTransfer)} من أصل ${formatCurrency(INSTAPAY_DAILY_TRANSFER_LIMIT)})`, 'error');
+        return;
+      }
+
       if (isInstapayOverBalance) {
-        showToast(`الرصيد المتاح في حساب (${selectedInstapayAcc.accountName}) هو (${formatCurrency(instapayBalance)}) وهو أقل من المبلغ المطلوب تحويله!`, 'error');
+        showToast(`الرصيد المتاح في حساب (${selectedInstapayAcc.accountName}) هو (${formatCurrency(instapayBalance)}) ولا يكفي لتحويل (${formatCurrency(numAmount)}) + رسوم خدمة (${formatCurrency(instapayServiceFee)}) = (${formatCurrency(instapayTotalDebited)})!`, 'error');
+        return;
+      }
+
+      if (isInstapayCommRateInvalid) {
+        showToast('عمولة التحويل في إنستاباي يجب أن تكون من 5 إلى 10 ج.م لكل 1,000 ج.م', 'error');
         return;
       }
 
@@ -500,12 +564,16 @@ export default function NewTransferModal() {
           recipientClientName: isTransferToClient ? selectedRecipientClient.name : null,
           recipientWalletId: isTransferToClient ? selectedRecipientWallet?.id : null,
           recordClientRecharge: isTransferToClient && recordClientRecharge,
+          commissionMode: hasInstapaySaleCommission ? 'add' : 'none',
+          commissionFactor: instapaySaleFactor,
+          commissionAmount: hasInstapaySaleCommission ? instapaySaleCommCalc.feeAmount : 0,
+          amountAfterCommission: effectiveInstapaySaleTotal,
           paymentType,
-          immediatePaymentMethod,
-          immediateRawPaidAmount: numAmount,
-          immediatePaidAmount: isImmediateVodafone ? effectiveImmediateVodafonePaid : numAmount,
+          immediatePaymentMethod: immediatePaymentMethod === 'instapay' ? 'cash' : immediatePaymentMethod,
+          immediateRawPaidAmount: effectiveInstapaySaleTotal,
+          immediatePaidAmount: isImmediateVodafone ? effectiveImmediateVodafonePaid : effectiveInstapaySaleTotal,
           immediateShopWalletId: immediatePaymentMethod === 'vodafone_cash' ? immediateShopWalletId : null,
-          immediateInstapayAccountId: immediatePaymentMethod === 'instapay' ? immediateInstapayId : null,
+          immediateInstapayAccountId: null,
           immediateInstantBalanceAccountId: isImmediateInstant ? (resolvedImmediateInstantAcc?.id || null) : null,
           transactionCode,
           notes: notes.trim(),
@@ -739,6 +807,9 @@ export default function NewTransferModal() {
             type="button"
             onClick={() => {
               setTransferChannel('instapay');
+              if (immediatePaymentMethod === 'instapay') {
+                setImmediatePaymentMethod('cash');
+              }
               if (transactionCode.startsWith('VF-')) {
                 setTransactionCode(`INSTA-${Math.floor(100000 + Math.random() * 900000)}`);
               }
@@ -785,62 +856,113 @@ export default function NewTransferModal() {
                   className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl text-slate-900 dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                   required
                 >
-                  {instapayAccounts.map(acc => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.accountName} {acc.bankName ? `(${acc.bankName})` : ''} - {acc.handle || acc.phone || 'بدون معرف'} {acc.isDefault ? '[الافتراضي]' : ''} (الرصيد: {formatCurrency(acc.balance)})
-                    </option>
-                  ))}
+                  {instapayAccounts.map(acc => {
+                    const s = calculateInstapayAccountStats(acc, transactions, instapayTargetDateKey);
+                    return (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.accountName} {acc.bankName ? `(${acc.bankName})` : ''} - {acc.handle || acc.phone || 'بدون معرف'} {acc.isDefault ? '[الافتراضي]' : ''} {s.isDailyTransferExhausted ? '[🔒 اكتمل حد اليوم 120 ألف]' : `(الرصيد: ${formatCurrency(acc.balance)} | متاح اليوم: ${formatCurrency(s.remainingDailyTransfer)})`}
+                      </option>
+                    );
+                  })}
                 </select>
               )}
             </div>
 
             {/* Live Calculation Banner for InstaPay */}
             {selectedInstapayAcc && (
-              <div className="bg-slate-50 dark:bg-slate-800/80 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2">
-                <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-1 flex items-center justify-between">
-                  <span>الرصيد اللحظي لـ ({selectedInstapayAcc.accountName}):</span>
+              <div className="bg-slate-50 dark:bg-slate-800/80 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5">
+                <div className="text-xs font-bold text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-1">
+                  <span>الرصيد اللحظي لـ ({selectedInstapayAcc.accountName}) وحدود إنستاباي:</span>
                   <span className="font-mono text-slate-700 dark:text-slate-300">
-                    البنك: {selectedInstapayAcc.bankName || 'غير محدد'}
+                    حد العملية: {formatCurrency(INSTAPAY_SINGLE_TX_LIMIT)} • اليومي: {formatCurrency(INSTAPAY_DAILY_TRANSFER_LIMIT)}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
-                  <div className="bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                  <div className="bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
                     <span className="text-[10px] text-slate-400 block">الرصيد المتاح حالياً</span>
                     <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200 font-mono">
                       {formatCurrency(instapayBalance)}
                     </span>
                   </div>
 
-                  <div className="bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700">
-                    <span className="text-[10px] text-rose-500 block">المبلغ المخصوم (-)</span>
-                    <span className="text-xs sm:text-sm font-black text-rose-600 dark:text-rose-400 font-mono">
-                      {numAmount > 0 ? formatCurrency(numAmount) : '0 ج.م'}
+                  <div className="bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
+                    <span className="text-[10px] text-slate-400 block">متاح اليوم (حد 120 ألف)</span>
+                    <span className={`text-xs sm:text-sm font-bold font-mono ${isInstapayDailyExhausted || isInstapayOverDailyLimit ? 'text-rose-600' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                      {formatCurrency(instapayStats.remainingDailyTransfer)}
                     </span>
+                    {numAmount > 0 && (
+                      <span className="text-[10px] block font-mono text-slate-400">
+                        بعد: {formatCurrency(Math.max(0, instapayStats.remainingDailyTransfer - numAmount))}
+                      </span>
+                    )}
                   </div>
 
-                  <div className={`p-2.5 rounded-xl border transition-colors ${
-                    isInstapayOverBalance
+                  <div className="bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
+                    <span className="text-[10px] text-rose-500 block">المخصوم شامل الخدمة (-)</span>
+                    <span className="text-xs sm:text-sm font-black text-rose-600 dark:text-rose-400 font-mono">
+                      {numAmount > 0 ? formatCurrency(instapayTotalDebited) : '0 ج.م'}
+                    </span>
+                    {numAmount > 0 && (
+                      <span className="text-[10px] block font-mono text-slate-400">
+                        رسوم: +{formatCurrency(instapayServiceFee)}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className={`p-2 rounded-xl border transition-colors ${
+                    isInstapayBlocked
                       ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800'
                       : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-800'
                   }`}>
                     <span className={`text-[10px] block font-bold ${
-                      isInstapayOverBalance ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
+                      isInstapayBlocked ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
                     }`}>
                       المتبقي بعد التحويل
                     </span>
                     <span className={`text-xs sm:text-sm font-black font-mono ${
-                      isInstapayOverBalance ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'
+                      isInstapayBlocked ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'
                     }`}>
                       {formatCurrency(instapayRemainingAfter)}
                     </span>
                   </div>
                 </div>
 
-                {isInstapayOverBalance && (
-                  <div className="flex items-center gap-2 p-2 rounded-xl bg-rose-100/80 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200 text-xs font-semibold">
+                {/* Service Fee Breakdown Strip */}
+                <div className="px-3 py-2 rounded-xl bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/70 text-[11px] font-bold text-blue-900 dark:text-blue-200 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    رسوم خدمة إنستاباي: 1 ج.م لكل 1,000 ج.م (بحد أقصى 20 ج.م)
+                  </span>
+                  {numAmount > 0 && (
+                    <span className="font-mono font-black inline-flex flex-wrap items-center gap-1.5" dir="rtl">
+                      <span>{formatCurrency(numAmount)}</span>
+                      <span>+</span>
+                      <span>{formatCurrency(instapayServiceFee)}</span>
+                      <span>=</span>
+                      <span>{formatCurrency(instapayTotalDebited)}</span>
+                    </span>
+                  )}
+                </div>
+
+                {isInstapayOverSingleLimit ? (
+                  <div className="flex items-center gap-2 p-2.5 rounded-xl bg-rose-100/80 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200 text-xs font-bold border border-rose-300 dark:border-rose-800">
                     <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
-                    <span>تنبيه: المبلغ المطلوب تحويله ({formatCurrency(numAmount)}) أكبر من الرصيد المتوفر في هذا الحساب ({formatCurrency(instapayBalance)})!</span>
+                    <span>الحد الأقصى للتحويل في العملية الواحدة عبر إنستاباي هو 70,000 ج.م!</span>
+                  </div>
+                ) : isInstapayDailyExhausted ? (
+                  <div className="flex items-center gap-2 p-2.5 rounded-xl bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200 text-xs font-bold border border-amber-300 dark:border-amber-800">
+                    <Lock className="w-4 h-4 shrink-0 text-amber-600" />
+                    <span>تم بلوغ الحد الأقصى للتحويل اليومي من هذا الحساب (120,000 ج.م في اليوم).</span>
+                  </div>
+                ) : isInstapayOverDailyLimit ? (
+                  <div className="flex items-center gap-2 p-2.5 rounded-xl bg-rose-100/80 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200 text-xs font-bold border border-rose-300 dark:border-rose-800">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+                    <span>المبلغ يتجاوز المتبقي من الحد اليومي للحساب ({formatCurrency(instapayStats.remainingDailyTransfer)} متبقية من أصل 120,000 ج.م اليوم).</span>
+                  </div>
+                ) : isInstapayOverBalance && (
+                  <div className="flex items-center gap-2 p-2.5 rounded-xl bg-rose-100/80 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200 text-xs font-bold border border-rose-300 dark:border-rose-800">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+                    <span>تنبيه: إجمالي المخصوم ({formatCurrency(numAmount)} + رسوم {formatCurrency(instapayServiceFee)} = {formatCurrency(instapayTotalDebited)}) أكبر من الرصيد المتوفر ({formatCurrency(instapayBalance)})!</span>
                   </div>
                 )}
               </div>
@@ -1342,7 +1464,7 @@ export default function NewTransferModal() {
                           <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 block">
                             طريقة الدفع / التحصيل الفوري (مرتبطة مباشرة برأس المال):
                           </span>
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          <div className={`grid gap-2 ${transferChannel === 'instapay' ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'}`}>
                             <button
                               type="button"
                               onClick={() => setImmediatePaymentMethod('cash')}
@@ -1391,25 +1513,27 @@ export default function NewTransferModal() {
                               </span>
                             </button>
 
-                            <button
-                              type="button"
-                              onClick={() => setImmediatePaymentMethod('instapay')}
-                              className={`p-2 rounded-xl text-xs font-bold border flex flex-col items-center justify-center gap-1 transition-all ${
-                                immediatePaymentMethod === 'instapay'
-                                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                                  : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
-                              }`}
-                            >
-                              <div className="flex items-center gap-1">
-                                <CreditCard className="w-3.5 h-3.5" />
-                                <span>إنستاباي</span>
-                              </div>
-                              <span className={`text-[10px] font-mono font-bold px-1.5 py-0.2 rounded-full ${
-                                immediatePaymentMethod === 'instapay' ? 'bg-black/20 text-white' : 'text-slate-500 bg-slate-200/60 dark:bg-slate-700'
-                              }`}>
-                                {formatCurrency(treasury?.instapay || 0)}
-                              </span>
-                            </button>
+                            {transferChannel !== 'instapay' && (
+                              <button
+                                type="button"
+                                onClick={() => setImmediatePaymentMethod('instapay')}
+                                className={`p-2 rounded-xl text-xs font-bold border flex flex-col items-center justify-center gap-1 transition-all ${
+                                  immediatePaymentMethod === 'instapay'
+                                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                                }`}
+                              >
+                                <div className="flex items-center gap-1">
+                                  <CreditCard className="w-3.5 h-3.5" />
+                                  <span>إنستاباي</span>
+                                </div>
+                                <span className={`text-[10px] font-mono font-bold px-1.5 py-0.2 rounded-full ${
+                                  immediatePaymentMethod === 'instapay' ? 'bg-black/20 text-white' : 'text-slate-500 bg-slate-200/60 dark:bg-slate-700'
+                                }`}>
+                                  {formatCurrency(treasury?.instapay || 0)}
+                                </span>
+                              </button>
+                            )}
 
                             <button
                               type="button"
@@ -1558,7 +1682,7 @@ export default function NewTransferModal() {
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   className={`w-full h-11 pl-3 pr-4 text-base font-black bg-slate-50 dark:bg-slate-800 rounded-xl focus:outline-none transition-all ${
-                    (transferChannel === 'instapay' ? isInstapayOverBalance : isOverLimit)
+                    (transferChannel === 'instapay' ? isInstapayBlocked : isOverLimit)
                       ? 'text-rose-600 border-2 border-rose-500 focus:ring-2 focus:ring-rose-500/50'
                       : transferChannel === 'instapay'
                       ? 'text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-blue-500/50'
@@ -1567,17 +1691,21 @@ export default function NewTransferModal() {
                   required
                 />
                 <span className={`absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold ${
-                  (transferChannel === 'instapay' ? isInstapayOverBalance : isOverLimit) ? 'text-rose-500' : 'text-slate-400'
+                  (transferChannel === 'instapay' ? isInstapayBlocked : isOverLimit) ? 'text-rose-500' : 'text-slate-400'
                 }`}>
                   ج.م
                 </span>
               </div>
-              {(transferChannel === 'instapay' ? isInstapayOverBalance : isOverLimit) && (
+              {(transferChannel === 'instapay' ? isInstapayBlocked : isOverLimit) && (
                 <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1 flex items-center gap-1">
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {transferChannel === 'instapay'
-                      ? `المبلغ يتجاوز رصيد حساب إنستاباي المتاح (${formatCurrency(instapayBalance)})`
+                      ? (isInstapayOverSingleLimit
+                          ? `الحد الأقصى للعملية الواحدة ${formatCurrency(INSTAPAY_SINGLE_TX_LIMIT)}`
+                          : isInstapayDailyExhausted || isInstapayOverDailyLimit
+                          ? `يتجاوز حد اليوم المتبقي (${formatCurrency(instapayStats.remainingDailyTransfer)} من 120,000 ج.م)`
+                          : `المبلغ + الرسوم (${formatCurrency(instapayTotalDebited)}) يتجاوز الرصيد (${formatCurrency(instapayBalance)})`)
                       : `المبلغ يتجاوز الليميت المتاح (${formatCurrency(currentRemaining)}). قم بتقليل المبلغ.`}
                   </span>
                 </p>
@@ -1683,6 +1811,131 @@ export default function NewTransferModal() {
 
           </div>
         </div>
+
+        {/* InstaPay Transfer Commission: بدون | إضافة + (5..10 EGP per 1000) */}
+        {transferChannel === 'instapay' && (
+          <div className="space-y-2">
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-black text-slate-700 dark:text-slate-200">عمولة التحويلة:</span>
+                  <div className="inline-flex items-center bg-slate-200/70 dark:bg-slate-900 p-0.5 rounded-lg gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setInstapayCommMode('none')}
+                      className={`px-3 py-1 rounded-md text-[11px] font-black transition-all ${
+                        instapayCommMode === 'none'
+                          ? 'bg-slate-700 text-white shadow-2xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      بدون
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInstapayCommMode('add')}
+                      className={`px-3 py-1 rounded-md text-[11px] font-black transition-all ${
+                        instapayCommMode === 'add'
+                          ? 'bg-emerald-600 text-white shadow-2xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-300'
+                      }`}
+                    >
+                      إضافة +
+                    </button>
+                  </div>
+                </div>
+
+                {instapayCommMode === 'add' && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[5, 6, 7, 8, 9, 10].map((rate) => (
+                      <button
+                        key={rate}
+                        type="button"
+                        onClick={() => setInstapayCommRate(String(rate))}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-black font-mono border transition-all ${
+                          Number(instapayCommRate) === rate
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                            : 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-50'
+                        }`}
+                      >
+                        {rate}/1000
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {instapayCommMode === 'add' && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 min-w-[160px]">
+                    <NumericInput
+                      value={instapayCommRate}
+                      onChange={(e) => setInstapayCommRate(e.target.value)}
+                      placeholder="من 5 إلى 10"
+                      dir="ltr"
+                      className={`w-full pl-24 pr-3 py-1.5 text-xs sm:text-sm font-black font-mono text-center bg-white dark:bg-slate-900 border rounded-xl focus:outline-none focus:ring-2 ${
+                        isInstapayCommRateInvalid
+                          ? 'border-rose-400 text-rose-600 focus:ring-rose-500/40'
+                          : 'border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-100 focus:ring-emerald-500/40'
+                      }`}
+                    />
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400 pointer-events-none">
+                      ج لكل 1,000
+                    </span>
+                  </div>
+
+                  {numAmount > 0 && (
+                    <span className="text-xs font-black font-mono text-emerald-600 dark:text-emerald-400 whitespace-nowrap" dir="rtl">
+                      +{formatCurrency(instapaySaleCommCalc.feeAmount)}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {isInstapayCommRateInvalid && (
+                <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>يرجى إدخال قيمة بين 5 و 10 ج.م لكل 1,000 ج.م</span>
+                </p>
+              )}
+
+              {instapayCommMode === 'add' && numAmount > 0 && !isInstapayCommRateInvalid && (
+                <div className="px-3 py-2 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-[11px] font-bold text-emerald-900 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex flex-wrap items-center gap-1.5 font-mono" dir="rtl">
+                    <span>{formatCurrency(numAmount)}</span>
+                    <span>+</span>
+                    <span>{formatCurrency(instapaySaleCommCalc.feeAmount)}</span>
+                  </span>
+                  <span className="font-black font-mono inline-flex items-center gap-1" dir="rtl">
+                    <span>= {formatCurrency(effectiveInstapaySaleTotal)} المطلوب من العميل</span>
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {canViewCostAndProfit && hasInstapaySaleCommission && !isInstapayCommRateInvalid && numAmount > 0 && (() => {
+              const netProfit = Number((effectiveInstapaySaleTotal - instapayTotalDebited).toFixed(2));
+              return (
+                <div
+                  className={`p-2.5 rounded-xl border text-[11px] font-bold flex flex-wrap items-center justify-between gap-2 ${
+                    netProfit > 0
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                      : netProfit === 0
+                      ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200'
+                      : 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                  }`}
+                >
+                  <span>
+                    إجمالي تكلفة الحساب (شامل خدمة {formatCurrency(instapayServiceFee)}): <strong className="font-mono">{formatCurrency(instapayTotalDebited)}</strong>
+                  </span>
+                  <span className="font-mono font-black" dir="ltr">
+                    صافي الربح: {netProfit > 0 ? `+${formatCurrency(netProfit)}` : formatCurrency(netProfit)}
+                  </span>
+                </div>
+              );
+            })()}
+          </div>
+        )}
 
         {/* Shop Line Transfer Commission & Cost-Based Profit/Loss Alert */}
         {transferChannel === 'wallet' && isShopMode && (
@@ -1814,10 +2067,25 @@ export default function NewTransferModal() {
             }`}
           >
             {transferChannel === 'instapay' ? (
-              isInstapayOverBalance ? (
+              isInstapayOverSingleLimit ? (
                 <>
                   <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0" />
-                  <span>المبلغ يتجاوز رصيد إنستاباي</span>
+                  <span>أقصى مبلغ للعملية 70,000 ج.م (معطل)</span>
+                </>
+              ) : isInstapayDailyExhausted ? (
+                <>
+                  <Lock className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>اكتمل حد اليوم 120 ألف (معطل)</span>
+                </>
+              ) : isInstapayOverDailyLimit ? (
+                <>
+                  <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0" />
+                  <span>يتجاوز حد اليوم 120 ألف (معطل)</span>
+                </>
+              ) : isInstapayOverBalance ? (
+                <>
+                  <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0" />
+                  <span>المبلغ + الرسوم يتجاوز الرصيد</span>
                 </>
               ) : !numAmount ? (
                 <span>ادخل مبلغ التحويل</span>

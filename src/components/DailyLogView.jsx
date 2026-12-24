@@ -229,7 +229,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
   const daySalesTxs = useMemo(() => dayTransactions.filter(t => t.type === 'product_sale'), [dayTransactions]);
 
   // Financial Totals
-  const dayTotalTransfers = dayTransferTxs.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  const dayTotalTransfers = dayTransferTxs.reduce((sum, t) => sum + (Number(t.totalDebited ?? t.amount) || 0), 0);
   const dayTotalRecharges = dayRechargeTxs.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const dayTotalCollections = dayPaymentTxs
     .filter(t => !t.isCreditorPayout && !t.payToClientId && !t.payToSupplierId && t.paidChannel !== null && !t.isLiquiditySaleCredit)
@@ -315,7 +315,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
           : `تحويل كاش: إلى ${t.recipientPhone || t.customerName}`,
         party: isSale ? (t.customerName || 'عميل نقدي') : (t.customerName || 'المورد'),
         phone: t.walletPhone || t.recipientPhone,
-        amount: Number(t.amount) || 0,
+        amount: Number(t.totalDebited ?? t.amount) || 0,
         isInflow: (isAssignedDebt || isPurchasePay) ? false : isPayment ? (!t.isCreditorPayout && !t.payToClientId && !t.payToSupplierId && t.paidChannel !== null && !t.isLiquiditySaleCredit) : isSale || isRecharge,
         fee: t.fee || 0,
         notes: t.notes || '',
@@ -1542,7 +1542,10 @@ export default function DailyLogView({ onNavigateToInbound }) {
                         </span>
                       </div>
                       <div className="text-left shrink-0">
-                        <span className="font-black font-mono text-sm text-rose-600 block" dir="ltr">{formatCurrency(tx.amount)}</span>
+                        <span className="font-black font-mono text-sm text-rose-600 block" dir="ltr">{formatCurrency(tx.totalDebited ?? tx.amount)}</span>
+                        {Number(tx.serviceFee) > 0 && (
+                          <span className="text-[10px] font-mono text-blue-600 dark:text-blue-400 font-bold block">شامل رسوم {formatCurrency(tx.serviceFee)}</span>
+                        )}
                         {canViewProfits && (
                           <span className="text-[10px] font-mono text-emerald-600 font-bold block">+{formatCurrency(tx.fee || 0)}</span>
                         )}
@@ -1589,7 +1592,12 @@ export default function DailyLogView({ onNavigateToInbound }) {
                         <span className="text-xs font-mono text-slate-400" dir="ltr">{formatPhone(tx.walletPhone)}</span>
                       </td>
                       <td className="py-3 px-4 font-black font-mono text-rose-600 text-sm">
-                        {formatCurrency(tx.amount)}
+                        <span>{formatCurrency(tx.totalDebited ?? tx.amount)}</span>
+                        {Number(tx.serviceFee) > 0 && (
+                          <span className="block text-[10px] font-bold text-blue-600 dark:text-blue-400">
+                            (رسوم خدمة: {formatCurrency(tx.serviceFee)})
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-4 font-mono text-xs" dir="ltr">
                         {formatPhone(tx.recipientPhone) || '—'}

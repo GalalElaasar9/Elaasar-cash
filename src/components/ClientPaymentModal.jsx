@@ -20,7 +20,8 @@ import {
   Sparkles,
   HandCoins,
   Coins,
-  Store
+  Store,
+  Zap
 } from 'lucide-react';
 import InstantMasterPicker from './InstantMasterPicker';
 
@@ -29,6 +30,13 @@ const CLASSIC_METHODS = [
   { key: 'vodafone_cash', label: 'فودافون كاش', Icon: Smartphone, badge: '×0.99', activeClass: 'bg-rose-600 text-white border-rose-600 shadow-sm' },
   { key: 'instapay', label: 'إنستاباي', Icon: CreditCard, activeClass: 'bg-blue-600 text-white border-blue-600 shadow-sm' },
   { key: 'bank', label: 'تحويل بنكي', Icon: CreditCard, activeClass: 'bg-blue-600 text-white border-blue-600 shadow-sm' }
+];
+
+const CROSS_ENTITY_METHODS = [
+  { key: 'cash', label: 'نقدي (كاش)', Icon: Banknote, activeClass: 'bg-emerald-600 text-white border-emerald-600 shadow-sm' },
+  { key: 'instapay', label: 'إنستاباي', Icon: CreditCard, activeClass: 'bg-blue-600 text-white border-blue-600 shadow-sm' },
+  { key: 'bank', label: 'تحويل بنكي', Icon: CreditCard, activeClass: 'bg-blue-600 text-white border-blue-600 shadow-sm' },
+  { key: 'fawry', label: 'فوري', Icon: Zap, activeClass: 'bg-amber-600 text-white border-amber-600 shadow-sm' }
 ];
 
 export default function ClientPaymentModal() {
@@ -435,11 +443,17 @@ export default function ClientPaymentModal() {
             console.error(err);
           }
 
+          const crossCycleLabel = isPayToOtherClient
+            ? `سداد لعميل آخر (${selectedPayToClient?.name || 'عميل'}) — مع فائض (دائن)`
+            : isPayToSupplier
+            ? `سداد للمورد (${selectedPayToSupplier?.name || 'مورد'}) — مع فائض (دائن)`
+            : 'سداد مديونية مع فائض (تحويل لدائن)';
+
           archiveClientCycle({
             transactionId: paymentTx?.id,
             clientId: client.id,
             clientName: client.name,
-            cycleType: 'سداد مديونية مع فائض (تحويل لدائن)',
+            cycleType: crossCycleLabel,
             debtBefore: currentBalance,
             creditBefore: 0,
             amountPaid: effectiveAmount,
@@ -449,7 +463,7 @@ export default function ClientPaymentModal() {
             finalBalance: excessCreditAmount,
             resultingType: 'دائن',
             isClosedCycle: true,
-            notes: notes.trim() || `سداد كامل المديونية السابقة (${formatCurrency(currentBalance)}) ودفع زيادة بمقدار ${formatCurrency(excessCreditAmount)} ج.م، تم تحويله إلى دائن برصيد الفائض فقط`,
+            notes: notes.trim() || defaultNote || `سداد كامل المديونية السابقة (${formatCurrency(currentBalance)}) ودفع زيادة بمقدار ${formatCurrency(excessCreditAmount)} ج.م، تم تحويله إلى دائن برصيد الفائض فقط`,
             date: paymentDate,
             time
           });
@@ -476,11 +490,17 @@ export default function ClientPaymentModal() {
             console.error(e);
           }
 
+          const exactCycleLabel = isPayToOtherClient
+            ? `سداد لعميل آخر (${selectedPayToClient?.name || 'عميل'}) — وتصفير الحساب`
+            : isPayToSupplier
+            ? `سداد للمورد (${selectedPayToSupplier?.name || 'مورد'}) — وتصفير الحساب`
+            : 'سداد كامل المديونية وتصفير الحساب';
+
           archiveClientCycle({
             transactionId: paymentTx?.id,
             clientId: client.id,
             clientName: client.name,
-            cycleType: 'سداد كامل المديونية وتصفير الحساب',
+            cycleType: exactCycleLabel,
             debtBefore: currentBalance,
             creditBefore: 0,
             amountPaid: effectiveAmount,
@@ -490,7 +510,7 @@ export default function ClientPaymentModal() {
             finalBalance: 0,
             resultingType: 'عادي',
             isClosedCycle: true,
-            notes: notes.trim() || `سداد كامل المبلغ المطلوب (${formatCurrency(effectiveAmount)}) وتصفير الحساب ليصبح عميل عادي (0 ج.م)`,
+            notes: notes.trim() || defaultNote || `سداد كامل المبلغ المطلوب (${formatCurrency(effectiveAmount)}) وتصفير الحساب ليصبح عميل عادي (0 ج.م)`,
             date: paymentDate,
             time
           });
@@ -518,11 +538,17 @@ export default function ClientPaymentModal() {
                 console.error(e);
               }
 
+              const excessZeroCycle = isPayToOtherClient
+                ? `سداد لعميل آخر (${selectedPayToClient?.name || 'عميل'}) — وتصفير الحساب`
+                : isPayToSupplier
+                ? `سداد للمورد (${selectedPayToSupplier?.name || 'مورد'}) — وتصفير الحساب`
+                : 'سداد كامل المبلغ الزائد وتصفير الحساب';
+
               archiveClientCycle({
                 transactionId: paymentTx?.id,
                 clientId: client.id,
                 clientName: client.name,
-                cycleType: 'سداد كامل المبلغ الزائد وتصفير الحساب',
+                cycleType: excessZeroCycle,
                 debtBefore: client.excessDebt,
                 creditBefore: 0,
                 amountPaid: effectiveAmount,
@@ -532,18 +558,24 @@ export default function ClientPaymentModal() {
                 finalBalance: 0,
                 resultingType: 'عادي',
                 isClosedCycle: true,
-                notes: notes.trim() || `سداد كامل المبلغ الزائد المطلوب (${formatCurrency(effectiveAmount)}) وتصفير الحساب ليصبح عميل عادي (0 ج.م)`,
+                notes: notes.trim() || defaultNote || `سداد كامل المبلغ الزائد المطلوب (${formatCurrency(effectiveAmount)}) وتصفير الحساب ليصبح عميل عادي (0 ج.م)`,
                 date: paymentDate,
                 time
               });
             } else {
               updateClient(client.id, { excessDebt: nextExcess });
 
+              const excessPartCycle = isPayToOtherClient
+                ? `سداد لعميل آخر (${selectedPayToClient?.name || 'عميل'})`
+                : isPayToSupplier
+                ? `سداد للمورد (${selectedPayToSupplier?.name || 'مورد'})`
+                : 'سداد دفعة من المبلغ الزائد';
+
               archiveClientCycle({
                 transactionId: paymentTx?.id,
                 clientId: client.id,
                 clientName: client.name,
-                cycleType: 'سداد دفعة من المبلغ الزائد',
+                cycleType: excessPartCycle,
                 debtBefore: client.excessDebt,
                 creditBefore: 0,
                 amountPaid: effectiveAmount,
@@ -553,17 +585,23 @@ export default function ClientPaymentModal() {
                 finalBalance: nextExcess,
                 resultingType: 'مدين',
                 isClosedCycle: false,
-                notes: notes.trim() || `سداد دفعة (${formatCurrency(effectiveAmount)}) من المبلغ الزائد، المتبقي: ${formatCurrency(nextExcess)} ج.م`,
+                notes: notes.trim() || defaultNote || `سداد دفعة (${formatCurrency(effectiveAmount)}) من المبلغ الزائد، المتبقي: ${formatCurrency(nextExcess)} ج.م`,
                 date: paymentDate,
                 time
               });
             }
           } else {
+            const partialCycleLabel = isPayToOtherClient
+              ? `سداد لعميل آخر (${selectedPayToClient?.name || 'عميل'})`
+              : isPayToSupplier
+              ? `سداد للمورد (${selectedPayToSupplier?.name || 'مورد'})`
+              : 'سداد دفعة من الحساب';
+
             archiveClientCycle({
               transactionId: paymentTx?.id,
               clientId: client.id,
               clientName: client.name,
-              cycleType: 'سداد دفعة من الحساب',
+              cycleType: partialCycleLabel,
               debtBefore: currentBalance,
               creditBefore: 0,
               amountPaid: effectiveAmount,
@@ -573,7 +611,7 @@ export default function ClientPaymentModal() {
               finalBalance: remainingAfter,
               resultingType: 'مدين',
               isClosedCycle: false,
-              notes: notes.trim() || `سداد دفعة جزئية (${formatCurrency(effectiveAmount)}) من الحساب الآجل، المتبقي على العميل: ${formatCurrency(remainingAfter)} ج.م`,
+              notes: notes.trim() || defaultNote || `سداد دفعة جزئية (${formatCurrency(effectiveAmount)}) من الحساب الآجل، المتبقي على العميل: ${formatCurrency(remainingAfter)} ج.م`,
               date: paymentDate,
               time
             });
@@ -618,7 +656,7 @@ export default function ClientPaymentModal() {
       ref={dialogRef}
       onClick={handleDialogClick}
       aria-labelledby="client-payment-title"
-      className="fixed inset-0 m-auto z-50 w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
+      className="fixed inset-0 m-auto z-50 w-[95vw] sm:max-w-2xl bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
     >
       {/* Header */}
       <div className={`p-5 text-white flex items-center justify-between transition-all ${
@@ -785,6 +823,9 @@ export default function ClientPaymentModal() {
               if (next === 'shop') {
                 setSelectedPayToClientId('');
                 setSelectedPayToSupplierId('');
+              } else if (['vodafone_cash', 'obay', 'masary'].includes(paymentMethod)) {
+                setPaymentMethod('cash');
+                setSelectedInstantAccountId('');
               }
             }}
             title="جهة التسديد"
@@ -811,7 +852,7 @@ export default function ClientPaymentModal() {
           </label>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {CLASSIC_METHODS.map(({ key, label, Icon, badge, activeClass }) => {
+            {(isCrossEntity ? CROSS_ENTITY_METHODS : CLASSIC_METHODS).map(({ key, label, Icon, badge, activeClass }) => {
               const active = paymentMethod === key;
               return (
                 <button
@@ -850,24 +891,26 @@ export default function ClientPaymentModal() {
             })}
           </div>
 
-          {/* فوري / أوباي / مصاري */}
-          <InstantMasterPicker
-            paymentMethod={paymentMethod}
-            onSelectMethod={(key, defaultId) => {
-              setPaymentMethod(key);
-              setSelectedInstantAccountId(defaultId || '');
-            }}
-            selectedAccountId={selectedInstantAccountId}
-            onSelectAccountId={setSelectedInstantAccountId}
-            accounts={instantBalanceAccounts}
-            showMasterSelect={!isCrossEntity}
-            showBalances={!isCrossEntity}
-            selectLabel={
-              isCreditor
-                ? `رقم ${instantProviderLabel} الماستر المحول منه:`
-                : `رقم ${instantProviderLabel} الماستر المستلم:`
-            }
-          />
+          {/* فوري / أوباي / مصاري (للسداد للمحل فقط) */}
+          {!isCrossEntity && (
+            <InstantMasterPicker
+              paymentMethod={paymentMethod}
+              onSelectMethod={(key, defaultId) => {
+                setPaymentMethod(key);
+                setSelectedInstantAccountId(defaultId || '');
+              }}
+              selectedAccountId={selectedInstantAccountId}
+              onSelectAccountId={setSelectedInstantAccountId}
+              accounts={instantBalanceAccounts}
+              showMasterSelect={!isCrossEntity}
+              showBalances={!isCrossEntity}
+              selectLabel={
+                isCreditor
+                  ? `رقم ${instantProviderLabel} الماستر المحول منه:`
+                  : `رقم ${instantProviderLabel} الماستر المستلم:`
+              }
+            />
+          )}
 
           {/* Shop Line Selector for Vodafone Cash */}
           {!isCrossEntity && paymentMethod === 'vodafone_cash' && (

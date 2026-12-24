@@ -6,7 +6,9 @@ import {
   creditInstantAccountBalance,
   rollbackInstantAccountPurchase,
   creditInstapayAccountBalance,
-  rollbackInstapayAccountPurchase
+  rollbackInstapayAccountPurchase,
+  getInstantAccountTotalBalance,
+  transferFawryMainToCardAirBalance
 } from '../src/utils/instantBalance.js';
 import { computeSupplierAccounts } from '../src/utils/supplierAccounting.js';
 
@@ -155,5 +157,58 @@ describe('Instant Balance Purchase (Opay / Masary / Fawry)', () => {
     expect(supAccounts[0].allOwed).toBe(19960);
     expect(supAccounts[0].netBalance).toBe(0);
     expect(supAccounts[0].operations[0].label).toContain('INSTA-2026-205');
+  });
+
+  it('supports Fawry dual balances (main & cardAir) and allows converting main -> cardAir ONLY on Fawry master lines', () => {
+    const fawryMaster = {
+      id: 'fawry-m1',
+      provider: 'fawry',
+      numberType: 'master',
+      phoneNumber: '01099998888',
+      label: 'فوري ماستر 1',
+      balance: 10000,
+      cardAirBalance: 2500
+    };
+
+    expect(getInstantAccountTotalBalance(fawryMaster)).toBe(12500);
+
+    const res = transferFawryMainToCardAirBalance(fawryMaster, 3000);
+    expect(res.ok).toBe(true);
+    expect(res.nextMain).toBe(7000);
+    expect(res.nextCardAir).toBe(5500);
+    expect(getInstantAccountTotalBalance(res.account)).toBe(12500);
+
+    // Blocks over-balance transfer
+    const overRes = transferFawryMainToCardAirBalance(res.account, 8000);
+    expect(overRes.ok).toBe(false);
+
+    // Blocks retail_machine and non-Fawry providers
+    const fawryRetail = {
+      id: 'fawry-r1',
+      provider: 'fawry',
+      numberType: 'retail_machine',
+      phoneNumber: '01077776666',
+      balance: 5000,
+      cardAirBalance: 1000
+    };
+    expect(transferFawryMainToCardAirBalance(fawryRetail, 1000).ok).toBe(false);
+
+    const masaryMaster = {
+      id: 'masary-m1',
+      provider: 'masary',
+      numberType: 'master',
+      phoneNumber: '01055554444',
+      balance: 5000,
+      cardAirBalance: 1000
+    };
+    expect(getInstantAccountTotalBalance(masaryMaster)).toBe(5000);
+    expect(transferFawryMainToCardAirBalance(masaryMaster, 1000).ok).toBe(false);
+
+    // Supports crediting and rolling back Fawry card_air purchases cleanly
+    const creditedCardAir = creditInstantAccountBalance(fawryMaster, 2000, 1998, 'card_air');
+    expect(creditedCardAir.balance).toBe(10000);
+    expect(creditedCardAir.cardAirBalance).toBe(4500);
+    const rolledCardAir = rollbackInstantAccountPurchase(creditedCardAir, 2000, 1998, 'card_air');
+    expect(rolledCardAir.cardAirBalance).toBe(2500);
   });
 });

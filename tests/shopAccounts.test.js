@@ -2,6 +2,12 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { storage } from '../src/utils/storage.js';
+import {
+  INSTAPAY_SINGLE_TX_LIMIT,
+  INSTAPAY_DAILY_TRANSFER_LIMIT,
+  calculateInstapayServiceFee,
+  calculateInstapayAccountStats
+} from '../src/utils/formatters.js';
 
 describe('InstaPay Optional Handle, Edit Balance Lock & Bank Accounts Tab', () => {
   beforeEach(() => {
@@ -59,5 +65,68 @@ describe('InstaPay Optional Handle, Edit Balance Lock & Bank Accounts Tab', () =
     expect(storage.saveBankAccounts([{ id: 'bank-1', accountName: 'البنك الأهلي' }])).toBe(true);
     const cleared = storage.clearAll();
     expect(cleared.bankAccountsList).toEqual([]);
+  });
+
+  it('calculates InstaPay service fee (1 EGP/1000 capped at 20 EGP) and enforces 70k single-tx and 120k daily limits', () => {
+    expect(INSTAPAY_SINGLE_TX_LIMIT).toBe(70000);
+    expect(INSTAPAY_DAILY_TRANSFER_LIMIT).toBe(120000);
+
+    expect(calculateInstapayServiceFee(0)).toBe(0);
+    expect(calculateInstapayServiceFee(1000)).toBe(1);
+    expect(calculateInstapayServiceFee(5000)).toBe(5);
+    expect(calculateInstapayServiceFee(20000)).toBe(20);
+    expect(calculateInstapayServiceFee(45000)).toBe(20);
+    expect(calculateInstapayServiceFee(70000)).toBe(20);
+
+    const acc = { id: 'insta-1', accountName: 'الأهلي', balance: 150000 };
+    const txs = [
+      {
+        id: 'tx-insta-1',
+        type: 'transfer_out',
+        paymentMethod: 'instapay',
+        instapayAccountId: 'insta-1',
+        amount: 70000,
+        serviceFee: 20,
+        totalDebited: 70020,
+        date: '2026-12-24T01:00:00.000Z',
+        dateOnly: '2026-12-24'
+      },
+      {
+        id: 'tx-insta-2',
+        type: 'transfer_out',
+        paymentMethod: 'instapay',
+        instapayAccountId: 'insta-1',
+        amount: 25000,
+        serviceFee: 20,
+        totalDebited: 25020,
+        date: '2026-12-24T02:00:00.000Z',
+        dateOnly: '2026-12-24'
+      },
+      // Previous day should NOT count toward today's 120k daily cap
+      {
+        id: 'tx-insta-old',
+        type: 'transfer_out',
+        paymentMethod: 'instapay',
+        instapayAccountId: 'insta-1',
+        amount: 60000,
+        date: '2026-12-23T12:00:00.000Z',
+        dateOnly: '2026-12-23'
+      }
+    ];
+
+    const stats = calculateInstapayAccountStats(acc, txs, '2026-12-24');
+    expect(stats.todayTransfersOut).toBe(95000);
+    expect(stats.remainingDailyTransfer).toBe(25000);
+    expect(stats.isDailyTransferExhausted).toBe(false);
+    expect(stats.maxAllowedTransferPrincipal).toBe(25000);
+
+    const transferModalSrc = fs.readFileSync(
+      path.resolve('src/components/NewTransferModal.jsx'),
+      'utf8'
+    );
+    expect(transferModalSrc).toContain("{transferChannel !== 'instapay' && (");
+    expect(transferModalSrc).toContain('instapayCommMode');
+    expect(transferModalSrc).toContain('[5, 6, 7, 8, 9, 10]');
+    expect(transferModalSrc).toContain('instapayCommRateNum < 5 || instapayCommRateNum > 10');
   });
 });

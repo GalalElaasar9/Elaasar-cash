@@ -9,6 +9,7 @@ import {
   formatPhone,
   getTodayString 
 } from '../utils/formatters';
+import { getInstantAccountTotalBalance } from '../utils/instantBalance';
 import { 
   Coins, 
   Wallet, 
@@ -537,7 +538,7 @@ export default function CapitalView({ onNavigateToTab }) {
               subItems: instantBalanceAccounts.map(a => ({
                 id: a.id,
                 name: a.label || `${a.phoneNumber}`,
-                balance: Number(a.balance) || 0
+                balance: getInstantAccountTotalBalance(a)
               })),
               linkedSum: totalInstantBalance,
               diff: 0,

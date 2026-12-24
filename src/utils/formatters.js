@@ -419,6 +419,73 @@ export const DAILY_TRANSFER_OUT_LIMIT = 60000;
 export const DAILY_RECHARGE_LIMIT = Infinity;
 export const MAX_WALLET_BALANCE_CAP = 200000;
 
+export const INSTAPAY_SINGLE_TX_LIMIT = 70000;
+export const INSTAPAY_DAILY_TRANSFER_LIMIT = 120000;
+export const INSTAPAY_SERVICE_FEE_PER_1000 = 1;
+export const INSTAPAY_SERVICE_FEE_CAP = 20;
+
+/**
+ * Computes InstaPay outgoing transfer service fee: 1 EGP per 1,000 EGP, capped at 20 EGP.
+ */
+export function calculateInstapayServiceFee(
+  amount,
+  ratePer1000 = INSTAPAY_SERVICE_FEE_PER_1000,
+  maxFee = INSTAPAY_SERVICE_FEE_CAP
+) {
+  const base = Math.max(0, Number(amount) || 0);
+  if (base <= 0) return 0;
+  const rawFee = Number(((base * ratePer1000) / 1000).toFixed(2));
+  return Number(Math.min(maxFee, rawFee).toFixed(2));
+}
+
+/**
+ * Computes daily outgoing transfer stats for an InstaPay account (120,000 EGP/day & 70,000 EGP/tx).
+ */
+export function calculateInstapayAccountStats(account, transactions = [], targetDateKey = null) {
+  const todayKey = targetDateKey || getTodayString();
+  const actualBalance = Math.max(0, Number(account?.balance) || 0);
+  const dailyLimit = INSTAPAY_DAILY_TRANSFER_LIMIT;
+  const singleTxLimit = INSTAPAY_SINGLE_TX_LIMIT;
+
+  if (!account?.id) {
+    return {
+      actualBalance: 0,
+      todayTransfersOut: 0,
+      dailyTransferLimit: dailyLimit,
+      remainingDailyTransfer: dailyLimit,
+      singleTxLimit,
+      isDailyTransferExhausted: false,
+      maxAllowedTransferPrincipal: 0
+    };
+  }
+
+  const todayTransfersOut = (transactions || [])
+    .filter((t) => {
+      if (!t || t.instapayAccountId !== account.id) return false;
+      const isOutgoing =
+        (t.type === 'transfer_out' && t.paymentMethod === 'instapay') ||
+        (t.type === 'client_payment' && t.isCreditorPayout && t.paidChannel === 'instapay');
+      if (!isOutgoing) return false;
+      const txDay = t.date ? getLocalDateString(t.date) : (t.dateOnly || '');
+      return txDay === todayKey;
+    })
+    .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+
+  const remainingDailyTransfer = Math.max(0, Number((dailyLimit - todayTransfersOut).toFixed(2)));
+  const isDailyTransferExhausted = remainingDailyTransfer <= 0;
+  const maxAllowedTransferPrincipal = Math.min(actualBalance, remainingDailyTransfer, singleTxLimit);
+
+  return {
+    actualBalance,
+    todayTransfersOut: Number(todayTransfersOut.toFixed(2)),
+    dailyTransferLimit: dailyLimit,
+    remainingDailyTransfer,
+    singleTxLimit,
+    isDailyTransferExhausted,
+    maxAllowedTransferPrincipal: Math.max(0, Number(maxAllowedTransferPrincipal.toFixed(2)))
+  };
+}
+
 export function getPaymentMethodLabel(method) {
   switch (method) {
     case 'vodafone_cash':

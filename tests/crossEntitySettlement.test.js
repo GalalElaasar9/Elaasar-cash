@@ -4,15 +4,31 @@ import path from 'node:path';
 import { computeSupplierAccounts } from '../src/utils/supplierAccounting.js';
 
 describe('Cross-Entity Client & Supplier Settlements and Payment Methods', () => {
-  it('shows payment methods even when Client settles to another Client or Supplier', () => {
+  it('shows cash, instapay, bank, and fawry (without vodafone_cash/obay/masary) when Client settles to Client or Supplier, and preserves paymentMethod in archives', () => {
     const clientModalSrc = fs.readFileSync(
       path.resolve('src/components/ClientPaymentModal.jsx'),
       'utf8'
     );
+    const clientCardSrc = fs.readFileSync(
+      path.resolve('src/components/ClientCard.jsx'),
+      'utf8'
+    );
+    const clientAccountsSrc = fs.readFileSync(
+      path.resolve('src/components/ClientAccountsView.jsx'),
+      'utf8'
+    );
+
     expect(clientModalSrc).toContain('<CrossEntityDestinationPicker');
     expect(clientModalSrc).toContain('payToSupplierId');
-    expect(clientModalSrc).toContain('const isVodafoneCash = paymentMethod === \'vodafone_cash\'');
-    expect(clientModalSrc).not.toContain('{!isPayToOtherClient && (\n          <div className="space-y-2.5">\n            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">\n              طريقة الدفع');
+    expect(clientModalSrc).toContain('const CROSS_ENTITY_METHODS = [');
+    expect(clientModalSrc).toContain("{ key: 'fawry', label: 'فوري'");
+    expect(clientModalSrc).toContain('(isCrossEntity ? CROSS_ENTITY_METHODS : CLASSIC_METHODS)');
+    expect(clientModalSrc).toContain('{!isCrossEntity && (\n            <InstantMasterPicker');
+
+    expect(clientCardSrc).toContain("paymentMethod: t.paymentMethod || 'other_client'");
+    expect(clientCardSrc).toContain('t.payToSupplierId');
+    expect(clientAccountsSrc).toContain("paymentMethod: t.paymentMethod || 'other_client'");
+    expect(clientAccountsSrc).toContain('t.payToSupplierId');
   });
 
   it('supports Supplier-to-Client and Supplier-to-Supplier settlements in all Supplier payment views', () => {

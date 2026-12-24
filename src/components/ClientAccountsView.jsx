@@ -696,9 +696,21 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
         !dismissedArchiveIds?.has(a.transactionId)
       )
       .map(a => {
-        const isRec = a.operationCategory === 'recharge' || a.cycleType?.includes('شحن');
-        if (!isRec) return a;
         const linkedTx = a.transactionId ? txById.get(a.transactionId) : null;
+        const isRec = a.operationCategory === 'recharge' || a.cycleType?.includes('شحن');
+        if (!isRec) {
+          const resolvedCycleType =
+            linkedTx?.payToClientId && !a.cycleType?.includes('عميل آخر')
+              ? `سداد لعميل آخر (${linkedTx.payToClientName || ''})`
+              : linkedTx?.payToSupplierId && !a.cycleType?.includes('المورد')
+              ? `سداد للمورد (${linkedTx.payToSupplierName || ''})`
+              : a.cycleType;
+          return {
+            ...a,
+            cycleType: resolvedCycleType,
+            paymentMethod: a.paymentMethod || linkedTx?.paymentMethod || 'cash'
+          };
+        }
         const resolvedAudit = getRerouteAuditText(a, {
           linkedTx,
           treasuryHistory: treasury?.history,
@@ -797,7 +809,9 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
           transactionId: t.id,
           clientId: client.id,
           clientName: client.name,
-          cycleType: 'دين محوّل من عميل آخر',
+          cycleType: t.assignedFromSupplierName
+            ? `دين محوّل من المورد (${t.assignedFromSupplierName})`
+            : `دين محوّل من (${t.assignedFromClientName || 'عميل آخر'})`,
           operationCategory: 'assigned_debt',
           rechargeAmount: 0,
           amountPaid: 0,
@@ -805,7 +819,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
           excessAmount: numAmt,
           finalBalance: numAmt,
           resultingType: 'مدين',
-          paymentMethod: 'other_client',
+          paymentMethod: t.paymentMethod || 'other_client',
           walletPhone: '',
           walletLabel: '',
           notes: t.notes || `دين محوّل من سداد العميل (${t.assignedFromClientName || 'عميل'})`,
@@ -820,7 +834,9 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
           clientId: client.id,
           clientName: client.name,
           cycleType: t.payToClientId
-            ? `سداد عبر عميل آخر (${t.payToClientName || ''})`
+            ? `سداد لعميل آخر (${t.payToClientName || ''})`
+            : t.payToSupplierId
+            ? `سداد للمورد (${t.payToSupplierName || ''})`
             : (t.isCreditorPayout ? 'صرف مستحقات دائن' : 'سداد دفعة من الحساب'),
           operationCategory: t.isCreditorPayout ? 'payout' : 'payment',
           rechargeAmount: 0,

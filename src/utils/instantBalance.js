@@ -86,12 +86,67 @@ export function calculateInstantLiquidityCost(
 }
 
 /**
+ * Returns total spendable liquidity on an instant balance account
+ * (for Fawry lines: main `balance` + `cardAirBalance`).
+ */
+export function getInstantAccountTotalBalance(account) {
+  if (!account) return 0;
+  const main = Math.max(0, Number(account.balance) || 0);
+  const cardAir = account.provider === 'fawry' ? Math.max(0, Number(account.cardAirBalance) || 0) : 0;
+  return Number((main + cardAir).toFixed(2));
+}
+
+/**
+ * Transfers balance from main (`balance`) to card/air (`cardAirBalance`) on the same Fawry Master line.
+ * Restricted strictly to `provider === 'fawry'` and `numberType === 'master'`.
+ */
+export function transferFawryMainToCardAirBalance(account, amount) {
+  if (!account || account.provider !== 'fawry') {
+    return { ok: false, error: 'التحويل بين الرصيد الأساسي ورصيد الكارت والهوا متاح لخطوط فوري فقط' };
+  }
+  if (account.numberType !== 'master') {
+    return { ok: false, error: 'التحويل من الرصيد الأساسي إلى رصيد كارت وهوا متاح للنوع الماستر فقط' };
+  }
+  const amt = Number(amount);
+  if (!Number.isFinite(amt) || amt <= 0) {
+    return { ok: false, error: 'يرجى إدخال مبلغ تحويل صحيح أكبر من صفر' };
+  }
+  const mainBal = Math.max(0, Number(account.balance) || 0);
+  if (amt > mainBal) {
+    return { ok: false, error: 'المبلغ المطلوب تحويله أكبر من الرصيد الأساسي المتاح على الخط' };
+  }
+  const cardAirBal = Math.max(0, Number(account.cardAirBalance) || 0);
+  const nextMain = Number((mainBal - amt).toFixed(2));
+  const nextCardAir = Number((cardAirBal + amt).toFixed(2));
+
+  return {
+    ok: true,
+    amount: amt,
+    nextMain,
+    nextCardAir,
+    account: {
+      ...account,
+      balance: nextMain,
+      cardAirBalance: nextCardAir
+    }
+  };
+}
+
+/**
  * Applies a purchased instant balance top-up to an account record, maintaining proportional cost basis.
  */
-export function creditInstantAccountBalance(account, receivedBalance = 0, purchaseCost = 0) {
+export function creditInstantAccountBalance(account, receivedBalance = 0, purchaseCost = 0, balanceTarget = 'main') {
   if (!account) return account;
   const creditAmt = Math.max(0, Number(receivedBalance) || 0);
   const costAmt = Math.max(0, Number(purchaseCost) || 0);
+  const isCardAir = balanceTarget === 'card_air' && account.provider === 'fawry';
+  if (isCardAir) {
+    const prevCardAir = Math.max(0, Number(account.cardAirBalance) || 0);
+    return {
+      ...account,
+      cardAirBalance: Number((prevCardAir + creditAmt).toFixed(2))
+    };
+  }
   const prevBal = Math.max(0, Number(account.balance) || 0);
   const prevCostBal =
     account.costBalance !== undefined && account.costBalance !== null
@@ -113,10 +168,18 @@ export function creditInstantAccountBalance(account, receivedBalance = 0, purcha
 /**
  * Reverses a previously credited instant balance purchase (used on purchase / shift deletion).
  */
-export function rollbackInstantAccountPurchase(account, receivedBalance = 0, purchaseCost = 0) {
+export function rollbackInstantAccountPurchase(account, receivedBalance = 0, purchaseCost = 0, balanceTarget = 'main') {
   if (!account) return account;
   const creditAmt = Math.max(0, Number(receivedBalance) || 0);
   const costAmt = Math.max(0, Number(purchaseCost) || 0);
+  const isCardAir = balanceTarget === 'card_air' && account.provider === 'fawry';
+  if (isCardAir) {
+    const prevCardAir = Math.max(0, Number(account.cardAirBalance) || 0);
+    return {
+      ...account,
+      cardAirBalance: Math.max(0, Number((prevCardAir - creditAmt).toFixed(2)))
+    };
+  }
   const prevBal = Math.max(0, Number(account.balance) || 0);
   const prevCostBal =
     account.costBalance !== undefined && account.costBalance !== null

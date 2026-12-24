@@ -24,7 +24,11 @@ import {
   reopenClosedDailyShiftSession,
   findShopDuplicateWallet,
   findClientSameShiftDuplicateWallet,
-  isWalletInSameClientShift
+  isWalletInSameClientShift,
+  INSTAPAY_SINGLE_TX_LIMIT,
+  INSTAPAY_DAILY_TRANSFER_LIMIT,
+  calculateInstapayServiceFee,
+  calculateInstapayAccountStats
 } from '../utils/formatters';
 import {
   isValidInstantType,
@@ -33,7 +37,9 @@ import {
   creditInstantAccountBalance,
   rollbackInstantAccountPurchase,
   creditInstapayAccountBalance,
-  rollbackInstapayAccountPurchase
+  rollbackInstapayAccountPurchase,
+  getInstantAccountTotalBalance,
+  transferFawryMainToCardAirBalance
 } from '../utils/instantBalance';
 import { computeTotalSupplierDebt } from '../utils/supplierAccounting';
 import {
@@ -3143,7 +3149,8 @@ export function CashProvider({ children }) {
     phoneNumber,
     label = '',
     notes = '',
-    initialBalance = 0
+    initialBalance = 0,
+    cardAirBalance = 0
   }) => {
     if (!requirePermission('allowManageWalletsAndTreasury')) return null;
     const providerMeta = getInstantProvider(provider);
@@ -3166,6 +3173,7 @@ export function CashProvider({ children }) {
     }
 
     const initBal = Math.max(0, Number(initialBalance) || 0);
+    const initCardAir = provider === 'fawry' ? Math.max(0, Number(cardAirBalance) || 0) : 0;
     const newAccount = {
       id: `instant-${Date.now()}`,
       provider,
@@ -3174,6 +3182,7 @@ export function CashProvider({ children }) {
       label: (label || '').trim(),
       notes: (notes || '').trim(),
       balance: initBal,
+      ...(provider === 'fawry' ? { cardAirBalance: initCardAir } : {}),
       createdAt: new Date().toISOString()
     };
 
@@ -3218,6 +3227,13 @@ export function CashProvider({ children }) {
     if (fieldsToUpdate.balance !== undefined) {
       fieldsToUpdate.balance = Math.max(0, Number(fieldsToUpdate.balance) || 0);
     }
+    if (nextProvider === 'fawry') {
+      if (fieldsToUpdate.cardAirBalance !== undefined) {
+        fieldsToUpdate.cardAirBalance = Math.max(0, Number(fieldsToUpdate.cardAirBalance) || 0);
+      }
+    } else {
+      fieldsToUpdate.cardAirBalance = 0;
+    }
 
     setInstantBalanceAccounts((prev) =>
       prev.map((a) => (a.id === id ? { ...a, ...fieldsToUpdate } : a))
@@ -3234,6 +3250,55 @@ export function CashProvider({ children }) {
     showToast(`تم حذف رقم ${name} (${acc.phoneNumber})`, 'info');
   };
 
+  /**
+   * Converts main balance to card/air balance on the same Fawry Master account.
+   */
+  const transferFawryMainToCardAir = (accountId, amount, notes = '') => {
+    if (!requirePermission('allowManageWalletsAndTreasury')) return false;
+    const acc = instantBalanceAccounts.find((a) => a.id === accountId);
+    if (!acc) {
+      showToast('حساب فوري غير موجود', 'error');
+      return false;
+    }
+    const res = transferFawryMainToCardAirBalance(acc, amount);
+    if (!res.ok) {
+      showToast(res.error, 'error');
+      return false;
+    }
+    if (!claimUniqueOperation('fawry_card_air', [accountId, res.amount])) {
+      return false;
+    }
+
+    setInstantBalanceAccounts((prev) =>
+      prev.map((a) => (a.id === accountId ? res.account : a))
+    );
+
+    const accTitle = acc.label?.trim() || acc.phoneNumber;
+    const noteSuffix = notes.trim() ? ` — ${notes.trim()}` : '';
+    setTreasury((prev) => ({
+      ...prev,
+      lastUpdated: new Date().toISOString(),
+      history: [
+        {
+          id: `mov-${Date.now()}-fawry-ca`,
+          date: new Date().toISOString(),
+          type: 'fawry_card_air_transfer',
+          channel: 'instantBalance',
+          amount: res.amount,
+          isIncrease: true,
+          notes: `تحويل داخلي على خط فوري ماستر (${accTitle}) من الرصيد الأساسي إلى رصيد كارت وهوا: ${formatCurrency(res.amount)}${noteSuffix}`
+        },
+        ...(prev.history || [])
+      ]
+    }));
+
+    showToast(
+      `تم تحويل ${formatCurrency(res.amount)} من الرصيد الأساسي إلى رصيد كارت وهوا (${accTitle}) بنجاح!`,
+      'success'
+    );
+    return true;
+  };
+
   // تحويل مباشر من حسابات إنستاباي المحل
   const transferFromInstapay = ({
     instapayAccountId,
@@ -3243,6 +3308,10 @@ export function CashProvider({ children }) {
     recipientClientName = null,
     recipientWalletId = null,
     recordClientRecharge = false,
+    commissionMode = 'none',
+    commissionFactor = null,
+    commissionAmount = 0,
+    amountAfterCommission = null,
     paymentType = 'deferred',
     immediatePaymentMethod = 'cash',
     immediatePaidAmount = null,
@@ -3267,9 +3336,39 @@ export function CashProvider({ children }) {
       return null;
     }
 
+    if (numAmount > INSTAPAY_SINGLE_TX_LIMIT) {
+      showToast(
+        `الحد الأقصى للتحويل في العملية الواحدة عبر إنستاباي هو ${formatCurrency(INSTAPAY_SINGLE_TX_LIMIT)}!`,
+        'error'
+      );
+      return null;
+    }
+
+    const instaStats = calculateInstapayAccountStats(acc, transactions, getLocalDateString(date || new Date()));
+    if (instaStats.isDailyTransferExhausted) {
+      showToast(
+        `تم بلوغ الحد الأقصى للتحويل اليومي من حساب إنستاباي (${formatCurrency(INSTAPAY_DAILY_TRANSFER_LIMIT)} في اليوم).`,
+        'error'
+      );
+      return null;
+    }
+
+    if (numAmount > instaStats.remainingDailyTransfer) {
+      showToast(
+        `المبلغ يتجاوز الحد اليومي المتبقي لحساب (${acc.accountName})! المتاح اليوم: ${formatCurrency(instaStats.remainingDailyTransfer)} من أصل ${formatCurrency(INSTAPAY_DAILY_TRANSFER_LIMIT)}.`,
+        'error'
+      );
+      return null;
+    }
+
+    const serviceFee = calculateInstapayServiceFee(numAmount);
+    const totalDebited = Number((numAmount + serviceFee).toFixed(2));
     const curBal = Number(acc.balance) || 0;
-    if (numAmount > curBal) {
-      showToast(`الرصيد المتاح في حساب (${acc.accountName}) هو (${formatCurrency(curBal)}) وهو أقل من المبلغ المطلوب تحويله!`, 'error');
+    if (totalDebited > curBal) {
+      showToast(
+        `الرصيد المتاح في حساب (${acc.accountName}) هو (${formatCurrency(curBal)}) ولا يكفي لتحويل (${formatCurrency(numAmount)}) + رسوم خدمة (${formatCurrency(serviceFee)}) = (${formatCurrency(totalDebited)})!`,
+        'error'
+      );
       return null;
     }
 
@@ -3281,18 +3380,28 @@ export function CashProvider({ children }) {
     const dateOnly = getLocalDateString(dateObj);
     const timeStr = formatTimeArabic(dateObj);
     const code = (transactionCode || `INSTA-${Math.floor(100000 + Math.random() * 900000)}`).trim();
+    const clientChargeAmount = amountAfterCommission !== null && amountAfterCommission !== undefined
+      ? Number(amountAfterCommission)
+      : numAmount;
+    const commAmtNum = Number(commissionAmount) || 0;
+    const hasSaleCommission = commissionMode !== 'none' && commAmtNum > 0;
+    const commissionNotePart = hasSaleCommission
+      ? ` (${commissionMode === 'add' ? 'إضافة عمولة' : 'خصم عمولة'} ${formatCurrency(commAmtNum)} = ${formatCurrency(clientChargeAmount)})`
+      : '';
 
-    // 1. Update InstaPay Account Balance
+    // 1. Update InstaPay Account Balance (principal + service fee)
+    const nextBalance = Math.max(0, Number((curBal - totalDebited).toFixed(2)));
     setInstapayAccounts(prev => prev.map(a => 
       a.id === instapayAccountId 
-        ? { ...a, balance: Math.max(0, curBal - numAmount) } 
+        ? { ...a, balance: nextBalance } 
         : a
     ));
 
-    // 2. Deduct from Treasury InstaPay
+    // 2. Deduct from Treasury InstaPay (principal + service fee)
+    const feeDesc = serviceFee > 0 ? ` + رسوم خدمة ${formatCurrency(serviceFee)}` : '';
     setTreasury(prev => ({
       ...prev,
-      instapay: Math.max(0, (Number(prev.instapay) || 0) - numAmount),
+      instapay: Math.max(0, Number(((Number(prev.instapay) || 0) - totalDebited).toFixed(2))),
       lastUpdated: new Date().toISOString(),
       history: [
         {
@@ -3300,10 +3409,10 @@ export function CashProvider({ children }) {
           date: dateObj.toISOString(),
           type: 'withdraw',
           channel: 'instapay',
-          amount: numAmount,
+          amount: totalDebited,
           notes: notes.trim()
-            ? `تحويل إنستاباي: ${notes.trim()} (من ${acc.accountName})`
-            : `تحويل إنستاباي من ${acc.accountName} إلى ${recipientClientName ? `العميل: ${recipientClientName}` : recipient}`
+            ? `تحويل إنستاباي: ${notes.trim()} (من ${acc.accountName}${feeDesc})${commissionNotePart}`
+            : `تحويل إنستاباي من ${acc.accountName} إلى ${recipientClientName ? `العميل: ${recipientClientName}` : recipient} (${formatCurrency(numAmount)}${feeDesc})${commissionNotePart}`
         },
         ...(prev.history || [])
       ]
@@ -3320,14 +3429,27 @@ export function CashProvider({ children }) {
       walletPhone: acc.handle || acc.phone,
       walletLabel: acc.accountName,
       amount: numAmount,
-      limitAfter: Math.max(0, curBal - numAmount),
+      serviceFee,
+      totalDebited,
+      commissionMode,
+      commissionFactor,
+      commissionAmount: commAmtNum,
+      amountAfterCommission: clientChargeAmount,
+      ...(hasSaleCommission
+        ? {
+            saleAmount: clientChargeAmount,
+            costBasis: totalDebited,
+            saleProfit: Number((clientChargeAmount - totalDebited).toFixed(2))
+          }
+        : {}),
+      limitAfter: Math.max(0, Number((instaStats.remainingDailyTransfer - numAmount).toFixed(2))),
       recipientPhone: recipient,
       recipientClientId: recipientClientId || null,
       recipientClientName: recipientClientName || null,
       recipientWalletId: recipientWalletId || null,
       transactionCode: code,
       fee: 0,
-      notes: notes.trim() || `تحويل إنستاباي من ${acc.accountName} إلى ${recipientClientName ? `العميل: ${recipientClientName}` : recipient}`,
+      notes: (notes.trim() || `تحويل إنستاباي من ${acc.accountName} إلى ${recipientClientName ? `العميل: ${recipientClientName}` : recipient}`) + `${serviceFee > 0 ? ` (رسوم خدمة ${formatCurrency(serviceFee)})` : ''}${commissionNotePart}`,
       performedBy: activeActorName,
       date: dateObj.toISOString(),
       dateOnly,
@@ -3341,15 +3463,20 @@ export function CashProvider({ children }) {
     if (recordClientRecharge && recipientClientId && recipientWalletId) {
       addRecharge({
         walletId: recipientWalletId,
-        amount: numAmount,
+        amount: clientChargeAmount,
+        rawAmount: numAmount,
+        hasPresetClientCommission: hasSaleCommission,
+        clientCommissionMode: commissionMode,
+        clientCommissionFactor: commissionFactor,
+        clientCommissionAmt: commAmtNum,
         paymentType,
         paymentMethod: immediatePaymentMethod,
         paidAmount: immediatePaidAmount,
-        rawPaidAmount: immediateRawPaidAmount,
+        rawPaidAmount: immediateRawPaidAmount ?? clientChargeAmount,
         shopWalletId: immediateShopWalletId,
         instapayAccountId: immediateInstapayAccountId,
         instantBalanceAccountId: immediateInstantBalanceAccountId,
-        notes: `${paymentType === 'immediate' ? '(سداد فوري) ' : ''}شحن رصيد محول من إنستاباي المحل (${acc.accountName}) - كود ${code}`,
+        notes: `${paymentType === 'immediate' ? '(سداد فوري) ' : ''}شحن رصيد محول من إنستاباي المحل (${acc.accountName}) - كود ${code}${commissionNotePart}`,
         date: dateObj.toISOString()
       });
       showToast(
@@ -3373,17 +3500,20 @@ export function CashProvider({ children }) {
             masary: 'instantBalance'
           };
           const ch = chMap[immediatePaymentMethod] || 'drawerCash';
+          const collectedAmt = immediatePaidAmount !== null && immediatePaidAmount !== undefined
+            ? Number(immediatePaidAmount)
+            : clientChargeAmount;
           const instantTarget = ch === 'instantBalance' && immediateInstantBalanceAccountId
             ? instantBalanceAccounts.find(a => a.id === immediateInstantBalanceAccountId)
             : null;
           if (ch === 'instantBalance' && instantTarget) {
             setInstantBalanceAccounts(prev => prev.map(a =>
-              a.id === instantTarget.id ? { ...a, balance: (Number(a.balance) || 0) + numAmount } : a
+              a.id === instantTarget.id ? { ...a, balance: (Number(a.balance) || 0) + collectedAmt } : a
             ));
           }
           setTreasury(prev => ({
             ...prev,
-            ...(ch !== 'instantBalance' ? { [ch]: (Number(prev[ch]) || 0) + numAmount } : {}),
+            ...(ch !== 'instantBalance' ? { [ch]: (Number(prev[ch]) || 0) + collectedAmt } : {}),
             lastUpdated: new Date().toISOString(),
             history: [
               {
@@ -3391,9 +3521,9 @@ export function CashProvider({ children }) {
                 date: dateObj.toISOString(),
                 type: 'client_collection',
                 channel: ch,
-                amount: numAmount,
+                amount: collectedAmt,
                 isIncrease: true,
-                notes: `سداد فوري من العميل (${client.name}) مقابل تحويل إنستاباي`
+                notes: `سداد فوري من العميل (${client.name}) مقابل تحويل إنستاباي${commissionNotePart}`
               },
               ...(prev.history || [])
             ]
@@ -3402,7 +3532,7 @@ export function CashProvider({ children }) {
         } else {
           updateClient(client.id, {
             clientType: 'مدين',
-            excessDebt: (Number(client.excessDebt) || 0) + numAmount,
+            excessDebt: (Number(client.excessDebt) || 0) + clientChargeAmount,
             excessDebtDate: dateObj.toISOString()
           }, { internal: true });
           showToast(`تم خصم ${formatCurrency(numAmount)} من إنستاباي وزيادة مديونية العميل "${client.name}" آجل!`, 'success');
@@ -5373,13 +5503,13 @@ export function CashProvider({ children }) {
 
       showToast(`تم حذف حركة البيع وإعادة (${tx.quantity || 1}) قطعة إلى مخزون "${tx.productName || 'المنتج'}"`, 'info');
     } else if (tx.type === 'transfer_out' && tx.paymentMethod === 'instapay' && tx.instapayAccountId) {
-      const amt = Number(tx.amount) || 0;
+      const amt = Number(tx.totalDebited) || ((Number(tx.amount) || 0) + (Number(tx.serviceFee) || 0) + (Number(tx.fee) || 0));
       setInstapayAccounts(prev => prev.map(a =>
-        a.id === tx.instapayAccountId ? { ...a, balance: (Number(a.balance) || 0) + amt } : a
+        a.id === tx.instapayAccountId ? { ...a, balance: Number(((Number(a.balance) || 0) + amt).toFixed(2)) } : a
       ));
       setTreasury(prev => ({
         ...prev,
-        instapay: (Number(prev.instapay) || 0) + amt,
+        instapay: Number(((Number(prev.instapay) || 0) + amt).toFixed(2)),
         lastUpdated: new Date().toISOString()
       }));
       showToast(`تم حذف تحويل إنستاباي وإعادة ${formatCurrency(amt)} إلى رصيد الحساب`, 'info');
@@ -6109,6 +6239,7 @@ export function CashProvider({ children }) {
       targetWalletPhone: isLiquidity ? (purchaseData.targetWalletPhone || null) : null,
       instantProvider: instantProviderId,
       targetInstantAccountId: isInstantLiquidity ? (targetInstantObj?.id || null) : null,
+      targetInstantBalanceType: isInstantLiquidity && targetInstantObj?.provider === 'fawry' ? (purchaseData.targetInstantBalanceType || 'main') : null,
       targetInstantAccountLabel: isInstantLiquidity ? (targetInstantObj?.label?.trim() || targetInstantObj?.phoneNumber || '') : null,
       targetInstantAccountPhone: isInstantLiquidity ? (targetInstantObj?.phoneNumber || '') : null,
       targetInstapayAccountId: isInstapayLiquidity ? (targetInstapayObj?.id || null) : null,
@@ -6249,7 +6380,12 @@ export function CashProvider({ children }) {
           nextAcc = { ...nextAcc, balance: Math.max(0, (Number(nextAcc.balance) || 0) - paidAmount) };
         }
         if (shouldCreditInstant && acc.id === targetInstantObj.id) {
-          nextAcc = creditInstantAccountBalance(nextAcc, purchasedCashAmount, totalAmount);
+          nextAcc = creditInstantAccountBalance(
+            nextAcc,
+            purchasedCashAmount,
+            totalAmount,
+            purchaseData.targetInstantBalanceType || 'main'
+          );
         }
         return nextAcc;
       }));
@@ -6589,7 +6725,8 @@ export function CashProvider({ children }) {
             nextAcc = rollbackInstantAccountPurchase(
               nextAcc,
               Number(purchase.purchasedCashAmount) || 0,
-              Number(purchase.totalAmount) || 0
+              Number(purchase.totalAmount) || 0,
+              purchase.targetInstantBalanceType || 'main'
             );
           }
           return nextAcc;
@@ -7951,7 +8088,7 @@ export function CashProvider({ children }) {
 
   // Capital & Treasury Calculations
   const totalInstantBalance = (instantBalanceAccounts || []).reduce(
-    (sum, a) => sum + (Number(a.balance) || 0),
+    (sum, a) => sum + getInstantAccountTotalBalance(a),
     0
   );
 
@@ -11163,6 +11300,7 @@ export function CashProvider({ children }) {
         addInstantBalanceAccount,
         updateInstantBalanceAccount,
         deleteInstantBalanceAccount,
+        transferFawryMainToCardAir,
         transferFromInstapay,
         addTransaction,
         addRecharge,
