@@ -83,6 +83,7 @@ export default function NewTransferModal() {
   const [selectedInstapayAccountId, setSelectedInstapayAccountId] = useState('');
   const [selectedInstantBalanceAccountId, setSelectedInstantBalanceAccountId] = useState('');
   const [instantBalanceTarget, setInstantBalanceTarget] = useState('main'); // 'main' | 'card_air'
+  const [targetRetailMachineId, setTargetRetailMachineId] = useState('');
   const instantCommission = useClientCommission('none', '0.995');
   const [sourceType, setSourceType] = useState('shop'); // 'shop' | 'client'
   const [selectedClientId, setSelectedClientId] = useState('');
@@ -145,9 +146,38 @@ export default function NewTransferModal() {
       }
 
       // Reset recipient selection
-      setRecipientMode('unregistered');
-      setRecipientClientId('');
-      setRecipientWalletId('');
+      const initInstAcc = (modalData?.instantBalanceAccountId
+        ? instantBalanceAccounts.find((a) => a.id === modalData.instantBalanceAccountId)
+        : instantBalanceAccounts[0]) || null;
+      const initIsFawry = Boolean(
+        (modalData?.channel === 'instant_balance' || modalData?.instantBalanceAccountId) &&
+        initInstAcc?.provider === 'fawry'
+      );
+      const initRetailMachines = instantBalanceAccounts.filter(
+        (a) => a.provider === 'fawry' && a.numberType === 'retail_machine' && a.id !== initInstAcc?.id
+      );
+      setTargetRetailMachineId(initRetailMachines[0]?.id || '');
+
+      if (initIsFawry) {
+        if (clients.length > 0) {
+          const firstClient = clients[0];
+          const firstWallet = firstClient.wallets?.[0] || null;
+          setRecipientMode('client');
+          setRecipientClientId(firstClient.id);
+          setRecipientWalletId(firstWallet?.id || '');
+          setRecipientPhone(firstWallet?.phoneNumber || firstClient.whatsappPhone || '');
+        } else {
+          setRecipientMode('retail_machine');
+          setRecipientClientId('');
+          setRecipientWalletId('');
+          setRecipientPhone(initRetailMachines[0]?.phoneNumber || '');
+        }
+      } else {
+        setRecipientMode('unregistered');
+        setRecipientClientId('');
+        setRecipientWalletId('');
+        setRecipientPhone('');
+      }
       setSourceClientSearch('');
       setClientSearch('');
       setRecordClientRecharge(true);
@@ -225,6 +255,7 @@ export default function NewTransferModal() {
     setRecipientMode('unregistered');
     setRecipientClientId('');
     setRecipientWalletId('');
+    setTargetRetailMachineId('');
     setClientSearch('');
     setRecordClientRecharge(true);
     setPaymentType('immediate');
@@ -404,6 +435,46 @@ export default function NewTransferModal() {
       null
     );
   }, [instantBalanceAccounts, selectedInstantBalanceAccountId]);
+  const isFawryTransfer = Boolean(
+    transferChannel === 'instant_balance' && selectedInstantBalanceAcc?.provider === 'fawry'
+  );
+  const fawryRetailMachines = useMemo(
+    () =>
+      (instantBalanceAccounts || []).filter(
+        (a) => a.provider === 'fawry' && a.numberType === 'retail_machine' && a.id !== selectedInstantBalanceAcc?.id
+      ),
+    [instantBalanceAccounts, selectedInstantBalanceAcc?.id]
+  );
+  const selectedRetailMachineObj = useMemo(
+    () => fawryRetailMachines.find((a) => a.id === targetRetailMachineId) || fawryRetailMachines[0] || null,
+    [fawryRetailMachines, targetRetailMachineId]
+  );
+
+  // Enforce Fawry destination restriction (clients or retail machine ONLY) whenever Fawry is selected
+  useEffect(() => {
+    if (isFawryTransfer) {
+      if (recipientMode === 'unregistered') {
+        if (clients.length > 0) {
+          const fc = clients[0];
+          const fw = fc.wallets?.[0] || null;
+          setRecipientMode('client');
+          setRecipientClientId(fc.id);
+          setRecipientWalletId(fw?.id || '');
+          setRecipientPhone(fw?.phoneNumber || fc.whatsappPhone || '');
+        } else {
+          setRecipientMode('retail_machine');
+          setRecipientClientId('');
+          setRecipientWalletId('');
+          setRecipientPhone(selectedRetailMachineObj?.phoneNumber || '');
+        }
+      } else if (recipientMode === 'retail_machine') {
+        setRecipientPhone(selectedRetailMachineObj?.phoneNumber || '');
+      }
+    } else if (recipientMode === 'retail_machine') {
+      setRecipientMode('unregistered');
+      setRecipientPhone('');
+    }
+  }, [isFawryTransfer, recipientMode, clients, selectedRetailMachineObj]);
   const resolvedInstantBalanceTarget =
     selectedInstantBalanceAcc?.provider === 'fawry' && instantBalanceTarget === 'card_air'
       ? 'card_air'
@@ -551,8 +622,15 @@ export default function NewTransferModal() {
     !isInstantBalanceOver &&
     !isMissingImmediateMaster &&
     (
-      (recipientMode === 'unregistered' && recipientPhone.trim().length >= 3) ||
-      (recipientMode === 'client' && recipientClientId)
+      isFawryTransfer
+        ? (
+            (recipientMode === 'client' && recipientClientId) ||
+            (recipientMode === 'retail_machine' && selectedRetailMachineObj)
+          )
+        : (
+            (recipientMode === 'unregistered' && recipientPhone.trim().length >= 3) ||
+            (recipientMode === 'client' && recipientClientId)
+          )
     )
   );
 
@@ -678,6 +756,10 @@ export default function NewTransferModal() {
         showToast(`الرصيد المتاح لا يكفي لتحويل ${formatCurrency(numAmount)}!`, 'error');
         return;
       }
+      if (isFawryTransfer && recipientMode === 'retail_machine' && !selectedRetailMachineObj) {
+        showToast('يرجى اختيار مكنة التجزئة المستلمة أولاً أو إضافة مكنة تجزئة لفوري', 'error');
+        return;
+      }
       if (recipientMode === 'client' && !recipientClientId) {
         showToast('يرجى اختيار العميل المستلم', 'error');
         return;
@@ -686,7 +768,7 @@ export default function NewTransferModal() {
         showToast('يرجى إدخال رقم أو كود المستلم', 'error');
         return;
       }
-      if (instantSaleEval?.isLoss) {
+      if (recipientMode !== 'retail_machine' && instantSaleEval?.isLoss) {
         const confirmedLoss = await askConfirm({
           title: '⚠️ تحذير خسارة في بيع الرصيد!',
           message: `سعر البيع (${formatCurrency(instantSaleEval.saleAmount)}) أقل من تكلفة شراء الرصيد عليك (${formatCurrency(instantSaleEval.costBasis)})!`,
@@ -700,23 +782,27 @@ export default function NewTransferModal() {
 
       setIsSubmitting(true);
       try {
-        const isTransferToClient = recipientMode === 'client' && selectedRecipientClient;
-        const targetRecipient = recipientPhone.trim() || (isTransferToClient ? (selectedRecipientWallet?.phoneNumber || selectedRecipientClient.name) : '');
+        const isRetailTarget = Boolean(isFawryTransfer && recipientMode === 'retail_machine' && selectedRetailMachineObj);
+        const isTransferToClient = !isRetailTarget && recipientMode === 'client' && selectedRecipientClient;
+        const targetRecipient = isRetailTarget
+          ? selectedRetailMachineObj.phoneNumber
+          : (recipientPhone.trim() || (isTransferToClient ? (selectedRecipientWallet?.phoneNumber || selectedRecipientClient.name) : ''));
         const provLabel = INSTANT_PROVIDERS[selectedInstantBalanceAcc.provider]?.label || selectedInstantBalanceAcc.provider;
 
         const res = transferFromInstantBalance({
           instantBalanceAccountId: selectedInstantBalanceAcc.id,
           balanceTarget: resolvedInstantBalanceTarget,
+          targetRetailMachineId: isRetailTarget ? selectedRetailMachineObj.id : null,
           amount: numAmount,
           recipient: targetRecipient,
           recipientClientId: isTransferToClient ? selectedRecipientClient.id : null,
           recipientClientName: isTransferToClient ? selectedRecipientClient.name : null,
           recipientWalletId: isTransferToClient ? selectedRecipientWallet?.id : null,
           recordClientRecharge: isTransferToClient && recordClientRecharge,
-          commissionMode: hasInstantSaleCommission ? instantCommCalc.effectiveMode : 'none',
-          commissionFactor: hasInstantSaleCommission ? instantCommission.factor : null,
-          commissionAmount: hasInstantSaleCommission ? instantCommCalc.commissionAmount : 0,
-          amountAfterCommission: effectiveInstantSaleTotal,
+          commissionMode: isRetailTarget ? 'none' : (hasInstantSaleCommission ? instantCommCalc.effectiveMode : 'none'),
+          commissionFactor: isRetailTarget ? null : (hasInstantSaleCommission ? instantCommission.factor : null),
+          commissionAmount: isRetailTarget ? 0 : (hasInstantSaleCommission ? instantCommCalc.commissionAmount : 0),
+          amountAfterCommission: isRetailTarget ? numAmount : effectiveInstantSaleTotal,
           paymentType,
           immediatePaymentMethod,
           immediateRawPaidAmount: effectiveInstantSaleTotal,
@@ -1540,46 +1626,152 @@ export default function NewTransferModal() {
             </span>
 
             <div className="flex items-center gap-1 bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700 shadow-2xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setRecipientMode('unregistered');
-                  setRecipientClientId('');
-                  setRecipientWalletId('');
-                  setRecipientPhone('');
-                }}
-                className={`btn-interactive px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 ${
-                  recipientMode === 'unregistered'
-                    ? transferChannel === 'instapay'
-                      ? 'bg-blue-600 text-white shadow-xs font-black'
-                      : 'bg-red-600 text-white shadow-xs font-black'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <Phone className="w-3.5 h-3.5" />
-                <span>{transferChannel === 'instapay' ? 'رقم أو IPA يدوي' : 'رقم غير مسجل (يدوي)'}</span>
-              </button>
+              {isFawryTransfer ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={clients.length === 0}
+                    onClick={() => handleSwitchToClientRecipient()}
+                    className={`btn-interactive px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 ${
+                      recipientMode === 'client'
+                        ? 'bg-emerald-600 text-white shadow-xs font-black'
+                        : clients.length === 0
+                        ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                    title={clients.length === 0 ? 'لا يوجد عملاء مسجلين حالياً' : 'التحويل لأحد عملاء المحل فقط'}
+                  >
+                    <User className="w-3.5 h-3.5" />
+                    <span>عملاء المحل ({clients.length})</span>
+                  </button>
 
-              <button
-                type="button"
-                disabled={clients.length === 0}
-                onClick={() => handleSwitchToClientRecipient()}
-                className={`btn-interactive px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 ${
-                  recipientMode === 'client'
-                    ? transferChannel === 'instapay'
-                      ? 'bg-blue-600 text-white shadow-xs font-black'
-                      : 'bg-red-600 text-white shadow-xs font-black'
-                    : clients.length === 0
-                    ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-                title={clients.length === 0 ? 'لا يوجد عملاء مسجلين حالياً' : 'اختيار عميل مسجل من الدليل'}
-              >
-                <User className="w-3.5 h-3.5" />
-                <span>عميل مسجل ({clients.length})</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecipientMode('retail_machine');
+                      setRecipientClientId('');
+                      setRecipientWalletId('');
+                      setRecipientPhone(selectedRetailMachineObj?.phoneNumber || '');
+                    }}
+                    className={`btn-interactive px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 ${
+                      recipientMode === 'retail_machine'
+                        ? 'bg-blue-600 text-white shadow-xs font-black'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Store className="w-3.5 h-3.5" />
+                    <span>مكنة التجزئة ({fawryRetailMachines.length})</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecipientMode('unregistered');
+                      setRecipientClientId('');
+                      setRecipientWalletId('');
+                      setRecipientPhone('');
+                    }}
+                    className={`btn-interactive px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 ${
+                      recipientMode === 'unregistered'
+                        ? transferChannel === 'instapay'
+                          ? 'bg-blue-600 text-white shadow-xs font-black'
+                          : 'bg-red-600 text-white shadow-xs font-black'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>{transferChannel === 'instapay' ? 'رقم أو IPA يدوي' : 'رقم غير مسجل (يدوي)'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={clients.length === 0}
+                    onClick={() => handleSwitchToClientRecipient()}
+                    className={`btn-interactive px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1.5 ${
+                      recipientMode === 'client'
+                        ? transferChannel === 'instapay'
+                          ? 'bg-blue-600 text-white shadow-xs font-black'
+                          : 'bg-red-600 text-white shadow-xs font-black'
+                        : clients.length === 0
+                        ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                    title={clients.length === 0 ? 'لا يوجد عملاء مسجلين حالياً' : 'اختيار عميل مسجل من الدليل'}
+                  >
+                    <User className="w-3.5 h-3.5" />
+                    <span>عميل مسجل ({clients.length})</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
+
+          {/* If Fawry Retail Machine Mode: Pick target Fawry Retail Machine */}
+          {isFawryTransfer && recipientMode === 'retail_machine' && (
+            <div className="p-3.5 rounded-2xl border bg-blue-50/60 dark:bg-blue-950/25 border-blue-200/80 dark:border-blue-900/50 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-black text-blue-900 dark:text-blue-200 flex items-center gap-1.5">
+                  <Store className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  <span>اختر مكنة التجزئة المستلمة للرصيد (فوري):</span>
+                  <span className="text-rose-500 font-black">*</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalData({ provider: 'fawry', numberType: 'retail_machine' });
+                    setActiveModal('addInstantBalance');
+                  }}
+                  className="text-[11px] font-black text-blue-700 dark:text-blue-300 hover:underline shrink-0"
+                >
+                  + إضافة مكنة تجزئة
+                </button>
+              </div>
+
+              {fawryRetailMachines.length === 0 ? (
+                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs font-bold text-amber-800 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+                  <span>لا توجد مكنة تجزئة مسجلة لـ فوري حالياً.</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalData({ provider: 'fawry', numberType: 'retail_machine' });
+                      setActiveModal('addInstantBalance');
+                    }}
+                    className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-black"
+                  >
+                    + تسجيل مكنة تجزئة الآن
+                  </button>
+                </div>
+              ) : (
+                <select
+                  value={selectedRetailMachineObj?.id || ''}
+                  onChange={(e) => {
+                    setTargetRetailMachineId(e.target.value);
+                    const picked = fawryRetailMachines.find((m) => m.id === e.target.value);
+                    setRecipientPhone(picked?.phoneNumber || '');
+                  }}
+                  className="w-full h-11 px-3 text-sm font-bold bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                  required
+                >
+                  {fawryRetailMachines.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label?.trim() ? `${m.label} — ` : ''}{m.phoneNumber} (مكنة تجزئة) — رصيد حالي: {formatCurrency(m.balance || 0)}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {selectedRetailMachineObj && numAmount > 0 && (
+                <p className="text-[11px] font-bold text-blue-800 dark:text-blue-200">
+                  💡 رصيد مكنة التجزئة بعد التحويل:{' '}
+                  <span className="font-mono font-black">
+                    {formatCurrency((Number(selectedRetailMachineObj.balance) || 0) + numAmount)}
+                  </span>
+                </p>
+              )}
+            </div>
+          )}
 
           {/* If Registered Client Mode: Choose Client and their line */}
           {recipientMode === 'client' && (
@@ -2000,6 +2192,11 @@ export default function NewTransferModal() {
                   <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 px-1.5 py-0.2 rounded">
                     مطلوب
                   </span>
+                  {recipientMode === 'retail_machine' && selectedRetailMachineObj && (
+                    <span className="text-[10px] font-bold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 px-1.5 py-0.2 rounded truncate max-w-[130px]">
+                      {selectedRetailMachineObj.label?.trim() || 'مكنة تجزئة'}
+                    </span>
+                  )}
                   {recipientMode === 'client' && selectedRecipientClient && (
                     <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.2 rounded truncate max-w-[120px]">
                       {selectedRecipientClient.name}
@@ -2038,7 +2235,7 @@ export default function NewTransferModal() {
                   maxLength={transferChannel === 'wallet' ? 11 : 50}
                   placeholder={transferChannel === 'instapay' ? '010XXXXXXXX أو username@instapay' : transferChannel === 'instant_balance' ? '010XXXXXXXX أو رقم الحساب' : '010XXXXXXXX'}
                   value={recipientPhone}
-                  readOnly={recipientMode === 'client'}
+                  readOnly={recipientMode === 'client' || recipientMode === 'retail_machine'}
                   onChange={(e) => {
                     if (recipientMode === 'unregistered') {
                       if (transferChannel === 'wallet') {
@@ -2054,7 +2251,7 @@ export default function NewTransferModal() {
                       : !recipientPhone.trim()
                       ? 'border-slate-300 dark:border-slate-700 focus:border-rose-500 focus:ring-rose-500/40'
                       : 'border-rose-500 focus:ring-rose-500/40 bg-rose-50/10'
-                  } ${recipientMode === 'client' ? 'cursor-default bg-slate-100/70 dark:bg-slate-800/80' : ''}`}
+                  } ${(recipientMode === 'client' || recipientMode === 'retail_machine') ? 'cursor-default bg-slate-100/70 dark:bg-slate-800/80' : ''}`}
                   dir="ltr"
                 />
               </div>
@@ -2217,7 +2414,7 @@ export default function NewTransferModal() {
         )}
 
         {/* Instant Balance (Fawry / Opay / Masary) Sale Commission & Cost/Profit Preview */}
-        {transferChannel === 'instant_balance' && (
+        {transferChannel === 'instant_balance' && recipientMode !== 'retail_machine' && (
           <div className="space-y-2">
             {canViewCostAndProfit && instantBalanceCostInfo.hasCostBasis && (
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-[11px] font-bold text-amber-900 dark:text-amber-200">
@@ -2431,6 +2628,11 @@ export default function NewTransferModal() {
                 </>
               ) : !numAmount ? (
                 <span>ادخل مبلغ التحويل</span>
+              ) : isFawryTransfer && recipientMode === 'retail_machine' && !selectedRetailMachineObj ? (
+                <>
+                  <Store className="w-4 h-4 shrink-0 text-amber-200" />
+                  <span>اختر مكنة التجزئة المستلمة</span>
+                </>
               ) : recipientMode === 'client' && !recipientClientId ? (
                 <>
                   <User className="w-4 h-4 shrink-0 text-amber-200" />

@@ -158,5 +158,18 @@ describe('InstaPay Optional Handle, Edit Balance Lock & Bank Accounts Tab', () =
     );
     expect(purchaseModalSrc).toContain('!isCashWalkin && !isInstantLiquidity');
     expect(purchaseModalSrc).not.toContain('رصيد كارت وهوا');
+
+    // Regression guard: ensure stray isInstapayOrigin was removed from transferFromInstapay/addTransaction/addClientPayment
+    const originMatches = contextSrc.match(/const isInstapayOrigin\s*=/g) || [];
+    expect(originMatches).toHaveLength(1);
+
+    // Fawry transfers are restricted to registered shop clients or retail machines only
+    const transferModalSrc = fs.readFileSync(
+      path.resolve('src/components/NewTransferModal.jsx'),
+      'utf8'
+    );
+    expect(transferModalSrc).toContain('isFawryTransfer');
+    expect(transferModalSrc).toContain("recipientMode === 'retail_machine'");
+    expect(contextSrc).toContain('targetRetailMachineId');
   });
 });

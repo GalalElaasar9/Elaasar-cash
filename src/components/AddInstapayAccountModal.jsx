@@ -95,10 +95,9 @@ export default function AddInstapayAccountModal() {
     let didComplete = false;
     try {
       const cleanH = handle.trim();
-      const cleanPhone = cleanEgyptianPhone(phone).trim();
-
-      if (!cleanPhone) {
-        showToast('يرجى إدخال رقم الهاتف المرتبط بحساب إنستاباي', 'error');
+      const cleanP = phone.trim();
+      if (!cleanP) {
+        showToast('يرجى كتابة رقم الهاتف المرتبط بالحساب', 'error');
         return;
       }
 
@@ -112,7 +111,7 @@ export default function AddInstapayAccountModal() {
         updateInstapayAccount(editingAccount.id, {
           accountName: effectiveTitle,
           handle: cleanH,
-          phone: cleanPhone,
+          phone: cleanP,
           bankName: effectiveBank,
           isDefault,
           notes: notes.trim()
@@ -126,7 +125,7 @@ export default function AddInstapayAccountModal() {
       const res = addInstapayAccount({
         accountName: effectiveTitle,
         handle: cleanH,
-        phone: cleanPhone,
+        phone: cleanP,
         bankName: effectiveBank,
         initialBalance: Math.max(0, Number(initialBalance) || 0),
         isDefault,
@@ -199,7 +198,7 @@ export default function AddInstapayAccountModal() {
           </p>
         </div>
 
-        {/* Payment Address (Optional) & Required Phone in 2 Columns */}
+        {/* Handle / IPA Address & Phone in 2 Columns */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">

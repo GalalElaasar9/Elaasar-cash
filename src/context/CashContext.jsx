@@ -3433,10 +3433,6 @@ export function CashProvider({ children }) {
     }));
 
     // 3. Record in Transactions Ledger
-    const isInstapayOrigin = Boolean(
-      isInstapayFunded || (!isShopWallet && rechargeSource === 'shop_balances' && sourceChannel === 'instapay')
-    );
-
     const newTx = {
       id: createUniqueId('tx-insta'),
       type: 'transfer_out',
@@ -3572,6 +3568,7 @@ export function CashProvider({ children }) {
   const transferFromInstantBalance = ({
     instantBalanceAccountId,
     balanceTarget = 'main',
+    targetRetailMachineId = null,
     amount,
     recipient,
     recipientClientId = null,
@@ -3606,6 +3603,20 @@ export function CashProvider({ children }) {
       return null;
     }
 
+    const targetRetailAcc = targetRetailMachineId
+      ? instantBalanceAccounts.find(
+          (a) => a.id === targetRetailMachineId && a.provider === 'fawry' && a.numberType === 'retail_machine'
+        )
+      : null;
+    if (targetRetailMachineId && !targetRetailAcc) {
+      showToast('مكنة التجزئة المحددة غير موجودة', 'error');
+      return null;
+    }
+    if (targetRetailAcc && targetRetailAcc.id === acc.id) {
+      showToast('اختر مكنة تجزئة مختلفة عن الحساب المحوّل منه', 'error');
+      return null;
+    }
+
     const resolvedTarget = acc.provider === 'fawry' && balanceTarget === 'card_air' ? 'card_air' : 'main';
     const curAvail = resolvedTarget === 'card_air' ? (Number(acc.cardAirBalance) || 0) : (Number(acc.balance) || 0);
     const provLabel = getInstantProvider(acc.provider)?.label || acc.provider;
@@ -3619,7 +3630,7 @@ export function CashProvider({ children }) {
       return null;
     }
 
-    if (!claimUniqueOperation('instant_transfer', [instantBalanceAccountId, resolvedTarget, numAmount, recipient, recipientClientId, recipientWalletId])) {
+    if (!claimUniqueOperation('instant_transfer', [instantBalanceAccountId, resolvedTarget, targetRetailMachineId || '', numAmount, recipient, recipientClientId, recipientWalletId])) {
       return null;
     }
 
@@ -3627,11 +3638,13 @@ export function CashProvider({ children }) {
     const dateOnly = getLocalDateString(dateObj);
     const timeStr = formatTimeArabic(dateObj);
     const code = (transactionCode || `INST-${Math.floor(100000 + Math.random() * 900000)}`).trim();
-    const clientChargeAmount = amountAfterCommission !== null && amountAfterCommission !== undefined
-      ? Number(amountAfterCommission)
-      : numAmount;
-    const commAmtNum = Number(commissionAmount) || 0;
-    const hasSaleCommission = commissionMode !== 'none' && commAmtNum > 0;
+    const clientChargeAmount = targetRetailAcc
+      ? numAmount
+      : (amountAfterCommission !== null && amountAfterCommission !== undefined
+          ? Number(amountAfterCommission)
+          : numAmount);
+    const commAmtNum = targetRetailAcc ? 0 : (Number(commissionAmount) || 0);
+    const hasSaleCommission = !targetRetailAcc && commissionMode !== 'none' && commAmtNum > 0;
     const commissionNotePart = hasSaleCommission
       ? ` (${commissionMode === 'add' ? 'إضافة عمولة' : 'خصم عمولة'} ${formatCurrency(commAmtNum)} = ${formatCurrency(clientChargeAmount)})`
       : '';
@@ -3640,23 +3653,32 @@ export function CashProvider({ children }) {
       ? { hasCostBasis: false, costRate: 1 }
       : getShopWalletCostRate(acc);
     const derivedCostBasis = Number((numAmount * accCostInfo.costRate).toFixed(2));
-    const derivedSaleProfit = Number((clientChargeAmount - derivedCostBasis).toFixed(2));
-    const shouldTrackSaleProfit = accCostInfo.hasCostBasis || hasSaleCommission || Math.abs(derivedSaleProfit) >= 0.01;
+    const derivedSaleProfit = targetRetailAcc ? 0 : Number((clientChargeAmount - derivedCostBasis).toFixed(2));
+    const shouldTrackSaleProfit = !targetRetailAcc && (accCostInfo.hasCostBasis || hasSaleCommission || Math.abs(derivedSaleProfit) >= 0.01);
 
     setInstantBalanceAccounts((prev) => prev.map((a) => {
-      if (a.id !== acc.id) return a;
-      if (resolvedTarget === 'card_air') {
-        return {
-          ...a,
-          cardAirBalance: Math.max(0, Number(((Number(a.cardAirBalance) || 0) - numAmount).toFixed(2)))
-        };
+      if (a.id === acc.id) {
+        if (resolvedTarget === 'card_air') {
+          return {
+            ...a,
+            cardAirBalance: Math.max(0, Number(((Number(a.cardAirBalance) || 0) - numAmount).toFixed(2)))
+          };
+        }
+        return debitAccountWithCostBasis(a, numAmount, derivedCostBasis);
       }
-      return debitAccountWithCostBasis(a, numAmount, derivedCostBasis);
+      if (targetRetailAcc && a.id === targetRetailAcc.id) {
+        return creditInstantAccountBalance(a, numAmount, derivedCostBasis, 'main');
+      }
+      return a;
     }));
 
     const targetDesc = acc.provider === 'fawry'
       ? (resolvedTarget === 'card_air' ? ' [كارت وهوا]' : ' [الأساسي]')
       : '';
+    const retailTargetLabel = targetRetailAcc ? (targetRetailAcc.label?.trim() || targetRetailAcc.phoneNumber) : '';
+    const destinationDesc = targetRetailAcc
+      ? `مكنة التجزئة: ${retailTargetLabel}`
+      : (recipientClientName ? `العميل: ${recipientClientName}` : recipient);
 
     setTreasury((prev) => ({
       ...prev,
@@ -3665,12 +3687,12 @@ export function CashProvider({ children }) {
         {
           id: `mov-${Date.now()}-inst-out`,
           date: dateObj.toISOString(),
-          type: 'withdraw',
+          type: targetRetailAcc ? 'transfer' : 'withdraw',
           channel: 'instantBalance',
           amount: numAmount,
           notes: notes.trim()
-            ? `تحويل ${provLabel}${targetDesc}: ${notes.trim()} (من ${accDisplayName})${commissionNotePart}`
-            : `تحويل ${provLabel}${targetDesc} من ${accDisplayName} إلى ${recipientClientName ? `العميل: ${recipientClientName}` : recipient} (${formatCurrency(numAmount)})${commissionNotePart}`
+            ? `تحويل ${provLabel}${targetDesc}: ${notes.trim()} (من ${accDisplayName} ← ${destinationDesc})${commissionNotePart}`
+            : `تحويل ${provLabel}${targetDesc} من ${accDisplayName} إلى ${destinationDesc} (${formatCurrency(numAmount)})${commissionNotePart}`
         },
         ...(prev.history || [])
       ]
@@ -3684,11 +3706,13 @@ export function CashProvider({ children }) {
       instantProvider: acc.provider,
       instantProviderLabel: provLabel,
       instantBalanceTarget: resolvedTarget,
+      targetRetailMachineId: targetRetailAcc?.id || null,
+      targetRetailMachineLabel: retailTargetLabel || null,
       walletPhone: acc.phoneNumber,
       walletLabel: accDisplayName,
       amount: numAmount,
-      commissionMode,
-      commissionFactor,
+      commissionMode: targetRetailAcc ? 'none' : commissionMode,
+      commissionFactor: targetRetailAcc ? null : commissionFactor,
       commissionAmount: commAmtNum,
       amountAfterCommission: clientChargeAmount,
       ...(shouldTrackSaleProfit
@@ -3699,13 +3723,13 @@ export function CashProvider({ children }) {
             saleProfit: derivedSaleProfit
           }
         : {}),
-      recipientPhone: recipient,
-      recipientClientId: recipientClientId || null,
-      recipientClientName: recipientClientName || null,
-      recipientWalletId: recipientWalletId || null,
+      recipientPhone: targetRetailAcc ? targetRetailAcc.phoneNumber : recipient,
+      recipientClientId: !targetRetailAcc ? (recipientClientId || null) : null,
+      recipientClientName: !targetRetailAcc ? (recipientClientName || null) : null,
+      recipientWalletId: !targetRetailAcc ? (recipientWalletId || null) : null,
       transactionCode: code,
       fee: 0,
-      notes: (notes.trim() || `تحويل ${provLabel}${targetDesc} من ${accDisplayName} إلى ${recipientClientName ? `العميل: ${recipientClientName}` : recipient}`) + commissionNotePart,
+      notes: (notes.trim() || `تحويل ${provLabel}${targetDesc} من ${accDisplayName} إلى ${destinationDesc}`) + commissionNotePart,
       performedBy: activeActorName,
       date: dateObj.toISOString(),
       dateOnly,
@@ -3715,7 +3739,7 @@ export function CashProvider({ children }) {
     setTransactions((prev) => [newTx, ...prev]);
     realtime.addTransaction(newTx);
 
-    if (recordClientRecharge && recipientClientId && recipientWalletId) {
+    if (!targetRetailAcc && recordClientRecharge && recipientClientId && recipientWalletId) {
       addRecharge({
         walletId: recipientWalletId,
         amount: clientChargeAmount,
@@ -3890,10 +3914,6 @@ export function CashProvider({ children }) {
     const resolvedCostBasis = isShopWallet
       ? (costBasis !== null && costBasis !== undefined ? Number(costBasis) : Number((numAmount * resolvedCostRate).toFixed(2)))
       : 0;
-
-    const isInstapayOrigin = Boolean(
-      isInstapayFunded || (!isShopWallet && rechargeSource === 'shop_balances' && sourceChannel === 'instapay')
-    );
 
     const newTx = {
       id: createUniqueId('tx'),
@@ -5219,10 +5239,6 @@ export function CashProvider({ children }) {
     const assignedTxId = `tx-debt-${stamp}`;
     const linkedSupPayId = isPayToSupplier ? createUniqueId('spay') : null;
 
-    const isInstapayOrigin = Boolean(
-      isInstapayFunded || (!isShopWallet && rechargeSource === 'shop_balances' && sourceChannel === 'instapay')
-    );
-
     const newTx = {
       id: payTxId,
       clientId: client.id,
@@ -5820,12 +5836,18 @@ export function CashProvider({ children }) {
     } else if (tx.type === 'transfer_out' && tx.instantBalanceAccountId) {
       const amt = Number(tx.amount) || 0;
       const isCardAir = tx.instantBalanceTarget === 'card_air';
+      const revCostBasis = tx.costBasis ?? (amt * (Number(tx.costRate) || 1));
       setInstantBalanceAccounts(prev => prev.map(a => {
-        if (a.id !== tx.instantBalanceAccountId) return a;
-        if (isCardAir && a.provider === 'fawry') {
-          return { ...a, cardAirBalance: Number(((Number(a.cardAirBalance) || 0) + amt).toFixed(2)) };
+        if (a.id === tx.instantBalanceAccountId) {
+          if (isCardAir && a.provider === 'fawry') {
+            return { ...a, cardAirBalance: Number(((Number(a.cardAirBalance) || 0) + amt).toFixed(2)) };
+          }
+          return restoreAccountWithCostBasis(a, amt, tx.costBasis ?? null, tx.costRate || 1);
         }
-        return restoreAccountWithCostBasis(a, amt, tx.costBasis ?? null, tx.costRate || 1);
+        if (tx.targetRetailMachineId && a.id === tx.targetRetailMachineId) {
+          return rollbackInstantAccountPurchase(a, amt, revCostBasis, 'main');
+        }
+        return a;
       }));
       showToast(`تم حذف تحويل ${tx.instantProviderLabel || 'الرصيد الفوري'} وإعادة ${formatCurrency(amt)} إلى رصيد الحساب`, 'info');
     } else if (tx.type === 'transfer_out' && tx.paymentMethod === 'instapay' && tx.instapayAccountId) {
