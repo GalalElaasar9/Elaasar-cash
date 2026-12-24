@@ -10,6 +10,7 @@ import {
   CLIENT_WALLET_TYPES,
   normalizeClientWalletType,
   getClientWalletTypeMeta,
+  hasWalletLimit,
   cleanClientWalletNumber,
   isValidClientWalletNumber,
   getClientWalletNumberError,
@@ -140,7 +141,7 @@ export default function AddClientModal() {
       for (let i = 0; i < filledWallets.length; i++) {
         const resolvedType = normalizeClientWalletType(filledWallets[i].walletType);
         const typeMeta = getClientWalletTypeMeta(resolvedType);
-        const clean = cleanClientWalletNumber(filledWallets[i].phoneNumber, resolvedType);
+        const clean = cleanClientWalletNumber(filledWallets[i].phoneNumber, resolvedType, { trim: true });
         if (!isValidClientWalletNumber(clean, resolvedType)) {
           showToast(
             typeMeta.requiresEgyptianPhone
@@ -201,13 +202,14 @@ export default function AddClientModal() {
         const updatedWallets = resolvedRows.map((w, idx) => {
           const wt = normalizeClientWalletType(w.walletType);
           const wtMeta = getClientWalletTypeMeta(wt);
+          const usesLimit = hasWalletLimit(wt);
           return {
             id: w.id || `wallet-${nowStamp}-${idx}`,
             phoneNumber: w.phoneNumber,
             walletType: wt,
             carrier: wt === 'vodafone_cash' ? (w.carrier || getEgyptianCarrier(w.phoneNumber)?.id || '') : wt,
-            label: (w.label || (wt === 'vodafone_cash' ? `محفظة ${idx + 1}` : `${wtMeta.name} ${idx + 1}`)).trim(),
-            totalLimit: Number(w.totalLimit) || 200000,
+            label: (w.label || (wt === 'vodafone_cash' ? `محفظة ${idx + 1}` : wtMeta.name)).trim(),
+            totalLimit: usesLimit ? (Number(w.totalLimit) || 200000) : 0,
             shiftId: w.shiftId || null,
             shiftBusinessDate: w.shiftBusinessDate || todayStr,
             createdAt: w.createdAt || new Date().toISOString()
@@ -421,7 +423,9 @@ export default function AddClientModal() {
               const rowWalletType = normalizeClientWalletType(wallet.walletType);
               const rowTypeMeta = getClientWalletTypeMeta(rowWalletType);
               const requiresEgyptian = rowTypeMeta.requiresEgyptianPhone;
-              const cleanVal = cleanClientWalletNumber(wallet.phoneNumber, rowWalletType);
+              const rowIsName = rowTypeMeta.isNameAccount;
+              const rowUsesLimit = rowTypeMeta.hasLimit;
+              const cleanVal = cleanClientWalletNumber(wallet.phoneNumber, rowWalletType, { trim: true });
               const carrier = rowWalletType === 'vodafone_cash' ? getEgyptianCarrier(wallet.phoneNumber, wallet.carrier) : null;
               const isValid = isValidClientWalletNumber(wallet.phoneNumber, rowWalletType);
               const hasInput = wallet.phoneNumber.length > 0;
@@ -439,7 +443,7 @@ export default function AddClientModal() {
                 if (oIdx === idx) return false;
                 const otherType = normalizeClientWalletType(other.walletType);
                 if (otherType !== rowWalletType) return false;
-                if (cleanClientWalletNumber(other.phoneNumber, otherType) !== cleanVal) return false;
+                if (cleanClientWalletNumber(other.phoneNumber, otherType, { trim: true }).toLowerCase() !== cleanVal.toLowerCase()) return false;
                 const otherRef = other.id
                   ? other
                   : {
@@ -458,7 +462,7 @@ export default function AddClientModal() {
                 >
                   <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-bold">الرقم #{idx + 1}</span>
+                      <span className="font-bold">{rowIsName ? `حساب #${idx + 1}` : `الرقم #${idx + 1}`}</span>
                       <select
                         value={rowWalletType}
                         onChange={(e) => handleWalletChange(idx, 'walletType', e.target.value)}
@@ -503,45 +507,53 @@ export default function AddClientModal() {
                       <input
                         type={requiresEgyptian ? 'tel' : 'text'}
                         maxLength={requiresEgyptian ? 11 : undefined}
-                        placeholder={requiresEgyptian ? '010XXXXXXXX' : `رقم ${rowTypeMeta.name}`}
+                        placeholder={
+                          requiresEgyptian
+                            ? '010XXXXXXXX'
+                            : rowIsName
+                            ? `اسم ${rowTypeMeta.name}`
+                            : `رقم ${rowTypeMeta.name}`
+                        }
                         value={wallet.phoneNumber}
                         onChange={(e) => handleWalletChange(idx, 'phoneNumber', e.target.value)}
-                        className={`w-full px-2.5 py-1.5 text-xs font-bold font-mono bg-white dark:bg-slate-900 border rounded-lg text-slate-900 dark:text-white transition-colors ${
+                        className={`w-full px-2.5 py-1.5 text-xs font-bold ${rowIsName ? '' : 'font-mono'} bg-white dark:bg-slate-900 border rounded-lg text-slate-900 dark:text-white transition-colors ${
                           isValid
                             ? 'border-emerald-500 ring-1 ring-emerald-500/30'
                             : hasError
                             ? 'border-rose-400 ring-1 ring-rose-400/30'
                             : 'border-slate-200 dark:border-slate-700'
                         }`}
-                        dir="ltr"
+                        dir={rowIsName ? 'rtl' : 'ltr'}
                       />
                     </div>
 
-                    <div className="sm:col-span-1">
+                    <div className={rowUsesLimit ? 'sm:col-span-1' : 'sm:col-span-2'}>
                       <input
                         type="text"
-                        placeholder="تسمية المحفظة (اختياري)"
+                        placeholder={rowIsName ? 'وصف إضافي (اختياري)' : 'تسمية المحفظة (اختياري)'}
                         value={wallet.label}
                         onChange={(e) => handleWalletChange(idx, 'label', e.target.value)}
                         className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
                       />
                     </div>
 
-                    <div className="sm:col-span-1">
-                      <NumericInput
-                        placeholder="الليميت (افتراضي 200000)"
-                        value={wallet.totalLimit}
-                        onChange={(e) => handleWalletChange(idx, 'totalLimit', e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        title="الليميت الأقصى (افتراضي 200,000 ج.م)"
-                      />
-                    </div>
+                    {rowUsesLimit && (
+                      <div className="sm:col-span-1">
+                        <NumericInput
+                          placeholder="الليميت (افتراضي 200000)"
+                          value={wallet.totalLimit}
+                          onChange={(e) => handleWalletChange(idx, 'totalLimit', e.target.value)}
+                          className="w-full px-2.5 py-1.5 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          title="الليميت الأقصى (افتراضي 200,000 ج.م)"
+                        />
+                      </div>
+                    )}
                   </div>
                   {isDupInForm && (
                     <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] font-black flex items-center gap-1.5 animate-fadeIn">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-600" />
                       <span>
-                        {`⚠️ تنبيه: الرقم (${cleanVal}) مكرر في صف آخر في نفس اليومية!`}
+                        {`⚠️ تنبيه: ${rowIsName ? 'الاسم' : 'الرقم'} (${cleanVal}) مكرر في صف آخر في نفس اليومية!`}
                       </span>
                     </div>
                   )}
@@ -550,7 +562,7 @@ export default function AddClientModal() {
             })}
           </div>
           <p className="text-[11px] text-slate-400 mt-2">
-            * الليميت الافتراضي لأي رقم هو 200,000 ج.م شهرياً مع إمكانية تحويل حتى 60,000 ج.م يومياً.
+            * الليميت (60,000 ج.م يومياً / 200,000 ج.م شهرياً) ينطبق على أرقام فودافون كاش فقط.
           </p>
         </div>
 

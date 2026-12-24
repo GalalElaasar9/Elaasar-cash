@@ -173,11 +173,11 @@ export function getEgyptianPhoneError(phone) {
 }
 
 export const CLIENT_WALLET_TYPES = [
-  { id: 'vodafone_cash', name: 'فودافون كاش', shortName: 'فودافون كاش', requiresEgyptianPhone: true, color: 'rose' },
-  { id: 'instapay', name: 'إنستاباي', shortName: 'إنستاباي', requiresEgyptianPhone: true, color: 'blue' },
-  { id: 'masary', name: 'مصاري', shortName: 'مصاري', requiresEgyptianPhone: false, color: 'amber' },
-  { id: 'fawry', name: 'فوري', shortName: 'فوري', requiresEgyptianPhone: false, color: 'amber' },
-  { id: 'obay', name: 'أوباي', shortName: 'أوباي', requiresEgyptianPhone: false, color: 'emerald' }
+  { id: 'vodafone_cash', name: 'فودافون كاش', shortName: 'فودافون كاش', requiresEgyptianPhone: true, isNameAccount: false, hasLimit: true, color: 'rose' },
+  { id: 'instapay', name: 'إنستاباي', shortName: 'إنستاباي', requiresEgyptianPhone: true, isNameAccount: false, hasLimit: false, color: 'blue' },
+  { id: 'masary', name: 'مصاري', shortName: 'مصاري', requiresEgyptianPhone: false, isNameAccount: true, hasLimit: false, color: 'amber' },
+  { id: 'fawry', name: 'فوري', shortName: 'فوري', requiresEgyptianPhone: false, isNameAccount: false, hasLimit: false, color: 'amber' },
+  { id: 'obay', name: 'أوباي', shortName: 'أوباي', requiresEgyptianPhone: false, isNameAccount: true, hasLimit: false, color: 'emerald' }
 ];
 
 export function normalizeClientWalletType(walletType) {
@@ -196,29 +196,58 @@ export function isEgyptianPhoneRequiredForWalletType(walletType = 'vodafone_cash
   return Boolean(getClientWalletTypeMeta(walletType).requiresEgyptianPhone);
 }
 
+export function isNameClientWalletType(walletType = 'vodafone_cash') {
+  return Boolean(getClientWalletTypeMeta(walletType).isNameAccount);
+}
+
+export function hasWalletLimit(walletOrType) {
+  if (!walletOrType) return true;
+  if (typeof walletOrType === 'string') {
+    return Boolean(getClientWalletTypeMeta(walletOrType).hasLimit);
+  }
+  if (walletOrType.isShopWallet || String(walletOrType.id || '').startsWith('shop-wallet-')) {
+    return true;
+  }
+  return Boolean(getClientWalletTypeMeta(walletOrType.walletType).hasLimit);
+}
+
 /**
  * Normalizes a client wallet/account identifier according to its service type:
  * - Vodafone Cash / InstaPay: strict 11-digit Egyptian mobile normalization
- * - Masary / Fawry / OPay: any mobile or arbitrary account/terminal number
+ * - Masary / OPay: account names (preserves spaces between words)
+ * - Fawry: any mobile or arbitrary account/terminal number
  */
-export function cleanClientWalletNumber(value, walletType = 'vodafone_cash') {
-  if (isEgyptianPhoneRequiredForWalletType(walletType)) {
+export function cleanClientWalletNumber(value, walletType = 'vodafone_cash', { trim = false } = {}) {
+  const meta = getClientWalletTypeMeta(walletType);
+  if (meta.requiresEgyptianPhone) {
     return cleanEgyptianPhone(value);
+  }
+  if (meta.isNameAccount) {
+    const normalized = convertArabicDigits(String(value || '')).replace(/\s+/g, ' ');
+    return trim ? normalized.trim() : normalized.trimStart();
   }
   if (!value) return '';
   return convertArabicDigits(String(value)).replace(/\s+/g, '');
 }
 
 export function isValidClientWalletNumber(value, walletType = 'vodafone_cash') {
-  if (isEgyptianPhoneRequiredForWalletType(walletType)) {
+  const meta = getClientWalletTypeMeta(walletType);
+  if (meta.requiresEgyptianPhone) {
     return isValidEgyptianPhone(value);
+  }
+  if (meta.isNameAccount) {
+    return String(value || '').trim().length > 0;
   }
   return cleanInstantAccountNumber(value).length > 0;
 }
 
 export function getClientWalletNumberError(value, walletType = 'vodafone_cash') {
-  if (isEgyptianPhoneRequiredForWalletType(walletType)) {
+  const meta = getClientWalletTypeMeta(walletType);
+  if (meta.requiresEgyptianPhone) {
     return getEgyptianPhoneError(value);
+  }
+  if (meta.isNameAccount) {
+    return String(value || '').trim().length > 0 ? null : 'يرجى إدخال الاسم';
   }
   return cleanInstantAccountNumber(value).length > 0 ? null : 'يرجى إدخال الرقم أو الكود';
 }
@@ -593,7 +622,8 @@ export function getPaymentMethodLabel(method) {
  */
 export function calculateWalletStats(wallet, transactions = [], targetMonth = null) {
   const isShop = Boolean(wallet?.isShopWallet || String(wallet?.id || '').startsWith('shop-wallet-'));
-  const totalLimit = Number(wallet?.totalLimit) || DEFAULT_WALLET_LIMIT;
+  const walletHasLimit = hasWalletLimit(wallet);
+  const totalLimit = walletHasLimit ? (Number(wallet?.totalLimit) || DEFAULT_WALLET_LIMIT) : 0;
   const actualBalance = isShop ? Math.max(0, Number(wallet?.balance) || 0) : null;
   const activeMonth = targetMonth || getCurrentMonthKey(); // e.g. "2026-11"
   const todayKey = getTodayString(); // Local Egyptian date (resets immediately after 12:00 AM midnight)
@@ -704,12 +734,72 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
   // 2) YELLOW / AMBER: Approaching limit (> 0 and <= 20% remaining)
   const isNearLimit = remainingLimit > 0 && remainingLimit <= (totalLimit * 0.20);
   // 3) GREEN: Safe (> 20% remaining)
-  const isSafe = remainingLimit > (totalLimit * 0.20);
+  const isSafe = walletHasLimit ? remainingLimit > (totalLimit * 0.20) : true;
 
   const resetInfo = getNextMonthResetInfo();
 
+  if (!isShop && !walletHasLimit) {
+    return {
+      isShop: false,
+      hasLimit: false,
+      actualBalance: null,
+      isBalanceEmpty: false,
+      availableToTransfer: Infinity,
+      totalLimit: 0,
+      totalTransfersOut,
+      totalRecharges,
+      remainingLimit: Infinity,
+      percentUsed: 0,
+      transactionsCount: walletTx.length,
+      isExhausted: false,
+      isLocked: false,
+      isNearLimit: false,
+      isSafe: true,
+      isOverBalanceCap: false,
+      overBalanceAmount: 0,
+      roomInWallet: 0,
+
+      todayTransfersOut,
+      dailyTransferLimit: null,
+      remainingDailyTransfer: Infinity,
+      isDailyTransferExhausted: false,
+
+      todayRecharges,
+      monthlyReceiveLimit: 0,
+      totalMonthlyIncoming: totalRecharges,
+      remainingMonthlyReceive: Infinity,
+      remainingWalletCapacity: Infinity,
+      remainingIncomingLimit: Infinity,
+      isCappedByWalletBalance: false,
+      isReceiveExhausted: false,
+      isReceiveOverCap: false,
+      overReceiveAmount: 0,
+      percentIncomingUsed: 0,
+      dailyRechargeLimit: null,
+      remainingDailyRecharge: Infinity,
+      maxAllowedDeposit: Infinity,
+      isDailyRechargeExhausted: false,
+      maxWalletBalanceCap: 0,
+
+      clientDailyLimit: null,
+      remainingClientDaily: Infinity,
+      isClientDailyOver: false,
+      clientDailyOverAmount: 0,
+
+      clientMonthlyLimit: 0,
+      remainingClientMonthly: Infinity,
+      isClientMonthlyOver: false,
+      clientMonthlyOverAmount: 0,
+
+      nextResetDateShort: resetInfo.nextResetDateShort,
+      nextResetDateFull: resetInfo.nextResetDateFull,
+      daysUntilReset: resetInfo.daysRemaining
+    };
+  }
+
   return {
     isShop,
+    hasLimit: true,
     actualBalance,
     isBalanceEmpty,
     availableToTransfer,
@@ -1379,9 +1469,11 @@ export function findClientSameShiftDuplicateWallet(
 ) {
   const hasExplicitType = walletType !== null && walletType !== undefined;
   const resolvedType = hasExplicitType ? normalizeClientWalletType(walletType) : 'vodafone_cash';
-  const cleanPhone = hasExplicitType
-    ? cleanClientWalletNumber(phoneNumber, resolvedType)
-    : cleanEgyptianPhone(phoneNumber);
+  const cleanPhone = (
+    hasExplicitType
+      ? cleanClientWalletNumber(phoneNumber, resolvedType, { trim: true })
+      : cleanEgyptianPhone(phoneNumber)
+  ).toLowerCase();
   if (!cleanPhone || !client) return null;
   const wallets = client.wallets || [];
   const editingWallet = excludeWalletId
@@ -1396,9 +1488,11 @@ export function findClientSameShiftDuplicateWallet(
       if (!w || w.id === excludeWalletId) return false;
       const wType = normalizeClientWalletType(w.walletType);
       if (hasExplicitType && wType !== resolvedType) return false;
-      const wClean = hasExplicitType
-        ? cleanClientWalletNumber(w.phoneNumber, wType)
-        : cleanEgyptianPhone(w.phoneNumber);
+      const wClean = (
+        hasExplicitType
+          ? cleanClientWalletNumber(w.phoneNumber, wType, { trim: true })
+          : cleanEgyptianPhone(w.phoneNumber)
+      ).toLowerCase();
       return wClean === cleanPhone && isWalletInSameClientShift(w, client, refWallet, now);
     }
   ) || null;

@@ -19,6 +19,7 @@ import {
   CLIENT_WALLET_TYPES,
   normalizeClientWalletType,
   getClientWalletTypeMeta,
+  hasWalletLimit,
   cleanClientWalletNumber,
   isValidClientWalletNumber,
   getClientWalletNumberError,
@@ -2009,15 +2010,16 @@ export function CashProvider({ children }) {
       wallets.forEach((w, idx) => {
         const resolvedType = normalizeClientWalletType(w.walletType);
         const typeMeta = getClientWalletTypeMeta(resolvedType);
-        const clean = cleanClientWalletNumber(w.phoneNumber, resolvedType);
+        const usesLimit = hasWalletLimit(resolvedType);
+        const clean = cleanClientWalletNumber(w.phoneNumber, resolvedType, { trim: true });
         if (clean && isValidClientWalletNumber(clean, resolvedType)) {
           newClient.wallets.push({
             id: `wallet-${Date.now()}-${idx}`,
             phoneNumber: clean,
             walletType: resolvedType,
             carrier: resolvedType === 'vodafone_cash' ? (w.carrier || getEgyptianCarrier(clean)?.id || '') : resolvedType,
-            label: (w.label || (resolvedType === 'vodafone_cash' ? `محفظة ${idx + 1}` : `${typeMeta.name} ${idx + 1}`)).trim(),
-            totalLimit: Number(w.totalLimit) || 200000,
+            label: (w.label || (resolvedType === 'vodafone_cash' ? `محفظة ${idx + 1}` : typeMeta.name)).trim(),
+            totalLimit: usesLimit ? (Number(w.totalLimit) || 200000) : 0,
             shiftId: null,
             shiftBusinessDate: getTodayString(),
             createdAt: new Date().toISOString()
@@ -2570,7 +2572,8 @@ export function CashProvider({ children }) {
     if (!requirePermission('allowAddClient')) return null;
     const resolvedType = normalizeClientWalletType(walletType);
     const typeMeta = getClientWalletTypeMeta(resolvedType);
-    const cleanPhone = cleanClientWalletNumber(phoneNumber, resolvedType);
+    const usesLimit = hasWalletLimit(resolvedType);
+    const cleanPhone = cleanClientWalletNumber(phoneNumber, resolvedType, { trim: true });
     if (!isValidClientWalletNumber(cleanPhone, resolvedType)) {
       showToast(
         getClientWalletNumberError(cleanPhone, resolvedType) ||
@@ -2584,11 +2587,11 @@ export function CashProvider({ children }) {
     const targetClient = clients.find(c => c.id === clientId);
     const sameShiftDup = findClientSameShiftDuplicateWallet(targetClient, cleanPhone, null, new Date(), resolvedType);
     if (sameShiftDup) {
-      showToast(`⚠️ تنبيه: الرقم (${cleanPhone}) مكرر ومسجل بالفعل لنفس العميل "${targetClient?.name || ''}" في نفس اليومية الحالية!`, 'error');
+      showToast(`⚠️ تنبيه: ${typeMeta.isNameAccount ? 'الاسم' : 'الرقم'} (${cleanPhone}) مكرر ومسجل بالفعل لنفس العميل "${targetClient?.name || ''}" في نفس اليومية الحالية!`, 'error');
       return null;
     }
 
-    const cleanLimit = Number(totalLimit) || 200000;
+    const cleanLimit = usesLimit ? (Number(totalLimit) || 200000) : 0;
     const activeShift = targetClient?.dailyShift?.isActive ? targetClient.dailyShift : null;
 
     const newWallet = {
@@ -2618,7 +2621,11 @@ export function CashProvider({ children }) {
       return next;
     });
 
-    showToast(`تمت إضافة رقم ${typeMeta.name} (${cleanPhone}) بليميت ${formatCurrency(cleanLimit)}`);
+    showToast(
+      usesLimit
+        ? `تمت إضافة رقم ${typeMeta.name} (${cleanPhone}) بليميت ${formatCurrency(cleanLimit)}`
+        : `تمت إضافة ${typeMeta.isNameAccount ? 'حساب' : 'رقم'} ${typeMeta.name} (${cleanPhone})`
+    );
     return newWallet;
   };
 
@@ -2628,10 +2635,16 @@ export function CashProvider({ children }) {
     const targetClient = clients.find(c => c.id === clientId);
     const existingWallet = targetClient?.wallets?.find(w => w.id === walletId);
     const resolvedType = normalizeClientWalletType(fieldsToUpdate.walletType ?? existingWallet?.walletType ?? 'vodafone_cash');
+    const typeMeta = getClientWalletTypeMeta(resolvedType);
+    const usesLimit = hasWalletLimit(resolvedType);
+
+    if (!usesLimit) {
+      fieldsToUpdate.totalLimit = 0;
+    }
 
     if (fieldsToUpdate.phoneNumber !== undefined || fieldsToUpdate.walletType !== undefined) {
       const rawPhone = fieldsToUpdate.phoneNumber !== undefined ? fieldsToUpdate.phoneNumber : (existingWallet?.phoneNumber || '');
-      const cleanPhone = cleanClientWalletNumber(rawPhone, resolvedType);
+      const cleanPhone = cleanClientWalletNumber(rawPhone, resolvedType, { trim: true });
       if (!isValidClientWalletNumber(cleanPhone, resolvedType)) {
         showToast(
           getClientWalletNumberError(cleanPhone, resolvedType) ||
@@ -2643,7 +2656,7 @@ export function CashProvider({ children }) {
 
       const sameShiftDup = findClientSameShiftDuplicateWallet(targetClient, cleanPhone, walletId, new Date(), resolvedType);
       if (sameShiftDup) {
-        showToast(`⚠️ تنبيه: الرقم (${cleanPhone}) مكرر ومسجل بالفعل لنفس العميل "${targetClient?.name || ''}" في نفس اليومية!`, 'error');
+        showToast(`⚠️ تنبيه: ${typeMeta.isNameAccount ? 'الاسم' : 'الرقم'} (${cleanPhone}) مكرر ومسجل بالفعل لنفس العميل "${targetClient?.name || ''}" في نفس اليومية!`, 'error');
         return false;
       }
 

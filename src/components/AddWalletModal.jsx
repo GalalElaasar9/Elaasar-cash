@@ -8,6 +8,7 @@ import {
   getEgyptianCarrier,
   CLIENT_WALLET_TYPES,
   getClientWalletTypeMeta,
+  hasWalletLimit,
   cleanClientWalletNumber,
   isValidClientWalletNumber,
   getClientWalletNumberError,
@@ -34,6 +35,8 @@ export default function AddWalletModal() {
   const activeWalletType = isShopWallet ? 'vodafone_cash' : walletType;
   const typeMeta = getClientWalletTypeMeta(activeWalletType);
   const requiresEgyptianPhone = typeMeta.requiresEgyptianPhone;
+  const isNameAccount = !isShopWallet && typeMeta.isNameAccount;
+  const walletUsesLimit = isShopWallet || hasWalletLimit(activeWalletType);
 
   const handleClose = () => {
     setActiveModal(null);
@@ -64,7 +67,7 @@ export default function AddWalletModal() {
     }
   };
 
-  const clean = cleanClientWalletNumber(phoneNumber, activeWalletType);
+  const clean = cleanClientWalletNumber(phoneNumber, activeWalletType, { trim: true });
   const carrier = activeWalletType === 'vodafone_cash' ? getEgyptianCarrier(phoneNumber, customCarrier) : null;
   const phoneError = requiresEgyptianPhone && phoneNumber.length >= 3
     ? getClientWalletNumberError(phoneNumber, activeWalletType)
@@ -130,7 +133,7 @@ export default function AddWalletModal() {
         walletType: activeWalletType,
         carrier: activeWalletType === 'vodafone_cash' ? (carrier?.id || '') : activeWalletType,
         label: label || (activeWalletType === 'vodafone_cash' ? 'محفظة جديدة' : typeMeta.name),
-        totalLimit: Number(totalLimit) || 200000
+        totalLimit: walletUsesLimit ? (Number(totalLimit) || 200000) : 0
       });
 
       if (added) {
@@ -158,7 +161,7 @@ export default function AddWalletModal() {
           </div>
           <div>
             <h2 id="add-wallet-title" className="text-base font-bold">
-              {isShopWallet ? 'إضافة خط جديد للمحل (فودافون كاش)' : 'إضافة رقم محفظة جديد'}
+              {isShopWallet ? 'إضافة خط جديد للمحل (فودافون كاش)' : (isNameAccount ? `إضافة حساب ${typeMeta.name}` : 'إضافة رقم محفظة جديد')}
             </h2>
             <p className="text-xs text-slate-400">
               {isShopWallet ? 'أرقام وخطوط المحل الشخصية' : `للعميل: ${modalData?.clientName}`}
@@ -200,6 +203,8 @@ export default function AddWalletModal() {
             <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
               {requiresEgyptianPhone
                 ? (activeWalletType === 'instapay' ? 'رقم إنستاباي (رقم مصري 11 رقم) *' : 'رقم المحفظة (رقم مصري 11 رقم) *')
+                : isNameAccount
+                ? `اسم ${typeMeta.name} *`
                 : `رقم ${typeMeta.name} *`}
             </label>
             {requiresEgyptianPhone && (
@@ -220,17 +225,23 @@ export default function AddWalletModal() {
               required
               autoFocus
               maxLength={requiresEgyptianPhone ? 11 : undefined}
-              placeholder={requiresEgyptianPhone ? '010XXXXXXXX' : `ادخل رقم ${typeMeta.name}`}
+              placeholder={
+                requiresEgyptianPhone
+                  ? '010XXXXXXXX'
+                  : isNameAccount
+                  ? `ادخل اسم حساب ${typeMeta.name}`
+                  : `ادخل رقم ${typeMeta.name}`
+              }
               value={phoneNumber}
               onChange={(e) => setPhoneNumber(cleanClientWalletNumber(e.target.value, activeWalletType))}
-              className={`w-full px-3.5 py-2.5 text-base font-bold font-mono bg-slate-50 dark:bg-slate-800 border rounded-xl text-slate-900 dark:text-white transition-colors ${
+              className={`w-full px-3.5 py-2.5 text-base font-bold ${isNameAccount ? '' : 'font-mono'} bg-slate-50 dark:bg-slate-800 border rounded-xl text-slate-900 dark:text-white transition-colors ${
                 isPhoneValid
                   ? 'border-emerald-500 focus:ring-2 focus:ring-emerald-500/40'
                   : phoneError
                   ? 'border-rose-400 focus:ring-2 focus:ring-rose-500/40'
                   : 'border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-red-500/40'
               }`}
-              dir="ltr"
+              dir={isNameAccount ? 'rtl' : 'ltr'}
             />
           </div>
           {phoneError && (
@@ -245,6 +256,8 @@ export default function AddWalletModal() {
               <span>
                 {requiresEgyptianPhone
                   ? `رقم مصري صحيح (${activeWalletType === 'instapay' ? 'إنستاباي' : (carrier?.name || '')})`
+                  : isNameAccount
+                  ? `اسم ${typeMeta.name} جاهز للحفظ`
                   : `رقم ${typeMeta.name} جاهز للحفظ`}
               </span>
             </p>
@@ -254,7 +267,7 @@ export default function AddWalletModal() {
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
               <span>
                 {isDuplicateSameClient
-                  ? `⚠️ تنبيه: هذا الرقم (${clean}) مكرر ومسجل بالفعل لنفس العميل (${currentClient?.name}) في نفس اليومية!`
+                  ? `⚠️ تنبيه: ${isNameAccount ? 'هذا الاسم' : 'هذا الرقم'} (${clean}) مكرر ومسجل بالفعل لنفس العميل (${currentClient?.name}) في نفس اليومية!`
                   : `⚠️ تنبيه: هذا الرقم (${clean}) مكرر ومسجل بالفعل ضمن خطوط المحل!`}
               </span>
             </div>
@@ -271,33 +284,35 @@ export default function AddWalletModal() {
 
         <div>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-            تسمية أو وصف المحفظة
+            {isNameAccount ? 'وصف / ملاحظة إضافية (اختياري)' : 'تسمية أو وصف المحفظة'}
           </label>
           <input
             type="text"
-            placeholder="مثال: محفظة الفرع الجديد، خط المبيعات..."
+            placeholder={isNameAccount ? 'مثال: الفرع الرئيسي...' : 'مثال: محفظة الفرع الجديد، خط المبيعات...'}
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             className="w-full px-3.5 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
           />
         </div>
 
-        <div>
-          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-            الليميت المحدد للرقم (ج.م) *
-          </label>
-          <NumericInput
-            required
-            value={totalLimit}
-            onChange={(e) => setTotalLimit(e.target.value)}
-            className="w-full px-3.5 py-2 text-base font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-          />
-          <p className="text-[11px] text-slate-400 mt-1">
-            {isShopWallet
-              ? 'الليميت مجرد حد أقصى للتحويلات (60,000 ج.م يومياً / 200,000 ج.م شهرياً) وليس رصيداً فعلياً.'
-              : 'الليميت القياسي الافتراضي هو 200,000 ج.م شهرياً مع إمكانية تحويل حتى 60,000 ج.م يومياً.'}
-          </p>
-        </div>
+        {walletUsesLimit && (
+          <div>
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              الليميت المحدد للرقم (ج.م) *
+            </label>
+            <NumericInput
+              required
+              value={totalLimit}
+              onChange={(e) => setTotalLimit(e.target.value)}
+              className="w-full px-3.5 py-2 text-base font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            />
+            <p className="text-[11px] text-slate-400 mt-1">
+              {isShopWallet
+                ? 'الليميت مجرد حد أقصى للتحويلات (60,000 ج.م يومياً / 200,000 ج.م شهرياً) وليس رصيداً فعلياً.'
+                : 'الليميت القياسي الافتراضي هو 200,000 ج.م شهرياً مع إمكانية تحويل حتى 60,000 ج.م يومياً.'}
+            </p>
+          </div>
+        )}
 
         {isShopWallet && (
           <div className="p-3 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs text-amber-900 dark:text-amber-200 space-y-1">
@@ -320,7 +335,7 @@ export default function AddWalletModal() {
             type="submit"
             className="btn-interactive px-5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-md"
           >
-            إضافة الرقم
+            {isNameAccount ? 'إضافة الحساب' : 'إضافة الرقم'}
           </button>
         </div>
       </form>

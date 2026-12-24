@@ -9,6 +9,7 @@ import {
   CLIENT_WALLET_TYPES,
   normalizeClientWalletType,
   getClientWalletTypeMeta,
+  hasWalletLimit,
   cleanClientWalletNumber,
   isValidClientWalletNumber,
   getClientWalletNumberError,
@@ -38,6 +39,8 @@ export default function EditLimitModal() {
   const activeWalletType = isShopWallet ? 'vodafone_cash' : walletType;
   const typeMeta = getClientWalletTypeMeta(activeWalletType);
   const requiresEgyptianPhone = typeMeta.requiresEgyptianPhone;
+  const isNameAccount = !isShopWallet && typeMeta.isNameAccount;
+  const walletUsesLimit = isShopWallet || hasWalletLimit(activeWalletType);
 
   const handleClose = () => {
     setActiveModal(null);
@@ -68,7 +71,7 @@ export default function EditLimitModal() {
     }
   };
 
-  const clean = cleanClientWalletNumber(phoneNumber, activeWalletType);
+  const clean = cleanClientWalletNumber(phoneNumber, activeWalletType, { trim: true });
   const carrier = activeWalletType === 'vodafone_cash' ? getEgyptianCarrier(phoneNumber, customCarrier) : null;
   const phoneError = requiresEgyptianPhone && phoneNumber.length >= 3
     ? getClientWalletNumberError(phoneNumber, activeWalletType)
@@ -134,7 +137,7 @@ export default function EditLimitModal() {
         walletType: activeWalletType,
         carrier: activeWalletType === 'vodafone_cash' ? (carrier?.id || '') : activeWalletType,
         label,
-        totalLimit: Number(totalLimit) || 200000
+        totalLimit: walletUsesLimit ? (Number(totalLimit) || 200000) : 0
       });
 
       if (ok !== false) {
@@ -162,7 +165,11 @@ export default function EditLimitModal() {
           </div>
           <div>
             <h2 id="edit-wallet-title" className="text-base font-bold">
-              {isShopWallet ? 'تعديل بيانات خط المحل والليميت' : 'تعديل بيانات المحفظة والليميت'}
+              {isShopWallet
+                ? 'تعديل بيانات خط المحل والليميت'
+                : walletUsesLimit
+                ? 'تعديل بيانات المحفظة والليميت'
+                : `تعديل بيانات حساب ${typeMeta.name}`}
             </h2>
             <p className="text-xs text-slate-400">
               {isShopWallet ? 'أرقام وخطوط المحل الشخصية' : `العميل: ${modalData?.clientName}`}
@@ -204,6 +211,8 @@ export default function EditLimitModal() {
             <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
               {requiresEgyptianPhone
                 ? (activeWalletType === 'instapay' ? 'رقم إنستاباي (رقم مصري 11 رقم) *' : 'رقم المحفظة (رقم مصري 11 رقم) *')
+                : isNameAccount
+                ? `اسم ${typeMeta.name} *`
                 : `رقم ${typeMeta.name} *`}
             </label>
             {requiresEgyptianPhone && (
@@ -223,17 +232,23 @@ export default function EditLimitModal() {
               type={requiresEgyptianPhone ? 'tel' : 'text'}
               required
               maxLength={requiresEgyptianPhone ? 11 : undefined}
-              placeholder={requiresEgyptianPhone ? '010XXXXXXXX' : `ادخل رقم ${typeMeta.name}`}
+              placeholder={
+                requiresEgyptianPhone
+                  ? '010XXXXXXXX'
+                  : isNameAccount
+                  ? `ادخل اسم حساب ${typeMeta.name}`
+                  : `ادخل رقم ${typeMeta.name}`
+              }
               value={phoneNumber}
               onChange={(e) => setPhoneNumber(cleanClientWalletNumber(e.target.value, activeWalletType))}
-              className={`w-full px-3.5 py-2.5 text-base font-bold font-mono bg-slate-50 dark:bg-slate-800 border rounded-xl text-slate-900 dark:text-white transition-colors ${
+              className={`w-full px-3.5 py-2.5 text-base font-bold ${isNameAccount ? '' : 'font-mono'} bg-slate-50 dark:bg-slate-800 border rounded-xl text-slate-900 dark:text-white transition-colors ${
                 isPhoneValid
                   ? 'border-emerald-500 focus:ring-2 focus:ring-emerald-500/40'
                   : phoneError
                   ? 'border-rose-400 focus:ring-2 focus:ring-rose-500/40'
                   : 'border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-red-500/40'
               }`}
-              dir="ltr"
+              dir={isNameAccount ? 'rtl' : 'ltr'}
             />
           </div>
           {phoneError && (
@@ -248,6 +263,8 @@ export default function EditLimitModal() {
               <span>
                 {requiresEgyptianPhone
                   ? `رقم مصري صحيح (${activeWalletType === 'instapay' ? 'إنستاباي' : (carrier?.name || '')})`
+                  : isNameAccount
+                  ? `اسم ${typeMeta.name} صالح للحفظ`
                   : `رقم ${typeMeta.name} صالح للحفظ`}
               </span>
             </p>
@@ -257,7 +274,7 @@ export default function EditLimitModal() {
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
               <span>
                 {isDuplicateSameClient
-                  ? `⚠️ تنبيه: هذا الرقم (${clean}) مكرر ومسجل بالفعل لنفس العميل في نفس اليومية!`
+                  ? `⚠️ تنبيه: ${isNameAccount ? 'هذا الاسم' : 'هذا الرقم'} (${clean}) مكرر ومسجل بالفعل لنفس العميل في نفس اليومية!`
                   : `⚠️ تنبيه: هذا الرقم (${clean}) مسجل بالفعل في خط المحل "${duplicateShopWallet?.label}"!`}
               </span>
             </div>
@@ -274,7 +291,7 @@ export default function EditLimitModal() {
 
         <div>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-            تسمية المحفظة
+            {isNameAccount ? 'وصف / ملاحظة إضافية (اختياري)' : 'تسمية المحفظة'}
           </label>
           <input
             type="text"
@@ -284,32 +301,34 @@ export default function EditLimitModal() {
           />
         </div>
 
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-              الليميت الإجمالي (الحد الأقصى للرصيد)
-            </label>
-            <button
-              type="button"
-              onClick={() => setTotalLimit(200000)}
-              className="text-[11px] text-red-600 dark:text-red-400 font-bold hover:underline flex items-center gap-1"
-            >
-              <RefreshCw className="w-3 h-3" />
-              <span>إعادة للـ 200,000 القياسي</span>
-            </button>
+        {walletUsesLimit && (
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                الليميت الإجمالي (الحد الأقصى للرصيد)
+              </label>
+              <button
+                type="button"
+                onClick={() => setTotalLimit(200000)}
+                className="text-[11px] text-red-600 dark:text-red-400 font-bold hover:underline flex items-center gap-1"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>إعادة للـ 200,000 القياسي</span>
+              </button>
+            </div>
+            <NumericInput
+              required
+              value={totalLimit}
+              onChange={(e) => setTotalLimit(e.target.value)}
+              className="w-full px-3.5 py-2 text-lg font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            />
+            {isShopWallet && (
+              <p className="text-[11px] text-slate-400 mt-1">
+                الليميت مجرد حد عدّاد للسحب/التحويل (60 ألف يومي / 200 ألف شهري) وليس رصيداً فعلياً بالخط.
+              </p>
+            )}
           </div>
-          <NumericInput
-            required
-            value={totalLimit}
-            onChange={(e) => setTotalLimit(e.target.value)}
-            className="w-full px-3.5 py-2 text-lg font-black bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-          />
-          {isShopWallet && (
-            <p className="text-[11px] text-slate-400 mt-1">
-              الليميت مجرد حد عدّاد للسحب/التحويل (60 ألف يومي / 200 ألف شهري) وليس رصيداً فعلياً بالخط.
-            </p>
-          )}
-        </div>
+        )}
 
         {isShopWallet && (() => {
           const numBal = Math.max(0, Number(modalData?.wallet?.balance) || 0);
