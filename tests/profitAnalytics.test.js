@@ -182,34 +182,38 @@ describe('Daily Profit Analytics & Sale-Time Margin Computation', () => {
     expect(periodResult.netDailyProfit).toBe(145);
   });
 
-  it('computes realized profit when buying 100,000 InstaPay for 99,000 and transferring/recharging from it', () => {
+  it('realizes profit immediately when buying 100,000 InstaPay for 99,000 (+1,000) without double counting transfers', () => {
     const today = '2026-12-24';
-    // Account credited with 100,000 for 99,000 -> costRate = 0.99
-    const ipaCostInfo = getShopWalletCostRate({
-      balance: 100000,
-      costBalance: 99000,
-      hasTrackedCostBasis: true
+
+    const purchases = [
+      {
+        id: 'pur-insta-100k',
+        type: 'instapay_liquidity',
+        targetInstapayAccountId: 'ipa-1',
+        targetInstapayAccountName: 'إنستاباي الرئيسي',
+        supplierName: 'موزع إنستاباي',
+        purchasedCashAmount: 100000,
+        totalAmount: 99000,
+        instapayFeeAmount: 0,
+        dateOnly: today,
+        date: '2026-12-24T09:00:00Z'
+      }
+    ];
+
+    // 1. Immediately after purchase, +1,000 profit is realized
+    const immediateSummary = computePeriodProfitSummary({
+      purchases,
+      period: 'today',
+      targetDate: today
     });
-    expect(ipaCostInfo.costRate).toBeCloseTo(0.99, 5);
-    expect(ipaCostInfo.hasCostBasis).toBe(true);
+    expect(immediateSummary.totalLiquidityMargin).toBe(1000);
+    expect(immediateSummary.grossDailyProfit).toBe(1000);
+    expect(immediateSummary.netDailyProfit).toBe(1000);
+    expect(immediateSummary.liquidityRows[0].sourceLabel).toBe('ربح شراء رصيد إنستاباي');
 
-    // Selling 50,000 at par (50,000) with 20 EGP bank fee (50,020 total debited):
-    // costBasis = 50,020 * 0.99 = 49,519.80 -> net profit = +480.20
-    const totalDebited = 50020;
-    const costBasis = Number((totalDebited * ipaCostInfo.costRate).toFixed(2));
-    const saleProfit = Number((50000 - costBasis).toFixed(2));
-    expect(saleProfit).toBe(480.2);
-
-    // Recharging client 50,000 at par from InstaPay (no fee) -> costBasis = 49,500 -> profit = +500
-    const rechargeEval = calculateShopSaleProfit({
-      faceAmount: 50000,
-      saleAmount: 50000,
-      costRate: ipaCostInfo.costRate
-    });
-    expect(rechargeEval.costBasis).toBe(49500);
-    expect(rechargeEval.profit).toBe(500);
-
-    const summary = computePeriodProfitSummary({
+    // 2. Subsequent transfer with +5/1000 commission (+250) minus 20 EGP bank fee (+230) combines cleanly -> 1230 total
+    const combinedSummary = computePeriodProfitSummary({
+      purchases,
       transactions: [
         {
           id: 'tx-insta-sale-1',
@@ -218,36 +222,21 @@ describe('Daily Profit Analytics & Sale-Time Margin Computation', () => {
           instapayAccountId: 'ipa-1',
           instapayAccountName: 'إنستاباي الرئيسي',
           amount: 50000,
-          costBasis,
-          costRate: ipaCostInfo.costRate,
-          saleAmount: 50000,
-          saleProfit,
+          costBasis: 50020,
+          costRate: 1,
+          saleAmount: 50250,
+          saleProfit: 230,
           dateOnly: today,
           date: '2026-12-24T10:00:00Z'
-        },
-        {
-          id: 'tx-insta-rc-1',
-          type: 'transfer_out',
-          paymentMethod: 'instapay',
-          instapayAccountId: 'ipa-1',
-          instapayAccountName: 'إنستاباي الرئيسي',
-          isShopInstapayOutgoing: true,
-          amount: 50000,
-          costBasis: rechargeEval.costBasis,
-          costRate: ipaCostInfo.costRate,
-          saleAmount: rechargeEval.saleAmount,
-          saleProfit: rechargeEval.profit,
-          dateOnly: today,
-          date: '2026-12-24T11:00:00Z'
         }
       ],
       period: 'today',
       targetDate: today
     });
 
-    expect(summary.totalLiquidityMargin).toBe(980.2);
-    expect(summary.grossDailyProfit).toBe(980.2);
-    expect(summary.netDailyProfit).toBe(980.2);
-    expect(summary.liquidityRows[0].sourceLabel).toBe('ربح بيع رصيد إنستاباي');
+    expect(combinedSummary.totalLiquidityMargin).toBe(1230);
+    expect(combinedSummary.grossDailyProfit).toBe(1230);
+    expect(combinedSummary.netDailyProfit).toBe(1230);
+    expect(combinedSummary.liquidityRows.some(r => r.sourceLabel === 'ربح بيع رصيد إنستاباي')).toBe(true);
   });
 });

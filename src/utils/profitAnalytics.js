@@ -153,6 +153,27 @@ export function computeDailyProfitSummary({
           raw: t
         };
       }),
+    ...(dayPurchases || [])
+      .filter(p => p.type === 'instapay_liquidity' && (Number(p.purchasedCashAmount) || 0) > 0)
+      .map(p => {
+        const revenue = Number(p.purchasedCashAmount) || 0;
+        const cost = Number(((Number(p.totalAmount) || 0) + (Number(p.instapayFeeAmount) || 0)).toFixed(2));
+        const profit = Number((revenue - cost).toFixed(2));
+        return {
+          id: `prof-instabuy-${p.id}`,
+          sourceType: 'cash_liquidity',
+          sourceLabel: profit < 0 ? 'خسارة شراء رصيد إنستاباي' : 'ربح شراء رصيد إنستاباي',
+          date: p.date || p.createdAt || selectedDate,
+          title: `شراء رصيد إنستاباي ${formatCurrency(revenue)} (${p.targetInstapayAccountName || 'إنستاباي'}) بتكلفة ${formatCurrency(cost)}`,
+          party: p.supplierName || p.clientName || p.targetInstapayAccountName || 'موزع إنستاباي',
+          revenue,
+          cost,
+          profit,
+          hasCostData: true,
+          raw: p
+        };
+      })
+      .filter(r => Math.abs(r.profit) >= 0.01),
     ...(dayTransactions || [])
       .filter(t =>
         (t.saleProfit === undefined || t.saleProfit === null) &&

@@ -2200,7 +2200,7 @@ export default function AddPurchaseModal() {
                     {instapayBuyCostCalc.spreadProfit > 0 ? (
                       <span className="text-emerald-700 dark:text-emerald-300 flex flex-wrap items-center gap-1">
                         <span>✓ معدل تكلفة الشراء: <strong className="font-mono" dir="ltr">×{instapayBuyCostCalc.costRatePerUnit}</strong></span>
-                        <span>• وفر / فرق عمولة الشراء: +{formatCurrency(instapayBuyCostCalc.spreadProfit)}</span>
+                        <span>• ربح شراء رصيد إنستاباي (يُضاف للأرباح فوراً): +{formatCurrency(instapayBuyCostCalc.spreadProfit)}</span>
                       </span>
                     ) : instapayBuyCostCalc.spreadProfit < 0 ? (
                       <span className="text-rose-600 dark:text-rose-400 flex flex-wrap items-center gap-1">

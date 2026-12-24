@@ -3399,16 +3399,15 @@ export function CashProvider({ children }) {
       ? ` (${commissionMode === 'add' ? 'إضافة عمولة' : 'خصم عمولة'} ${formatCurrency(commAmtNum)} = ${formatCurrency(clientChargeAmount)})`
       : '';
 
-    const accCostInfo = getShopWalletCostRate(acc);
-    const derivedCostBasis = Number((totalDebited * accCostInfo.costRate).toFixed(2));
+    const derivedCostBasis = totalDebited;
     const derivedSaleProfit = Number((clientChargeAmount - derivedCostBasis).toFixed(2));
     const shouldTrackSaleProfit =
-      accCostInfo.hasCostBasis || hasSaleCommission || serviceFee > 0 || Math.abs(derivedSaleProfit) >= 0.01;
+      hasSaleCommission || serviceFee > 0 || Math.abs(derivedSaleProfit) >= 0.01;
 
     // 1. Update InstaPay Account Balance & proportional costBalance (principal + service fee)
     setInstapayAccounts(prev => prev.map(a =>
       a.id === instapayAccountId
-        ? debitAccountWithCostBasis(a, totalDebited, derivedCostBasis)
+        ? debitAccountWithCostBasis(a, totalDebited, totalDebited)
         : a
     ));
 
@@ -3454,7 +3453,7 @@ export function CashProvider({ children }) {
         ? {
             saleAmount: clientChargeAmount,
             costBasis: derivedCostBasis,
-            costRate: accCostInfo.costRate,
+            costRate: 1,
             saleProfit: derivedSaleProfit
           }
         : {}),
@@ -4144,11 +4143,8 @@ export function CashProvider({ children }) {
             isSettled: false
           };
         } else if (sourceChannel === 'instapay' && srcInstapayObj) {
-          const instaCostInfo = getShopWalletCostRate(srcInstapayObj);
-          const derivedSrcRate = shopSaleCostRate > 0 ? Number(shopSaleCostRate) : instaCostInfo.costRate;
-          const derivedCostBasis = shopSaleCostBasis !== null && shopSaleCostBasis !== undefined
-            ? Number(shopSaleCostBasis)
-            : Number((numAmount * derivedSrcRate).toFixed(2));
+          const derivedSrcRate = 1;
+          const derivedCostBasis = numAmount;
           const derivedSaleAmount = shopSaleAmount !== null && shopSaleAmount !== undefined
             ? Number(shopSaleAmount)
             : finalClientAmt;
@@ -4162,7 +4158,7 @@ export function CashProvider({ children }) {
               : acc
           ));
 
-          if (instaCostInfo.hasCostBasis || shopSaleProfit !== null || Math.abs(derivedSaleProfit) >= 0.01) {
+          if (shopSaleProfit !== null || Math.abs(derivedSaleProfit) >= 0.01) {
             shopOutgoingTx = {
               id: `tx-${Date.now()}-instasrc`,
               linkedRechargeTxId: newTx.id,
@@ -6333,7 +6329,7 @@ export function CashProvider({ children }) {
       cashCommissionValue: isBalanceTopUp ? (purchaseData.cashCommissionValue || '') : '',
       cashCommissionAmt: isBalanceTopUp ? (Number(purchaseData.cashCommissionAmt) || 0) : 0,
       rawCashCost: isBalanceTopUp ? (Number(purchaseData.rawCashCost) || 0) : 0,
-      realizeProfitAtSale: isBalanceTopUp ? true : false,
+      realizeProfitAtSale: isInstapayLiquidity ? false : (isBalanceTopUp ? true : false),
       costRatePerUnit: isBalanceTopUp && purchasedCashAmount > 0 ? Number((totalAmount / purchasedCashAmount).toFixed(6)) : 1,
       notes: (purchaseData.notes || '').trim(),
       updateInventory: !!purchaseData.updateInventory,
@@ -6427,7 +6423,10 @@ export function CashProvider({ children }) {
           nextAcc = { ...nextAcc, balance: Math.max(0, (Number(nextAcc.balance) || 0) - totalInstapayDebit) };
         }
         if (shouldCreditInstapay && acc.id === targetInstapayObj.id) {
-          nextAcc = creditInstapayAccountBalance(nextAcc, purchasedCashAmount, totalAmount);
+          nextAcc = {
+            ...creditInstapayAccountBalance(nextAcc, purchasedCashAmount, purchasedCashAmount),
+            hasTrackedCostBasis: false
+          };
         }
         return nextAcc;
       }));
@@ -6764,7 +6763,7 @@ export function CashProvider({ children }) {
             nextAcc = rollbackInstapayAccountPurchase(
               nextAcc,
               Number(purchase.purchasedCashAmount) || 0,
-              Number(purchase.totalAmount) || 0
+              Number(purchase.purchasedCashAmount) || 0
             );
           }
           return nextAcc;
@@ -10149,20 +10148,8 @@ export function CashProvider({ children }) {
         };
         newExtraTxs.push(newOutgoingTx);
       } else if (sourceChannel === 'instapay') {
-        const curInstaCostBal = (nextInstapayObj?.costBalance !== undefined && nextInstapayObj?.costBalance !== null
-          ? Math.max(0, Number(nextInstapayObj.costBalance) || 0)
-          : Math.max(0, Number(nextInstapayObj?.balance) || 0)) +
-          (typeof instapayDeltas[nextInstapayObj?.id] === 'object' ? (instapayDeltas[nextInstapayObj?.id]?.costDelta || 0) : 0);
-        const curInstaBal = (Math.max(0, Number(nextInstapayObj?.balance) || 0)) +
-          (typeof instapayDeltas[nextInstapayObj?.id] === 'object'
-            ? (instapayDeltas[nextInstapayObj?.id]?.balDelta || 0)
-            : (Number(instapayDeltas[nextInstapayObj?.id]) || 0));
-        const derivedSrcRate = shopSaleCostRate > 0
-          ? Number(shopSaleCostRate)
-          : (curInstaBal > 0 ? Number((curInstaCostBal / curInstaBal).toFixed(6)) : (Number(nextInstapayObj?.lastCostRate) || 1));
-        const derivedCostBasis = shopSaleCostBasis != null
-          ? Number(shopSaleCostBasis)
-          : Number((rawAmt * derivedSrcRate).toFixed(2));
+        const derivedSrcRate = 1;
+        const derivedCostBasis = rawAmt;
         const derivedSaleAmount = shopSaleAmount != null ? Number(shopSaleAmount) : finalClientAmt;
         const derivedSaleProfit = shopSaleProfit != null
           ? Number(shopSaleProfit)
@@ -10171,7 +10158,7 @@ export function CashProvider({ children }) {
         addInstapayDelta(nextInstapayObj?.id, -rawAmt, -derivedCostBasis);
         addTreasuryDelta('instapay', -rawAmt);
 
-        if (nextInstapayObj && (nextInstapayObj.hasTrackedCostBasis || Math.abs(derivedSrcRate - 1) > 0.00001 || shopSaleProfit != null || Math.abs(derivedSaleProfit) >= 0.01)) {
+        if (nextInstapayObj && (shopSaleProfit != null || Math.abs(derivedSaleProfit) >= 0.01)) {
           newOutgoingTx = {
             id: `tx-${Date.now()}-instasrc`,
             linkedRechargeTxId: tx.id,

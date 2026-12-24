@@ -417,10 +417,6 @@ export default function NewTransferModal() {
   const selectedInstapayAcc = useMemo(() => {
     return instapayAccounts.find(a => a.id === selectedInstapayAccountId) || (instapayAccounts.length > 0 ? instapayAccounts[0] : null);
   }, [instapayAccounts, selectedInstapayAccountId]);
-  const instapayCostInfo = useMemo(
-    () => (selectedInstapayAcc ? getShopWalletCostRate(selectedInstapayAcc) : { hasCostBasis: false, costRate: 1, costBalance: 0 }),
-    [selectedInstapayAcc]
-  );
 
   const instapayTargetDateKey = customDate ? getLocalDateString(customDate) : getTodayString();
   const instapayStats = useMemo(
@@ -1819,13 +1815,6 @@ export default function NewTransferModal() {
         {/* InstaPay Transfer Commission: بدون | إضافة + (5..10 EGP per 1000) */}
         {transferChannel === 'instapay' && (
           <div className="space-y-2">
-            {canViewCostAndProfit && instapayCostInfo.hasCostBasis && (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-[11px] font-bold text-amber-900 dark:text-amber-200">
-                <span>متوسط تكلفة شراء رصيد إنستاباي على هذا الحساب:</span>
-                <span className="font-mono font-black" dir="ltr">×{Number(instapayCostInfo.costRate.toFixed(4))}</span>
-              </div>
-            )}
-
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1924,9 +1913,8 @@ export default function NewTransferModal() {
               )}
             </div>
 
-            {canViewCostAndProfit && !isInstapayCommRateInvalid && numAmount > 0 && (hasInstapaySaleCommission || instapayCostInfo.hasCostBasis || instapayServiceFee > 0) && (() => {
-              const effectiveCostBasis = Number((instapayTotalDebited * instapayCostInfo.costRate).toFixed(2));
-              const netProfit = Number((effectiveInstapaySaleTotal - effectiveCostBasis).toFixed(2));
+            {canViewCostAndProfit && !isInstapayCommRateInvalid && numAmount > 0 && (hasInstapaySaleCommission || instapayServiceFee > 0) && (() => {
+              const netProfit = Number((effectiveInstapaySaleTotal - instapayTotalDebited).toFixed(2));
               return (
                 <div
                   className={`p-2.5 rounded-xl border text-[11px] font-bold flex flex-wrap items-center justify-between gap-2 ${
@@ -1938,7 +1926,7 @@ export default function NewTransferModal() {
                   }`}
                 >
                   <span>
-                    تكلفة الحساب{instapayServiceFee > 0 ? ` (شامل خدمة ${formatCurrency(instapayServiceFee)})` : ''}{instapayCostInfo.hasCostBasis ? ` ×${Number(instapayCostInfo.costRate.toFixed(4))}` : ''}: <strong className="font-mono">{formatCurrency(effectiveCostBasis)}</strong>
+                    إجمالي تكلفة الحساب (شامل خدمة {formatCurrency(instapayServiceFee)}): <strong className="font-mono">{formatCurrency(instapayTotalDebited)}</strong>
                   </span>
                   <span className="font-mono font-black" dir="ltr">
                     صافي الربح: {netProfit > 0 ? `+${formatCurrency(netProfit)}` : formatCurrency(netProfit)}

@@ -326,6 +326,13 @@ export default function ReportsView() {
       dayMap[k].expensesCount += 1;
       if (p.type === 'general_expense') {
         dayMap[k].generalExpenses = (dayMap[k].generalExpenses || 0) + amt;
+      } else if (p.type === 'instapay_liquidity' && (Number(p.purchasedCashAmount) || 0) > 0) {
+        const rev = Number(p.purchasedCashAmount) || 0;
+        const cost = Number(((Number(p.totalAmount) || 0) + (Number(p.instapayFeeAmount) || 0)).toFixed(2));
+        const purProfit = Number((rev - cost).toFixed(2));
+        if (Math.abs(purProfit) >= 0.01) {
+          dayMap[k].liqMargin += purProfit;
+        }
       }
     });
 

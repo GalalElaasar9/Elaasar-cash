@@ -241,9 +241,13 @@ export default function RechargeWalletModal() {
   const srcInstapayObj = rechargeSource === 'shop_balances' && srcShopChannel === 'instapay'
     ? (instapayAccounts.find(a => a.id === srcInstapayId) || instapayAccounts[0] || null)
     : null;
-  const srcActiveCostObj = srcShopChannel === 'vodafone_cash' ? srcShopWalletObj : (srcShopChannel === 'instapay' ? srcInstapayObj : null);
-  const srcShopCostInfo = srcActiveCostObj ? getShopWalletCostRate(srcActiveCostObj) : { hasCostBasis: false, costRate: 1 };
-  const srcShopSaleEval = (isShopCommissionSource && numAmount > 0 && srcActiveCostObj)
+  const srcShopCostInfo = (srcShopChannel === 'vodafone_cash' && srcShopWalletObj)
+    ? getShopWalletCostRate(srcShopWalletObj)
+    : { hasCostBasis: false, costRate: 1 };
+  const srcShopSaleEval = (isShopCommissionSource && numAmount > 0 && (
+    (srcShopChannel === 'vodafone_cash' && srcShopWalletObj) ||
+    (srcShopChannel === 'instapay' && srcInstapayObj && shopBalanceCommission.mode !== 'none')
+  ))
     ? calculateShopSaleProfit({
         faceAmount: numAmount,
         saleAmount: effectiveShopVodafoneClientAmt,
@@ -926,13 +930,8 @@ export default function RechargeWalletModal() {
                 {srcShopChannel === 'instapay' && (
                   <div className="space-y-2.5">
                     <div className="p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/35 border border-blue-200 dark:border-blue-900/50 space-y-1.5">
-                      <label className="text-xs font-bold text-blue-900 dark:text-blue-200 flex items-center justify-between gap-2">
-                        <span>اختر حساب إنستاباي المحوّل منه ({formatCurrency(treasury?.instapay || 0)}):</span>
-                        {canViewCostAndProfit && srcShopCostInfo.hasCostBasis && (
-                          <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300" dir="ltr">
-                            تكلفة: ×{Number(srcShopCostInfo.costRate.toFixed(4))}
-                          </span>
-                        )}
+                      <label className="text-xs font-bold text-blue-900 dark:text-blue-200 block">
+                        اختر حساب إنستاباي المحوّل منه ({formatCurrency(treasury?.instapay || 0)}):
                       </label>
                       <select
                         value={srcInstapayObj?.id || ''}
