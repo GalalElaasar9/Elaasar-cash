@@ -55,7 +55,8 @@ import {
 import { computeTotalSupplierDebt } from '../utils/supplierAccounting';
 import {
   buildRegisteredClientPurchaseCredit,
-  buildRegisteredClientDeletePatch
+  buildRegisteredClientDeletePatch,
+  resolveClientLedgerSnapshot
 } from '../utils/purchaseClientCredit';
 import { mergePurchaseItemIntoInventoryVariants } from '../utils/purchaseVariants';
 import {
@@ -2094,6 +2095,34 @@ export function CashProvider({ children }) {
 
   const updateClient = (clientId, updatedFields, options = {}) => {
     if (!options?.internal && !requirePermission('allowEdit')) return false;
+    try {
+      if (Object.prototype.hasOwnProperty.call(updatedFields, 'clientType')) {
+        if (updatedFields.clientType) localStorage.setItem(`elaasar_client_type_${clientId}`, updatedFields.clientType);
+        else localStorage.removeItem(`elaasar_client_type_${clientId}`);
+      }
+      if (Object.prototype.hasOwnProperty.call(updatedFields, 'settledAt')) {
+        if (updatedFields.settledAt) localStorage.setItem(`elaasar_client_settled_at_${clientId}`, updatedFields.settledAt);
+        else localStorage.removeItem(`elaasar_client_settled_at_${clientId}`);
+      }
+      if (Object.prototype.hasOwnProperty.call(updatedFields, 'excessDebt')) {
+        if (Number(updatedFields.excessDebt) > 0) localStorage.setItem(`elaasar_client_excess_debt_${clientId}`, String(updatedFields.excessDebt));
+        else localStorage.removeItem(`elaasar_client_excess_debt_${clientId}`);
+      }
+      if (Object.prototype.hasOwnProperty.call(updatedFields, 'excessDebtDate')) {
+        if (updatedFields.excessDebtDate) localStorage.setItem(`elaasar_client_excess_debt_date_${clientId}`, updatedFields.excessDebtDate);
+        else localStorage.removeItem(`elaasar_client_excess_debt_date_${clientId}`);
+      }
+      if (Object.prototype.hasOwnProperty.call(updatedFields, 'excessCredit')) {
+        if (Number(updatedFields.excessCredit) > 0) localStorage.setItem(`elaasar_client_excess_credit_${clientId}`, String(updatedFields.excessCredit));
+        else localStorage.removeItem(`elaasar_client_excess_credit_${clientId}`);
+      }
+      if (Object.prototype.hasOwnProperty.call(updatedFields, 'excessCreditDate')) {
+        if (updatedFields.excessCreditDate) localStorage.setItem(`elaasar_client_excess_credit_date_${clientId}`, updatedFields.excessCreditDate);
+        else localStorage.removeItem(`elaasar_client_excess_credit_date_${clientId}`);
+      }
+    } catch {
+      // ignore localStorage errors
+    }
     setClients(prev => {
       const next = prev.map(c => (c.id === clientId ? { ...c, ...updatedFields } : c));
       const updated = next.find(c => c.id === clientId);
@@ -3567,6 +3596,7 @@ export function CashProvider({ children }) {
         instapayAccountId: immediateInstapayAccountId,
         instantBalanceAccountId: immediateInstantBalanceAccountId,
         isInstapayFunded: true,
+        skipDuplicateCheck: true,
         notes: `${paymentType === 'immediate' ? '(سداد فوري) ' : '(آجل) '}شحن رصيد محول من إنستاباي المحل (${acc.accountName}) - كود ${code}${commissionNotePart}`,
         date: dateObj.toISOString()
       });
@@ -3792,6 +3822,7 @@ export function CashProvider({ children }) {
         shopWalletId: immediateShopWalletId,
         instapayAccountId: immediateInstapayAccountId,
         instantBalanceAccountId: immediateInstantBalanceAccountId,
+        skipDuplicateCheck: true,
         notes: `${paymentType === 'immediate' ? '(سداد فوري) ' : '(آجل) '}شحن رصيد محول من ${provLabel}${targetDesc} (${accDisplayName}) - كود ${code}${commissionNotePart}`,
         date: dateObj.toISOString()
       });
@@ -4045,6 +4076,7 @@ export function CashProvider({ children }) {
     shopSaleAmount = null,
     shopSaleProfit = null,
     isInstapayFunded = false,
+    skipDuplicateCheck = false,
     explicitClient = null,
     explicitWallet = null
   }) => {
@@ -4223,7 +4255,7 @@ export function CashProvider({ children }) {
           ? Number(paidAmount)
           : (isVodafoneCashPay ? Number((rawImmediatePaid * 0.99).toFixed(2)) : rawImmediatePaid))
       : 0;
-    if (!claimUniqueOperation('recharge', [walletId || clientId, numAmount, rechargeSource, sourceChannel, paymentType, supplierTransferId, unregisteredPhone])) {
+    if (!skipDuplicateCheck && !claimUniqueOperation('recharge', [walletId || clientId, numAmount, rechargeSource, sourceChannel, paymentType, supplierTransferId, unregisteredPhone])) {
       return null;
     }
 
@@ -4246,16 +4278,20 @@ export function CashProvider({ children }) {
     }
 
     let clientSettledAt = client?.settledAt;
-    if (!clientSettledAt && client?.id) {
+    let clientExcessDebtDate = client?.excessDebtDate;
+    let clientExcessCreditDate = client?.excessCreditDate;
+    if (client?.id) {
       try {
-        clientSettledAt = localStorage.getItem(`elaasar_client_settled_at_${client.id}`);
-      } catch (e) {
-        clientSettledAt = null;
+        if (!clientSettledAt) clientSettledAt = localStorage.getItem(`elaasar_client_settled_at_${client.id}`);
+        if (!clientExcessDebtDate) clientExcessDebtDate = localStorage.getItem(`elaasar_client_excess_debt_date_${client.id}`);
+        if (!clientExcessCreditDate) clientExcessCreditDate = localStorage.getItem(`elaasar_client_excess_credit_date_${client.id}`);
+      } catch {
+        // ignore localStorage fallback errors
       }
     }
     const settledTime = clientSettledAt ? new Date(clientSettledAt).getTime() : 0;
-    const excessDebtTime = client?.excessDebtDate ? new Date(client.excessDebtDate).getTime() : 0;
-    const excessCreditTime = client?.excessCreditDate ? new Date(client.excessCreditDate).getTime() : 0;
+    const excessDebtTime = clientExcessDebtDate ? new Date(clientExcessDebtDate).getTime() : 0;
+    const excessCreditTime = clientExcessCreditDate ? new Date(clientExcessCreditDate).getTime() : 0;
     const cutoffMax = Math.max(settledTime || 0, excessDebtTime || 0, excessCreditTime || 0);
     const nowTime = Date.now();
     // Guarantee that this new transaction's timestamp is strictly after any prior settlement/cycle cutoff
@@ -4871,10 +4907,12 @@ export function CashProvider({ children }) {
         }
       } else {
         // Standard client (مدين or عادي) receiving a recharge -> becomes 'مدين'
+        const hasActiveExcessDebt = currentClientType === 'مدين' && (Number(client.excessDebt) || 0) > 0;
         updateClient(client.id, {
           clientType: 'مدين',
-          excessCredit: null,
-          excessCreditDate: null
+          excessCredit: 0,
+          excessCreditDate: null,
+          ...(hasActiveExcessDebt ? {} : { excessDebt: 0, excessDebtDate: null })
         }, { internal: true, silentToast: true });
 
         try {
@@ -4992,6 +5030,8 @@ export function CashProvider({ children }) {
     let nextExcessDebt = prevExcessDebt;
     let nextExcessCredit = 0;
     let assignedNet = amount;
+    let shouldClosePriorCycle = false;
+    let markAssignedTxSettled = false;
 
     if (wasCreditor) {
       const leftoverCredit = prevExcessCredit - amount;
@@ -5000,19 +5040,28 @@ export function CashProvider({ children }) {
         nextExcessCredit = leftoverCredit;
         nextExcessDebt = 0;
         assignedNet = 0;
+        markAssignedTxSettled = true;
       } else if (Math.abs(leftoverCredit) <= 0.009) {
         nextType = 'عادي';
         nextExcessCredit = 0;
         nextExcessDebt = 0;
         assignedNet = 0;
+        shouldClosePriorCycle = true;
+        markAssignedTxSettled = true;
       } else {
         nextType = 'مدين';
         nextExcessCredit = 0;
         nextExcessDebt = prevExcessDebt + Math.abs(leftoverCredit);
         assignedNet = Math.abs(leftoverCredit);
+        shouldClosePriorCycle = true;
+        markAssignedTxSettled = true;
       }
-    } else {
+    } else if (prevExcessDebt > 0) {
       nextExcessDebt = prevExcessDebt + amount;
+      assignedNet = amount;
+      markAssignedTxSettled = true;
+    } else {
+      nextExcessDebt = 0;
       assignedNet = amount;
     }
 
@@ -5026,7 +5075,7 @@ export function CashProvider({ children }) {
       customerId: recipient.id,
       customerName: recipient.name,
       type: 'assigned_debt',
-      amount: assignedNet > 0 ? assignedNet : amount,
+      amount: assignedNet,
       rawAmount: rawAmount != null ? rawAmount : amount,
       paymentMethod: paymentMethod || 'cash',
       assignedFromClientId: fromClientId,
@@ -5035,6 +5084,7 @@ export function CashProvider({ children }) {
       assignedFromSupplierName: fromSupplierName,
       linkedPaymentId,
       linkedSupplierPaymentId,
+      isSettled: markAssignedTxSettled,
       notes: notes.trim() || `دين محوّل من ${fromSourceLabel} — أصبح مديناً لصاحب المحل`,
       date: dateObj.toISOString(),
       dateOnly,
@@ -5042,18 +5092,31 @@ export function CashProvider({ children }) {
       transactionCode: `DEBT-${Math.floor(100000 + Math.random() * 900000)}`
     };
 
+    if (shouldClosePriorCycle) {
+      const targetWalletIds = new Set((recipient.wallets || []).map(w => w.id));
+      setTransactions(prev => prev.map(t => {
+        const isRecipTx = t.clientId === recipient.id || t.customerId === recipient.id || targetWalletIds.has(t.walletId);
+        if (isRecipTx && !t.isSettled) {
+          return { ...t, isSettled: true, settledCycleId: assignedTxId };
+        }
+        return t;
+      }));
+    }
+
+    const transitionIso = dateObj.toISOString();
     setClients(prev => prev.map(c => {
       if (c.id !== recipient.id) return c;
       const updated = {
         ...c,
         clientType: nextType,
         excessDebt: nextType === 'مدين' ? nextExcessDebt : 0,
+        excessDebtDate: nextType === 'مدين' && nextExcessDebt > 0
+          ? (shouldClosePriorCycle ? transitionIso : (c.excessDebtDate || transitionIso))
+          : null,
         excessCredit: nextType === 'دائن' ? nextExcessCredit : 0,
-        excessCreditDate: nextType === 'دائن' ? (c.excessCreditDate || dateObj.toISOString()) : null
+        excessCreditDate: nextType === 'دائن' ? (c.excessCreditDate || transitionIso) : null,
+        ...(shouldClosePriorCycle ? { settledAt: transitionIso } : {})
       };
-      if (nextType !== 'مدين') {
-        updated.excessDebt = 0;
-      }
       realtime.saveClient(updated);
       return updated;
     }));
@@ -8987,157 +9050,11 @@ export function CashProvider({ children }) {
 
   const clientsTotalReceivables = useMemo(() => {
     return (clients || []).reduce((sum, client) => {
-      const wallets = client.wallets || [];
-      const walletIds = new Set(wallets.map(w => w.id));
-
-      let clientType = client.clientType;
-      if (!clientType) {
-        try {
-          clientType = localStorage.getItem(`elaasar_client_type_${client.id}`) || 'مدين';
-        } catch {
-          clientType = 'مدين';
-        }
-      }
-
-      let settledAt = client.settledAt;
-      if (!settledAt) {
-        try {
-          settledAt = localStorage.getItem(`elaasar_client_settled_at_${client.id}`);
-        } catch {
-          settledAt = null;
-        }
-      }
-      const settledTimestamp = settledAt ? new Date(settledAt).getTime() : 0;
-
-      let clientExcessDebt = client.excessDebt;
-      let clientExcessDate = client.excessDebtDate;
-      if (clientExcessDebt === undefined || clientExcessDebt === null) {
-        try {
-          const saved = localStorage.getItem(`elaasar_client_excess_debt_${client.id}`);
-          if (saved !== null && saved !== '') {
-            clientExcessDebt = Number(saved);
-            clientExcessDate = localStorage.getItem(`elaasar_client_excess_debt_date_${client.id}`);
-          }
-        } catch {
-          clientExcessDebt = null;
-        }
-      }
-
-      let clientExcessCredit = client.excessCredit;
-      let clientExcessCreditDate = client.excessCreditDate;
-      if (clientExcessCredit === undefined || clientExcessCredit === null) {
-        try {
-          const saved = localStorage.getItem(`elaasar_client_excess_credit_${client.id}`);
-          if (saved !== null && saved !== '') {
-            clientExcessCredit = Number(saved);
-            clientExcessCreditDate = localStorage.getItem(`elaasar_client_excess_credit_date_${client.id}`);
-          }
-        } catch {
-          clientExcessCredit = null;
-        }
-      }
-
-      let hasExcessCredit = false;
-      if (clientType === 'دائن' && typeof clientExcessCredit === 'number' && clientExcessCredit > 0 && clientExcessCreditDate) {
-        const cDate = new Date(clientExcessCreditDate).getTime();
-        const postRechargesSum = (transactions || []).filter(t =>
-          (walletIds.has(t.walletId) || t.customerId === client.id || t.clientId === client.id) &&
-          (t.type === 'recharge' || t.type === 'limit_reset') &&
-          !t.isSettled &&
-          new Date(t.date).getTime() > cDate
-        ).reduce((s, t) => s + (Number(t.amount) || 0), 0);
-
-        const postPayoutsSum = (transactions || []).filter(t =>
-          (t.clientId === client.id || t.customerId === client.id) &&
-          t.type === 'client_payment' &&
-          t.isCreditorPayout &&
-          !t.isSettled &&
-          new Date(t.date).getTime() > cDate
-        ).reduce((s, t) => s + (Number(t.amount) || 0), 0);
-
-        if (clientExcessCredit - postPayoutsSum - postRechargesSum > 0) {
-          hasExcessCredit = true;
-        }
-      } else if (clientType === 'دائن' && typeof clientExcessCredit === 'number' && clientExcessCredit > 0) {
-        hasExcessCredit = true;
-      }
-
-      const hasExcessDebt = !hasExcessCredit && clientType === 'مدين' && typeof clientExcessDebt === 'number' && clientExcessDebt > 0;
-
-      let effectiveCutoff = settledTimestamp;
-      if (hasExcessCredit && clientExcessCreditDate) {
-        effectiveCutoff = new Date(clientExcessCreditDate).getTime();
-      } else if (hasExcessDebt && clientExcessDate) {
-        effectiveCutoff = new Date(clientExcessDate).getTime();
-      }
-
-      const lastPaymentIdx = (transactions || []).findIndex(t =>
-        (t.clientId === client.id || t.customerId === client.id) && t.type === 'client_payment'
-      );
-
-      const isTxInActiveCycle = (t) => {
-        if (t.isSettled) return false;
-        if (effectiveCutoff === 0) return true;
-        if (new Date(t.date).getTime() > effectiveCutoff) return true;
-        if (t.type === 'recharge' || t.type === 'limit_reset') {
-          if (lastPaymentIdx !== -1 && transactions.indexOf(t) < lastPaymentIdx) return true;
-          if (t.id && Number(String(t.id).replace('tx-rc-', '')) > effectiveCutoff) return true;
-        }
-        return false;
-      };
-
-      const activeClientRecharges = (transactions || []).filter(t =>
-        (walletIds.has(t.walletId) || (!t.isShopWallet && (t.customerId === client.id || t.clientId === client.id))) &&
-        (t.type === 'recharge' || t.type === 'limit_reset') &&
-        isTxInActiveCycle(t)
-      );
-
-      let commissionMode = client.commissionMode;
-      if (!commissionMode) {
-        try {
-          commissionMode = localStorage.getItem(`elaasar_client_commission_mode_${client.id}`) || 'deduct';
-        } catch {
-          commissionMode = 'deduct';
-        }
-      }
-
-      let commissionPercent = client.commissionPercent;
-      if (commissionPercent === undefined || commissionPercent === null || commissionPercent === '') {
-        try {
-          const saved = localStorage.getItem(`elaasar_client_commission_${client.id}`);
-          commissionPercent = (saved !== null && saved !== '') ? saved : '0.995';
-        } catch {
-          commissionPercent = '0.995';
-        }
-      }
-
-      const {
-        baseAmount,
-        finalAmount
-      } = calculateClientCycleTotals(activeClientRecharges, commissionMode, commissionPercent);
-
-      const clientPayments = (transactions || []).filter(t =>
-        (t.clientId === client.id || t.customerId === client.id) &&
-        t.type === 'client_payment' &&
-        !t.isSettled &&
-        (effectiveCutoff === 0 || new Date(t.date).getTime() > effectiveCutoff)
-      );
-
-      const paidNet = clientPayments.reduce((s, t) => s + (t.isCreditorPayout ? -Number(t.amount) : Number(t.amount)), 0);
-
-      let remainingDebt = 0;
-      if (hasExcessDebt) {
-        const postPayments = clientPayments.filter(t => !t.isCreditorPayout).reduce((s, t) => s + (Number(t.amount) || 0), 0);
-        remainingDebt = Math.max(0, (clientExcessDebt + baseAmount) - postPayments);
-      } else if (hasExcessCredit) {
-        const postPayouts = clientPayments.filter(t => t.isCreditorPayout).reduce((s, t) => s + (Number(t.amount) || 0), 0);
-        const activeCredit = clientExcessCredit - postPayouts - baseAmount;
-        remainingDebt = activeCredit < 0 ? Math.abs(activeCredit) : 0;
-      } else {
-        remainingDebt = Math.max(0, finalAmount - paidNet);
-      }
-
-      return sum + remainingDebt;
+      const ledger = resolveClientLedgerSnapshot(client, transactions, {
+        defaultClientType: 'مدين',
+        useLocalFallback: true
+      });
+      return sum + (Number(ledger.remainingDebt) || 0);
     }, 0);
   }, [clients, transactions]);
 

@@ -10,7 +10,7 @@ import OwnerPinModal from './components/OwnerPinModal';
 import RoleGateScreen from './components/RoleGateScreen';
 import Toast from './components/Toast';
 import { getFirstAllowedTab, shouldRequireRoleGate } from './utils/securityPermissions';
-import { matchesClientSearch } from './utils/formatters';
+import { matchesClientSearch, normalizeClientTier } from './utils/formatters';
 import { normalizePinnedClientsOrder } from './utils/entityDetails';
 
 const DailyLogView = lazy(() => import('./components/DailyLogView'));
@@ -221,6 +221,7 @@ function MainApp() {
   const {
     clients,
     setActiveModal,
+    setModalData,
     toggleClientPin,
     moveClientOrder,
     isCashierMode,
@@ -317,11 +318,26 @@ function MainApp() {
     }
   };
 
-  // Keep pinned clients first while preserving manual order, then filter by search query
+  // Keep pinned clients first while preserving manual order, then filter by tier and search query
+  const [clientTierFilter, setClientTierFilter] = useState('all'); // 'all' | 'vip' | 'regular'
   const orderedClients = useMemo(() => normalizePinnedClientsOrder(clients), [clients]);
+  const vipClientsCount = useMemo(
+    () => orderedClients.filter(c => normalizeClientTier(c.clientTier) === 'vip').length,
+    [orderedClients]
+  );
+  const regularClientsCount = useMemo(
+    () => orderedClients.filter(c => normalizeClientTier(c.clientTier) === 'regular').length,
+    [orderedClients]
+  );
   const filteredClients = useMemo(
-    () => orderedClients.filter(c => matchesClientSearch(c, searchQuery)),
-    [orderedClients, searchQuery]
+    () =>
+      orderedClients.filter(c => {
+        if (clientTierFilter !== 'all' && normalizeClientTier(c.clientTier) !== clientTierFilter) {
+          return false;
+        }
+        return matchesClientSearch(c, searchQuery);
+      }),
+    [orderedClients, clientTierFilter, searchQuery]
   );
   const visibleClientIds = useMemo(() => filteredClients.map(c => c.id), [filteredClients]);
   const visibleClientOrderKey = visibleClientIds.join('|');
@@ -588,7 +604,10 @@ function MainApp() {
 
                 {hasPermission('allowAddClient') && (
                   <button
-                    onClick={() => setActiveModal('addClient')}
+                    onClick={() => {
+                      setModalData?.(clientTierFilter === 'regular' ? { defaultTier: 'regular' } : null);
+                      setActiveModal('addClient');
+                    }}
                     className="btn-interactive flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-red-600 dark:hover:bg-red-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-all whitespace-nowrap"
                   >
                     <UserPlus className="w-4 h-4 shrink-0" />
@@ -630,11 +649,32 @@ function MainApp() {
                   </button>
                 )}
               </div>
-              <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 text-[11px] font-bold text-slate-500 dark:text-slate-400 px-1">
+              <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0 text-[11px] font-bold text-slate-500 dark:text-slate-400 px-1">
+                <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                  {[
+                    { id: 'all', label: 'الكل', count: clients.length },
+                    { id: 'vip', label: 'كبار عملاء', count: vipClientsCount },
+                    { id: 'regular', label: 'عملاء عاديين', count: regularClientsCount }
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setClientTierFilter(tab.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-all flex items-center gap-1 ${
+                        clientTierFilter === tab.id
+                          ? 'bg-red-600 text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      <span className="font-mono opacity-80">({tab.count})</span>
+                    </button>
+                  ))}
+                </div>
                 <span>
                   {searchQuery.trim()
                     ? `نتائج البحث: ${filteredClients.length} من ${clients.length}`
-                    : `إجمالي العملاء: ${clients.length}`}
+                    : `المعروض: ${filteredClients.length}`}
                 </span>
               </div>
             </div>
@@ -653,7 +693,10 @@ function MainApp() {
                 </p>
                 {hasPermission('allowAddClient') && (
                   <button
-                    onClick={() => setActiveModal('addClient')}
+                    onClick={() => {
+                      setModalData?.(clientTierFilter === 'regular' ? { defaultTier: 'regular' } : null);
+                      setActiveModal('addClient');
+                    }}
                     className="btn-interactive inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-md"
                   >
                     <UserPlus className="w-4 h-4" />

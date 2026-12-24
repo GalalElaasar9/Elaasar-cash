@@ -26,6 +26,7 @@ import {
   auditClientShiftWhatsApp,
   auditClientFullDayWhatsApp
 } from '../utils/entityDetails';
+import { resolveClientLedgerSnapshot } from '../utils/purchaseClientCredit';
 import { formatRerouteNotesText } from '../utils/rechargeReroute';
 import { usePersistedEntityFilter } from '../hooks/usePersistedEntityFilter';
 import DailyShiftButton from './DailyShiftButton';
@@ -124,92 +125,21 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
   const clientStatus = useMemo(() => {
     if (!client) return null;
     const wallets = client.wallets || [];
-    const walletIds = new Set(wallets.map(w => w.id));
-    const settledTs = client.settledAt ? new Date(client.settledAt).getTime() : 0;
-    const clientType = client.clientType || localStorage.getItem(`elaasar_client_type_${client.id}`) || 'عادي';
-    const excessCredit = Number(client.excessCredit) || 0;
-    const excessDebt = Number(client.excessDebt) || 0;
-    const hasExcessCredit = clientType === 'دائن' && excessCredit > 0;
-    const hasExcessDebt = !hasExcessCredit && clientType === 'مدين' && excessDebt > 0;
-
-    let cutoff = settledTs;
-    if (hasExcessCredit && client.excessCreditDate) cutoff = new Date(client.excessCreditDate).getTime();
-    else if (hasExcessDebt && client.excessDebtDate) cutoff = new Date(client.excessDebtDate).getTime();
-
-    const lastPaymentIdx = transactions.findIndex(
-      t => (t.clientId === client.id || t.customerId === client.id) && t.type === 'client_payment'
-    );
-    const isTxActive = (t) => {
-      if (t.isSettled) return false;
-      if (cutoff === 0) return true;
-      if (new Date(t.date).getTime() > cutoff) return true;
-      if (t.type === 'recharge' || t.type === 'limit_reset') {
-        if (lastPaymentIdx !== -1 && transactions.indexOf(t) < lastPaymentIdx) return true;
-        if (t.id && Number(t.id.replace('tx-rc-', '')) > cutoff) return true;
-      }
-      return false;
-    };
-
-    const commissionMode = client.commissionMode || localStorage.getItem(`elaasar_client_commission_mode_${client.id}`) || 'deduct';
-    const commissionPercent = client.commissionPercent || localStorage.getItem(`elaasar_client_commission_${client.id}`) || '0.995';
-
-    const activeRecharges = transactions.filter(
-      t =>
-        (walletIds.has(t.walletId) || (!t.isShopWallet && (t.customerId === client.id || t.clientId === client.id))) &&
-        (t.type === 'recharge' || t.type === 'limit_reset') &&
-        isTxActive(t)
-    );
-    const activePayments = transactions.filter(
-      t => (t.clientId === client.id || t.customerId === client.id) && t.type === 'client_payment' && !t.isSettled && (cutoff === 0 || new Date(t.date).getTime() > cutoff)
-    );
-    const assignedDebts = transactions
-      .filter(t => t.clientId === client.id && t.type === 'assigned_debt' && !t.isSettled && (cutoff === 0 || new Date(t.date).getTime() > cutoff))
-      .reduce((s, t) => s + (Number(t.amount) || 0), 0);
-
-    const totals = calculateClientCycleTotals(activeRecharges, commissionMode, commissionPercent);
-    const postRechargesAmt = activeRecharges.reduce((s, t) => s + (Number(t.amount) || 0), 0);
-    const paidSum = activePayments.filter(t => !t.isCreditorPayout).reduce((s, t) => s + (Number(t.amount) || 0), 0);
-    const payoutSum = activePayments.filter(t => t.isCreditorPayout).reduce((s, t) => s + (Number(t.amount) || 0), 0);
-
-    let remainingDebt = 0;
-    let creditAmount = 0;
-    let effectiveType = clientType;
-
-    if (hasExcessDebt) {
-      remainingDebt = Math.max(0, excessDebt + postRechargesAmt - paidSum);
-      effectiveType = remainingDebt > 0 ? 'مدين' : 'عادي';
-    } else if (hasExcessCredit) {
-      const remCredit = excessCredit - postRechargesAmt - payoutSum + paidSum;
-      if (remCredit > 0) {
-        creditAmount = remCredit;
-        effectiveType = 'دائن';
-      } else {
-        remainingDebt = Math.abs(remCredit);
-        effectiveType = remainingDebt > 0 ? 'مدين' : 'عادي';
-      }
-    } else {
-      const net = totals.finalAmount + assignedDebts - paidSum + payoutSum;
-      if (net > 0) {
-        remainingDebt = net;
-        effectiveType = 'مدين';
-      } else if (net < 0) {
-        creditAmount = Math.abs(net);
-        effectiveType = 'دائن';
-      } else {
-        effectiveType = 'عادي';
-      }
-    }
+    const ledger = resolveClientLedgerSnapshot(client, transactions, {
+      defaultClientType: 'عادي',
+      useLocalFallback: true
+    });
 
     return {
-      commissionMode,
-      commissionPercent,
-      baseAmount: totals.baseAmount,
-      finalAmount: totals.finalAmount,
-      commissionAmount: totals.commissionAmount,
-      paidAmount: paidSum,
-      remainingDebt: Number(remainingDebt.toFixed(2)),
-      creditAmount: Number(creditAmount.toFixed(2)),
-      effectiveType,
+      commissionMode: ledger.commissionMode,
+      commissionPercent: ledger.commissionPercent,
+      baseAmount: ledger.totals.baseAmount,
+      finalAmount: ledger.totals.finalAmount,
+      commissionAmount: ledger.totals.commissionAmount,
+      paidAmount: ledger.paidSum,
+      remainingDebt: Number(ledger.remainingDebt.toFixed(2)),
+      creditAmount: Number(ledger.creditAmount.toFixed(2)),
+      effectiveType: ledger.effectiveClientType,
       wallets
     };
   }, [client, transactions]);

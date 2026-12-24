@@ -1,0 +1,203 @@
+import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { resolveClientLedgerSnapshot } from '../src/utils/purchaseClientCredit.js';
+import { resolveClientStatStripSummary } from '../src/utils/entityDetails.js';
+
+describe('Client Active Ledger Resolution (Fawry/Instant Deferred Recharges & Excess Debt)', () => {
+  it('marks client as مدين (never falsely خالص/عادي) after deferred 100+100 Fawry recharges post-settlement', () => {
+    const settledAt = '2026-12-24T12:00:00.000Z';
+    const client = {
+      id: 'cli-qalaqqa',
+      name: 'قلاققة',
+      clientType: 'مدين',
+      settledAt,
+      excessDebt: 0,
+      excessDebtDate: null,
+      excessCredit: 0,
+      excessCreditDate: null,
+      commissionMode: 'deduct',
+      commissionPercent: '0.995',
+      wallets: [
+        { id: 'w-orange', phoneNumber: '01232326598', walletType: 'vodafone_cash' },
+        { id: 'w-vf', phoneNumber: '01010101010', walletType: 'vodafone_cash' },
+        { id: 'w-fawry', phoneNumber: '235689', walletType: 'fawry' }
+      ]
+    };
+
+    const transactions = [
+      // Two new deferred 100 EGP Fawry transfers after settlement (created via addRecharge with tx-rc-<ms>-<rand> ID)
+      {
+        id: 'tx-rc-1798132800000-4821',
+        walletId: 'w-fawry',
+        customerId: 'cli-qalaqqa',
+        clientId: 'cli-qalaqqa',
+        type: 'recharge',
+        amount: 100,
+        rawAmount: 100,
+        hasPresetClientCommission: true,
+        clientCommissionMode: 'none',
+        paymentType: 'deferred',
+        isSettled: false,
+        date: '2026-12-24T18:38:00.000Z'
+      },
+      {
+        id: 'tx-rc-1798132700000-1923',
+        walletId: 'w-fawry',
+        customerId: 'cli-qalaqqa',
+        clientId: 'cli-qalaqqa',
+        type: 'recharge',
+        amount: 100,
+        rawAmount: 100,
+        hasPresetClientCommission: true,
+        clientCommissionMode: 'none',
+        paymentType: 'deferred',
+        isSettled: false,
+        date: '2026-12-24T18:35:00.000Z'
+      },
+      // Legacy pre-settlement recharges & payment (even if isSettled flag was missing from an older sync)
+      {
+        id: 'tx-pay-old',
+        clientId: 'cli-qalaqqa',
+        customerId: 'cli-qalaqqa',
+        type: 'client_payment',
+        amount: 100000,
+        isCreditorPayout: false,
+        isSettled: false,
+        date: '2026-12-24T04:00:00.000Z'
+      },
+      {
+        id: 'tx-rc-old-2',
+        walletId: 'w-vf',
+        customerId: 'cli-qalaqqa',
+        type: 'recharge',
+        amount: 6000,
+        rawAmount: 6000,
+        isSettled: false,
+        date: '2026-12-16T10:00:00.000Z'
+      },
+      {
+        id: 'tx-rc-old-1',
+        walletId: 'w-orange',
+        customerId: 'cli-qalaqqa',
+        type: 'recharge',
+        amount: 5000,
+        rawAmount: 5000,
+        isSettled: false,
+        date: '2026-12-04T10:00:00.000Z'
+      }
+    ];
+
+    const ledger = resolveClientLedgerSnapshot(client, transactions, { defaultClientType: 'مدين' });
+    expect(ledger.effectiveClientType).toBe('مدين');
+    expect(ledger.isSettled).toBe(false);
+    expect(ledger.remainingDebt).toBe(200);
+    expect(ledger.creditAmount).toBe(0);
+    expect(ledger.activeRecharges).toHaveLength(2);
+    expect(ledger.activePayments).toHaveLength(0);
+  });
+
+  it('transitions excessDebt client to دائن on overpayment instead of clamping to خالص', () => {
+    const client = {
+      id: 'cli-excess',
+      name: 'عميل زائد',
+      clientType: 'مدين',
+      excessDebt: 500,
+      excessDebtDate: '2026-12-24T10:00:00.000Z',
+      settledAt: '2026-12-24T10:00:00.000Z',
+      commissionMode: 'none',
+      commissionPercent: '1',
+      wallets: [{ id: 'w-1', phoneNumber: '235689', walletType: 'fawry' }]
+    };
+
+    const transactions = [
+      {
+        id: 'tx-pay-over',
+        clientId: 'cli-excess',
+        type: 'client_payment',
+        amount: 1200,
+        isCreditorPayout: false,
+        isSettled: false,
+        date: '2026-12-24T12:00:00.000Z'
+      },
+      {
+        id: 'tx-rc-1798132800000-1111',
+        walletId: 'w-1',
+        customerId: 'cli-excess',
+        type: 'recharge',
+        amount: 200,
+        isSettled: false,
+        date: '2026-12-24T11:00:00.000Z'
+      }
+    ];
+
+    const ledger = resolveClientLedgerSnapshot(client, transactions, { defaultClientType: 'مدين' });
+    expect(ledger.hasExcessDebt).toBe(true);
+    expect(ledger.effectiveClientType).toBe('دائن');
+    expect(ledger.isSettled).toBe(false);
+    expect(ledger.remainingDebt).toBe(0);
+    expect(ledger.creditAmount).toBe(500);
+
+    const strip = resolveClientStatStripSummary({
+      hasExcessDebt: ledger.hasExcessDebt,
+      clientExcessDebt: ledger.excessDebt,
+      baseAmount: ledger.excessDebt + ledger.postRechargesAmt,
+      finalAmount: ledger.excessDebt + ledger.postRechargesAmt,
+      paidAmount: ledger.paidNet,
+      remainingDebt: ledger.remainingDebt,
+      creditExcess: ledger.creditAmount,
+      isSettled: ledger.isSettled,
+      effectiveClientType: ledger.effectiveClientType
+    });
+    expect(strip.isSettled).toBe(false);
+    expect(strip.creditExcess).toBe(500);
+    expect(strip.requiredAmount).toBe(0);
+  });
+
+  it('includes active assigned_debt transactions for standard clients without excessDebt', () => {
+    const client = {
+      id: 'cli-std',
+      name: 'عميل قياسي',
+      clientType: 'مدين',
+      excessDebt: 0,
+      commissionMode: 'none',
+      commissionPercent: '1',
+      wallets: []
+    };
+
+    const transactions = [
+      {
+        id: 'tx-debt-1',
+        clientId: 'cli-std',
+        type: 'assigned_debt',
+        amount: 350,
+        isSettled: false,
+        date: '2026-12-24T14:00:00.000Z'
+      }
+    ];
+
+    const ledger = resolveClientLedgerSnapshot(client, transactions, { defaultClientType: 'مدين' });
+    expect(ledger.hasExcessDebt).toBe(false);
+    expect(ledger.assignedDebtsSum).toBe(350);
+    expect(ledger.remainingDebt).toBe(350);
+    expect(ledger.effectiveClientType).toBe('مدين');
+    expect(ledger.isSettled).toBe(false);
+  });
+
+  it('unifies all client account views and CashContext around resolveClientLedgerSnapshot', () => {
+    const files = [
+      'src/components/ClientAccountsView.jsx',
+      'src/components/ClientCard.jsx',
+      'src/components/ClientDetailsView.jsx',
+      'src/context/CashContext.jsx'
+    ];
+    for (const rel of files) {
+      const code = fs.readFileSync(path.resolve(rel), 'utf8');
+      expect(code).toContain('resolveClientLedgerSnapshot');
+    }
+
+    const ctxCode = fs.readFileSync(path.resolve('src/context/CashContext.jsx'), 'utf8');
+    expect(ctxCode).toContain('shouldClosePriorCycle');
+    expect(ctxCode).toContain('excessDebtDate: nextType === \'مدين\' && nextExcessDebt > 0');
+  });
+});

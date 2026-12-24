@@ -68,6 +68,7 @@ describe('Sales Invoice Page & Context Integration', () => {
     expect(salesViewCode).toMatch(/hasPermission\('allowProductSale'\)/);
     expect(salesViewCode).toMatch(/useDialogPresence\(/);
     expect(salesViewCode).toMatch(/<dialog/);
+    expect(salesViewCode).toMatch(/normalizeClientTier\([^)]*\)\s*===\s*'regular'/);
   });
 
   it('aggregates pro-rated sales invoice product_sale transactions accurately in profit analytics', () => {

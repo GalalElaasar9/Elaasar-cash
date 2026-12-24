@@ -12,6 +12,7 @@ import {
   getCurrentMonthKey,
   getEgyptianCarrier,
   resolveWalletCarrier,
+  normalizeClientTier,
   isNameClientWalletType,
   resolveClientWalletRechargeNavigation,
   buildWhatsAppUrl,
@@ -31,6 +32,7 @@ import {
   filterClientWalletsForQuery,
   getPaginationItems
 } from '../utils/formatters';
+import { resolveClientLedgerSnapshot } from '../utils/purchaseClientCredit';
 import { getRerouteAuditText, formatCompactRerouteText, formatRerouteNotesText } from '../utils/rechargeReroute';
 import {
   getClientShiftOperations,
@@ -131,6 +133,8 @@ export default function ClientCard({
   const canNewTransfer = hasPermission ? hasPermission('allowNewTransfer') : true;
   const canDailyShifts = hasPermission ? hasPermission('allowDailyShifts') : true;
   const canRerouteRecharge = hasPermission ? hasPermission('allowRerouteRecharge') : true;
+  const resolvedClientTier = normalizeClientTier(client?.clientTier);
+  const isRegularClient = resolvedClientTier === 'regular';
 
   const transactionsById = useMemo(
     () => new Map((transactions || []).map(t => [t.id, t])),
@@ -584,12 +588,14 @@ export default function ClientCard({
           clientId: client.id,
           clientName: client.name,
           cycleType: 'تسوية يدوية وتحويل لحساب عادي خالص',
-          settledAt: nowIso,
-          previousDebt: remainingDebt,
-          totalPaid: paidAmount,
-          excessRemaining: 0,
-          resultingStatus: 'عادي',
-          notes: 'تم تصفير الحساب وتحديد العميل كـ عادي من كارت العميل'
+          debtBefore: remainingDebt,
+          amountPaid: paidAmount,
+          excessAmount: 0,
+          finalBalance: 0,
+          resultingType: 'عادي',
+          isClosedCycle: true,
+          notes: 'تم تصفير الحساب وتحديد العميل كـ عادي من كارت العميل',
+          date: nowIso
         });
       } catch (e) {
         console.error(e);
@@ -598,9 +604,9 @@ export default function ClientCard({
 
     updateClient(client.id, {
       clientType: type,
-      excessDebt: null,
+      excessDebt: 0,
       excessDebtDate: null,
-      excessCredit: null,
+      excessCredit: 0,
       excessCreditDate: null,
       settledAt: type === 'عادي' ? nowIso : (client.settledAt || null)
     });
@@ -660,128 +666,28 @@ export default function ClientCard({
     }
   }, [client.id, timeRange]);
 
-  // 1. Classification & Cutoff Tracking
+  // 1. Classification, Cutoff Tracking & Unified Active Ledger Snapshot
   const wallets = client.wallets || [];
   const clientWalletIds = useMemo(() => new Set(wallets.map(w => w.id)), [wallets]);
 
-  let settledAt = client.settledAt;
-  if (!settledAt) {
-    try {
-      settledAt = localStorage.getItem(`elaasar_client_settled_at_${client.id}`);
-    } catch {
-      settledAt = null;
-    }
-  }
-  const settledTimestamp = settledAt ? new Date(settledAt).getTime() : 0;
+  const ledgerSnapshot = useMemo(
+    () =>
+      resolveClientLedgerSnapshot(client, transactions, {
+        defaultClientType: clientType || 'عادي',
+        useLocalFallback: true,
+        usePayoutFallback: true
+      }),
+    [client, transactions, clientType]
+  );
 
-  // 1. Check if client has excessDebt from a creditor payout (المحول من دائن إلى مدين)
-  let clientExcessDebt = client.excessDebt;
-  let clientExcessDate = client.excessDebtDate;
-  if (clientExcessDebt === undefined || clientExcessDebt === null) {
-    try {
-      const saved = localStorage.getItem(`elaasar_client_excess_debt_${client.id}`);
-      if (saved !== null && saved !== '') {
-        clientExcessDebt = Number(saved);
-        clientExcessDate = localStorage.getItem(`elaasar_client_excess_debt_date_${client.id}`);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  }
-
-  // Fallback: check recent creditor payout transaction strictly after settledTimestamp
-  if ((clientExcessDebt === undefined || clientExcessDebt === null) && clientType === 'مدين') {
-    const recentPayout = (transactions || [])
-      .filter(t =>
-        (t.clientId === client.id || t.customerId === client.id) &&
-        t.type === 'client_payment' &&
-        t.isCreditorPayout &&
-        (settledTimestamp === 0 || new Date(t.date).getTime() > settledTimestamp)
-      )
-      .sort((a, b) => new Date(b.date) - new Date(a.date))[0];
-    if (recentPayout) {
-      if (recentPayout.excessDebt) {
-        clientExcessDebt = Number(recentPayout.excessDebt);
-        clientExcessDate = recentPayout.date;
-      } else if (recentPayout.creditBefore) {
-        const pAmt = Number(recentPayout.amount) || 0;
-        const cBefore = Number(recentPayout.creditBefore) || 0;
-        if (pAmt > cBefore) {
-          clientExcessDebt = pAmt - cBefore;
-          clientExcessDate = recentPayout.date;
-        }
-      }
-    }
-  }
-
-  // 2. Check if client has excessCredit (المحول من مدين إلى دائن لسداده مبلغ أكبر من المستحق)
-  let clientExcessCredit = client.excessCredit;
-  let clientExcessCreditDate = client.excessCreditDate;
-  if (clientExcessCredit === undefined || clientExcessCredit === null) {
-    try {
-      const saved = localStorage.getItem(`elaasar_client_excess_credit_${client.id}`);
-      if (saved !== null && saved !== '') {
-        clientExcessCredit = Number(saved);
-        clientExcessCreditDate = localStorage.getItem(`elaasar_client_excess_credit_date_${client.id}`);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  }
-
-  // Calculate active net credit remaining after any subsequent recharges or creditor payouts (فقط للعميل الدائن)
-  let hasExcessCredit = false;
-  if (clientType === 'دائن' && typeof clientExcessCredit === 'number' && clientExcessCredit > 0 && clientExcessCreditDate) {
-    const cDate = new Date(clientExcessCreditDate).getTime();
-    const postRechargesSum = (transactions || []).filter(t =>
-      (clientWalletIds.has(t.walletId) || t.customerId === client.id || t.clientId === client.id) &&
-      (t.type === 'recharge' || t.type === 'limit_reset') &&
-      !t.isSettled &&
-      new Date(t.date).getTime() > cDate
-    ).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-
-    const postPayoutsSum = (transactions || []).filter(t =>
-      (t.clientId === client.id || t.customerId === client.id) &&
-      t.type === 'client_payment' &&
-      t.isCreditorPayout &&
-      !t.isSettled &&
-      new Date(t.date).getTime() > cDate
-    ).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-
-    if (clientExcessCredit - postPayoutsSum - postRechargesSum > 0) {
-      hasExcessCredit = true;
-    }
-  } else if (clientType === 'دائن' && typeof clientExcessCredit === 'number' && clientExcessCredit > 0) {
-    hasExcessCredit = true;
-  }
-
-  const hasExcessDebt = !hasExcessCredit && clientType === 'مدين' && typeof clientExcessDebt === 'number' && clientExcessDebt > 0;
-
-  // Effective Cutoff Timestamp: excludes all transactions from prior settled/closed cycles
-  let effectiveCutoff = settledTimestamp;
-  if (hasExcessCredit && clientExcessCreditDate) {
-    effectiveCutoff = new Date(clientExcessCreditDate).getTime();
-  } else if (hasExcessDebt && clientExcessDate) {
-    effectiveCutoff = new Date(clientExcessDate).getTime();
-  }
-
-  // Find the most recent settlement transaction for this client
-  const lastPaymentIdx = useMemo(() => {
-    return transactions.findIndex(t => 
-      (t.clientId === client.id || t.customerId === client.id) && t.type === 'client_payment'
-    );
-  }, [transactions, client.id]);
-
-  const isTxInActiveCycle = (t) => {
-    if (t.isSettled) return false;
-    if (effectiveCutoff === 0) return true;
-    if (new Date(t.date).getTime() > effectiveCutoff) return true;
-    if (t.type === 'recharge' || t.type === 'limit_reset') {
-      if (lastPaymentIdx !== -1 && transactions.indexOf(t) < lastPaymentIdx) return true;
-      if (t.id && Number(t.id.replace('tx-rc-', '')) > effectiveCutoff) return true;
-    }
-    return false;
-  };
+  const settledTimestamp = ledgerSnapshot.settledTimestamp;
+  const clientExcessDebt = ledgerSnapshot.excessDebt;
+  const clientExcessDate = ledgerSnapshot.excessDebtDate;
+  const clientExcessCredit = ledgerSnapshot.excessCredit;
+  const hasExcessCredit = ledgerSnapshot.hasExcessCredit;
+  const hasExcessDebt = ledgerSnapshot.hasExcessDebt;
+  const effectiveCutoff = ledgerSnapshot.effectiveCutoff;
+  const isTxInActiveCycle = ledgerSnapshot.isTxInActiveCycle;
 
   // Client daily shifts dropdown options + wallet filtering by selected shift and search query
   const shiftFilterOptions = useMemo(
@@ -938,13 +844,7 @@ export default function ClientCard({
   }, [displayedWallets, validWalletPage, WALLETS_PER_PAGE]);
 
   // Calculations for total amounts entered into client lines (recharges)
-  const clientCycleActiveTx = useMemo(() => {
-    return transactions.filter(t =>
-      (clientWalletIds.has(t.walletId) || (!t.isShopWallet && (t.customerId === client.id || t.clientId === client.id))) &&
-      (t.type === 'recharge' || t.type === 'limit_reset') &&
-      isTxInActiveCycle(t)
-    );
-  }, [transactions, clientWalletIds, client.id, effectiveCutoff]);
+  const clientCycleActiveTx = ledgerSnapshot.activeRecharges;
 
   const activeDailyShift = client?.dailyShift?.isActive ? client.dailyShift : null;
   const activeBusinessDayKey = activeDailyShift?.businessDate || getTodayString();
@@ -994,19 +894,8 @@ export default function ClientCard({
   const overallAllRecharges = overallTotals.baseAmount;
 
   // Active Client Payments (only payments occurring after effectiveCutoff and not already settled immediately)
-  const clientPayments = useMemo(() => {
-    return transactions.filter(t => 
-      (t.clientId === client.id || t.customerId === client.id) && 
-      t.type === 'client_payment' &&
-      !t.isSettled &&
-      (effectiveCutoff === 0 || new Date(t.date).getTime() > effectiveCutoff)
-    );
-  }, [transactions, client.id, effectiveCutoff]);
-
-  const allPaidAmount = useMemo(() => {
-    const calcNet = (tx) => tx.isCreditorPayout ? -Number(tx.amount) : Number(tx.amount);
-    return clientPayments.reduce((sum, t) => sum + calcNet(t), 0);
-  }, [clientPayments]);
+  const clientPayments = ledgerSnapshot.activePayments;
+  const allPaidAmount = ledgerSnapshot.paidNet;
 
   const paidAmount = useMemo(() => {
     const todayKey = activeBusinessDayKey;
@@ -1026,90 +915,26 @@ export default function ClientCard({
     return allPaidAmount;
   }, [clientPayments, timeRange, allPaidAmount, activeBusinessDayKey]);
 
+  const overallPostRecharges = ledgerSnapshot.postRechargesAmt;
+  const assignedDebtsSum = ledgerSnapshot.assignedDebtsSum;
+
+  const remainingDebt = ledgerSnapshot.remainingDebt;
+  const creditExcess = ledgerSnapshot.creditAmount;
+  const isSettled = ledgerSnapshot.isSettled;
+  const effectiveClientType = ledgerSnapshot.effectiveClientType;
+
   if (hasExcessDebt) {
     commissionAmount = 0;
     effectiveMode = 'none';
-    finalAmount = clientExcessDebt;
+    finalAmount = effectiveClientType === 'دائن' ? 0 : Number((clientExcessDebt + overallPostRecharges).toFixed(2));
   } else if (hasExcessCredit) {
     commissionAmount = 0;
     effectiveMode = 'none';
-    finalAmount = 0; // العميل الدائن لا يُطلب منه دين
-  }
-
-  const overallPostRecharges = clientCycleActiveTx.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-
-  let remainingDebt = 0;
-  let creditExcess = 0;
-  let isSettled = false;
-  let effectiveClientType = clientType;
-
-  if (hasExcessDebt) {
-    const postPayments = clientPayments
-      .filter(t => !t.isCreditorPayout)
-      .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-
-    const initialDebt = clientExcessDebt + overallPostRecharges;
-    const activeExcessDebt = Math.max(0, initialDebt - postPayments);
-    remainingDebt = activeExcessDebt;
-    creditExcess = 0;
-    isSettled = activeExcessDebt === 0;
-    effectiveClientType = isSettled ? 'عادي' : 'مدين';
-    finalAmount = initialDebt;
-  } else if (hasExcessCredit) {
-    const postPayouts = clientPayments
-      .filter(t => t.isCreditorPayout)
-      .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-    const postPayments = clientPayments
-      .filter(t => !t.isCreditorPayout)
-      .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-
-    const activeCredit = clientExcessCredit - postPayouts - overallPostRecharges + postPayments;
-    if (activeCredit > 0) {
-      creditExcess = activeCredit;
-      remainingDebt = 0;
-      effectiveClientType = 'دائن';
-      isSettled = false;
-      finalAmount = 0; // العميل الدائن لا يُطلب منه دين
-    } else if (activeCredit === 0) {
-      creditExcess = 0;
-      remainingDebt = 0;
-      effectiveClientType = 'عادي';
-      isSettled = true;
-      finalAmount = 0;
-    } else {
-      creditExcess = 0;
-      remainingDebt = Math.abs(activeCredit);
-      effectiveClientType = 'مدين';
-      isSettled = false;
-      finalAmount = Math.abs(activeCredit);
-    }
-  } else if (clientType === 'عادي') {
-    if (overallAllRecharges === 0 && allPaidAmount === 0) {
-      remainingDebt = 0;
-      creditExcess = 0;
-      isSettled = true;
-      effectiveClientType = 'عادي';
-      finalAmount = 0;
-    } else {
-      const overallNet = overallFinalAmount - allPaidAmount;
-      remainingDebt = overallNet > 0 ? overallNet : 0;
-      creditExcess = overallNet < 0 ? Math.abs(overallNet) : 0;
-      isSettled = overallNet === 0;
-      effectiveClientType = creditExcess > 0 ? 'دائن' : (remainingDebt > 0 ? 'مدين' : 'عادي');
-      if (timeRange !== 'all' && baseAmount === 0 && overallAllRecharges > 0) {
-        finalAmount = overallFinalAmount;
-      }
-    }
-  } else {
-    // Standard مدين — always carry forward unpaid balance across all days!
-    const overallNet = overallFinalAmount - allPaidAmount;
-    remainingDebt = overallNet > 0 ? overallNet : 0;
-    creditExcess = overallNet < 0 ? Math.abs(overallNet) : 0;
-    isSettled = overallNet === 0 && (overallFinalAmount > 0 || allPaidAmount !== 0);
-    effectiveClientType = creditExcess > 0 ? 'دائن' : (remainingDebt > 0 ? 'مدين' : 'عادي');
-    if (timeRange !== 'all' && baseAmount === 0 && overallAllRecharges > 0) {
-      finalAmount = overallFinalAmount;
-    }
+    finalAmount = effectiveClientType === 'مدين' ? remainingDebt : 0; // العميل الدائن لا يُطلب منه دين
+  } else if (effectiveClientType === 'عادي' && overallAllRecharges === 0 && assignedDebtsSum === 0 && allPaidAmount === 0) {
+    finalAmount = 0;
+  } else if (timeRange === 'all' || (baseAmount === 0 && (overallAllRecharges > 0 || assignedDebtsSum > 0))) {
+    finalAmount = Number((overallFinalAmount + assignedDebtsSum).toFixed(2));
   }
 
   const statStripSummary = resolveClientStatStripSummary({
@@ -1587,6 +1412,15 @@ export default function ClientCard({
                 <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white leading-tight truncate">
                   {client.name}
                 </h3>
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black border shrink-0 ${
+                    isRegularClient
+                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                  }`}
+                >
+                  {isRegularClient ? 'عميل عادي' : 'كبار عملاء'}
+                </span>
                 {isPinned && (
                   <span
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/70 shrink-0"
@@ -1782,7 +1616,7 @@ export default function ClientCard({
                 </button>
               )}
 
-              {canAddClient && (
+              {canAddClient && !isRegularClient && (
                 <button
                   onClick={handleAddWallet}
                   className="btn-interactive inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-bold rounded-xl bg-slate-100 hover:bg-red-50 dark:bg-slate-800 dark:hover:bg-red-950/50 text-slate-700 hover:text-red-600 dark:text-slate-200 dark:hover:text-red-400 border border-slate-200/80 dark:border-slate-700 transition-colors whitespace-nowrap"

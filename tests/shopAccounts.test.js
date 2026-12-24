@@ -15,6 +15,10 @@ import {
   filterClientWalletsByServiceType,
   isNameClientWalletType,
   hasWalletLimit,
+  normalizeClientTier,
+  REGULAR_CLIENT_SERVICE_SLOTS,
+  extractRegularClientSlotValues,
+  buildRegularClientWallets,
   resolveClientWalletRechargeNavigation,
   calculateWalletStats,
   getTodayString
@@ -360,5 +364,48 @@ describe('InstaPay Optional Handle, Edit Balance Lock & Bank Accounts Tab', () =
         instantBalanceAccounts: shopInst
       }).modalName
     ).toBe('rechargeWallet');
+  });
+
+  it('supports splitting clients into vip and regular tiers with 5 fixed optional service slots for regular clients', () => {
+    expect(normalizeClientTier(undefined)).toBe('vip');
+    expect(normalizeClientTier('vip')).toBe('vip');
+    expect(normalizeClientTier('regular')).toBe('regular');
+
+    expect(REGULAR_CLIENT_SERVICE_SLOTS.map((s) => s.walletType)).toEqual([
+      'vodafone_cash',
+      'instapay',
+      'fawry',
+      'masary',
+      'obay'
+    ]);
+
+    const built = buildRegularClientWallets(
+      {
+        vodafone_cash: { phoneNumber: '01012345678' },
+        instapay: { phoneNumber: '' },
+        fawry: { phoneNumber: '235689' },
+        masary: { phoneNumber: 'حساب مصاري' },
+        obay: { phoneNumber: '' }
+      },
+      { todayStr: '2026-12-24', nowStamp: 1000 }
+    );
+    expect(built).toHaveLength(3);
+    expect(built.map((w) => w.walletType)).toEqual(['vodafone_cash', 'fawry', 'masary']);
+
+    const extracted = extractRegularClientSlotValues(built);
+    expect(extracted.vodafone_cash.phoneNumber).toBe('01012345678');
+    expect(extracted.instapay.phoneNumber).toBe('');
+    expect(extracted.fawry.phoneNumber).toBe('235689');
+    expect(extracted.masary.phoneNumber).toBe('حساب مصاري');
+    expect(extracted.obay.phoneNumber).toBe('');
+
+    const addClientSrc = fs.readFileSync(path.resolve('src/components/AddClientModal.jsx'), 'utf8');
+    const regularSectionMatch = addClientSrc.match(/clientTier === 'regular' \? \([\s\S]*?\) : \(/);
+    expect(regularSectionMatch).toBeTruthy();
+    expect(regularSectionMatch[0]).not.toContain('اختياري');
+    expect(regularSectionMatch[0]).not.toContain('إضافة رقم إضافي');
+
+    const ctxSrc = fs.readFileSync(path.resolve('src/context/CashContext.jsx'), 'utf8');
+    expect(ctxSrc).toContain('skipDuplicateCheck: true');
   });
 });

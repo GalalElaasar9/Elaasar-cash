@@ -258,6 +258,71 @@ export function filterClientWalletsByServiceType(wallets = [], serviceType = 'vo
   return list.filter((w) => w && normalizeClientWalletType(w.walletType) === targetType);
 }
 
+export const CLIENT_TIERS = [
+  { id: 'vip', label: 'كبار عملاء' },
+  { id: 'regular', label: 'عملاء عاديين' }
+];
+
+export function normalizeClientTier(tier) {
+  return tier === 'regular' ? 'regular' : 'vip';
+}
+
+export const REGULAR_CLIENT_SERVICE_SLOTS = [
+  { walletType: 'vodafone_cash', label: 'فودافون كاش', placeholder: '010XXXXXXXX' },
+  { walletType: 'instapay', label: 'إنستاباي', placeholder: '010XXXXXXXX' },
+  { walletType: 'fawry', label: 'فوري', placeholder: 'رقم أو كود فوري' },
+  { walletType: 'masary', label: 'مصاري', placeholder: 'اسم أو كود مصاري' },
+  { walletType: 'obay', label: 'أوباي', placeholder: 'اسم أو كود أوباي' }
+];
+
+/**
+ * Extracts the 5 fixed service values for a regular client from their saved wallets list.
+ */
+export function extractRegularClientSlotValues(wallets = []) {
+  const list = Array.isArray(wallets) ? wallets : [];
+  const slots = {};
+  for (const slot of REGULAR_CLIENT_SERVICE_SLOTS) {
+    const matched = list.find((w) => w && normalizeClientWalletType(w.walletType) === slot.walletType) || null;
+    slots[slot.walletType] = {
+      id: matched?.id || null,
+      createdAt: matched?.createdAt || null,
+      shiftId: matched?.shiftId || null,
+      shiftBusinessDate: matched?.shiftBusinessDate || '',
+      phoneNumber: matched?.phoneNumber || '',
+      carrier: matched?.carrier || '',
+      totalLimit: Number(matched?.totalLimit) || DEFAULT_WALLET_LIMIT
+    };
+  }
+  return slots;
+}
+
+/**
+ * Builds normalized wallet records for the 5 fixed optional slots of a regular client.
+ */
+export function buildRegularClientWallets(slots = {}, { activeShiftObj = null, todayStr = getTodayString(), nowStamp = Date.now() } = {}) {
+  const result = [];
+  REGULAR_CLIENT_SERVICE_SLOTS.forEach((def, idx) => {
+    const entry = slots?.[def.walletType] || {};
+    const wt = def.walletType;
+    const typeMeta = getClientWalletTypeMeta(wt);
+    const clean = cleanClientWalletNumber(entry.phoneNumber || '', wt, { trim: true });
+    if (!clean) return;
+    const usesLimit = hasWalletLimit(wt);
+    result.push({
+      id: entry.id || `wallet-${nowStamp}-${idx}`,
+      phoneNumber: clean,
+      walletType: wt,
+      carrier: wt === 'vodafone_cash' ? (entry.carrier || getEgyptianCarrier(clean)?.id || '') : wt,
+      label: def.label || typeMeta.name,
+      totalLimit: usesLimit ? (Number(entry.totalLimit) || DEFAULT_WALLET_LIMIT) : 0,
+      shiftId: entry.id ? (entry.shiftId || null) : (activeShiftObj?.shiftId || null),
+      shiftBusinessDate: entry.id ? (entry.shiftBusinessDate || todayStr) : (activeShiftObj?.businessDate || todayStr),
+      createdAt: entry.createdAt || new Date().toISOString()
+    });
+  });
+  return result;
+}
+
 /**
  * Resolves which popup and initial modalData should open when clicking "شحن" on a client's wallet/account:
  * - Fawry / Masary / OPay -> opens their own Instant Balance transfer popup with that provider + client preselected

@@ -4,7 +4,8 @@ import { useDialogPresence } from '../design-system';
 import {
   formatCurrency,
   formatDateArabic,
-  convertArabicDigits
+  convertArabicDigits,
+  normalizeClientTier
 } from '../utils/formatters';
 import { getMasterAccountsForProvider, isInstantMethodKey } from './InstantMasterPicker';
 import InstantMasterPicker from './InstantMasterPicker';
@@ -15,7 +16,6 @@ import {
   Search,
   UserCheck,
   User,
-  Package,
   Printer,
   Copy,
   Check,
@@ -28,16 +28,14 @@ import {
   CreditCard,
   Zap,
   ChevronRight,
-  ChevronLeft,
-  Calendar,
-  TrendingUp
+  ChevronLeft
 } from 'lucide-react';
 
 const PAYMENT_METHOD_OPTIONS = [
-  { id: 'cash', label: 'الدرج النقدي', icon: Banknote },
+  { id: 'cash', label: 'الدرج', icon: Banknote },
   { id: 'vodafone_cash', label: 'فودافون كاش', icon: Smartphone },
   { id: 'instapay', label: 'إنستاباي', icon: Building2 },
-  { id: 'bank', label: 'حساب بنكي', icon: CreditCard },
+  { id: 'bank', label: 'بنكي', icon: CreditCard },
   { id: 'fawry', label: 'فوري', icon: Zap },
   { id: 'obay', label: 'أوباي', icon: Zap },
   { id: 'masary', label: 'مصاري', icon: Zap }
@@ -56,16 +54,16 @@ const PAYMENT_LABELS = {
 
 const STATUS_BADGE_MAP = {
   paid: {
-    label: 'مسددة بالكامل',
-    cls: 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+    label: 'مسددة',
+    cls: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
   },
   partial: {
-    label: 'دفع جزئي',
-    cls: 'bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+    label: 'جزئي',
+    cls: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
   },
   unpaid: {
-    label: 'آجل على العميل',
-    cls: 'bg-rose-50 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+    label: 'آجل',
+    cls: 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
   }
 };
 
@@ -154,18 +152,23 @@ export default function SalesView() {
     );
   }, [availableProducts, productSearch]);
 
+  // Only regular clients ("عملاء عاديين") appear in sales invoice customer selection
+  const regularClients = useMemo(() => {
+    return (clients || []).filter((c) => normalizeClientTier(c?.clientTier) === 'regular');
+  }, [clients]);
+
   const filteredClientsForSelect = useMemo(() => {
     const q = convertArabicDigits(clientSearch).trim().toLowerCase();
-    if (!q) return clients || [];
-    return (clients || []).filter((c) => {
+    if (!q) return regularClients;
+    return regularClients.filter((c) => {
       const phones = (c.wallets || []).map((w) => w.phoneNumber || '').join(' ');
       return `${c.name || ''} ${c.whatsappPhone || ''} ${phones}`.toLowerCase().includes(q);
     });
-  }, [clients, clientSearch]);
+  }, [regularClients, clientSearch]);
 
   const selectedClientObj = useMemo(
-    () => (clients || []).find((c) => c.id === clientId) || null,
-    [clients, clientId]
+    () => regularClients.find((c) => c.id === clientId) || null,
+    [regularClients, clientId]
   );
 
   // Default sub-account selection when payment method changes
@@ -236,17 +239,21 @@ export default function SalesView() {
         const existing = prev[existingIdx];
         const maxStock = Number(firstVar.quantity) || 0;
         if ((Number(existing.quantity) || 0) + 1 <= maxStock) {
-          return prev.map((it, idx) => idx === existingIdx ? { ...it, quantity: Number(it.quantity) + 1 } : it);
+          return prev.map((it, idx) => (idx === existingIdx ? { ...it, quantity: Number(it.quantity) + 1 } : it));
         }
       }
-      return [...prev, {
-        key: `line-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
-        productId: prod.id,
-        variantColor: firstVar.color,
-        quantity: 1,
-        unitPrice: String(Number(prod.salePrice) || 0)
-      }];
+      return [
+        ...prev,
+        {
+          key: `line-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+          productId: prod.id,
+          variantColor: firstVar.color,
+          quantity: 1,
+          unitPrice: String(Number(prod.salePrice) || 0)
+        }
+      ];
     });
+    setProductSearch('');
   };
 
   const handleRemoveLineItem = (key) => {
@@ -254,18 +261,20 @@ export default function SalesView() {
   };
 
   const handleUpdateLineItem = (key, patch) => {
-    setInvoiceItems((prev) => prev.map((it) => {
-      if (it.key !== key) return it;
-      const updated = { ...it, ...patch };
-      if (patch.productId !== undefined && patch.productId !== it.productId) {
-        const prod = availableProducts.find((p) => p.id === patch.productId);
-        const firstVar = (prod?.variants || []).find((v) => (Number(v.quantity) || 0) > 0);
-        updated.variantColor = firstVar?.color || '';
-        updated.unitPrice = prod ? String(Number(prod.salePrice) || 0) : '';
-        updated.quantity = 1;
-      }
-      return updated;
-    }));
+    setInvoiceItems((prev) =>
+      prev.map((it) => {
+        if (it.key !== key) return it;
+        const updated = { ...it, ...patch };
+        if (patch.productId !== undefined && patch.productId !== it.productId) {
+          const prod = availableProducts.find((p) => p.id === patch.productId);
+          const firstVar = (prod?.variants || []).find((v) => (Number(v.quantity) || 0) > 0);
+          updated.variantColor = firstVar?.color || '';
+          updated.unitPrice = prod ? String(Number(prod.salePrice) || 0) : '';
+          updated.quantity = 1;
+        }
+        return updated;
+      })
+    );
   };
 
   // Stock usage map across all lines to prevent over-allocation of same variant
@@ -291,9 +300,10 @@ export default function SalesView() {
       const prod = (inventory || []).find((p) => p.id === it.productId) || null;
       const variant = (prod?.variants || []).find((v) => v.color === it.variantColor) || null;
       const variantStock = Number(variant?.quantity) || 0;
-      const totalAllocatedForKey = (it.productId && it.variantColor)
-        ? (allocatedByVariant.get(`${it.productId}:::${it.variantColor}`) || 0)
-        : 0;
+      const totalAllocatedForKey =
+        it.productId && it.variantColor
+          ? allocatedByVariant.get(`${it.productId}:::${it.variantColor}`) || 0
+          : 0;
       const qty = Math.max(1, Math.floor(Number(convertArabicDigits(String(it.quantity || '1'))) || 1));
       const unitPrice = Math.max(0, Number(convertArabicDigits(String(it.unitPrice || '0'))) || 0);
       const unitCost = Number(prod?.costPrice) || 0;
@@ -356,16 +366,16 @@ export default function SalesView() {
 
   const isMissingInstantMaster = Boolean(
     invoiceCalculation.effectivePaid > 0 &&
-    isInstantMethodKey(paymentMethod) &&
-    !instantBalanceAccountId
+      isInstantMethodKey(paymentMethod) &&
+      !instantBalanceAccountId
   );
 
   const isFormValid = Boolean(
     invoiceItems.length > 0 &&
-    !invoiceCalculation.hasStockError &&
-    invoiceCalculation.netTotal > 0 &&
-    (customerMode === 'walkin' || Boolean(clientId)) &&
-    !isMissingInstantMaster
+      !invoiceCalculation.hasStockError &&
+      invoiceCalculation.netTotal > 0 &&
+      (customerMode === 'walkin' || Boolean(clientId)) &&
+      !isMissingInstantMaster
   );
 
   const handleCreateSubmit = (e) => {
@@ -503,122 +513,86 @@ export default function SalesView() {
   };
 
   return (
-    <div className="space-y-5 animate-view-fade" dir="rtl">
-      {/* Page Header */}
-      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-red-600 text-white flex items-center justify-center shadow-sm shrink-0">
-            <Receipt className="w-6 h-6" />
+    <div className="space-y-4 animate-view-fade" dir="rtl">
+      {/* Compact Header & Lightweight Stats Bar */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 border border-red-200/70 dark:border-red-900 flex items-center justify-center shrink-0">
+              <Receipt className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+                فواتير البيع للعملاء
+              </h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400 font-bold">
+                بيع مباشر من المخزون للعملاء النقديين والعملاء العاديين
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-              فواتير البيع للعملاء
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-bold mt-0.5">
-              إصدار فواتير بيع متعددة الأصناف من مخزون المحل لعملاء الدليل أو النقدي
-            </p>
-          </div>
+
+          {canSell && (
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs sm:text-sm transition-colors shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>فاتورة بيع جديدة</span>
+            </button>
+          )}
         </div>
 
-        {canSell && (
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-black text-sm shadow-sm transition-all active:scale-95 shrink-0"
-          >
-            <Plus className="w-5 h-5" />
-            <span>فاتورة بيع جديدة</span>
-          </button>
-        )}
-      </div>
-
-      {/* KPI Summary Cards (Strict 5-Family Palette) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-black text-slate-500 dark:text-slate-400">إجمالي فواتير المبيعات</span>
-            <span className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-              <Receipt className="w-4 h-4" />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
+          <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between gap-2">
+            <span className="font-bold text-slate-500 dark:text-slate-400">المبيعات ({invoiceStats.count})</span>
+            <span className="font-black font-mono text-slate-900 dark:text-white">
+              {formatCurrency(invoiceStats.totalSales)}
             </span>
           </div>
-          <p className="text-xl font-black text-slate-900 dark:text-white font-mono">
-            {formatCurrency(invoiceStats.totalSales)}
-          </p>
-          <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-1">
-            {invoiceStats.count} فاتورة • {invoiceStats.totalUnits} قطعة
-          </p>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-black text-slate-500 dark:text-slate-400">المبالغ المحصلة للخزينة</span>
-            <span className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-              <Banknote className="w-4 h-4" />
+          <div className="px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 flex items-center justify-between gap-2">
+            <span className="font-bold text-emerald-700 dark:text-emerald-300">المحصل</span>
+            <span className="font-black font-mono text-emerald-700 dark:text-emerald-300">
+              {formatCurrency(invoiceStats.totalCollected)}
             </span>
           </div>
-          <p className="text-xl font-black text-emerald-700 dark:text-emerald-400 font-mono">
-            {formatCurrency(invoiceStats.totalCollected)}
-          </p>
-          <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-1">
-            مضاف للأرصدة والقنوات المستلمة
-          </p>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-black text-slate-500 dark:text-slate-400">الآجل (متبقي على العملاء)</span>
-            <span className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-              <UserCheck className="w-4 h-4" />
+          <div className="px-3 py-2 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 flex items-center justify-between gap-2">
+            <span className="font-bold text-amber-700 dark:text-amber-300">الآجل</span>
+            <span className="font-black font-mono text-amber-700 dark:text-amber-300">
+              {formatCurrency(invoiceStats.totalRemaining)}
             </span>
           </div>
-          <p className="text-xl font-black text-amber-700 dark:text-amber-400 font-mono">
-            {formatCurrency(invoiceStats.totalRemaining)}
-          </p>
-          <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-1">
-            مقيد بكشوف حسابات العملاء
-          </p>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-black text-slate-500 dark:text-slate-400">
-              {canViewProfits ? 'صافي ربح الفواتير' : 'متوسط قيمة الفاتورة'}
+          <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between gap-2">
+            <span className="font-bold text-slate-500 dark:text-slate-400">
+              {canViewProfits ? 'صافي الربح' : 'إجمالي القطع'}
             </span>
-            <span className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center">
-              <TrendingUp className="w-4 h-4" />
+            <span className={`font-black font-mono ${
+              canViewProfits
+                ? invoiceStats.totalProfit >= 0
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-rose-600 dark:text-rose-400'
+                : 'text-slate-900 dark:text-white'
+            }`}>
+              {canViewProfits ? formatCurrency(invoiceStats.totalProfit) : `${invoiceStats.totalUnits} قطعة`}
             </span>
           </div>
-          <p className={`text-xl font-black font-mono ${
-            canViewProfits
-              ? invoiceStats.totalProfit >= 0
-                ? 'text-emerald-700 dark:text-emerald-400'
-                : 'text-rose-600 dark:text-rose-400'
-              : 'text-slate-900 dark:text-white'
-          }`}>
-            {canViewProfits
-              ? formatCurrency(invoiceStats.totalProfit)
-              : formatCurrency(invoiceStats.count > 0 ? invoiceStats.totalSales / invoiceStats.count : 0)}
-          </p>
-          <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-1">
-            {canViewProfits ? 'بعد احتساب الخصومات والتكلفة' : 'معدل الفاتورة الواحدة'}
-          </p>
         </div>
       </div>
 
-      {/* Filters & Search Bar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
+      {/* Simple Search & Filter Strip */}
+      <div className="flex flex-col md:flex-row gap-2.5 items-stretch md:items-center justify-between">
         <div className="relative flex-1 min-w-0">
-          <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="ابحث برقم الفاتورة، اسم العميل، الهاتف، أو اسم الجهاز..."
-            className="w-full pr-10 pl-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-red-500/30 focus:border-red-500"
+            placeholder="بحث برقم الفاتورة، العميل، أو الصنف..."
+            className="w-full pr-9 pl-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:border-red-500"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 'all', label: 'الكل' },
             { id: 'paid', label: 'مسددة' },
@@ -629,10 +603,10 @@ export default function SalesView() {
               key={opt.id}
               type="button"
               onClick={() => setStatusFilter(opt.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all border ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-black transition-colors border ${
                 statusFilter === opt.id
-                  ? 'bg-red-600 text-white border-red-600 shadow-sm'
-                  : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                  ? 'bg-red-600 text-white border-red-600'
+                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             >
               {opt.label}
@@ -642,38 +616,26 @@ export default function SalesView() {
           <select
             value={customerModeFilter}
             onChange={(e) => setCustomerModeFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl text-xs font-black bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 focus:outline-none"
+            className="px-3 py-1.5 rounded-xl text-xs font-black bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800 focus:outline-none"
           >
             <option value="all">كل العملاء</option>
-            <option value="client">عملاء الدليل</option>
+            <option value="client">العملاء العاديين</option>
             <option value="walkin">عملاء نقدي</option>
           </select>
         </div>
       </div>
 
       {/* Invoices List */}
-      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
         {filteredInvoices.length === 0 ? (
-          <div className="p-12 text-center space-y-3">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center">
-              <Receipt className="w-7 h-7" />
-            </div>
-            <p className="text-base font-black text-slate-700 dark:text-slate-200">
-              لا توجد فواتير بيع مسجلة مطابقة للبحث
+          <div className="p-10 text-center space-y-2.5">
+            <Receipt className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600" />
+            <p className="text-sm font-black text-slate-700 dark:text-slate-200">
+              لا توجد فواتير مسجلة
             </p>
-            <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
-              يمكنك إصدار أول فاتورة بيع للعميل مباشرة واختيار الأصناف والكميات من المخزون.
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-bold">
+              اضغط على «فاتورة بيع جديدة» لإصدار فاتورة وخصم الأصناف تلقائياً.
             </p>
-            {canSell && (
-              <button
-                type="button"
-                onClick={openCreateModal}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-black transition-all"
-              >
-                <Plus className="w-4 h-4" />
-                <span>إنشاء فاتورة بيع</span>
-              </button>
-            )}
           </div>
         ) : (
           <>
@@ -681,17 +643,17 @@ export default function SalesView() {
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-right border-collapse">
                 <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-[11px] font-black text-slate-500 dark:text-slate-400">
-                    <th className="py-3.5 px-4">رقم الفاتورة / التاريخ</th>
-                    <th className="py-3.5 px-4">العميل</th>
-                    <th className="py-3.5 px-4">الأصناف</th>
-                    <th className="py-3.5 px-4">الإجمالي</th>
-                    <th className="py-3.5 px-4">المدفوع / القناة</th>
-                    <th className="py-3.5 px-4">المتبقي والحالة</th>
-                    <th className="py-3.5 px-4 text-center">إجراءات</th>
+                  <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-[11px] font-black text-slate-500 dark:text-slate-400">
+                    <th className="py-3 px-4">الفاتورة</th>
+                    <th className="py-3 px-4">العميل</th>
+                    <th className="py-3 px-4">الأصناف</th>
+                    <th className="py-3 px-4">الإجمالي</th>
+                    <th className="py-3 px-4">المدفوع</th>
+                    <th className="py-3 px-4">الحالة</th>
+                    <th className="py-3 px-4 text-center">إجراءات</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs sm:text-sm">
                   {paginatedInvoices.map((inv) => {
                     const statusBadge = STATUS_BADGE_MAP[inv.paymentStatus] || STATUS_BADGE_MAP.paid;
                     return (
@@ -699,87 +661,85 @@ export default function SalesView() {
                         key={inv.id}
                         className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
                       >
-                        <td className="py-3.5 px-4">
-                          <p className="font-black text-slate-900 dark:text-white font-mono text-xs">
+                        <td className="py-3 px-4">
+                          <span className="font-black text-slate-900 dark:text-white font-mono text-xs block">
                             {inv.invoiceNumber}
-                          </p>
-                          <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">
-                            {formatDateArabic(inv.date)} {inv.time ? `• ${inv.time}` : ''}
-                          </p>
+                          </span>
+                          <span className="text-[11px] font-bold text-slate-400">
+                            {formatDateArabic(inv.date)}{inv.time ? ` • ${inv.time}` : ''}
+                          </span>
                         </td>
-                        <td className="py-3.5 px-4">
+                        <td className="py-3 px-4">
                           <div className="flex items-center gap-2">
-                            <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                              inv.customerMode === 'client'
-                                ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                            }`}>
-                              {inv.customerMode === 'client' ? <UserCheck className="w-3.5 h-3.5" /> : <User className="w-3.5 h-3.5" />}
-                            </span>
+                            {inv.customerMode === 'client' ? (
+                              <UserCheck className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                            ) : (
+                              <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            )}
                             <div>
-                              <p className="font-black text-slate-800 dark:text-slate-100 text-xs sm:text-sm">
+                              <span className="font-black text-slate-800 dark:text-slate-100 block text-xs">
                                 {inv.customerName}
-                              </p>
+                              </span>
                               {inv.customerPhone && (
-                                <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                                <span className="text-[11px] text-slate-400 font-mono">
                                   {inv.customerPhone}
-                                </p>
+                                </span>
                               )}
                             </div>
                           </div>
                         </td>
-                        <td className="py-3.5 px-4">
-                          <p className="font-bold text-slate-800 dark:text-slate-200 text-xs">
+                        <td className="py-3 px-4">
+                          <span className="font-bold text-slate-800 dark:text-slate-200 text-xs block">
                             {(inv.items || [])[0]?.productName || '—'}
-                            {(inv.items || []).length > 1 ? ` (+${inv.items.length - 1} أصناف أخرى)` : ''}
-                          </p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-bold">
-                            إجمالي القطع: {inv.itemsCount || 0}
-                          </p>
+                            {(inv.items || []).length > 1 ? ` (+${inv.items.length - 1})` : ''}
+                          </span>
+                          <span className="text-[11px] text-slate-400 font-bold">
+                            {inv.itemsCount || 0} قطعة
+                          </span>
                         </td>
-                        <td className="py-3.5 px-4 font-mono">
-                          <p className="font-black text-slate-900 dark:text-white">
+                        <td className="py-3 px-4 font-mono">
+                          <span className="font-black text-slate-900 dark:text-white block text-xs sm:text-sm">
                             {formatCurrency(inv.netTotal)}
-                          </p>
+                          </span>
                           {Number(inv.discount) > 0 && (
-                            <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">
+                            <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">
                               خصم {formatCurrency(inv.discount)}
-                            </p>
+                            </span>
                           )}
                         </td>
-                        <td className="py-3.5 px-4">
-                          <p className="font-black text-emerald-700 dark:text-emerald-400 font-mono">
+                        <td className="py-3 px-4">
+                          <span className="font-black text-emerald-700 dark:text-emerald-400 font-mono block text-xs sm:text-sm">
                             {formatCurrency(inv.paidAmount)}
-                          </p>
-                          <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                          </span>
+                          <span className="text-[11px] font-bold text-slate-400">
                             {PAYMENT_LABELS[inv.paymentMethod] || inv.paymentMethod}
-                          </p>
+                          </span>
                         </td>
-                        <td className="py-3.5 px-4">
-                          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black border ${statusBadge.cls}`}>
+                        <td className="py-3 px-4">
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-black border ${statusBadge.cls}`}>
                             {statusBadge.label}
                           </span>
                           {Number(inv.remainingAmount) > 0 && (
-                            <p className="text-xs font-black text-rose-600 dark:text-rose-400 font-mono mt-1">
-                              متبقي: {formatCurrency(inv.remainingAmount)}
-                            </p>
+                            <span className="block text-[11px] font-black text-rose-600 dark:text-rose-400 font-mono mt-0.5">
+                              متبقي {formatCurrency(inv.remainingAmount)}
+                            </span>
                           )}
                         </td>
-                        <td className="py-3.5 px-4">
-                          <div className="flex items-center justify-center gap-1.5">
+                        <td className="py-3 px-4">
+                          <div className="flex items-center justify-center gap-1">
                             <button
                               type="button"
                               onClick={() => setSelectedInvoice(inv)}
-                              title="عرض وطباعة الفاتورة"
-                              className="p-2 rounded-xl bg-slate-100 hover:bg-blue-50 dark:bg-slate-800 dark:hover:bg-blue-900/30 text-slate-600 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400 transition-colors"
+                              title="عرض الفاتورة"
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
                             >
                               <Eye className="w-4 h-4" />
                             </button>
                             <button
                               type="button"
                               onClick={() => handleCopySummary(inv)}
-                              title="نسخ ملخص للواتساب"
-                              className="p-2 rounded-xl bg-slate-100 hover:bg-emerald-50 dark:bg-slate-800 dark:hover:bg-emerald-900/30 text-slate-600 hover:text-emerald-600 dark:text-slate-300 dark:hover:text-emerald-400 transition-colors"
+                              title="نسخ للواتساب"
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors"
                             >
                               {copiedId === inv.id ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
                             </button>
@@ -787,8 +747,8 @@ export default function SalesView() {
                               <button
                                 type="button"
                                 onClick={() => handleDeleteInvoice(inv)}
-                                title="حذف الفاتورة وإرجاع المخزون"
-                                className="p-2 rounded-xl bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-900/30 text-slate-600 hover:text-rose-600 dark:text-slate-300 dark:hover:text-rose-400 transition-colors"
+                                title="حذف وعكس الفاتورة"
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -802,56 +762,57 @@ export default function SalesView() {
               </table>
             </div>
 
-            {/* Mobile Cards */}
+            {/* Mobile List */}
             <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
               {paginatedInvoices.map((inv) => {
                 const statusBadge = STATUS_BADGE_MAP[inv.paymentStatus] || STATUS_BADGE_MAP.paid;
                 return (
-                  <div key={inv.id} className="p-4 space-y-3">
+                  <div key={inv.id} className="p-3.5 space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <p className="font-black text-slate-900 dark:text-white text-sm">{inv.customerName}</p>
-                        <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 font-mono">
+                        <p className="text-[11px] font-bold text-slate-400 font-mono">
                           {inv.invoiceNumber} • {formatDateArabic(inv.date)}
                         </p>
                       </div>
-                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${statusBadge.cls}`}>
+                      <span className={`px-2 py-0.5 rounded-lg text-[10px] font-black border ${statusBadge.cls}`}>
                         {statusBadge.label}
                       </span>
                     </div>
 
-                    <div className="bg-slate-50 dark:bg-slate-800/60 rounded-xl p-2.5 text-xs space-y-1">
-                      {(inv.items || []).map((it, idx) => (
-                        <div key={idx} className="flex justify-between font-bold text-slate-700 dark:text-slate-200">
-                          <span>{it.productName} ({it.variantColor}) × {it.quantity}</span>
-                          <span className="font-mono">{formatCurrency(it.lineTotal)}</span>
-                        </div>
-                      ))}
+                    <div className="text-xs text-slate-600 dark:text-slate-300 font-bold flex items-center justify-between">
+                      <span>
+                        {(inv.items || [])[0]?.productName || '—'}
+                        {(inv.items || []).length > 1 ? ` (+${inv.items.length - 1})` : ''} • {inv.itemsCount || 0} قطعة
+                      </span>
+                      <span className="font-black font-mono text-slate-900 dark:text-white">
+                        {formatCurrency(inv.netTotal)}
+                      </span>
                     </div>
 
                     <div className="flex items-center justify-between text-xs pt-1">
-                      <div>
-                        <span className="text-slate-500 dark:text-slate-400 font-bold">الإجمالي: </span>
-                        <span className="font-black text-slate-900 dark:text-white font-mono">{formatCurrency(inv.netTotal)}</span>
-                        {Number(inv.remainingAmount) > 0 && (
-                          <span className="block text-rose-600 dark:text-rose-400 font-black font-mono mt-0.5">
+                      <span className="font-bold text-slate-500 dark:text-slate-400">
+                        {Number(inv.remainingAmount) > 0 ? (
+                          <span className="text-rose-600 dark:text-rose-400 font-black font-mono">
                             متبقي: {formatCurrency(inv.remainingAmount)}
                           </span>
+                        ) : (
+                          <span>مدفوع: {formatCurrency(inv.paidAmount)}</span>
                         )}
-                      </div>
+                      </span>
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => setSelectedInvoice(inv)}
-                          className="px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-black text-xs"
+                          className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-black text-xs"
                         >
-                          تفاصيل
+                          عرض
                         </button>
                         {canDelete && (
                           <button
                             type="button"
                             onClick={() => handleDeleteInvoice(inv)}
-                            className="p-1.5 rounded-xl bg-rose-50 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400"
+                            className="p-1 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -865,16 +826,16 @@ export default function SalesView() {
 
             {/* Pagination */}
             {totalPages > 1 && (
-              <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300">
+              <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400">
                 <span>
-                  صفحة {safePage} من {totalPages} ({filteredInvoices.length} فاتورة)
+                  صفحة {safePage} من {totalPages}
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1">
                   <button
                     type="button"
                     disabled={safePage <= 1}
                     onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+                    className="p-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
@@ -882,7 +843,7 @@ export default function SalesView() {
                     type="button"
                     disabled={safePage >= totalPages}
                     onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+                    className="p-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
@@ -894,7 +855,7 @@ export default function SalesView() {
       </div>
 
       {/* ============================================================
-          CREATE SALES INVOICE MODAL (Native Top-Layer <dialog> matching site modals)
+          CREATE SALES INVOICE MODAL (Light, Compact POS-style <dialog>)
          ============================================================ */}
       {shouldRenderCreate && (
         <dialog
@@ -904,530 +865,559 @@ export default function SalesView() {
           }}
           aria-labelledby="sales-create-modal-title"
           dir="rtl"
-          className="fixed inset-0 m-auto z-50 w-[95vw] sm:max-w-3xl lg:max-w-4xl bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
+          className="fixed inset-0 m-auto z-50 w-[96vw] sm:max-w-3xl lg:max-w-4xl bg-white dark:bg-slate-900 rounded-2xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
         >
-          {/* Modal Header */}
-          <div className="p-5 sm:p-6 bg-gradient-to-r from-red-600 to-rose-700 text-white flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-2xl bg-white/15 backdrop-blur-md">
-                <Receipt className="w-5 h-5" />
-              </div>
+          {/* Clean Light Header */}
+          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <span className="w-8 h-8 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 flex items-center justify-center">
+                <Receipt className="w-4 h-4" />
+              </span>
               <div>
-                <h2 id="sales-create-modal-title" className="text-lg sm:text-xl font-black">
-                  إصدار فاتورة بيع جديدة من المحل
+                <h2 id="sales-create-modal-title" className="text-base font-black text-slate-900 dark:text-white">
+                  فاتورة بيع جديدة
                 </h2>
-                <p className="text-xs text-white/80 mt-0.5">
-                  خصم تلقائي من المخزون وإضافة المبيعات للخزينة أو حساب العميل
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 font-bold">
+                  البيع النقدي أو للعملاء العاديين
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={handleCloseCreate}
-              className="p-1.5 text-white/80 hover:text-white rounded-xl hover:bg-white/10 transition-colors"
+              className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          <form onSubmit={handleCreateSubmit} noValidate className="p-5 sm:p-6 space-y-5 max-h-[80vh] overflow-y-auto">
-              {/* 1. Customer Selection */}
-              <div className="bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700/80 p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-black text-slate-700 dark:text-slate-200">نوع العميل</span>
-                  <div className="inline-flex p-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCustomerMode('walkin');
-                        setPaymentStatus('paid');
-                      }}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 ${
-                        customerMode === 'walkin'
-                          ? 'bg-red-600 text-white shadow-sm'
-                          : 'text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      <User className="w-3.5 h-3.5" />
-                      <span>عميل نقدي (خارجي)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCustomerMode('client')}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 ${
-                        customerMode === 'client'
-                          ? 'bg-blue-600 text-white shadow-sm'
-                          : 'text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      <UserCheck className="w-3.5 h-3.5" />
-                      <span>عميل مسجل بدليل العملاء</span>
-                    </button>
-                  </div>
-                </div>
-
-                {customerMode === 'walkin' ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-black text-slate-600 dark:text-slate-300 mb-1">
-                        اسم العميل (اختياري)
-                      </label>
-                      <input
-                        type="text"
-                        value={customerName}
-                        onChange={(e) => setCustomerName(e.target.value)}
-                        placeholder="مثال: عميل نقدي / محمد أحمد"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-900 dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-black text-slate-600 dark:text-slate-300 mb-1">
-                        رقم الهاتف (اختياري)
-                      </label>
-                      <input
-                        type="text"
-                        dir="ltr"
-                        value={customerPhone}
-                        onChange={(e) => setCustomerPhone(convertArabicDigits(e.target.value))}
-                        placeholder="01xxxxxxxxx"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-bold font-mono text-slate-900 dark:text-white text-right"
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-[11px] font-black text-slate-600 dark:text-slate-300 mb-1">
-                          بحث سريع في العملاء
-                        </label>
-                        <input
-                          type="text"
-                          value={clientSearch}
-                          onChange={(e) => setClientSearch(e.target.value)}
-                          placeholder="ابحث بالاسم أو رقم المحفظة..."
-                          className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-black text-slate-600 dark:text-slate-300 mb-1">
-                          اختيار العميل <span className="text-rose-500">*</span>
-                        </label>
-                        <select
-                          value={clientId}
-                          onChange={(e) => setClientId(e.target.value)}
-                          className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-black text-slate-900 dark:text-white"
-                        >
-                          <option value="">-- اختر العميل من القائمة --</option>
-                          {filteredClientsForSelect.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name} ({c.clientType || 'عادي'})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                    {selectedClientObj && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-blue-50/70 dark:bg-blue-900/20 border border-blue-200/80 dark:border-blue-800/60 text-xs font-bold text-blue-800 dark:text-blue-200">
-                        <span>العميل: {selectedClientObj.name} — الحالة الحالية: {selectedClientObj.clientType || 'عادي'}</span>
-                        <span className="font-mono">
-                          {(Number(selectedClientObj.excessDebt) || 0) > 0
-                            ? `مديونية إضافية: ${formatCurrency(selectedClientObj.excessDebt)}`
-                            : (Number(selectedClientObj.excessCredit) || 0) > 0
-                            ? `رصيد دائن: ${formatCurrency(selectedClientObj.excessCredit)}`
-                            : 'جاهز لتسجيل الفاتورة'}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )}
+          <form onSubmit={handleCreateSubmit} noValidate className="p-4 sm:p-5 space-y-4 max-h-[82vh] overflow-y-auto">
+            {/* 1. Compact Customer Row */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="inline-flex p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0 self-start">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomerMode('walkin');
+                    setPaymentStatus('paid');
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors flex items-center gap-1.5 ${
+                    customerMode === 'walkin'
+                      ? 'bg-white dark:bg-slate-900 text-red-600 dark:text-red-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <User className="w-3.5 h-3.5" />
+                  <span>عميل نقدي</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCustomerMode('client')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors flex items-center gap-1.5 ${
+                    customerMode === 'client'
+                      ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>عميل عادي مسجل ({regularClients.length})</span>
+                </button>
               </div>
 
-              {/* 2. Invoice Items Builder */}
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Package className="w-4 h-4 text-red-600" />
-                    <h3 className="text-sm font-black text-slate-800 dark:text-slate-100">أصناف الفاتورة</h3>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={productSearch}
-                      onChange={(e) => setProductSearch(e.target.value)}
-                      placeholder="تصفية منتجات المخزون..."
-                      className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-white"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleAddLineItem}
-                      disabled={availableProducts.length === 0}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-black transition-all"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>إضافة صنف</span>
-                    </button>
-                  </div>
+              {customerMode === 'walkin' ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1">
+                  <input
+                    type="text"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="اسم العميل (اختياري)"
+                    className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
+                  />
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(convertArabicDigits(e.target.value))}
+                    placeholder="الهاتف (اختياري)"
+                    className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold font-mono text-slate-900 dark:text-white text-right"
+                  />
                 </div>
-
-                {/* Quick Pick Chips when products match search */}
-                {filteredProductsForPicker.length > 0 && productSearch.trim() && (
-                  <div className="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
-                    {filteredProductsForPicker.slice(0, 6).map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => handleQuickAddProduct(p)}
-                        className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors"
-                      >
-                        + {p.name} ({formatCurrency(p.salePrice)})
-                      </button>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1">
+                  <input
+                    type="text"
+                    value={clientSearch}
+                    onChange={(e) => setClientSearch(e.target.value)}
+                    placeholder="بحث في العملاء العاديين..."
+                    className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
+                  />
+                  <select
+                    value={clientId}
+                    onChange={(e) => setClientId(e.target.value)}
+                    className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-black text-slate-900 dark:text-white"
+                  >
+                    <option value="">
+                      {regularClients.length === 0
+                        ? '-- لا يوجد عملاء عاديين مسجلين --'
+                        : '-- اختر العميل العادي --'}
+                    </option>
+                    {filteredClientsForSelect.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
                     ))}
-                  </div>
-                )}
+                  </select>
+                </div>
+              )}
+            </div>
 
-                {availableProducts.length === 0 ? (
-                  <div className="p-6 rounded-2xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-center text-xs font-black text-amber-800 dark:text-amber-200">
-                    لا توجد منتجات متوفرة برصيد في المخزون حالياً. يرجى إضافة بضاعة من سجل المشتريات أو المخزون أولاً.
+            {customerMode === 'client' && selectedClientObj && (
+              <div className="px-3 py-1.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/70 dark:border-blue-900 text-[11px] font-bold text-blue-800 dark:text-blue-200 flex items-center justify-between">
+                <span>العميل: {selectedClientObj.name}</span>
+                <span>الحالة: {selectedClientObj.clientType || 'عادي'}</span>
+              </div>
+            )}
+
+            {/* 2. Compact Items Table */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-black text-slate-700 dark:text-slate-200">
+                  الأصناف ({invoiceItems.length})
+                </span>
+                <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
+                  <input
+                    type="text"
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                    placeholder="إضافة سريعة بالبحث عن الصنف..."
+                    className="w-full sm:w-56 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddLineItem}
+                    disabled={availableProducts.length === 0}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-black transition-colors shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>سطر</span>
+                  </button>
+                </div>
+              </div>
+
+              {filteredProductsForPicker.length > 0 && productSearch.trim() && (
+                <div className="flex flex-wrap gap-1.5 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+                  {filteredProductsForPicker.slice(0, 6).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => handleQuickAddProduct(p)}
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 text-[11px] font-bold text-slate-700 dark:text-slate-200 transition-colors"
+                    >
+                      + {p.name} ({formatCurrency(p.salePrice)})
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {availableProducts.length === 0 ? (
+                <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-center text-xs font-bold text-amber-800 dark:text-amber-200">
+                  لا توجد أصناف متوفرة في المخزون حالياً.
+                </div>
+              ) : (
+                <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  {/* Compact Desktop Table */}
+                  <div className="hidden sm:block overflow-x-auto max-h-60 overflow-y-auto">
+                    <table className="w-full text-right border-collapse text-xs">
+                      <thead className="bg-slate-50 dark:bg-slate-800/70 text-[11px] font-black text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800 sticky top-0">
+                        <tr>
+                          <th className="py-2 px-2.5 w-8 text-center">#</th>
+                          <th className="py-2 px-2">الصنف</th>
+                          <th className="py-2 px-2 w-32">اللون</th>
+                          <th className="py-2 px-2 w-20 text-center">الكمية</th>
+                          <th className="py-2 px-2 w-28 text-center">السعر</th>
+                          <th className="py-2 px-2 w-24 text-left">الإجمالي</th>
+                          <th className="py-2 px-2 w-9" />
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {invoiceCalculation.enriched.map((item, idx) => {
+                          const variantsWithStock = (item.prod?.variants || []).filter((v) => (Number(v.quantity) || 0) > 0);
+                          return (
+                            <tr
+                              key={item.key}
+                              className={item.overStock ? 'bg-rose-50/60 dark:bg-rose-950/20' : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/30'}
+                            >
+                              <td className="py-1.5 px-2.5 text-center font-mono text-slate-400">{idx + 1}</td>
+                              <td className="py-1.5 px-2">
+                                <select
+                                  value={item.productId}
+                                  onChange={(e) => handleUpdateLineItem(item.key, { productId: e.target.value })}
+                                  className="w-full px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
+                                >
+                                  <option value="">-- اختر الصنف --</option>
+                                  {availableProducts.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.name} ({p.totalQuantity || 0})
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td className="py-1.5 px-2">
+                                <select
+                                  value={item.variantColor}
+                                  onChange={(e) => handleUpdateLineItem(item.key, { variantColor: e.target.value })}
+                                  className="w-full px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
+                                >
+                                  <option value="">-- اللون --</option>
+                                  {variantsWithStock.map((v) => (
+                                    <option key={v.color} value={v.color}>
+                                      {v.color} ({v.quantity})
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td className="py-1.5 px-2">
+                                <input
+                                  type="text"
+                                  dir="ltr"
+                                  inputMode="numeric"
+                                  title={`المتاح: ${item.variantStock}`}
+                                  value={item.quantity}
+                                  onChange={(e) =>
+                                    handleUpdateLineItem(item.key, {
+                                      quantity: convertArabicDigits(e.target.value).replace(/[^0-9]/g, '')
+                                    })
+                                  }
+                                  className={`w-full px-2 py-1.5 rounded-lg border text-xs font-black font-mono text-center ${
+                                    item.overStock
+                                      ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-400 text-rose-700 dark:text-rose-300'
+                                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white'
+                                  }`}
+                                />
+                              </td>
+                              <td className="py-1.5 px-2">
+                                <div className="relative">
+                                  <input
+                                    type="text"
+                                    dir="ltr"
+                                    inputMode="decimal"
+                                    title={canViewCost && item.prod ? `التكلفة: ${formatCurrency(item.unitCost)}` : ''}
+                                    value={item.unitPrice}
+                                    onChange={(e) =>
+                                      handleUpdateLineItem(item.key, {
+                                        unitPrice: convertArabicDigits(e.target.value).replace(/[^0-9.]/g, '')
+                                      })
+                                    }
+                                    className={`w-full px-2 py-1.5 rounded-lg border text-xs font-black font-mono text-center ${
+                                      canViewCost && item.belowCost
+                                        ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-400 text-amber-800 dark:text-amber-300'
+                                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white'
+                                    }`}
+                                  />
+                                  {canViewCost && item.belowCost && (
+                                    <AlertTriangle
+                                      className="w-3 h-3 text-amber-500 absolute left-1.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                                      title="أقل من التكلفة"
+                                    />
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-1.5 px-2 font-mono font-black text-slate-900 dark:text-white text-left">
+                                {formatCurrency(item.lineTotal)}
+                              </td>
+                              <td className="py-1.5 px-1.5 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveLineItem(item.key)}
+                                  disabled={invoiceItems.length <= 1}
+                                  className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-30"
+                                  title="حذف السطر"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
-                ) : (
-                  <div className="space-y-2.5">
+
+                  {/* Compact Mobile Rows */}
+                  <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800 max-h-64 overflow-y-auto">
                     {invoiceCalculation.enriched.map((item, idx) => {
                       const variantsWithStock = (item.prod?.variants || []).filter((v) => (Number(v.quantity) || 0) > 0);
                       return (
-                        <div
-                          key={item.key}
-                          className={`p-3.5 rounded-2xl border transition-all ${
-                            item.overStock
-                              ? 'bg-rose-50/70 dark:bg-rose-900/20 border-rose-300 dark:border-rose-800'
-                              : 'bg-white dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
-                          }`}
-                        >
-                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-                            <div className="sm:col-span-4">
-                              <label className="block text-[10px] font-black text-slate-500 dark:text-slate-400 mb-1">
-                                الصنف #{idx + 1}
-                              </label>
-                              <select
-                                value={item.productId}
-                                onChange={(e) => handleUpdateLineItem(item.key, { productId: e.target.value })}
-                                className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-black text-slate-900 dark:text-white"
-                              >
-                                <option value="">-- اختر الصنف --</option>
-                                {availableProducts.map((p) => (
-                                  <option key={p.id} value={p.id}>
-                                    {p.name} ({p.totalQuantity || 0} متاح)
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-
-                            <div className="sm:col-span-3">
-                              <label className="block text-[10px] font-black text-slate-500 dark:text-slate-400 mb-1">
-                                اللون / المواصفة
-                              </label>
-                              <select
-                                value={item.variantColor}
-                                onChange={(e) => handleUpdateLineItem(item.key, { variantColor: e.target.value })}
-                                className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-black text-slate-900 dark:text-white"
-                              >
-                                <option value="">-- اللون --</option>
-                                {variantsWithStock.map((v) => (
-                                  <option key={v.color} value={v.color}>
-                                    {v.color} ({v.quantity} قطعة)
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-
-                            <div className="sm:col-span-2">
-                              <label className="block text-[10px] font-black text-slate-500 dark:text-slate-400 mb-1">
-                                الكمية (متاح {item.variantStock})
-                              </label>
-                              <input
-                                type="text"
-                                dir="ltr"
-                                inputMode="numeric"
-                                value={item.quantity}
-                                onChange={(e) => handleUpdateLineItem(item.key, { quantity: convertArabicDigits(e.target.value).replace(/[^0-9]/g, '') })}
-                                className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-black font-mono text-center text-slate-900 dark:text-white"
-                              />
-                            </div>
-
-                            <div className="sm:col-span-2">
-                              <label className="block text-[10px] font-black text-slate-500 dark:text-slate-400 mb-1">
-                                سعر القطعة (ج.م)
-                              </label>
-                              <input
-                                type="text"
-                                dir="ltr"
-                                inputMode="decimal"
-                                value={item.unitPrice}
-                                onChange={(e) => handleUpdateLineItem(item.key, { unitPrice: convertArabicDigits(e.target.value).replace(/[^0-9.]/g, '') })}
-                                className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-black font-mono text-center text-slate-900 dark:text-white"
-                              />
-                            </div>
-
-                            <div className="sm:col-span-1 flex items-center justify-between sm:justify-end gap-2">
-                              <span className="sm:hidden text-xs font-black font-mono text-slate-800 dark:text-slate-200">
-                                {formatCurrency(item.lineTotal)}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveLineItem(item.key)}
-                                disabled={invoiceItems.length <= 1}
-                                className="p-2 rounded-xl text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/30 disabled:opacity-30 transition-colors"
-                                title="إزالة الصنف"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
+                        <div key={item.key} className="p-2.5 space-y-2 text-xs">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-slate-400 text-[11px]">{idx + 1}.</span>
+                            <select
+                              value={item.productId}
+                              onChange={(e) => handleUpdateLineItem(item.key, { productId: e.target.value })}
+                              className="flex-1 px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-900 dark:text-white"
+                            >
+                              <option value="">-- اختر الصنف --</option>
+                              {availableProducts.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name} ({p.totalQuantity || 0})
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveLineItem(item.key)}
+                              disabled={invoiceItems.length <= 1}
+                              className="p-1 rounded-lg text-rose-500 disabled:opacity-30"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           </div>
-
-                          <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-700/60 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
-                            <span className="text-slate-500 dark:text-slate-400">
-                              إجمالي السطر: <strong className="font-mono text-slate-900 dark:text-white">{formatCurrency(item.lineTotal)}</strong>
-                            </span>
-                            {canViewCost && item.prod && (
-                              <span className={item.belowCost ? 'text-rose-600 dark:text-rose-400 flex items-center gap-1' : 'text-emerald-600 dark:text-emerald-400'}>
-                                {item.belowCost && <AlertTriangle className="w-3.5 h-3.5" />}
-                                تكلفة القطعة: {formatCurrency(item.unitCost)} • ربح السطر: {formatCurrency(item.lineProfit)}
-                              </span>
-                            )}
-                            {item.overStock && (
-                              <span className="text-rose-600 dark:text-rose-400 font-black">
-                                الكمية المطلوبة ({item.totalAllocatedForKey}) تتجاوز المتاح في المخزون ({item.variantStock})
-                              </span>
-                            )}
+                          <div className="grid grid-cols-3 gap-1.5">
+                            <select
+                              value={item.variantColor}
+                              onChange={(e) => handleUpdateLineItem(item.key, { variantColor: e.target.value })}
+                              className="px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-900 dark:text-white"
+                            >
+                              {variantsWithStock.map((v) => (
+                                <option key={v.color} value={v.color}>
+                                  {v.color} ({v.quantity})
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              dir="ltr"
+                              inputMode="numeric"
+                              value={item.quantity}
+                              onChange={(e) =>
+                                handleUpdateLineItem(item.key, {
+                                  quantity: convertArabicDigits(e.target.value).replace(/[^0-9]/g, '')
+                                })
+                              }
+                              placeholder="الكمية"
+                              className="px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-black text-center text-slate-900 dark:text-white"
+                            />
+                            <input
+                              type="text"
+                              dir="ltr"
+                              inputMode="decimal"
+                              value={item.unitPrice}
+                              onChange={(e) =>
+                                handleUpdateLineItem(item.key, {
+                                  unitPrice: convertArabicDigits(e.target.value).replace(/[^0-9.]/g, '')
+                                })
+                              }
+                              placeholder="السعر"
+                              className="px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-black text-center text-slate-900 dark:text-white"
+                            />
                           </div>
                         </div>
                       );
                     })}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
 
-              {/* 3. Payment & Discount Summary */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3">
-                  <h4 className="text-xs font-black text-slate-700 dark:text-slate-200">السداد والتحصيل</h4>
+              {invoiceCalculation.hasStockError && (
+                <p className="text-[11px] font-black text-rose-600 dark:text-rose-400">
+                  ⚠️ تأكد من الكميات — توجد كمية تتجاوز المتاح في المخزون.
+                </p>
+              )}
+            </div>
 
-                  {customerMode === 'client' && (
-                    <div className="grid grid-cols-3 gap-2">
-                      {[
-                        { id: 'paid', label: 'مدفوعة بالكامل' },
-                        { id: 'partial', label: 'دفع جزئي' },
-                        { id: 'unpaid', label: 'آجل بالكامل' }
-                      ].map((st) => (
-                        <button
-                          key={st.id}
-                          type="button"
-                          onClick={() => setPaymentStatus(st.id)}
-                          className={`py-2 px-2 rounded-xl text-[11px] font-black border transition-all ${
-                            paymentStatus === st.id
-                              ? 'bg-red-600 text-white border-red-600'
-                              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                          }`}
-                        >
-                          {st.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+            {/* 3. Light Payment & Summary Row */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+              {/* Payment Controls */}
+              <div className="lg:col-span-7 space-y-2.5">
+                {customerMode === 'client' && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { id: 'paid', label: 'مدفوعة بالكامل' },
+                      { id: 'partial', label: 'دفع جزئي' },
+                      { id: 'unpaid', label: 'آجل بالكامل' }
+                    ].map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => setPaymentStatus(st.id)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-black border transition-colors ${
+                          paymentStatus === st.id
+                            ? 'bg-red-600 text-white border-red-600'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
 
-                  {customerMode === 'client' && paymentStatus === 'partial' && (
-                    <div>
-                      <label className="block text-[11px] font-black text-slate-600 dark:text-slate-300 mb-1">
-                        المبلغ المدفوع الآن (ج.م)
-                      </label>
+                    {paymentStatus === 'partial' && (
                       <input
                         type="text"
                         dir="ltr"
                         inputMode="decimal"
                         value={paidAmount}
                         onChange={(e) => setPaidAmount(convertArabicDigits(e.target.value).replace(/[^0-9.]/g, ''))}
-                        placeholder="0"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-black font-mono text-slate-900 dark:text-white"
+                        placeholder="المبلغ المدفوع"
+                        className="w-32 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-black font-mono text-center text-slate-900 dark:text-white"
                       />
-                    </div>
-                  )}
-
-                  {invoiceCalculation.effectivePaid > 0 && (
-                    <div className="space-y-2.5">
-                      <label className="block text-[11px] font-black text-slate-600 dark:text-slate-300">
-                        قناة استلام المبلغ ({formatCurrency(invoiceCalculation.effectivePaid)})
-                      </label>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                        {PAYMENT_METHOD_OPTIONS.map((opt) => {
-                          const Icon = opt.icon;
-                          const active = paymentMethod === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => setPaymentMethod(opt.id)}
-                              className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-[11px] font-black border transition-all ${
-                                active
-                                  ? 'bg-emerald-600 text-white border-emerald-600'
-                                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                              }`}
-                            >
-                              <Icon className="w-3.5 h-3.5 shrink-0" />
-                              <span className="truncate">{opt.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {paymentMethod === 'vodafone_cash' && (
-                        <select
-                          value={shopWalletId}
-                          onChange={(e) => setShopWalletId(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-black text-slate-900 dark:text-white"
-                        >
-                          <option value="">-- اختر خط المحل المستلم (اختياري) --</option>
-                          {(shopWallets || []).map((w) => (
-                            <option key={w.id} value={w.id}>
-                              {w.label} - {w.phoneNumber} ({formatCurrency(w.balance || 0)})
-                            </option>
-                          ))}
-                        </select>
-                      )}
-
-                      {paymentMethod === 'instapay' && (
-                        <select
-                          value={instapayAccountId}
-                          onChange={(e) => setInstapayAccountId(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-black text-slate-900 dark:text-white"
-                        >
-                          <option value="">-- اختر حساب إنستاباي المستلم --</option>
-                          {(instapayAccounts || []).map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.accountName} ({formatCurrency(a.balance || 0)})
-                            </option>
-                          ))}
-                        </select>
-                      )}
-
-                      {isInstantMethodKey(paymentMethod) && (
-                        <InstantMasterPicker
-                          provider={paymentMethod}
-                          accounts={instantBalanceAccounts}
-                          selectedAccountId={instantBalanceAccountId}
-                          onChange={setInstantBalanceAccountId}
-                        />
-                      )}
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                    <div>
-                      <label className="block text-[10px] font-black text-slate-500 dark:text-slate-400 mb-1">
-                        تاريخ الفاتورة
-                      </label>
-                      <div className="relative">
-                        <Calendar className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="datetime-local"
-                          value={customDate}
-                          onChange={(e) => setCustomDate(e.target.value)}
-                          className="w-full pr-8 pl-2 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-white"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-black text-slate-500 dark:text-slate-400 mb-1">
-                        ملاحظات الفاتورة
-                      </label>
-                      <input
-                        type="text"
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        placeholder="ضمان، مرفقات، ملاحظة..."
-                        className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-white"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Totals Card */}
-                <div className="bg-slate-900 dark:bg-slate-950 text-white rounded-2xl p-5 flex flex-col justify-between space-y-4">
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between text-xs font-bold text-slate-300">
-                      <span>إجمالي الأصناف ({invoiceCalculation.totalQty} قطعة)</span>
-                      <span className="font-mono text-sm text-white">{formatCurrency(invoiceCalculation.subtotal)}</span>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3 text-xs font-bold text-slate-300">
-                      <span>خصم إضافي على الفاتورة (ج.م)</span>
-                      <input
-                        type="text"
-                        dir="ltr"
-                        inputMode="decimal"
-                        value={discount}
-                        onChange={(e) => setDiscount(convertArabicDigits(e.target.value).replace(/[^0-9.]/g, ''))}
-                        placeholder="0"
-                        className="w-28 px-2.5 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-white font-mono font-black text-center text-xs"
-                      />
-                    </div>
-
-                    <div className="pt-3 border-t border-slate-800 flex items-center justify-between">
-                      <span className="text-sm font-black text-slate-200">الصافي المستحق</span>
-                      <span className="text-2xl font-black font-mono text-emerald-400">
-                        {formatCurrency(invoiceCalculation.netTotal)}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 pt-2 text-xs">
-                      <div className="p-2.5 rounded-xl bg-slate-800/80">
-                        <span className="text-slate-400 block text-[10px]">المدفوع الآن</span>
-                        <span className="font-black font-mono text-emerald-400 text-sm">
-                          {formatCurrency(invoiceCalculation.effectivePaid)}
-                        </span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-slate-800/80">
-                        <span className="text-slate-400 block text-[10px]">المتبقي آجل</span>
-                        <span className={`font-black font-mono text-sm ${invoiceCalculation.remainingAmount > 0 ? 'text-amber-400' : 'text-slate-300'}`}>
-                          {formatCurrency(invoiceCalculation.remainingAmount)}
-                        </span>
-                      </div>
-                    </div>
-
-                    {canViewProfits && (
-                      <div className="flex items-center justify-between text-xs pt-1">
-                        <span className="text-slate-400 font-bold">تقدير صافي الربح:</span>
-                        <span className={`font-black font-mono ${invoiceCalculation.estimatedProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                          {formatCurrency(invoiceCalculation.estimatedProfit)}
-                        </span>
-                      </div>
                     )}
                   </div>
+                )}
 
-                  <div className="flex items-center gap-2 pt-2">
-                    <button
-                      type="submit"
-                      disabled={!isFormValid}
-                      className="flex-1 py-3 px-4 rounded-2xl bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white font-black text-sm transition-all flex items-center justify-center gap-2"
-                    >
-                      <Check className="w-4 h-4" />
-                      <span>اعتماد وإصدار الفاتورة</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleCloseCreate}
-                      className="py-3 px-4 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm transition-all"
-                    >
-                      إلغاء
-                    </button>
+                {invoiceCalculation.effectivePaid > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {PAYMENT_METHOD_OPTIONS.map((opt) => {
+                        const Icon = opt.icon;
+                        const active = paymentMethod === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setPaymentMethod(opt.id)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-black border transition-colors ${
+                              active
+                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            <Icon className="w-3 h-3 shrink-0" />
+                            <span>{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {paymentMethod === 'vodafone_cash' && (
+                      <select
+                        value={shopWalletId}
+                        onChange={(e) => setShopWalletId(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
+                      >
+                        <option value="">-- اختر خط المحل (اختياري) --</option>
+                        {(shopWallets || []).map((w) => (
+                          <option key={w.id} value={w.id}>
+                            {w.label} - {w.phoneNumber} ({formatCurrency(w.balance || 0)})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {paymentMethod === 'instapay' && (
+                      <select
+                        value={instapayAccountId}
+                        onChange={(e) => setInstapayAccountId(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
+                      >
+                        <option value="">-- اختر حساب إنستاباي --</option>
+                        {(instapayAccounts || []).map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.accountName} ({formatCurrency(a.balance || 0)})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {isInstantMethodKey(paymentMethod) && (
+                      <InstantMasterPicker
+                        provider={paymentMethod}
+                        accounts={instantBalanceAccounts}
+                        selectedAccountId={instantBalanceAccountId}
+                        onChange={setInstantBalanceAccountId}
+                      />
+                    )}
                   </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="datetime-local"
+                    value={customDate}
+                    onChange={(e) => setCustomDate(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-white"
+                  />
+                  <input
+                    type="text"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="ملاحظات (اختياري)..."
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-white"
+                  />
                 </div>
               </div>
-            </form>
+
+              {/* Clean Receipt Summary Card */}
+              <div className="lg:col-span-5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 flex flex-col justify-between space-y-3">
+                <div className="space-y-2 text-xs">
+                  <div className="flex items-center justify-between font-bold text-slate-600 dark:text-slate-300">
+                    <span>المجموع ({invoiceCalculation.totalQty} قطعة)</span>
+                    <span className="font-mono">{formatCurrency(invoiceCalculation.subtotal)}</span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 font-bold text-slate-600 dark:text-slate-300">
+                    <span>الخصم (ج.م)</span>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      inputMode="decimal"
+                      value={discount}
+                      onChange={(e) => setDiscount(convertArabicDigits(e.target.value).replace(/[^0-9.]/g, ''))}
+                      placeholder="0"
+                      className="w-24 px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono font-black text-center text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between">
+                    <span className="font-black text-slate-900 dark:text-white text-sm">الصافي</span>
+                    <span className="text-lg font-black font-mono text-emerald-700 dark:text-emerald-400">
+                      {formatCurrency(invoiceCalculation.netTotal)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] font-bold">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      المدفوع: <strong className="font-mono text-emerald-700 dark:text-emerald-400">{formatCurrency(invoiceCalculation.effectivePaid)}</strong>
+                    </span>
+                    <span className="text-slate-500 dark:text-slate-400">
+                      المتبقي: <strong className={`font-mono ${invoiceCalculation.remainingAmount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-600 dark:text-slate-300'}`}>{formatCurrency(invoiceCalculation.remainingAmount)}</strong>
+                    </span>
+                  </div>
+
+                  {canViewProfits && (
+                    <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                      <span>تقدير الربح:</span>
+                      <span className={`font-mono font-black ${invoiceCalculation.estimatedProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                        {formatCurrency(invoiceCalculation.estimatedProfit)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={!isFormValid}
+                    className="flex-1 py-2.5 px-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white font-black text-xs transition-colors flex items-center justify-center gap-1.5"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>اعتماد الفاتورة</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCloseCreate}
+                    className="py-2.5 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs"
+                  >
+                    إلغاء
+                  </button>
+                </div>
+              </div>
+            </div>
+          </form>
         </dialog>
       )}
 
       {/* ============================================================
-          INVOICE DETAILS & PRINT PREVIEW MODAL (Native Top-Layer <dialog>)
+          INVOICE DETAILS & PRINT PREVIEW MODAL (Light Clean <dialog>)
          ============================================================ */}
       {shouldRenderDetails && selectedInvoice && (
         <dialog
@@ -1437,16 +1427,16 @@ export default function SalesView() {
           }}
           aria-labelledby="sales-details-modal-title"
           dir="rtl"
-          className="fixed inset-0 m-auto z-50 w-[95vw] sm:max-w-2xl bg-white dark:bg-slate-900 rounded-3xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
+          className="fixed inset-0 m-auto z-50 w-[95vw] sm:max-w-xl bg-white dark:bg-slate-900 rounded-2xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
         >
-          <div className="p-5 sm:p-6 bg-gradient-to-r from-red-600 to-rose-700 text-white flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-2xl bg-white/15 backdrop-blur-md">
-                <Receipt className="w-5 h-5" />
-              </div>
+          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <span className="w-8 h-8 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 flex items-center justify-center">
+                <Receipt className="w-4 h-4" />
+              </span>
               <div>
-                <p className="text-xs font-bold text-white/80">فاتورة بيع معتمدة</p>
-                <h3 id="sales-details-modal-title" className="text-lg font-black font-mono">
+                <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">فاتورة مبيعات</p>
+                <h3 id="sales-details-modal-title" className="text-sm font-black font-mono text-slate-900 dark:text-white">
                   {selectedInvoice.invoiceNumber}
                 </h3>
               </div>
@@ -1454,115 +1444,115 @@ export default function SalesView() {
             <button
               type="button"
               onClick={handleCloseDetails}
-              className="p-1.5 text-white/80 hover:text-white rounded-xl hover:bg-white/10 transition-colors"
+              className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          <div className="p-5 sm:p-6 space-y-5 max-h-[80vh] overflow-y-auto">
-              <div className="grid grid-cols-2 gap-4 bg-slate-50 dark:bg-slate-800/50 rounded-2xl p-4 text-xs">
-                <div>
-                  <span className="text-slate-500 dark:text-slate-400 font-bold block">العميل</span>
-                  <span className="font-black text-slate-900 dark:text-white text-sm">{selectedInvoice.customerName}</span>
-                  {selectedInvoice.customerPhone && (
-                    <span className="block font-mono text-slate-500 mt-0.5">{selectedInvoice.customerPhone}</span>
-                  )}
-                </div>
-                <div className="text-left">
-                  <span className="text-slate-500 dark:text-slate-400 font-bold block">التاريخ والوقت</span>
-                  <span className="font-black text-slate-900 dark:text-white">
-                    {formatDateArabic(selectedInvoice.date)} {selectedInvoice.time ? `• ${selectedInvoice.time}` : ''}
-                  </span>
-                  <span className="block text-[11px] text-slate-500 mt-0.5">
-                    بواسطة: {selectedInvoice.performedBy || 'صاحب المحل'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-                <table className="w-full text-right text-xs">
-                  <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 font-black">
-                    <tr>
-                      <th className="py-2.5 px-3">الصنف</th>
-                      <th className="py-2.5 px-3">الكمية</th>
-                      <th className="py-2.5 px-3">سعر الوحدة</th>
-                      <th className="py-2.5 px-3 text-left">الإجمالي</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {(selectedInvoice.items || []).map((it, i) => (
-                      <tr key={i} className="font-bold text-slate-800 dark:text-slate-200">
-                        <td className="py-2.5 px-3">
-                          {it.productName} <span className="text-slate-500 font-normal">({it.variantColor})</span>
-                        </td>
-                        <td className="py-2.5 px-3 font-mono">{it.quantity}</td>
-                        <td className="py-2.5 px-3 font-mono">{formatCurrency(it.unitPrice)}</td>
-                        <td className="py-2.5 px-3 font-mono text-left font-black">{formatCurrency(it.lineTotal)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="space-y-2 text-sm border-t border-slate-200 dark:border-slate-800 pt-4">
-                <div className="flex justify-between text-xs font-bold text-slate-500 dark:text-slate-400">
-                  <span>المجموع قبل الخصم</span>
-                  <span className="font-mono">{formatCurrency(selectedInvoice.subtotal)}</span>
-                </div>
-                {Number(selectedInvoice.discount) > 0 && (
-                  <div className="flex justify-between text-xs font-bold text-amber-600 dark:text-amber-400">
-                    <span>الخصم</span>
-                    <span className="font-mono">-{formatCurrency(selectedInvoice.discount)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-base font-black text-slate-900 dark:text-white">
-                  <span>الإجمالي النهائي</span>
-                  <span className="font-mono">{formatCurrency(selectedInvoice.netTotal)}</span>
-                </div>
-                <div className="flex justify-between text-xs font-bold text-emerald-700 dark:text-emerald-400">
-                  <span>المدفوع ({PAYMENT_LABELS[selectedInvoice.paymentMethod] || selectedInvoice.paymentMethod})</span>
-                  <span className="font-mono">{formatCurrency(selectedInvoice.paidAmount)}</span>
-                </div>
-                {Number(selectedInvoice.remainingAmount) > 0 && (
-                  <div className="flex justify-between text-xs font-black text-rose-600 dark:text-rose-400">
-                    <span>المتبقي (آجل على العميل)</span>
-                    <span className="font-mono">{formatCurrency(selectedInvoice.remainingAmount)}</span>
-                  </div>
-                )}
-                {selectedInvoice.notes && (
-                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400 pt-1">
-                    ملاحظات: {selectedInvoice.notes}
-                  </p>
+          <div className="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
+            <div className="grid grid-cols-2 gap-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl p-3 text-xs">
+              <div>
+                <span className="text-slate-500 dark:text-slate-400 font-bold block">العميل</span>
+                <span className="font-black text-slate-900 dark:text-white text-sm">{selectedInvoice.customerName}</span>
+                {selectedInvoice.customerPhone && (
+                  <span className="block font-mono text-slate-500 mt-0.5">{selectedInvoice.customerPhone}</span>
                 )}
               </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => handleCopySummary(selectedInvoice)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black"
-                >
-                  <Copy className="w-4 h-4" />
-                  <span>نسخ للواتساب</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print?.()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>طباعة</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCloseDetails}
-                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black"
-                >
-                  إغلاق
-                </button>
+              <div className="text-left">
+                <span className="text-slate-500 dark:text-slate-400 font-bold block">التاريخ والوقت</span>
+                <span className="font-black text-slate-900 dark:text-white">
+                  {formatDateArabic(selectedInvoice.date)}{selectedInvoice.time ? ` • ${selectedInvoice.time}` : ''}
+                </span>
+                <span className="block text-[11px] text-slate-500 mt-0.5">
+                  {selectedInvoice.performedBy || 'صاحب المحل'}
+                </span>
               </div>
             </div>
+
+            <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <table className="w-full text-right text-xs">
+                <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 font-black">
+                  <tr>
+                    <th className="py-2 px-3">الصنف</th>
+                    <th className="py-2 px-3">الكمية</th>
+                    <th className="py-2 px-3">السعر</th>
+                    <th className="py-2 px-3 text-left">الإجمالي</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {(selectedInvoice.items || []).map((it, i) => (
+                    <tr key={i} className="font-bold text-slate-800 dark:text-slate-200">
+                      <td className="py-2 px-3">
+                        {it.productName} <span className="text-slate-400 font-normal">({it.variantColor})</span>
+                      </td>
+                      <td className="py-2 px-3 font-mono">{it.quantity}</td>
+                      <td className="py-2 px-3 font-mono">{formatCurrency(it.unitPrice)}</td>
+                      <td className="py-2 px-3 font-mono text-left font-black">{formatCurrency(it.lineTotal)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="space-y-1.5 text-xs border-t border-slate-200 dark:border-slate-800 pt-3">
+              <div className="flex justify-between font-bold text-slate-500 dark:text-slate-400">
+                <span>المجموع قبل الخصم</span>
+                <span className="font-mono">{formatCurrency(selectedInvoice.subtotal)}</span>
+              </div>
+              {Number(selectedInvoice.discount) > 0 && (
+                <div className="flex justify-between font-bold text-amber-600 dark:text-amber-400">
+                  <span>الخصم</span>
+                  <span className="font-mono">-{formatCurrency(selectedInvoice.discount)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-sm font-black text-slate-900 dark:text-white pt-1">
+                <span>الإجمالي النهائي</span>
+                <span className="font-mono">{formatCurrency(selectedInvoice.netTotal)}</span>
+              </div>
+              <div className="flex justify-between font-bold text-emerald-700 dark:text-emerald-400">
+                <span>المدفوع ({PAYMENT_LABELS[selectedInvoice.paymentMethod] || selectedInvoice.paymentMethod})</span>
+                <span className="font-mono">{formatCurrency(selectedInvoice.paidAmount)}</span>
+              </div>
+              {Number(selectedInvoice.remainingAmount) > 0 && (
+                <div className="flex justify-between font-black text-rose-600 dark:text-rose-400">
+                  <span>المتبقي (آجل)</span>
+                  <span className="font-mono">{formatCurrency(selectedInvoice.remainingAmount)}</span>
+                </div>
+              )}
+              {selectedInvoice.notes && (
+                <p className="text-slate-500 dark:text-slate-400 pt-1">
+                  ملاحظات: {selectedInvoice.notes}
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => handleCopySummary(selectedInvoice)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>نسخ للواتساب</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print?.()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>طباعة</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCloseDetails}
+                className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black"
+              >
+                إغلاق
+              </button>
+            </div>
+          </div>
         </dialog>
       )}
     </div>

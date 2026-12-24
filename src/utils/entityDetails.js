@@ -1492,25 +1492,26 @@ export function resolveClientStatStripSummary({
     };
   }
 
+  const effectiveBaseForExcess = Math.max(Number(clientExcessDebt) || 0, Number(finalAmount) || 0);
   const normalizedRequired =
     effectiveClientType === 'دائن' || creditExcess > 0
       ? 0
       : hasExcessDebt
-      ? Number(clientExcessDebt) || 0
+      ? effectiveBaseForExcess
       : Number(finalAmount) || 0;
   const normalizedPaid = hasExcessDebt
-    ? Number(((Number(clientExcessDebt) || 0) - (Number(remainingDebt) || 0)).toFixed(2))
+    ? Number(paidAmount) || Math.max(0, Number((effectiveBaseForExcess - (Number(remainingDebt) || 0)).toFixed(2)))
     : Number(paidAmount) || 0;
 
   return {
     isShiftScoped: false,
     useExcessDebtLabels: Boolean(hasExcessDebt),
-    baseAmount: hasExcessDebt ? Number(clientExcessDebt) || 0 : Number(baseAmount) || 0,
+    baseAmount: hasExcessDebt ? effectiveBaseForExcess : Number(baseAmount) || 0,
     requiredAmount: normalizedRequired,
     paidAmount: normalizedPaid,
     remainingAmount: Number(remainingDebt) || 0,
     creditExcess: Number(creditExcess) || 0,
-    isSettled: Boolean(isSettled || (hasExcessDebt && Number(remainingDebt) === 0)),
+    isSettled: Boolean(isSettled || (hasExcessDebt && Number(remainingDebt) === 0 && Number(creditExcess) === 0)),
     effectiveMode
   };
 }
