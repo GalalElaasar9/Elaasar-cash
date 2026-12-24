@@ -56,7 +56,8 @@ import { computeTotalSupplierDebt } from '../utils/supplierAccounting';
 import {
   buildRegisteredClientPurchaseCredit,
   buildRegisteredClientDeletePatch,
-  resolveClientLedgerSnapshot
+  resolveClientLedgerSnapshot,
+  reconcileCorruptedClientCycles
 } from '../utils/purchaseClientCredit';
 import { mergePurchaseItemIntoInventoryVariants } from '../utils/purchaseVariants';
 import {
@@ -1116,6 +1117,42 @@ export function CashProvider({ children }) {
   useEffect(() => {
     storage.saveTransactions(transactions);
   }, [transactions]);
+
+  // Self-heal any stale pre-settlement client transactions / double-subtracted excessDebt on load & hydration
+  useEffect(() => {
+    const healed = reconcileCorruptedClientCycles({
+      clients,
+      transactions,
+      clientArchives,
+      dismissedArchiveIds,
+      useLocalFallback: true
+    });
+    if (healed.changed) {
+      if (healed.txChanged) {
+        setTransactionsRaw(healed.transactions);
+      }
+      if (healed.clientChanged) {
+        healed.clients.forEach((c) => {
+          try {
+            if (Number(c.excessDebt) <= 0) {
+              localStorage.removeItem(`elaasar_client_excess_debt_${c.id}`);
+              localStorage.removeItem(`elaasar_client_excess_debt_date_${c.id}`);
+            }
+            if (Number(c.excessCredit) <= 0) {
+              localStorage.removeItem(`elaasar_client_excess_credit_${c.id}`);
+              localStorage.removeItem(`elaasar_client_excess_credit_date_${c.id}`);
+            }
+            if (c.settledAt) {
+              localStorage.setItem(`elaasar_client_settled_at_${c.id}`, c.settledAt);
+            }
+          } catch {
+            // ignore storage errors
+          }
+        });
+        setClients(healed.clients);
+      }
+    }
+  }, [clients, transactions, clientArchives, dismissedArchiveIds]);
 
   // Sync inventory to localStorage
   useEffect(() => {

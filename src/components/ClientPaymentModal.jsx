@@ -434,7 +434,7 @@ export default function ClientPaymentModal() {
             excessCredit: excessCreditAmount,
             excessCreditDate: paymentISO,
             settledAt: paymentISO,
-            excessDebt: null,
+            excessDebt: 0,
             excessDebtDate: null
           });
           try {
@@ -523,8 +523,8 @@ export default function ClientPaymentModal() {
           );
         } else {
           if (client.excessDebt) {
-            const nextExcess = Math.max(0, client.excessDebt - effectiveAmount);
-            if (nextExcess === 0) {
+            const nextExcess = Math.max(0, Number((currentBalance - effectiveAmount).toFixed(2)));
+            if (nextExcess === 0 || remainingAfter === 0) {
               const settledISO = safeSettledISO;
               updateClient(client.id, {
                 clientType: 'عادي',
@@ -549,7 +549,7 @@ export default function ClientPaymentModal() {
                 clientId: client.id,
                 clientName: client.name,
                 cycleType: excessZeroCycle,
-                debtBefore: client.excessDebt,
+                debtBefore: currentBalance,
                 creditBefore: 0,
                 amountPaid: effectiveAmount,
                 rawAmount: rawInputAmount,
@@ -563,8 +563,8 @@ export default function ClientPaymentModal() {
                 time
               });
             } else {
-              updateClient(client.id, { excessDebt: nextExcess });
-
+              // Do not mutate client.excessDebt here because addClientPayment already created
+              // an active client_payment transaction that resolveClientLedgerSnapshot subtracts once.
               const excessPartCycle = isPayToOtherClient
                 ? `سداد لعميل آخر (${selectedPayToClient?.name || 'عميل'})`
                 : isPayToSupplier
@@ -576,7 +576,7 @@ export default function ClientPaymentModal() {
                 clientId: client.id,
                 clientName: client.name,
                 cycleType: excessPartCycle,
-                debtBefore: client.excessDebt,
+                debtBefore: currentBalance,
                 creditBefore: 0,
                 amountPaid: effectiveAmount,
                 rawAmount: rawInputAmount,

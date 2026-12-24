@@ -422,3 +422,244 @@ export function buildRegisteredClientDeletePatch({
   }
   return null;
 }
+
+function isClosedCycleArchiveRecord(arch) {
+  if (!arch) return false;
+  if (arch.isClosedCycle === true) return true;
+  if (arch.resultingType === 'عادي') return true;
+  const ct = String(arch.cycleType || '');
+  return (
+    ct.includes('تصفير') ||
+    ct.includes('كامل المديونية') ||
+    ct.includes('تحويل لمدين') ||
+    ct.includes('تحويل لدائن')
+  );
+}
+
+/**
+ * Heals stale client ledger flags and unsettled pre-settlement transactions using closed archive records
+ * and double-deducted partial payment guards so a client with deferred recharges never falsely displays as settled or creditor.
+ */
+export function reconcileCorruptedClientCycles({
+  clients = [],
+  transactions = [],
+  clientArchives = [],
+  dismissedArchiveIds = null,
+  useLocalFallback = false
+} = {}) {
+  const clientList = Array.isArray(clients) ? clients : [];
+  const txList = Array.isArray(transactions) ? transactions : [];
+  const archList = Array.isArray(clientArchives) ? clientArchives : [];
+  const dismissed = dismissedArchiveIds instanceof Set ? dismissedArchiveIds : new Set();
+
+  if (clientList.length === 0) {
+    return { changed: false, clients: clientList, transactions: txList };
+  }
+
+  let txChanged = false;
+  let clientChanged = false;
+  const settledTxUpdates = new Map(); // txId -> settledCycleId
+  const clientPatches = new Map(); // clientId -> patch object
+
+  const mergeClientPatch = (clientId, patch) => {
+    const prev = clientPatches.get(clientId) || {};
+    clientPatches.set(clientId, { ...prev, ...patch });
+  };
+
+  for (const client of clientList) {
+    if (!client?.id) continue;
+    const localType = useLocalFallback && !client.clientType ? readOptionalLocalClientMeta(client.id, 'type') : undefined;
+    const localSettledAt = useLocalFallback && !client.settledAt ? readOptionalLocalClientMeta(client.id, 'settled_at') : undefined;
+    const localExDebt = useLocalFallback && (client.excessDebt === undefined || client.excessDebt === null)
+      ? readOptionalLocalClientMeta(client.id, 'excess_debt')
+      : undefined;
+    const localExDebtDate = useLocalFallback && !client.excessDebtDate
+      ? readOptionalLocalClientMeta(client.id, 'excess_debt_date')
+      : undefined;
+    const localExCredit = useLocalFallback && (client.excessCredit === undefined || client.excessCredit === null)
+      ? readOptionalLocalClientMeta(client.id, 'excess_credit')
+      : undefined;
+    const localExCreditDate = useLocalFallback && !client.excessCreditDate
+      ? readOptionalLocalClientMeta(client.id, 'excess_credit_date')
+      : undefined;
+
+    const hydratedClient = {
+      ...client,
+      ...(localType ? { clientType: localType } : {}),
+      ...(localSettledAt ? { settledAt: localSettledAt } : {}),
+      ...(localExDebt !== undefined ? { excessDebt: Number(localExDebt) || 0 } : {}),
+      ...(localExDebtDate ? { excessDebtDate: localExDebtDate } : {}),
+      ...(localExCredit !== undefined ? { excessCredit: Number(localExCredit) || 0 } : {}),
+      ...(localExCreditDate ? { excessCreditDate: localExCreditDate } : {})
+    };
+
+    const walletIds = new Set((hydratedClient.wallets || []).map((w) => w.id));
+    const belongsToClient = (t) =>
+      Boolean(t) &&
+      !t.isShopWallet &&
+      (t.clientId === hydratedClient.id || t.customerId === hydratedClient.id || (t.walletId && walletIds.has(t.walletId)));
+
+    const clientArch = archList
+      .filter(
+        (a) =>
+          a &&
+          (a.clientId === hydratedClient.id || a.clientName === hydratedClient.name) &&
+          !dismissed.has(a.id) &&
+          !(a.transactionId && dismissed.has(a.transactionId))
+      )
+      .sort((a, b) => new Date(a.date || 0).getTime() - new Date(b.date || 0).getTime());
+
+    // 1. Enforce closed-cycle archive boundaries (marks pre-close unsettled txs as settled & clears stale excessDebt/excessCredit)
+    const closedArches = clientArch.filter(isClosedCycleArchiveRecord);
+    if (closedArches.length > 0) {
+      const latestClosed = closedArches[closedArches.length - 1];
+      const closedTs = new Date(latestClosed.date || 0).getTime();
+      if (closedTs > 0) {
+        for (const t of txList) {
+          if (!t || t.isSettled || settledTxUpdates.has(t.id) || !belongsToClient(t)) continue;
+          const tTs = new Date(t.date || 0).getTime();
+          if (tTs > 0 && tTs <= closedTs) {
+            settledTxUpdates.set(t.id, latestClosed.id || 'healed-closed-cycle');
+          }
+        }
+
+        const curSettledTs = hydratedClient.settledAt ? new Date(hydratedClient.settledAt).getTime() : 0;
+        if (!curSettledTs || curSettledTs < closedTs) {
+          mergeClientPatch(hydratedClient.id, { settledAt: latestClosed.date });
+        }
+
+        if (latestClosed.resultingType === 'عادي') {
+          const exDebtTs = hydratedClient.excessDebtDate ? new Date(hydratedClient.excessDebtDate).getTime() : 0;
+          const hasPostClosedAssigned = txList.some(
+            (t) =>
+              t &&
+              !t.isSettled &&
+              !settledTxUpdates.has(t.id) &&
+              belongsToClient(t) &&
+              t.type === 'assigned_debt' &&
+              new Date(t.date || 0).getTime() > closedTs
+          );
+          if ((Number(hydratedClient.excessDebt) || 0) > 0 && !hasPostClosedAssigned && (!exDebtTs || exDebtTs <= closedTs)) {
+            mergeClientPatch(hydratedClient.id, { excessDebt: 0, excessDebtDate: null });
+          }
+
+          const exCreditTs = hydratedClient.excessCreditDate ? new Date(hydratedClient.excessCreditDate).getTime() : 0;
+          if ((Number(hydratedClient.excessCredit) || 0) > 0 && (!exCreditTs || exCreditTs <= closedTs)) {
+            mergeClientPatch(hydratedClient.id, { excessCredit: 0, excessCreditDate: null });
+          }
+        }
+      }
+    }
+
+    // 2. Fix double-subtracted partial payments on excessDebt (legacy ClientPaymentModal decremented excessDebt directly)
+    const curPatch = clientPatches.get(hydratedClient.id) || {};
+    const effectiveExcessDebt =
+      curPatch.excessDebt !== undefined ? Number(curPatch.excessDebt) || 0 : Number(hydratedClient.excessDebt) || 0;
+    for (const a of clientArch) {
+      if (
+        !a.isClosedCycle &&
+        a.resultingType === 'مدين' &&
+        Number(a.debtBefore) > 0 &&
+        Number(a.finalBalance) >= 0 &&
+        Number(a.finalBalance) < Number(a.debtBefore) &&
+        a.transactionId
+      ) {
+        const linkedTx = txList.find((t) => t && t.id === a.transactionId);
+        if (linkedTx && !linkedTx.isSettled && !settledTxUpdates.has(linkedTx.id) && effectiveExcessDebt <= Number(a.finalBalance)) {
+          settledTxUpdates.set(linkedTx.id, a.id || 'healed-partial-excess');
+        }
+      }
+    }
+
+    // 3. Any creditor payout / credit-transition archive absorbs earlier non-payout client payments
+    const creditOrPayoutArches = clientArch.filter(
+      (a) =>
+        a.resultingType === 'دائن' ||
+        a.operationCategory === 'payout' ||
+        String(a.cycleType || '').includes('صرف مستحقات')
+    );
+    if (creditOrPayoutArches.length > 0) {
+      const latestCreditArch = creditOrPayoutArches[creditOrPayoutArches.length - 1];
+      const creditTs = new Date(latestCreditArch.date || 0).getTime();
+      if (creditTs > 0) {
+        for (const t of txList) {
+          if (
+            !t ||
+            t.isSettled ||
+            settledTxUpdates.has(t.id) ||
+            !belongsToClient(t) ||
+            t.type !== 'client_payment' ||
+            t.isCreditorPayout
+          ) {
+            continue;
+          }
+          const tTs = new Date(t.date || 0).getTime();
+          if (tTs > 0 && tTs <= creditTs) {
+            settledTxUpdates.set(t.id, latestCreditArch.id || 'healed-credit-cycle');
+          }
+        }
+      }
+    }
+
+    // 4. Failsafe: if a مدين client with excessDebt STILL has leaked pre-recharge payments causing netBalance < 0
+    // (when excessDebtDate is missing and old payments sit before newer recharges), fence off those old payments.
+    const nextClientView = { ...hydratedClient, ...(clientPatches.get(hydratedClient.id) || {}) };
+    if (nextClientView.clientType === 'مدين' && (Number(nextClientView.excessDebt) || 0) > 0 && !nextClientView.excessDebtDate) {
+      const simulatedTxs = txList.map((t) =>
+        settledTxUpdates.has(t.id) ? { ...t, isSettled: true, settledCycleId: settledTxUpdates.get(t.id) } : t
+      );
+      const snap = resolveClientLedgerSnapshot(nextClientView, simulatedTxs, { defaultClientType: 'مدين' });
+      if (snap.hasExcessDebt && snap.netBalance < -0.009) {
+        const latestRechargeTs = snap.activeRecharges.reduce(
+          (max, r) => Math.max(max, new Date(r.date || 0).getTime() || 0),
+          0
+        );
+        let fencedPaymentTs = 0;
+        for (const p of snap.activePayments) {
+          if (p.isCreditorPayout || p.fromLiquidityPurchaseId) continue;
+          const pTs = new Date(p.date || 0).getTime() || 0;
+          if (latestRechargeTs > 0 && pTs < latestRechargeTs) {
+            settledTxUpdates.set(p.id, 'healed-stale-pre-recharge-payment');
+            fencedPaymentTs = Math.max(fencedPaymentTs, pTs);
+          }
+        }
+        if (fencedPaymentTs > 0) {
+          const curSettledTs = nextClientView.settledAt ? new Date(nextClientView.settledAt).getTime() : 0;
+          if (!curSettledTs || curSettledTs < fencedPaymentTs) {
+            mergeClientPatch(hydratedClient.id, {
+              excessDebtDate: new Date(fencedPaymentTs).toISOString(),
+              settledAt: new Date(fencedPaymentTs).toISOString()
+            });
+          } else {
+            mergeClientPatch(hydratedClient.id, { excessDebtDate: new Date(fencedPaymentTs).toISOString() });
+          }
+        }
+      }
+    }
+  }
+
+  const nextTransactions = txList.map((t) => {
+    if (t && settledTxUpdates.has(t.id) && !t.isSettled) {
+      txChanged = true;
+      return { ...t, isSettled: true, settledCycleId: settledTxUpdates.get(t.id) };
+    }
+    return t;
+  });
+
+  const nextClients = clientList.map((c) => {
+    const patch = c?.id ? clientPatches.get(c.id) : null;
+    if (!patch) return c;
+    const keysChanged = Object.keys(patch).some((k) => c[k] !== patch[k]);
+    if (!keysChanged) return c;
+    clientChanged = true;
+    return { ...c, ...patch };
+  });
+
+  return {
+    changed: txChanged || clientChanged,
+    txChanged,
+    clientChanged,
+    clients: clientChanged ? nextClients : clientList,
+    transactions: txChanged ? nextTransactions : txList
+  };
+}

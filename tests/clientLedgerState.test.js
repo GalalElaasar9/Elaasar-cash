@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveClientLedgerSnapshot } from '../src/utils/purchaseClientCredit.js';
+import {
+  resolveClientLedgerSnapshot,
+  reconcileCorruptedClientCycles
+} from '../src/utils/purchaseClientCredit.js';
 import { resolveClientStatStripSummary } from '../src/utils/entityDetails.js';
 
 describe('Client Active Ledger Resolution (Fawry/Instant Deferred Recharges & Excess Debt)', () => {
@@ -199,5 +202,166 @@ describe('Client Active Ledger Resolution (Fawry/Instant Deferred Recharges & Ex
     const ctxCode = fs.readFileSync(path.resolve('src/context/CashContext.jsx'), 'utf8');
     expect(ctxCode).toContain('shouldClosePriorCycle');
     expect(ctxCode).toContain('excessDebtDate: nextType === \'مدين\' && nextExcessDebt > 0');
+    expect(ctxCode).toContain('reconcileCorruptedClientCycles');
+
+    const payModalCode = fs.readFileSync(path.resolve('src/components/ClientPaymentModal.jsx'), 'utf8');
+    expect(payModalCode).not.toContain('updateClient(client.id, { excessDebt: nextExcess })');
+  });
+
+  it('heals closed archive cycles, stale excessDebt, and double-subtracted partial payments back to مدين 200', () => {
+    const clients = [
+      {
+        id: 'cli-qalaqqa',
+        name: 'قلاققة',
+        clientType: 'مدين',
+        settledAt: null,
+        excessDebt: 500, // stale pre-settlement excessDebt
+        excessDebtDate: null,
+        commissionMode: 'deduct',
+        commissionPercent: '0.995',
+        wallets: [
+          { id: 'w-orange', phoneNumber: '01232326598', walletType: 'vodafone_cash' },
+          { id: 'w-vf', phoneNumber: '01010101010', walletType: 'vodafone_cash' },
+          { id: 'w-fawry', phoneNumber: '235689', walletType: 'fawry' }
+        ]
+      }
+    ];
+
+    const transactions = [
+      {
+        id: 'tx-rc-1798132800000-4821',
+        walletId: 'w-fawry',
+        customerId: 'cli-qalaqqa',
+        clientId: 'cli-qalaqqa',
+        type: 'recharge',
+        amount: 100,
+        rawAmount: 100,
+        hasPresetClientCommission: true,
+        clientCommissionMode: 'none',
+        isSettled: false,
+        date: '2026-12-24T18:38:00.000Z'
+      },
+      {
+        id: 'tx-rc-1798132700000-1923',
+        walletId: 'w-fawry',
+        customerId: 'cli-qalaqqa',
+        clientId: 'cli-qalaqqa',
+        type: 'recharge',
+        amount: 100,
+        rawAmount: 100,
+        hasPresetClientCommission: true,
+        clientCommissionMode: 'none',
+        isSettled: false,
+        date: '2026-12-24T18:35:00.000Z'
+      },
+      {
+        id: 'tx-pay-100k',
+        clientId: 'cli-qalaqqa',
+        customerId: 'cli-qalaqqa',
+        type: 'client_payment',
+        amount: 100000,
+        isCreditorPayout: false,
+        isSettled: false,
+        date: '2026-12-24T04:00:00.000Z'
+      },
+      {
+        id: 'tx-rc-old-vf',
+        walletId: 'w-vf',
+        customerId: 'cli-qalaqqa',
+        type: 'recharge',
+        amount: 6000,
+        isSettled: false,
+        date: '2026-12-16T10:00:00.000Z'
+      },
+      {
+        id: 'tx-rc-old-orange',
+        walletId: 'w-orange',
+        customerId: 'cli-qalaqqa',
+        type: 'recharge',
+        amount: 5000,
+        isSettled: false,
+        date: '2026-12-04T10:00:00.000Z'
+      }
+    ];
+
+    const clientArchives = [
+      {
+        id: 'arch-settled',
+        clientId: 'cli-qalaqqa',
+        clientName: 'قلاققة',
+        cycleType: 'صرف مستحقات دائن وتصفير الحساب',
+        resultingType: 'عادي',
+        isClosedCycle: true,
+        date: '2026-12-24T12:00:00.000Z'
+      }
+    ];
+
+    const healed = reconcileCorruptedClientCycles({ clients, transactions, clientArchives });
+    expect(healed.changed).toBe(true);
+
+    const ledger = resolveClientLedgerSnapshot(healed.clients[0], healed.transactions, { defaultClientType: 'مدين' });
+    expect(ledger.effectiveClientType).toBe('مدين');
+    expect(ledger.isSettled).toBe(false);
+    expect(ledger.remainingDebt).toBe(200);
+    expect(ledger.creditAmount).toBe(0);
+    expect(ledger.activeRecharges).toHaveLength(2);
+    expect(ledger.activePayments).toHaveLength(0);
+
+    // Double-subtracted partial payment on excessDebt case
+    const partialHealed = reconcileCorruptedClientCycles({
+      clients: [
+        {
+          id: 'cli-part',
+          name: 'جزئي',
+          clientType: 'مدين',
+          excessDebt: 400,
+          excessDebtDate: '2026-12-24T10:00:00.000Z',
+          settledAt: '2026-12-24T10:00:00.000Z',
+          wallets: [{ id: 'w-f', phoneNumber: '235689', walletType: 'fawry' }]
+        }
+      ],
+      transactions: [
+        {
+          id: 'tx-rc-after',
+          walletId: 'w-f',
+          customerId: 'cli-part',
+          type: 'recharge',
+          amount: 200,
+          hasPresetClientCommission: true,
+          clientCommissionMode: 'none',
+          isSettled: false,
+          date: '2026-12-24T12:00:00.000Z'
+        },
+        {
+          id: 'tx-pay-part',
+          clientId: 'cli-part',
+          type: 'client_payment',
+          amount: 600,
+          isCreditorPayout: false,
+          isSettled: false,
+          date: '2026-12-24T11:00:00.000Z'
+        }
+      ],
+      clientArchives: [
+        {
+          id: 'arch-part',
+          transactionId: 'tx-pay-part',
+          clientId: 'cli-part',
+          cycleType: 'سداد دفعة من المبلغ الزائد',
+          debtBefore: 1000,
+          amountPaid: 600,
+          finalBalance: 400,
+          resultingType: 'مدين',
+          isClosedCycle: false,
+          date: '2026-12-24T11:00:00.000Z'
+        }
+      ]
+    });
+    expect(partialHealed.changed).toBe(true);
+    const partialLedger = resolveClientLedgerSnapshot(partialHealed.clients[0], partialHealed.transactions, {
+      defaultClientType: 'مدين'
+    });
+    expect(partialLedger.effectiveClientType).toBe('مدين');
+    expect(partialLedger.remainingDebt).toBe(600);
   });
 });
