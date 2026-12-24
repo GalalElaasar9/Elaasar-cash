@@ -383,20 +383,13 @@ export default function AddPurchaseModal() {
       if (!targetInstapayAccountId && resolvedTargetInstaId) {
         setTargetInstapayAccountId(resolvedTargetInstaId);
       }
-      const otherInsta = (instapayAccounts || []).filter(a => a.id !== resolvedTargetInstaId);
+      if (selectedPaidChannel === 'instapay') {
+        setSelectedPaidChannel('drawerCash');
+      }
       if (liquiditySourceType === 'supplier') {
         setPaymentMethod('credit');
       } else {
-        if (paymentMethod === 'instapay') {
-          if (otherInsta.length === 0) setPaymentMethod('cash');
-          else if (!otherInsta.some(a => a.id === selectedInstapayAccountId)) setSelectedInstapayAccountId(otherInsta[0].id);
-        }
-        if (selectedPaidChannel === 'instapay' && otherInsta.length === 0) {
-          setSelectedPaidChannel('drawerCash');
-        }
-        if (liquiditySourceType === 'walkin_client' && paymentMethod !== 'cash') {
-          setPaymentMethod('cash');
-        }
+        setPaymentMethod('cash');
       }
     } else {
       setPaymentMethod('cash');
@@ -470,7 +463,7 @@ export default function AddPurchaseModal() {
 
   const isCashWalkin = isBalanceTopUp && liquiditySourceType === 'walkin_client';
   const isPayingViaWallet = (paymentMethod === 'wallet' || (paymentMethod === 'partial' && selectedPaidChannel === 'vodafoneCash')) && purchaseType !== 'cash_liquidity';
-  const isPayingViaInstapay = paymentMethod === 'instapay' || (paymentMethod === 'partial' && selectedPaidChannel === 'instapay');
+  const isPayingViaInstapay = (paymentMethod === 'instapay' || (paymentMethod === 'partial' && selectedPaidChannel === 'instapay')) && !isInstapayLiquidity;
   const isPayingViaInstant = (isInstantMethodKey(paymentMethod) || (paymentMethod === 'partial' && isInstantMethodKey(selectedPaidChannel))) && !isCashWalkin;
   const chosenInstantObj = isPayingViaInstant ? instantBalanceAccounts.find(a => a.id === selectedInstantAccountId) : null;
 
@@ -2997,11 +2990,7 @@ export default function AddPurchaseModal() {
 
             {/* Payment Method Selector Grid */}
             {(() => {
-              const payingInstapayAccounts = isInstapayLiquidity
-                ? instapayAccounts.filter(a => a.id !== targetInstapayAccountId)
-                : instapayAccounts;
-              const canPayViaInstapayMethod =
-                !isInstapayLiquidity || (!isCashWalkin && payingInstapayAccounts.length > 0);
+              const canPayViaInstapayMethod = !isInstapayLiquidity;
               return (
             <div
               className={`grid gap-2 ${
@@ -3169,7 +3158,7 @@ export default function AddPurchaseModal() {
                       className="w-full px-3 py-2 text-xs sm:text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none font-bold"
                     >
                       <option value="drawerCash">كاش الدرج والخزينة ({formatCurrency(treasury?.drawerCash || 0)})</option>
-                      {(!isInstapayLiquidity || instapayAccounts.some(a => a.id !== targetInstapayAccountId)) && (
+                      {!isInstapayLiquidity && (
                         <option value="instapay">حساب إنستاباي ({formatCurrency(treasury?.instapay || 0)})</option>
                       )}
                       <option value="bankAccounts">حساب بنكي ({formatCurrency(treasury?.bankAccounts || 0)})</option>

@@ -22,6 +22,7 @@ describe('Purchase Defaults (0.99 Discount & Supplier Credit)', () => {
     expect(modalSrc).toContain("instapayBuyCommission.reset('deduct', '0.99')");
     expect(modalSrc).toContain("setPaymentMethod(isBalanceDefault ? 'credit' : 'cash')");
     expect(modalSrc).toContain("useClientCommission('none', '1.001', { allowDeduct: false })");
-    expect(modalSrc).toContain('!isInstapayLiquidity || (!isCashWalkin && payingInstapayAccounts.length > 0)');
+    expect(modalSrc).toContain('const canPayViaInstapayMethod = !isInstapayLiquidity;');
+    expect(modalSrc).toContain('{!isInstapayLiquidity && (');
   });
 });
