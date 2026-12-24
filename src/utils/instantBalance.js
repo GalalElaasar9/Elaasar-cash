@@ -116,8 +116,19 @@ export function transferFawryMainToCardAirBalance(account, amount) {
     return { ok: false, error: 'المبلغ المطلوب تحويله أكبر من الرصيد الأساسي المتاح على الخط' };
   }
   const cardAirBal = Math.max(0, Number(account.cardAirBalance) || 0);
+  const curCostBal =
+    account.costBalance !== undefined && account.costBalance !== null
+      ? Math.max(0, Number(account.costBalance) || 0)
+      : mainBal;
+  const rate =
+    mainBal > 0
+      ? curCostBal / mainBal
+      : (Number(account.lastCostRate) > 0 ? Number(account.lastCostRate) : 1);
+  const movedCost = Number((amt * rate).toFixed(2));
   const nextMain = Number((mainBal - amt).toFixed(2));
   const nextCardAir = Number((cardAirBal + amt).toFixed(2));
+  const nextCostBal = nextMain <= 0 ? 0 : Math.max(0, Number((curCostBal - movedCost).toFixed(2)));
+  const nextRate = nextMain > 0 ? Number((nextCostBal / nextMain).toFixed(6)) : rate;
 
   return {
     ok: true,
@@ -127,9 +138,42 @@ export function transferFawryMainToCardAirBalance(account, amount) {
     account: {
       ...account,
       balance: nextMain,
-      cardAirBalance: nextCardAir
+      cardAirBalance: nextCardAir,
+      costBalance: nextCostBal,
+      lastCostRate: nextRate,
+      hasTrackedCostBasis: Math.abs(nextRate - 1) > 0.00001
     }
   };
+}
+
+/**
+ * Heals existing persisted Fawry accounts whose `costBalance` remained un-debited after
+ * a legacy `transferFawryMainToCardAirBalance` moved funds from `balance` into `cardAirBalance`.
+ */
+export function healInstantBalanceAccountsCostBasis(accounts = []) {
+  if (!Array.isArray(accounts)) return [];
+  return accounts.map((acc) => {
+    if (!acc || acc.provider !== 'fawry') return acc;
+    const mainBal = Math.max(0, Number(acc.balance) || 0);
+    const cardAirBal = Math.max(0, Number(acc.cardAirBalance) || 0);
+    if (mainBal <= 0 || cardAirBal <= 0) return acc;
+    if (acc.costBalance === undefined || acc.costBalance === null) return acc;
+
+    const curCostBal = Math.max(0, Number(acc.costBalance) || 0);
+    const expectedRate = Number(acc.lastCostRate) > 0 ? Number(acc.lastCostRate) : 1;
+    if (
+      curCostBal > mainBal * expectedRate + 1 &&
+      Math.abs(curCostBal - (mainBal + cardAirBal) * expectedRate) <= 1.5
+    ) {
+      return {
+        ...acc,
+        costBalance: Number((mainBal * expectedRate).toFixed(2)),
+        lastCostRate: expectedRate,
+        hasTrackedCostBasis: Math.abs(expectedRate - 1) > 0.00001
+      };
+    }
+    return acc;
+  });
 }
 
 /**
@@ -161,7 +205,7 @@ export function creditInstantAccountBalance(account, receivedBalance = 0, purcha
     balance: nextBal,
     costBalance: nextCostBal,
     lastCostRate: nextRate,
-    hasTrackedCostBasis: true
+    hasTrackedCostBasis: Math.abs(nextRate - 1) > 0.00001
   };
 }
 

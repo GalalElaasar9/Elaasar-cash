@@ -15,6 +15,7 @@ import {
   getEgyptianCarrier,
   resolveWalletCarrier,
   isNameClientWalletType,
+  resolveClientWalletRechargeNavigation,
   getPaginationItems
 } from '../utils/formatters';
 import {
@@ -59,6 +60,8 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
   const {
     clients = [],
     transactions = [],
+    instapayAccounts = [],
+    instantBalanceAccounts = [],
     updateClient,
     setActiveModal,
     setModalData,
@@ -317,13 +320,12 @@ export default function ClientDetailsView({ clientId, onSelectClient, onBack }) 
 
   const handleOpenQuickRecharge = () => {
     if (!client || !clientStatus?.wallets?.[0]) return;
-    setModalData({
-      clientId: client.id,
-      clientName: client.name,
-      client,
-      wallet: clientStatus.wallets[0]
+    const nav = resolveClientWalletRechargeNavigation(clientStatus.wallets[0], client, {
+      instapayAccounts,
+      instantBalanceAccounts
     });
-    setActiveModal('rechargeWallet');
+    setModalData(nav.modalData);
+    setActiveModal(nav.modalName);
   };
 
   const handleOpenQuickPayment = () => {

@@ -15,6 +15,7 @@ import {
   filterClientWalletsByServiceType,
   isNameClientWalletType,
   hasWalletLimit,
+  resolveClientWalletRechargeNavigation,
   calculateWalletStats,
   getTodayString
 } from '../src/utils/formatters.js';
@@ -261,6 +262,7 @@ describe('InstaPay Optional Handle, Edit Balance Lock & Bank Accounts Tab', () =
     const transferModalSrc2 = fs.readFileSync(path.resolve('src/components/NewTransferModal.jsx'), 'utf8');
     expect(transferModalSrc2).toContain('expectedRecipientWalletType');
     expect(transferModalSrc2).toContain('filterClientWalletsByServiceType(selectedRecipientClient?.wallets, expectedRecipientWalletType)');
+    expect(transferModalSrc2).not.toContain('instantCommission');
 
     // OPay & Masary are named accounts (preserve spaces), and ONLY Vodafone Cash has limits
     expect(isNameClientWalletType('obay')).toBe(true);
@@ -302,5 +304,58 @@ describe('InstaPay Optional Handle, Edit Balance Lock & Bank Accounts Tab', () =
     expect(matrixSrc).toContain('hasWalletLimit');
     expect(addWalletSrc).toContain('walletUsesLimit');
     expect(editLimitSrc).toContain('walletUsesLimit');
+
+    // Clicking "شحن" on client's Fawry/Masary/OPay/InstaPay opens its own dedicated transfer popup preselected to that client & line
+    const sampleClient = { id: 'cli-1', name: 'قلاقققة' };
+    const shopInst = [
+      { id: 'ib-f1', provider: 'fawry', numberType: 'master', phoneNumber: '01123234566' },
+      { id: 'ib-m1', provider: 'masary', numberType: 'master', phoneNumber: '01010101010' },
+      { id: 'ib-o1', provider: 'obay', numberType: 'master', phoneNumber: '01212121212' }
+    ];
+    const shopIpa = [{ id: 'ipa-1', accountName: 'إنستاباي', isDefault: true }];
+
+    expect(
+      resolveClientWalletRechargeNavigation({ id: 'w-f', walletType: 'fawry', phoneNumber: '235689' }, sampleClient, {
+        instapayAccounts: shopIpa,
+        instantBalanceAccounts: shopInst
+      })
+    ).toEqual({
+      modalName: 'transfer',
+      modalData: {
+        channel: 'instant_balance',
+        instantProvider: 'fawry',
+        instantBalanceAccountId: 'ib-f1',
+        recipientMode: 'client',
+        recipientClientId: 'cli-1',
+        recipientWalletId: 'w-f'
+      }
+    });
+    expect(
+      resolveClientWalletRechargeNavigation({ id: 'w-o', walletType: 'obay', phoneNumber: 'أوباي المحل' }, sampleClient, {
+        instapayAccounts: shopIpa,
+        instantBalanceAccounts: shopInst
+      }).modalData
+    ).toMatchObject({ channel: 'instant_balance', instantProvider: 'obay', instantBalanceAccountId: 'ib-o1', recipientWalletId: 'w-o' });
+    expect(
+      resolveClientWalletRechargeNavigation({ id: 'w-ipa', walletType: 'instapay', phoneNumber: '01012345678' }, sampleClient, {
+        instapayAccounts: shopIpa,
+        instantBalanceAccounts: shopInst
+      })
+    ).toEqual({
+      modalName: 'transfer',
+      modalData: {
+        channel: 'instapay',
+        instapayAccountId: 'ipa-1',
+        recipientMode: 'client',
+        recipientClientId: 'cli-1',
+        recipientWalletId: 'w-ipa'
+      }
+    });
+    expect(
+      resolveClientWalletRechargeNavigation({ id: 'w-vc', walletType: 'vodafone_cash', phoneNumber: '01099998888' }, sampleClient, {
+        instapayAccounts: shopIpa,
+        instantBalanceAccounts: shopInst
+      }).modalName
+    ).toBe('rechargeWallet');
   });
 });

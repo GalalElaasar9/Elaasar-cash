@@ -24,6 +24,7 @@ import {
   getTxRawRechargeAmount,
   matchesClientSearch,
   filterClientWalletsForQuery,
+  resolveClientWalletRechargeNavigation,
   getPaginationItems
 } from '../utils/formatters';
 import { getRerouteAuditText, formatCompactRerouteText, formatRerouteNotesText } from '../utils/rechargeReroute';
@@ -87,6 +88,8 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
     archiveClientCycle,
     suppliers = [],
     treasury = {},
+    instapayAccounts = [],
+    instantBalanceAccounts = [],
     promptCancelClientRecharge,
     recordExistingSupplierTransferOnClient,
     hasPermission
@@ -1464,18 +1467,14 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
     showToast(`تم نقل العميل (${client.name}) إلى ${label}`);
   };
 
-  // Quick action: Open recharge modal for a wallet
+  // Quick action: Open dedicated recharge/transfer modal for a client wallet/account
   const handleQuickRecharge = (client, wallet) => {
-    setModalData({
-      clientId: client.id,
-      clientName: client.name,
-      wallet: {
-        id: wallet.id,
-        phoneNumber: wallet.phoneNumber,
-        label: wallet.label
-      }
+    const nav = resolveClientWalletRechargeNavigation(wallet, client, {
+      instapayAccounts,
+      instantBalanceAccounts
     });
-    setActiveModal('rechargeWallet');
+    setModalData(nav.modalData);
+    setActiveModal(nav.modalName);
   };
 
   // Helper: Generate WhatsApp Statement text (shared multi-day itemized builder)

@@ -48,7 +48,8 @@ import {
   debitAccountWithCostBasis,
   restoreAccountWithCostBasis,
   getInstantAccountTotalBalance,
-  transferFawryMainToCardAirBalance
+  transferFawryMainToCardAirBalance,
+  healInstantBalanceAccountsCostBasis
 } from '../utils/instantBalance';
 import { computeTotalSupplierDebt } from '../utils/supplierAccounting';
 import {
@@ -204,7 +205,9 @@ export function CashProvider({ children }) {
   const [treasury, setTreasuryRaw] = useState(() => storage.getTreasury());
   const [instapayAccounts, setInstapayAccounts] = useState(() => storage.getInstapayAccounts());
   const [bankAccountsList, setBankAccountsList] = useState(() => storage.getBankAccounts());
-  const [instantBalanceAccounts, setInstantBalanceAccounts] = useState(() => storage.getInstantBalanceAccounts());
+  const [instantBalanceAccounts, setInstantBalanceAccounts] = useState(() =>
+    healInstantBalanceAccountsCostBasis(storage.getInstantBalanceAccounts())
+  );
   const [dailyAudits, setDailyAuditsRaw] = useState(() => storage.getDailyAudits());
   const [dailyOpeningBalances, setDailyOpeningBalances] = useState(() => storage.getDailyOpeningBalances());
   const [suppliers, setSuppliersRaw] = useState(() => storage.getSuppliers());
@@ -284,7 +287,7 @@ export function CashProvider({ children }) {
     setTreasuryRaw(storage.getTreasury());
     setInstapayAccounts(storage.getInstapayAccounts());
     setBankAccountsList(storage.getBankAccounts());
-    setInstantBalanceAccounts(storage.getInstantBalanceAccounts());
+    setInstantBalanceAccounts(healInstantBalanceAccountsCostBasis(storage.getInstantBalanceAccounts()));
     setDailyAuditsRaw(storage.getDailyAudits());
     setDailyOpeningBalances(storage.getDailyOpeningBalances());
     setSuppliersRaw(storage.getSuppliers());
@@ -615,7 +618,7 @@ export function CashProvider({ children }) {
             ['treasury', Boolean(storeMap.treasury && typeof storeMap.treasury === 'object'), storeMap.treasury, setTreasuryRaw],
             ['instapayAccounts', Array.isArray(storeMap.instapayAccounts), storeMap.instapayAccounts, setInstapayAccounts],
             ['bankAccountsList', Array.isArray(storeMap.bankAccountsList), storeMap.bankAccountsList, setBankAccountsList],
-            ['instantBalanceAccounts', Array.isArray(storeMap.instantBalanceAccounts), storeMap.instantBalanceAccounts, setInstantBalanceAccounts],
+            ['instantBalanceAccounts', Array.isArray(storeMap.instantBalanceAccounts), storeMap.instantBalanceAccounts, setInstantBalanceAccounts, healInstantBalanceAccountsCostBasis],
             ['dailyAudits', Array.isArray(storeMap.dailyAudits), storeMap.dailyAudits, setDailyAuditsRaw],
             ['dailyOpeningBalances', Array.isArray(storeMap.dailyOpeningBalances), storeMap.dailyOpeningBalances, setDailyOpeningBalances],
             ['clientArchives', Array.isArray(storeMap.clientArchives), storeMap.clientArchives, setClientArchivesRaw],
@@ -3229,6 +3232,9 @@ export function CashProvider({ children }) {
       label: (label || '').trim(),
       notes: (notes || '').trim(),
       balance: initBal,
+      costBalance: initBal,
+      lastCostRate: 1,
+      hasTrackedCostBasis: false,
       ...(provider === 'fawry' ? { cardAirBalance: initCardAir } : {}),
       createdAt: new Date().toISOString()
     };

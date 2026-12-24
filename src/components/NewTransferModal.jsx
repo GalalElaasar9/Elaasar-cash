@@ -88,7 +88,6 @@ export default function NewTransferModal() {
   const [selectedInstantBalanceAccountId, setSelectedInstantBalanceAccountId] = useState('');
   const [instantBalanceTarget, setInstantBalanceTarget] = useState('main'); // 'main' | 'card_air'
   const [targetRetailMachineId, setTargetRetailMachineId] = useState('');
-  const instantCommission = useClientCommission('none', '0.995');
   const [sourceType, setSourceType] = useState('shop'); // 'shop' | 'client'
   const [selectedClientId, setSelectedClientId] = useState('');
   const [selectedWalletId, setSelectedWalletId] = useState('');
@@ -119,15 +118,22 @@ export default function NewTransferModal() {
     if (activeModal === 'transfer') {
       submitLockRef.current = false;
       // Check channel from modalData
-      if (modalData?.channel === 'instant_balance' || modalData?.instantBalanceAccountId) {
+      let resolvedInitInstAcc = null;
+      if (modalData?.channel === 'instant_balance' || modalData?.instantBalanceAccountId || modalData?.instantProvider) {
         setTransferChannel('instant_balance');
         setTransactionCode(`INST-${Math.floor(100000 + Math.random() * 900000)}`);
         setInstantBalanceTarget(modalData?.instantBalanceTarget === 'card_air' ? 'card_air' : 'main');
         if (modalData?.instantBalanceAccountId) {
-          setSelectedInstantBalanceAccountId(modalData.instantBalanceAccountId);
+          resolvedInitInstAcc = instantBalanceAccounts.find((a) => a.id === modalData.instantBalanceAccountId) || null;
+        } else if (modalData?.instantProvider) {
+          resolvedInitInstAcc =
+            instantBalanceAccounts.find((a) => a.provider === modalData.instantProvider && a.numberType === 'master') ||
+            instantBalanceAccounts.find((a) => a.provider === modalData.instantProvider) ||
+            null;
         } else if (instantBalanceAccounts.length > 0) {
-          setSelectedInstantBalanceAccountId(instantBalanceAccounts[0].id);
+          resolvedInitInstAcc = instantBalanceAccounts[0];
         }
+        setSelectedInstantBalanceAccountId(resolvedInitInstAcc?.id || '');
       } else if (modalData?.channel === 'instapay' || modalData?.instapayAccountId) {
         setTransferChannel('instapay');
         setTransactionCode(`INSTA-${Math.floor(100000 + Math.random() * 900000)}`);
@@ -150,19 +156,35 @@ export default function NewTransferModal() {
       }
 
       // Reset recipient selection
-      const initInstAcc = (modalData?.instantBalanceAccountId
-        ? instantBalanceAccounts.find((a) => a.id === modalData.instantBalanceAccountId)
-        : instantBalanceAccounts[0]) || null;
+      const initInstAcc = resolvedInitInstAcc;
+      const initProvider = modalData?.instantProvider || initInstAcc?.provider || null;
       const initIsFawry = Boolean(
-        (modalData?.channel === 'instant_balance' || modalData?.instantBalanceAccountId) &&
-        initInstAcc?.provider === 'fawry'
+        (modalData?.channel === 'instant_balance' || modalData?.instantBalanceAccountId || modalData?.instantProvider) &&
+        initProvider === 'fawry'
       );
       const initRetailMachines = instantBalanceAccounts.filter(
         (a) => a.provider === 'fawry' && a.numberType === 'retail_machine' && a.id !== initInstAcc?.id
       );
       setTargetRetailMachineId(initRetailMachines[0]?.id || '');
 
-      if (initIsFawry) {
+      if (modalData?.recipientMode === 'client' && modalData?.recipientClientId) {
+        const targetCli = clients.find((c) => c.id === modalData.recipientClientId) || null;
+        const initExpectedType =
+          (modalData?.channel === 'instapay' || modalData?.instapayAccountId)
+            ? 'instapay'
+            : (modalData?.channel === 'instant_balance' || modalData?.instantBalanceAccountId || modalData?.instantProvider)
+            ? normalizeClientWalletType(initProvider || 'fawry')
+            : 'vodafone_cash';
+        const matchingList = filterClientWalletsByServiceType(targetCli?.wallets, initExpectedType);
+        const targetW =
+          (modalData?.recipientWalletId && matchingList.find((w) => w.id === modalData.recipientWalletId)) ||
+          matchingList[0] ||
+          null;
+        setRecipientMode('client');
+        setRecipientClientId(targetCli?.id || '');
+        setRecipientWalletId(targetW?.id || '');
+        setRecipientPhone(targetW?.phoneNumber || '');
+      } else if (initIsFawry) {
         if (clients.length > 0) {
           const firstClient =
             clients.find((c) => filterClientWalletsByServiceType(c?.wallets, 'fawry').length > 0) ||
@@ -193,7 +215,6 @@ export default function NewTransferModal() {
       setImmediateInstapayId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
       setImmediateInstantAccountId('');
       shopCommission.reset('none', '0.995');
-      instantCommission.reset('none', '0.995');
       setInstapayCommMode('none');
       setInstapayCommRate('5');
 
@@ -268,7 +289,6 @@ export default function NewTransferModal() {
     setImmediatePaymentMethod('cash');
     setNotes('');
     shopCommission.reset('none', '0.995');
-    instantCommission.reset('none', '0.995');
   };
 
   const handleClose = () => {
@@ -309,21 +329,36 @@ export default function NewTransferModal() {
   // Active source/recipient service type filtering:
   // Fawry -> only Fawry numbers, Masary -> only Masary numbers, OPay -> only OPay numbers,
   // InstaPay -> only InstaPay numbers, Wallet -> only Vodafone Cash numbers
+  const scopedInstantProvider =
+    transferChannel === 'instant_balance' && !selectedInstantBalanceAccountId && modalData?.instantProvider
+      ? modalData.instantProvider
+      : null;
+
   const selectedInstantBalanceAcc = useMemo(() => {
-    return (
-      instantBalanceAccounts.find((a) => a.id === selectedInstantBalanceAccountId) ||
-      instantBalanceAccounts[0] ||
-      null
-    );
-  }, [instantBalanceAccounts, selectedInstantBalanceAccountId]);
+    if (selectedInstantBalanceAccountId) {
+      return (
+        instantBalanceAccounts.find((a) => a.id === selectedInstantBalanceAccountId) ||
+        instantBalanceAccounts[0] ||
+        null
+      );
+    }
+    if (scopedInstantProvider) {
+      return (
+        instantBalanceAccounts.find((a) => a.provider === scopedInstantProvider && a.numberType === 'master') ||
+        instantBalanceAccounts.find((a) => a.provider === scopedInstantProvider) ||
+        null
+      );
+    }
+    return instantBalanceAccounts[0] || null;
+  }, [instantBalanceAccounts, selectedInstantBalanceAccountId, scopedInstantProvider]);
 
   const expectedRecipientWalletType = useMemo(() => {
     if (transferChannel === 'instapay') return 'instapay';
     if (transferChannel === 'instant_balance') {
-      return normalizeClientWalletType(selectedInstantBalanceAcc?.provider || 'fawry');
+      return normalizeClientWalletType(selectedInstantBalanceAcc?.provider || modalData?.instantProvider || 'fawry');
     }
     return 'vodafone_cash';
-  }, [transferChannel, selectedInstantBalanceAcc?.provider]);
+  }, [transferChannel, selectedInstantBalanceAcc?.provider, modalData?.instantProvider]);
 
   const expectedRecipientTypeMeta = useMemo(
     () => getClientWalletTypeMeta(expectedRecipientWalletType),
@@ -547,11 +582,7 @@ export default function NewTransferModal() {
     }
     return getShopWalletCostRate(selectedInstantBalanceAcc);
   }, [selectedInstantBalanceAcc, resolvedInstantBalanceTarget]);
-  const hasInstantSaleCommission = Boolean(transferChannel === 'instant_balance' && instantCommission.mode !== 'none');
-  const instantCommCalc = hasInstantSaleCommission
-    ? calculateMultiplierCommission(numAmount, instantCommission.mode, instantCommission.factor)
-    : { finalAmount: numAmount, commissionAmount: 0, effectiveMode: 'none' };
-  const effectiveInstantSaleTotal = Number((hasInstantSaleCommission ? instantCommCalc.finalAmount : numAmount).toFixed(2));
+  const effectiveInstantSaleTotal = numAmount;
   const instantSaleEval = useMemo(() => {
     if (transferChannel !== 'instant_balance' || numAmount <= 0) return null;
     return calculateShopSaleProfit({
@@ -855,14 +886,14 @@ export default function NewTransferModal() {
           recipientClientName: isTransferToClient ? selectedRecipientClient.name : null,
           recipientWalletId: isTransferToClient ? selectedRecipientWallet?.id : null,
           recordClientRecharge: isTransferToClient && recordClientRecharge,
-          commissionMode: isRetailTarget ? 'none' : (hasInstantSaleCommission ? instantCommCalc.effectiveMode : 'none'),
-          commissionFactor: isRetailTarget ? null : (hasInstantSaleCommission ? instantCommission.factor : null),
-          commissionAmount: isRetailTarget ? 0 : (hasInstantSaleCommission ? instantCommCalc.commissionAmount : 0),
-          amountAfterCommission: isRetailTarget ? numAmount : effectiveInstantSaleTotal,
+          commissionMode: 'none',
+          commissionFactor: null,
+          commissionAmount: 0,
+          amountAfterCommission: numAmount,
           paymentType,
           immediatePaymentMethod,
-          immediateRawPaidAmount: effectiveInstantSaleTotal,
-          immediatePaidAmount: isImmediateVodafone ? effectiveImmediateVodafonePaid : effectiveInstantSaleTotal,
+          immediateRawPaidAmount: numAmount,
+          immediatePaidAmount: isImmediateVodafone ? effectiveImmediateVodafonePaid : numAmount,
           immediateShopWalletId: immediatePaymentMethod === 'vodafone_cash' ? immediateShopWalletId : null,
           immediateInstapayAccountId: immediatePaymentMethod === 'instapay' ? immediateInstapayId : null,
           immediateInstantBalanceAccountId: isImmediateInstant ? (resolvedImmediateInstantAcc?.id || null) : null,
@@ -1294,7 +1325,10 @@ export default function NewTransferModal() {
                 </label>
                 <button
                   type="button"
-                  onClick={() => setActiveModal('addInstantBalance')}
+                  onClick={() => {
+                    setModalData({ provider: expectedRecipientWalletType });
+                    setActiveModal('addInstantBalance');
+                  }}
                   className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:underline"
                 >
                   + إضافة رقم جديد
@@ -1304,6 +1338,10 @@ export default function NewTransferModal() {
               {instantBalanceAccounts.length === 0 ? (
                 <div className="text-center py-4 text-xs font-bold text-amber-600 dark:text-amber-400">
                   لا توجد أرقام مسجلة لـ فوري / أوباي / مصاري حالياً.
+                </div>
+              ) : !selectedInstantBalanceAcc && scopedInstantProvider ? (
+                <div className="text-center py-3 text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/30 rounded-xl border border-amber-200 dark:border-amber-800/60">
+                  لا توجد أرقام {INSTANT_PROVIDERS[scopedInstantProvider]?.label || scopedInstantProvider} مسجلة للمحل حالياً. أضف رقماً أولاً أو اختر حساباً آخر.
                 </div>
               ) : (
                 <select
@@ -2473,7 +2511,7 @@ export default function NewTransferModal() {
           </div>
         )}
 
-        {/* Instant Balance (Fawry / Opay / Masary) Sale Commission & Cost/Profit Preview */}
+        {/* Instant Balance (Fawry / Opay / Masary) Cost/Profit Preview (No Sale Commission) */}
         {transferChannel === 'instant_balance' && recipientMode !== 'retail_machine' && (
           <div className="space-y-2">
             {canViewCostAndProfit && instantBalanceCostInfo.hasCostBasis && (
@@ -2482,15 +2520,6 @@ export default function NewTransferModal() {
                 <span className="font-mono font-black" dir="ltr">×{Number(instantBalanceCostInfo.costRate.toFixed(4))}</span>
               </div>
             )}
-
-            <ClientCommissionControl
-              compact={false}
-              allowNone
-              title="عمولة البيع:"
-              baseAmount={numAmount}
-              commission={instantCommission}
-              summaryLabel="سعر البيع"
-            />
 
             {instantSaleEval && (canViewCostAndProfit || instantSaleEval.isLoss) && (
               instantSaleEval.isLoss ? (

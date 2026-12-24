@@ -10,8 +10,10 @@ import {
   debitAccountWithCostBasis,
   restoreAccountWithCostBasis,
   getInstantAccountTotalBalance,
-  transferFawryMainToCardAirBalance
+  transferFawryMainToCardAirBalance,
+  healInstantBalanceAccountsCostBasis
 } from '../src/utils/instantBalance.js';
+import { getShopWalletCostRate } from '../src/utils/formatters.js';
 import { computeSupplierAccounts } from '../src/utils/supplierAccounting.js';
 
 describe('Instant Balance Purchase (Opay / Masary / Fawry)', () => {
@@ -212,6 +214,39 @@ describe('Instant Balance Purchase (Opay / Masary / Fawry)', () => {
     expect(creditedCardAir.cardAirBalance).toBe(4500);
     const rolledCardAir = rollbackInstantAccountPurchase(creditedCardAir, 2000, 1998, 'card_air');
     expect(rolledCardAir.cardAirBalance).toBe(2500);
+
+    // Moving balance from Fawry main -> card_air preserves 1:1 costRate (no false 1.0526 inflation)
+    const parFawry = creditInstantAccountBalance(
+      { id: 'f-par', provider: 'fawry', numberType: 'master', balance: 0, cardAirBalance: 0, costBalance: 0, lastCostRate: 1 },
+      10000,
+      10000,
+      'main'
+    );
+    const moved500 = transferFawryMainToCardAirBalance(parFawry, 500);
+    expect(moved500.ok).toBe(true);
+    expect(moved500.account.balance).toBe(9500);
+    expect(moved500.account.cardAirBalance).toBe(500);
+    expect(moved500.account.costBalance).toBe(9500);
+    expect(moved500.account.lastCostRate).toBe(1);
+    expect(getShopWalletCostRate(moved500.account).hasCostBasis).toBe(false);
+    expect(getShopWalletCostRate(moved500.account).costRate).toBe(1);
+
+    // Heals legacy corrupted Fawry accounts that already had costBalance=10000 with balance=9500, cardAirBalance=500
+    const [healed] = healInstantBalanceAccountsCostBasis([
+      {
+        id: 'f-legacy-corrupted',
+        provider: 'fawry',
+        numberType: 'master',
+        balance: 9500,
+        cardAirBalance: 500,
+        costBalance: 10000,
+        lastCostRate: 1,
+        hasTrackedCostBasis: true
+      }
+    ]);
+    expect(healed.costBalance).toBe(9500);
+    expect(getShopWalletCostRate(healed).hasCostBasis).toBe(false);
+    expect(getShopWalletCostRate(healed).costRate).toBe(1);
   });
 
   it('debits and restores InstaPay account cost basis proportionally after discounted purchase (100k for 99k)', () => {

@@ -13,6 +13,7 @@ import {
   getEgyptianCarrier,
   resolveWalletCarrier,
   isNameClientWalletType,
+  resolveClientWalletRechargeNavigation,
   buildWhatsAppUrl,
   cleanEgyptianPhone,
   isValidEgyptianPhone,
@@ -112,6 +113,8 @@ export default function ClientCard({
     archiveClientCycle,
     suppliers = [],
     treasury = {},
+    instapayAccounts = [],
+    instantBalanceAccounts = [],
     promptCancelClientRecharge,
     recordExistingSupplierTransferOnClient,
     startClientDailyShift,
@@ -1208,12 +1211,12 @@ export default function ClientCard({
   };
 
   const handleRechargeWallet = (wallet) => {
-    setModalData({
-      clientId: client.id,
-      clientName: client.name,
-      wallet
+    const nav = resolveClientWalletRechargeNavigation(wallet, client, {
+      instapayAccounts,
+      instantBalanceAccounts
     });
-    setActiveModal('rechargeWallet');
+    setModalData(nav.modalData);
+    setActiveModal(nav.modalName);
   };
 
   const handleAddWallet = () => {

@@ -258,6 +258,62 @@ export function filterClientWalletsByServiceType(wallets = [], serviceType = 'vo
   return list.filter((w) => w && normalizeClientWalletType(w.walletType) === targetType);
 }
 
+/**
+ * Resolves which popup and initial modalData should open when clicking "شحن" on a client's wallet/account:
+ * - Fawry / Masary / OPay -> opens their own Instant Balance transfer popup with that provider + client preselected
+ * - InstaPay -> opens InstaPay transfer popup with client preselected
+ * - Vodafone Cash -> opens client RechargeWalletModal
+ */
+export function resolveClientWalletRechargeNavigation(
+  wallet,
+  client,
+  { instapayAccounts = [], instantBalanceAccounts = [] } = {}
+) {
+  const wt = normalizeClientWalletType(wallet?.walletType);
+  if (wt === 'fawry' || wt === 'masary' || wt === 'obay') {
+    const matchingAcc =
+      (instantBalanceAccounts || []).find((a) => a.provider === wt && a.numberType === 'master') ||
+      (instantBalanceAccounts || []).find((a) => a.provider === wt) ||
+      null;
+    return {
+      modalName: 'transfer',
+      modalData: {
+        channel: 'instant_balance',
+        instantProvider: wt,
+        instantBalanceAccountId: matchingAcc?.id || '',
+        recipientMode: 'client',
+        recipientClientId: client?.id || '',
+        recipientWalletId: wallet?.id || ''
+      }
+    };
+  }
+  if (wt === 'instapay') {
+    const defInsta =
+      (instapayAccounts || []).find((a) => a.isDefault) ||
+      (instapayAccounts || [])[0] ||
+      null;
+    return {
+      modalName: 'transfer',
+      modalData: {
+        channel: 'instapay',
+        instapayAccountId: defInsta?.id || '',
+        recipientMode: 'client',
+        recipientClientId: client?.id || '',
+        recipientWalletId: wallet?.id || ''
+      }
+    };
+  }
+  return {
+    modalName: 'rechargeWallet',
+    modalData: {
+      clientId: client?.id || '',
+      clientName: client?.name || '',
+      client,
+      wallet
+    }
+  };
+}
+
 export const EGYPTIAN_CARRIERS = [
   { id: 'vodafone', name: 'فودافون كاش', shortName: 'فودافون', code: '010', color: 'rose' },
   { id: 'etisalat', name: 'اتصالات كاش', shortName: 'اتصالات', code: '011', color: 'emerald' },
