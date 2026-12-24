@@ -97,8 +97,22 @@ export default function InstantBalanceInventorySection() {
     return map;
   }, [instantBalanceAccounts]);
 
-  const openAdd = (provider) => {
-    setModalData(provider ? { provider } : null);
+  const openAdd = () => {
+    const selectedType = typeFilter !== 'all' ? typeFilter : undefined;
+    const selectedProvider =
+      providerFilter !== 'all'
+        ? providerFilter
+        : selectedType === 'collector'
+        ? 'obay'
+        : undefined;
+    setModalData(
+      selectedProvider || selectedType
+        ? {
+            ...(selectedProvider ? { provider: selectedProvider } : {}),
+            ...(selectedType ? { numberType: selectedType } : {})
+          }
+        : null
+    );
     setActiveModal('addInstantBalance');
   };
 
@@ -141,7 +155,7 @@ export default function InstantBalanceInventorySection() {
         {canManageWallets && (
           <button
             type="button"
-            onClick={() => openAdd(providerFilter !== 'all' ? providerFilter : undefined)}
+            onClick={openAdd}
             className="btn-interactive flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-600 hover:from-emerald-700 hover:to-emerald-700 text-white shadow-sm shadow-emerald-600/25 shrink-0"
           >
             <Plus className="w-4 h-4" />
@@ -300,7 +314,7 @@ export default function InstantBalanceInventorySection() {
           {canManageWallets && (
             <button
               type="button"
-              onClick={() => openAdd(providerFilter !== 'all' ? providerFilter : undefined)}
+              onClick={openAdd}
               className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white"
             >
               <Plus className="w-4 h-4" />
