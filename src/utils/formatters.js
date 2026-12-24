@@ -703,7 +703,7 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
 
   // Filter all transactions for this wallet in the active monthly cycle
   const walletTx = transactions.filter(t => {
-    const belongsToWallet = t.walletId === wallet.id || isShopCreditorPayout(t) || isShopIncomingTx(t);
+    const belongsToWallet = (wallet?.id != null && t.walletId === wallet.id) || isShopCreditorPayout(t) || isShopIncomingTx(t);
     if (!belongsToWallet) return false;
     const txDateStr = t.date ? getLocalDateString(t.date) : (t.dateOnly || '');
     const txMonth = txDateStr.slice(0, 7);

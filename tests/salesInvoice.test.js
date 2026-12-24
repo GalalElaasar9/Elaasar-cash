@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { computeDailyProfitSummary, computePeriodProfitSummary } from '../src/utils/profitAnalytics.js';
+import { calculateWalletStats } from '../src/utils/formatters.js';
 import { TAB_PERMISSION_DEFINITIONS, PERMISSION_PRESETS } from '../src/utils/securityPermissions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -19,10 +20,20 @@ describe('Masary & OPay Transfers Audit', () => {
     expect(modalCode).not.toMatch(/recipientMode === 'unregistered' && recipientPhone\.trim\(\)\.length >= 3/);
 
     const ctxCode = readSrc('src/context/CashContext.jsx');
-    expect(ctxCode).toMatch(/ch === 'vodafoneCash' && immediateShopWalletId/);
-    expect(ctxCode).toMatch(/ch === 'instapay' && immediateInstapayAccountId/);
-    expect(ctxCode).toMatch(/excessDebtDate: dateObj\.toISOString\(\)\s*\}, \{ internal: true, silentToast: true \}\)/);
     expect(ctxCode).toMatch(/import\s*\{[\s\S]*\bgetShopWalletCostRate\b[\s\S]*\}\s*from\s*'\.\.\/utils\/formatters'/);
+    expect(ctxCode).toMatch(/if\s*\(recordClientRecharge && recipientClientId\)\s*\{/);
+    expect(ctxCode).toMatch(/if\s*\(!targetRetailAcc && recordClientRecharge && recipientClientId\)\s*\{/);
+    expect(ctxCode).not.toMatch(/else if\s*\(recordClientRecharge && recipientClientId && !recipientWalletId\)/);
+
+    const directStats = calculateWalletStats(
+      { id: null, walletType: 'fawry', phoneNumber: '235689' },
+      [
+        { id: 't1', type: 'recharge', amount: 1000, walletId: null, date: new Date().toISOString() },
+        { id: 't2', type: 'transfer_out', amount: 500, walletId: undefined, date: new Date().toISOString() }
+      ]
+    );
+    expect(directStats.hasLimit).toBe(false);
+    expect(directStats.totalRecharges).toBe(0);
 
     const toastCode = readSrc('src/design-system/components/Toast/Toast.jsx');
     expect(toastCode).toMatch(/popover="manual"/);

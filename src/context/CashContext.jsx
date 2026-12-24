@@ -3536,10 +3536,23 @@ export function CashProvider({ children }) {
     setTransactions(prev => [newTx, ...prev]);
     realtime.addTransaction(newTx);
 
-    // 4. If recorded as Client Recharge
-    if (recordClientRecharge && recipientClientId && recipientWalletId) {
-      addRecharge({
-        walletId: recipientWalletId,
+    // 4. If recorded as Client Recharge (works seamlessly with or without a service-specific wallet on the client)
+    if (recordClientRecharge && recipientClientId) {
+      const targetClient = clients.find(c => c.id === recipientClientId) || null;
+      const directWalletFallback = !recipientWalletId && targetClient
+        ? {
+            id: null,
+            phoneNumber: recipient && recipient !== targetClient.name ? recipient : (targetClient.whatsappPhone || ''),
+            label: `إنستاباي (${acc.accountName})`,
+            walletType: 'instapay',
+            isShopWallet: false
+          }
+        : null;
+      const rechargeRes = addRecharge({
+        clientId: recipientClientId,
+        walletId: recipientWalletId || null,
+        explicitClient: !recipientWalletId ? targetClient : null,
+        explicitWallet: directWalletFallback,
         amount: clientChargeAmount,
         rawAmount: numAmount,
         hasPresetClientCommission: hasSaleCommission,
@@ -3554,67 +3567,16 @@ export function CashProvider({ children }) {
         instapayAccountId: immediateInstapayAccountId,
         instantBalanceAccountId: immediateInstantBalanceAccountId,
         isInstapayFunded: true,
-        notes: `${paymentType === 'immediate' ? '(سداد فوري) ' : ''}شحن رصيد محول من إنستاباي المحل (${acc.accountName}) - كود ${code}${commissionNotePart}`,
+        notes: `${paymentType === 'immediate' ? '(سداد فوري) ' : '(آجل) '}شحن رصيد محول من إنستاباي المحل (${acc.accountName}) - كود ${code}${commissionNotePart}`,
         date: dateObj.toISOString()
       });
-      showToast(
-        paymentType === 'immediate'
-          ? `تم التحويل من إنستاباي وشحن رصيد "${recipientClientName}" مع تسجيل السداد الفوري في الخزينة!`
-          : `تم خصم ${formatCurrency(numAmount)} من حساب إنستاباي وشحن رصيد العميل "${recipientClientName}" (آجل)!`,
-        'success'
-      );
-    } else if (recordClientRecharge && recipientClientId && !recipientWalletId) {
-      const client = clients.find(c => c.id === recipientClientId);
-      if (client) {
-        if (paymentType === 'immediate') {
-          const chMap = {
-            cash: 'drawerCash',
-            instapay: 'instapay',
-            bank: 'bankAccounts',
-            vodafone_cash: 'vodafoneCash',
-            fawry: 'instantBalance',
-            obay: 'instantBalance',
-            opay: 'instantBalance',
-            masary: 'instantBalance'
-          };
-          const ch = chMap[immediatePaymentMethod] || 'drawerCash';
-          const collectedAmt = immediatePaidAmount !== null && immediatePaidAmount !== undefined
-            ? Number(immediatePaidAmount)
-            : clientChargeAmount;
-          const instantTarget = ch === 'instantBalance' && immediateInstantBalanceAccountId
-            ? instantBalanceAccounts.find(a => a.id === immediateInstantBalanceAccountId)
-            : null;
-          if (ch === 'instantBalance' && instantTarget) {
-            setInstantBalanceAccounts(prev => prev.map(a =>
-              a.id === instantTarget.id ? { ...a, balance: (Number(a.balance) || 0) + collectedAmt } : a
-            ));
-          }
-          setTreasury(prev => ({
-            ...prev,
-            ...(ch !== 'instantBalance' ? { [ch]: (Number(prev[ch]) || 0) + collectedAmt } : {}),
-            lastUpdated: new Date().toISOString(),
-            history: [
-              {
-                id: `mov-${Date.now()}-insta-imm`,
-                date: dateObj.toISOString(),
-                type: 'client_collection',
-                channel: ch,
-                amount: collectedAmt,
-                isIncrease: true,
-                notes: `سداد فوري من العميل (${client.name}) مقابل تحويل إنستاباي${commissionNotePart}`
-              },
-              ...(prev.history || [])
-            ]
-          }));
-          showToast(`تم التحويل من إنستاباي واستلام السداد الفوري من "${client.name}"!`, 'success');
-        } else {
-          updateClient(client.id, {
-            clientType: 'مدين',
-            excessDebt: (Number(client.excessDebt) || 0) + clientChargeAmount,
-            excessDebtDate: dateObj.toISOString()
-          }, { internal: true });
-          showToast(`تم خصم ${formatCurrency(numAmount)} من إنستاباي وزيادة مديونية العميل "${client.name}" آجل!`, 'success');
-        }
+      if (rechargeRes) {
+        showToast(
+          paymentType === 'immediate'
+            ? `تم التحويل من إنستاباي وشحن رصيد "${recipientClientName}" مع تسجيل السداد الفوري في الخزينة!`
+            : `تم خصم ${formatCurrency(numAmount)} من حساب إنستاباي وقيد ${formatCurrency(clientChargeAmount)} كمديونية (آجل) على العميل "${recipientClientName}"!`,
+          'success'
+        );
       }
     } else {
       showToast(`تم إتمام تحويل إنستاباي بقيمة ${formatCurrency(numAmount)} بنجاح!`, 'success');
@@ -3801,10 +3763,22 @@ export function CashProvider({ children }) {
     setTransactions((prev) => [newTx, ...prev]);
     realtime.addTransaction(newTx);
 
-    if (!targetRetailAcc && recordClientRecharge && recipientClientId && recipientWalletId) {
+    if (!targetRetailAcc && recordClientRecharge && recipientClientId) {
+      const targetClient = clients.find((c) => c.id === recipientClientId) || null;
+      const directWalletFallback = !recipientWalletId && targetClient
+        ? {
+            id: null,
+            phoneNumber: recipient && recipient !== targetClient.name ? recipient : (targetClient.whatsappPhone || ''),
+            label: `${provLabel}${targetDesc}`,
+            walletType: acc.provider,
+            isShopWallet: false
+          }
+        : null;
       addRecharge({
         clientId: recipientClientId,
-        walletId: recipientWalletId,
+        walletId: recipientWalletId || null,
+        explicitClient: !recipientWalletId ? targetClient : null,
+        explicitWallet: directWalletFallback,
         amount: clientChargeAmount,
         rawAmount: numAmount,
         hasPresetClientCommission: hasSaleCommission,
@@ -3818,71 +3792,9 @@ export function CashProvider({ children }) {
         shopWalletId: immediateShopWalletId,
         instapayAccountId: immediateInstapayAccountId,
         instantBalanceAccountId: immediateInstantBalanceAccountId,
-        notes: `${paymentType === 'immediate' ? '(سداد فوري) ' : ''}شحن رصيد محول من ${provLabel}${targetDesc} (${accDisplayName}) - كود ${code}${commissionNotePart}`,
+        notes: `${paymentType === 'immediate' ? '(سداد فوري) ' : '(آجل) '}شحن رصيد محول من ${provLabel}${targetDesc} (${accDisplayName}) - كود ${code}${commissionNotePart}`,
         date: dateObj.toISOString()
       });
-    } else if (recordClientRecharge && recipientClientId && !recipientWalletId) {
-      const client = clients.find((c) => c.id === recipientClientId);
-      if (client) {
-        if (paymentType === 'immediate') {
-          const chMap = {
-            cash: 'drawerCash',
-            instapay: 'instapay',
-            bank: 'bankAccounts',
-            vodafone_cash: 'vodafoneCash',
-            fawry: 'instantBalance',
-            obay: 'instantBalance',
-            opay: 'instantBalance',
-            masary: 'instantBalance'
-          };
-          const ch = chMap[immediatePaymentMethod] || 'drawerCash';
-          const collectedAmt = immediatePaidAmount !== null && immediatePaidAmount !== undefined
-            ? Number(immediatePaidAmount)
-            : clientChargeAmount;
-          const treasuryCollectedAmt = immediateRawPaidAmount !== null && immediateRawPaidAmount !== undefined
-            ? Number(immediateRawPaidAmount)
-            : collectedAmt;
-          const instantTarget = ch === 'instantBalance' && immediateInstantBalanceAccountId
-            ? instantBalanceAccounts.find((a) => a.id === immediateInstantBalanceAccountId)
-            : null;
-          if (ch === 'instantBalance' && instantTarget) {
-            setInstantBalanceAccounts((prev) => prev.map((a) =>
-              a.id === instantTarget.id ? { ...a, balance: Number(((Number(a.balance) || 0) + treasuryCollectedAmt).toFixed(2)) } : a
-            ));
-          } else if (ch === 'vodafoneCash' && immediateShopWalletId) {
-            setShopWallets((prev) => prev.map((w) =>
-              w.id === immediateShopWalletId ? { ...w, balance: Number(((Number(w.balance) || 0) + treasuryCollectedAmt).toFixed(2)) } : w
-            ));
-          } else if (ch === 'instapay' && immediateInstapayAccountId) {
-            setInstapayAccounts((prev) => prev.map((a) =>
-              a.id === immediateInstapayAccountId ? { ...a, balance: Number(((Number(a.balance) || 0) + treasuryCollectedAmt).toFixed(2)) } : a
-            ));
-          }
-          setTreasury((prev) => ({
-            ...prev,
-            ...(ch !== 'instantBalance' ? { [ch]: Number(((Number(prev[ch]) || 0) + treasuryCollectedAmt).toFixed(2)) } : {}),
-            lastUpdated: new Date().toISOString(),
-            history: [
-              {
-                id: `mov-${Date.now()}-inst-imm`,
-                date: dateObj.toISOString(),
-                type: 'client_collection',
-                channel: ch,
-                amount: treasuryCollectedAmt,
-                isIncrease: true,
-                notes: `سداد فوري من العميل (${client.name}) مقابل تحويل ${provLabel}${commissionNotePart}`
-              },
-              ...(prev.history || [])
-            ]
-          }));
-        } else {
-          updateClient(client.id, {
-            clientType: 'مدين',
-            excessDebt: (Number(client.excessDebt) || 0) + clientChargeAmount,
-            excessDebtDate: dateObj.toISOString()
-          }, { internal: true, silentToast: true });
-        }
-      }
     }
 
     triggerConfetti();
@@ -4146,7 +4058,7 @@ export function CashProvider({ children }) {
       ? findWalletAndClient(walletId)
       : {
           client: clientId ? (clients.find(c => c.id === clientId) || null) : null,
-          wallet: clientId ? { id: null, phoneNumber: (clients.find(c => c.id === clientId)?.whatsappPhone || ''), label: 'حساب العميل المباشر', totalLimit: 200000, isShopWallet: false } : null,
+          wallet: clientId ? { id: null, phoneNumber: (clients.find(c => c.id === clientId)?.whatsappPhone || ''), label: 'حساب العميل المباشر', walletType: 'instapay', totalLimit: 0, isShopWallet: false } : null,
           isShopWallet: false
         };
     const { client, wallet, isShopWallet } = resolved;
