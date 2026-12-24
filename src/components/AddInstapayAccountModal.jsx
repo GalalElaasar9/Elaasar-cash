@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
 import { useDialogPresence } from '../design-system';
-import { CreditCard, X, AlertCircle, Building2, Smartphone, ShieldCheck, Sparkles, CheckCircle2 } from 'lucide-react';
-import { cleanEgyptianPhone, isValidEgyptianPhone, formatCurrency } from '../utils/formatters';
+import { CreditCard, X, Lock, CheckCircle2 } from 'lucide-react';
+import { cleanEgyptianPhone, formatCurrency } from '../utils/formatters';
 import NumericInput from './NumericInput';
 
-const EGYPTIAN_BANKS = [
+export const EGYPTIAN_BANKS = [
   'البنك الأهلي المصري (NBE)',
   'بنك مصر (Banque Misr)',
   'البنك التجاري الدولي (CIB)',
@@ -95,10 +95,6 @@ export default function AddInstapayAccountModal() {
     let didComplete = false;
     try {
       const cleanH = handle.trim();
-      if (!cleanH) {
-        showToast('يرجى كتابة عنوان الدفع أو رقم الهاتف لحساب إنستاباي', 'error');
-        return;
-      }
 
       const effectiveBank = bankName === 'بنك آخر' && customBankName.trim() 
         ? customBankName.trim() 
@@ -110,9 +106,8 @@ export default function AddInstapayAccountModal() {
         updateInstapayAccount(editingAccount.id, {
           accountName: effectiveTitle,
           handle: cleanH,
-          phone: phone.trim() || (cleanEgyptianPhone(cleanH) || ''),
+          phone: phone.trim() || (cleanH ? (cleanEgyptianPhone(cleanH) || '') : ''),
           bankName: effectiveBank,
-          balance: Math.max(0, Number(initialBalance) || 0),
           isDefault,
           notes: notes.trim()
         });
@@ -125,7 +120,7 @@ export default function AddInstapayAccountModal() {
       const res = addInstapayAccount({
         accountName: effectiveTitle,
         handle: cleanH,
-        phone: phone.trim() || (cleanEgyptianPhone(cleanH) || ''),
+        phone: phone.trim() || (cleanH ? (cleanEgyptianPhone(cleanH) || '') : ''),
         bankName: effectiveBank,
         initialBalance: Math.max(0, Number(initialBalance) || 0),
         isDefault,
@@ -202,12 +197,11 @@ export default function AddInstapayAccountModal() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              عنوان الدفع اللحظي (IPA) أو رقم الهاتف <span className="text-rose-500 font-black">*</span>
+              عنوان الدفع اللحظي (IPA) أو رقم الهاتف (اختياري)
             </label>
             <div className="relative">
               <input
                 type="text"
-                required
                 dir="ltr"
                 placeholder="name@instapay أو 010XXXXXXXX"
                 value={handle}
@@ -265,21 +259,35 @@ export default function AddInstapayAccountModal() {
         {/* Initial / Current Balance */}
         <div>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-            {isEdit ? 'الرصيد الحالي للحساب (ج.م)' : 'الرصيد الافتتاحي للحساب (ج.م)'}
+            {isEdit ? 'الرصيد الحالي للحساب (للعرض فقط)' : 'الرصيد الافتتاحي للحساب (ج.م)'}
           </label>
-          <div className="relative">
-            <NumericInput
-              value={initialBalance}
-              onChange={(e) => setInitialBalance(e.target.value)}
-              placeholder="0"
-              className="w-full pl-12 pr-4 py-2.5 text-base font-black font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
-            />
-            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
-              ج.م
-            </span>
-          </div>
+          {isEdit ? (
+            <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+                <Lock className="w-4 h-4 text-slate-400 shrink-0" />
+                <span className="text-xs font-bold">الرصيد محمي ضد التعديل</span>
+              </div>
+              <span className="text-sm sm:text-base font-black font-mono text-slate-900 dark:text-white">
+                {formatCurrency(editingAccount?.balance || 0)}
+              </span>
+            </div>
+          ) : (
+            <div className="relative">
+              <NumericInput
+                value={initialBalance}
+                onChange={(e) => setInitialBalance(e.target.value)}
+                placeholder="0"
+                className="w-full pl-12 pr-4 py-2.5 text-base font-black font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+              />
+              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
+                ج.م
+              </span>
+            </div>
+          )}
           <p className="text-[11px] text-slate-400 mt-1">
-            {!isEdit && 'سيتم ضخ وإضافة هذا الرصيد تلقائياً إلى خزينة إنستاباي في رأس المال'}
+            {isEdit
+              ? 'لا يمكن تعديل الرصيد بالزيادة أو النقصان من هنا — استخدم تسوية الخزينة في صفحة رأس المال عند الحاجة'
+              : 'سيتم ضخ وإضافة هذا الرصيد تلقائياً إلى خزينة إنستاباي في رأس المال'}
           </p>
         </div>
 

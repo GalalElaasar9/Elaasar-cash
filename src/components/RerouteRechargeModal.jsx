@@ -560,7 +560,7 @@ export default function RerouteRechargeModal() {
                 >
                   {instapayAccounts.map(acc => (
                     <option key={acc.id} value={acc.id}>
-                      {acc.accountName} ({acc.handle}) — {formatCurrency(acc.balance || 0)}
+                      {acc.accountName}{acc.handle ? ` (${acc.handle})` : ''} — {formatCurrency(acc.balance || 0)}
                     </option>
                   ))}
                 </select>
@@ -1010,7 +1010,7 @@ export default function RerouteRechargeModal() {
                           >
                             {instapayAccounts.map((acc) => (
                               <option key={acc.id} value={acc.id}>
-                                {acc.accountName} ({acc.handle}) — {formatCurrency(getEffInstaBal(acc))}
+                                {acc.accountName}{acc.handle ? ` (${acc.handle})` : ''} — {formatCurrency(getEffInstaBal(acc))}
                               </option>
                             ))}
                           </select>
@@ -1126,7 +1126,7 @@ export default function RerouteRechargeModal() {
                 >
                   {instapayAccounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
-                      {acc.accountName} ({acc.handle}) — المتاح: {formatCurrency(getEffInstaBal(acc))}
+                      {acc.accountName}{acc.handle ? ` (${acc.handle})` : ''} — المتاح: {formatCurrency(getEffInstaBal(acc))}
                     </option>
                   ))}
                 </select>
@@ -1231,7 +1231,7 @@ export default function RerouteRechargeModal() {
                     >
                       {instapayAccounts.map((acc) => (
                         <option key={acc.id} value={acc.id}>
-                          {acc.accountName} ({acc.handle}) — المتاح: {formatCurrency(getEffInstaBal(acc))}
+                          {acc.accountName}{acc.handle ? ` (${acc.handle})` : ''} — المتاح: {formatCurrency(getEffInstaBal(acc))}
                         </option>
                       ))}
                     </select>

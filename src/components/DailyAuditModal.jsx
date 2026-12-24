@@ -706,7 +706,7 @@ export default function DailyAuditModal() {
                             {acc.accountName}
                           </span>
                           <span className="text-[11px] font-mono text-blue-600 dark:text-blue-400 block truncate" dir="ltr">
-                            {acc.handle}
+                            {acc.handle || acc.phone || 'بدون معرف'}
                           </span>
                         </div>
                       </div>

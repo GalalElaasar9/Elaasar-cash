@@ -44,6 +44,7 @@ export default function CapitalView({ onNavigateToTab }) {
     treasury, 
     shopWallets = [],
     instapayAccounts = [],
+    bankAccountsList = [],
     instantBalanceAccounts = [],
     totalInstantBalance = 0,
     syncTreasuryWithSubAccounts,
@@ -498,7 +499,7 @@ export default function CapitalView({ onNavigateToTab }) {
             {
               id: 'bankAccounts',
               title: 'الحسابات البنكية والفيزا',
-              subtitle: 'أرصدة بنك مصر / الأهلي',
+              subtitle: bankAccountsList.length > 0 ? `${bankAccountsList.length} حسابات بنكية مربوطة` : 'أرصدة بنك مصر / الأهلي',
               percent: bankPercent,
               amount: treasury.bankAccounts || 0,
               icon: Building2,
@@ -512,9 +513,9 @@ export default function CapitalView({ onNavigateToTab }) {
               },
               adjustLabel: 'تحديث الرصيد',
               emptyHint: 'رصيد الحسابات البنكية والإيداعات الجاهز للتحويل',
-              subItems: [],
-              diff: 0,
-              linkedSum: 0
+              subItems: bankAccountsList.map(a => ({ id: a.id, name: a.accountName, balance: Number(a.balance) || 0 })),
+              linkedSum: bankAccountsList.reduce((s, a) => s + (Number(a.balance) || 0), 0),
+              diff: bankAccountsList.length > 0 ? (Number(treasury.bankAccounts) || 0) - bankAccountsList.reduce((s, a) => s + (Number(a.balance) || 0), 0) : 0
             },
             {
               id: 'instantBalance',

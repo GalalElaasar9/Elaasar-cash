@@ -49,6 +49,7 @@ import SupplierPaymentModal from './components/SupplierPaymentModal';
 import PurchaseDetailsModal from './components/PurchaseDetailsModal';
 import AdjustCapitalModal from './components/AdjustCapitalModal';
 import AddInstapayAccountModal from './components/AddInstapayAccountModal';
+import AddBankAccountModal from './components/AddBankAccountModal';
 import AddInstantBalanceModal from './components/AddInstantBalanceModal';
 import DailyAuditModal from './components/DailyAuditModal';
 import DailyAuditDetailsModal from './components/DailyAuditDetailsModal';
@@ -844,6 +845,7 @@ function MainApp() {
       <PurchaseDetailsModal />
       <AdjustCapitalModal />
       <AddInstapayAccountModal />
+      <AddBankAccountModal />
       <AddInstantBalanceModal />
       <DailyAuditModal />
       <DailyAuditDetailsModal />

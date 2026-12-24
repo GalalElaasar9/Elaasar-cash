@@ -15,6 +15,7 @@ const STORAGE_KEYS = {
   PURCHASES: 'elaasar_cash_purchases_v1',
   TREASURY: 'elaasar_cash_treasury_v1',
   INSTAPAY_ACCOUNTS: 'elaasar_cash_instapay_accounts_v1',
+  BANK_ACCOUNTS: 'elaasar_cash_bank_accounts_v1',
   INSTANT_BALANCE_ACCOUNTS: 'elaasar_cash_instant_balance_accounts_v1',
   DAILY_AUDITS: 'elaasar_cash_daily_audits_v1',
   DAILY_OPENING_BALANCES: 'elaasar_cash_daily_opening_balances_v1',
@@ -88,6 +89,7 @@ const SCOPED_DATA_KEYS = [
   STORAGE_KEYS.PURCHASES,
   STORAGE_KEYS.TREASURY,
   STORAGE_KEYS.INSTAPAY_ACCOUNTS,
+  STORAGE_KEYS.BANK_ACCOUNTS,
   STORAGE_KEYS.INSTANT_BALANCE_ACCOUNTS,
   STORAGE_KEYS.DAILY_AUDITS,
   STORAGE_KEYS.DAILY_OPENING_BALANCES,
@@ -338,6 +340,22 @@ export const storage = {
 
   saveInstapayAccounts(accounts) {
     return safeSetScopedJson(STORAGE_KEYS.INSTAPAY_ACCOUNTS, accounts || [], 'instapayAccounts');
+  },
+
+  getBankAccounts() {
+    try {
+      const data = localStorage.getItem(getScopedStorageKey(STORAGE_KEYS.BANK_ACCOUNTS));
+      if (data === null) return [];
+      const parsed = JSON.parse(data);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      console.error('Error reading bank accounts from storage:', e);
+      return [];
+    }
+  },
+
+  saveBankAccounts(accounts) {
+    return safeSetScopedJson(STORAGE_KEYS.BANK_ACCOUNTS, accounts || [], 'bankAccountsList');
   },
 
   getInstantBalanceAccounts() {
@@ -762,6 +780,7 @@ export const storage = {
       treasury: treasury || EMPTY_TREASURY,
       instapayAccounts: instapayAccounts || [],
       instantBalanceAccounts: instantBalanceAccounts || [],
+      ...(Array.isArray(extra?.bankAccountsList) ? { bankAccountsList: extra.bankAccountsList } : {}),
       dailyAudits: dailyAudits || [],
       dailyOpeningBalances: dailyOpeningBalances || [],
       suppliers: suppliers || [],
@@ -802,6 +821,7 @@ export const storage = {
       purchases: [],
       treasury: EMPTY_TREASURY,
       instapayAccounts: [],
+      bankAccountsList: [],
       instantBalanceAccounts: [],
       dailyAudits: [],
       dailyOpeningBalances: [],

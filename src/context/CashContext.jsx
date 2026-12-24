@@ -184,6 +184,7 @@ export function CashProvider({ children }) {
   const [purchases, setPurchasesRaw] = useState(() => storage.getPurchases());
   const [treasury, setTreasuryRaw] = useState(() => storage.getTreasury());
   const [instapayAccounts, setInstapayAccounts] = useState(() => storage.getInstapayAccounts());
+  const [bankAccountsList, setBankAccountsList] = useState(() => storage.getBankAccounts());
   const [instantBalanceAccounts, setInstantBalanceAccounts] = useState(() => storage.getInstantBalanceAccounts());
   const [dailyAudits, setDailyAuditsRaw] = useState(() => storage.getDailyAudits());
   const [dailyOpeningBalances, setDailyOpeningBalances] = useState(() => storage.getDailyOpeningBalances());
@@ -263,6 +264,7 @@ export function CashProvider({ children }) {
     setPurchasesRaw(storage.getPurchases());
     setTreasuryRaw(storage.getTreasury());
     setInstapayAccounts(storage.getInstapayAccounts());
+    setBankAccountsList(storage.getBankAccounts());
     setInstantBalanceAccounts(storage.getInstantBalanceAccounts());
     setDailyAuditsRaw(storage.getDailyAudits());
     setDailyOpeningBalances(storage.getDailyOpeningBalances());
@@ -455,6 +457,7 @@ export function CashProvider({ children }) {
         purchases: setPurchasesRaw,
         treasury: setTreasuryRaw,
         instapayAccounts: setInstapayAccounts,
+        bankAccountsList: setBankAccountsList,
         instantBalanceAccounts: setInstantBalanceAccounts,
         dailyAudits: setDailyAuditsRaw,
         dailyOpeningBalances: setDailyOpeningBalances,
@@ -592,6 +595,7 @@ export function CashProvider({ children }) {
             ['purchases', Array.isArray(storeMap.purchases), storeMap.purchases, setPurchasesRaw],
             ['treasury', Boolean(storeMap.treasury && typeof storeMap.treasury === 'object'), storeMap.treasury, setTreasuryRaw],
             ['instapayAccounts', Array.isArray(storeMap.instapayAccounts), storeMap.instapayAccounts, setInstapayAccounts],
+            ['bankAccountsList', Array.isArray(storeMap.bankAccountsList), storeMap.bankAccountsList, setBankAccountsList],
             ['instantBalanceAccounts', Array.isArray(storeMap.instantBalanceAccounts), storeMap.instantBalanceAccounts, setInstantBalanceAccounts],
             ['dailyAudits', Array.isArray(storeMap.dailyAudits), storeMap.dailyAudits, setDailyAuditsRaw],
             ['dailyOpeningBalances', Array.isArray(storeMap.dailyOpeningBalances), storeMap.dailyOpeningBalances, setDailyOpeningBalances],
@@ -763,6 +767,7 @@ export function CashProvider({ children }) {
       purchases,
       treasury,
       instapayAccounts,
+      bankAccountsList,
       instantBalanceAccounts,
       dailyAudits,
       dailyOpeningBalances,
@@ -838,6 +843,8 @@ export function CashProvider({ children }) {
     adjustCapital: 'allowManageWalletsAndTreasury',
     addInstapayAccount: 'allowManageWalletsAndTreasury',
     editInstapayAccount: 'allowManageWalletsAndTreasury',
+    addBankAccount: 'allowManageWalletsAndTreasury',
+    editBankAccount: 'allowManageWalletsAndTreasury',
     addInstantBalance: 'allowManageWalletsAndTreasury',
     editInstantBalance: 'allowManageWalletsAndTreasury',
     backup: 'allowBackupAndCloud',
@@ -1058,6 +1065,7 @@ export function CashProvider({ children }) {
     purchases,
     treasury,
     instapayAccounts,
+    bankAccountsList,
     instantBalanceAccounts,
     dailyAudits,
     dailyOpeningBalances,
@@ -1114,6 +1122,11 @@ export function CashProvider({ children }) {
   useEffect(() => {
     storage.saveInstapayAccounts(instapayAccounts);
   }, [instapayAccounts]);
+
+  // Sync bankAccountsList to localStorage
+  useEffect(() => {
+    storage.saveBankAccounts(bankAccountsList);
+  }, [bankAccountsList]);
 
   // Sync instantBalanceAccounts to localStorage
   useEffect(() => {
@@ -1248,6 +1261,7 @@ export function CashProvider({ children }) {
       purchases,
       treasury,
       instapayAccounts,
+      bankAccountsList,
       instantBalanceAccounts,
       dailyAudits,
       dailyOpeningBalances,
@@ -1476,6 +1490,7 @@ export function CashProvider({ children }) {
     purchases,
     treasury,
     instapayAccounts,
+    bankAccountsList,
     instantBalanceAccounts,
     dailyAudits,
     dailyOpeningBalances,
@@ -2844,7 +2859,7 @@ export function CashProvider({ children }) {
   // ==========================================
   const addInstapayAccount = ({
     accountName,
-    handle,
+    handle = '',
     phone = '',
     bankName = '',
     initialBalance = 0,
@@ -2853,19 +2868,16 @@ export function CashProvider({ children }) {
   }) => {
     if (!requirePermission('allowManageWalletsAndTreasury')) return null;
     const cleanHandle = (handle || '').trim();
-    if (!cleanHandle) {
-      showToast('يرجى إدخال عنوان الدفع أو رقم الهاتف الخاص بحساب إنستاباي', 'error');
-      return null;
-    }
+    const cleanBank = (bankName || '').trim() || 'إنستاباي';
 
     const initBal = Math.max(0, Number(initialBalance) || 0);
 
     const newAccount = {
       id: `insta-${Date.now()}`,
-      accountName: accountName?.trim() || `حساب إنستاباي (${cleanHandle})`,
+      accountName: accountName?.trim() || (cleanHandle ? `حساب إنستاباي (${cleanHandle})` : `حساب إنستاباي (${cleanBank})`),
       handle: cleanHandle,
-      phone: phone?.trim() || (cleanEgyptianPhone(cleanHandle) || ''),
-      bankName: bankName?.trim() || 'إنستاباي',
+      phone: phone?.trim() || (cleanHandle ? (cleanEgyptianPhone(cleanHandle) || '') : ''),
+      bankName: cleanBank,
       balance: initBal,
       isDefault: Boolean(isDefault),
       notes: notes?.trim() || '',
@@ -2903,12 +2915,15 @@ export function CashProvider({ children }) {
     return newAccount;
   };
 
-  const updateInstapayAccount = (id, updatedFields) => {
+  const updateInstapayAccount = (id, updatedFields, options = {}) => {
     if (!requirePermission('allowManageWalletsAndTreasury')) return false;
     const existingAcc = instapayAccounts.find(a => a.id === id);
     const fieldsToUpdate = { ...updatedFields };
 
-    if (fieldsToUpdate.balance !== undefined && existingAcc) {
+    // Balance edits are strictly disallowed from profile editing; only allowed via treasury reconciliation
+    if (!options?.allowBalanceChange) {
+      delete fieldsToUpdate.balance;
+    } else if (fieldsToUpdate.balance !== undefined && existingAcc) {
       const newBal = Math.max(0, Number(fieldsToUpdate.balance) || 0);
       const oldBal = Number(existingAcc.balance) || 0;
       const diff = newBal - oldBal;
@@ -2976,6 +2991,143 @@ export function CashProvider({ children }) {
 
     setInstapayAccounts(prev => prev.filter(a => a.id !== id));
     showToast(`تم حذف حساب إنستاباي (${acc.accountName})`, 'info');
+  };
+
+  // ==========================================
+  // SHOP BANK ACCOUNTS MANAGEMENT (الحسابات البنكية للمحل)
+  // ==========================================
+  const addBankAccount = ({
+    accountName,
+    bankName = '',
+    accountNumber = '',
+    initialBalance = 0,
+    notes = '',
+    isDefault = false
+  }) => {
+    if (!requirePermission('allowManageWalletsAndTreasury')) return null;
+    const cleanBank = (bankName || '').trim() || 'حساب بنكي';
+    const cleanAccNum = (accountNumber || '').trim();
+    const initBal = Math.max(0, Number(initialBalance) || 0);
+
+    const newAccount = {
+      id: `bank-${Date.now()}`,
+      accountName: accountName?.trim() || `حساب - ${cleanBank}`,
+      bankName: cleanBank,
+      accountNumber: cleanAccNum,
+      balance: initBal,
+      isDefault: Boolean(isDefault),
+      notes: notes?.trim() || '',
+      createdAt: new Date().toISOString()
+    };
+
+    setBankAccountsList(prev => {
+      let updated = prev;
+      if (newAccount.isDefault) {
+        updated = prev.map(a => ({ ...a, isDefault: false }));
+      }
+      return [newAccount, ...updated];
+    });
+
+    if (initBal > 0) {
+      setTreasury(prev => ({
+        ...prev,
+        bankAccounts: (Number(prev.bankAccounts) || 0) + initBal,
+        lastUpdated: new Date().toISOString(),
+        history: [
+          {
+            id: `mov-${Date.now()}-init-bank`,
+            date: new Date().toISOString(),
+            type: 'deposit',
+            channel: 'bankAccounts',
+            amount: initBal,
+            notes: `رصيد افتتاحي عند إضافة حساب بنكي: ${newAccount.accountName}`
+          },
+          ...(prev.history || [])
+        ]
+      }));
+    }
+
+    showToast(`تمت إضافة الحساب البنكي (${newAccount.accountName}) بنجاح!`, 'success');
+    return newAccount;
+  };
+
+  const updateBankAccount = (id, updatedFields, options = {}) => {
+    if (!requirePermission('allowManageWalletsAndTreasury')) return false;
+    const existingAcc = bankAccountsList.find(a => a.id === id);
+    if (!existingAcc) return false;
+    const fieldsToUpdate = { ...updatedFields };
+
+    // Balance edits are strictly disallowed from profile editing; only allowed via treasury reconciliation
+    if (!options?.allowBalanceChange) {
+      delete fieldsToUpdate.balance;
+    } else if (fieldsToUpdate.balance !== undefined) {
+      const newBal = Math.max(0, Number(fieldsToUpdate.balance) || 0);
+      const oldBal = Number(existingAcc.balance) || 0;
+      const diff = newBal - oldBal;
+      fieldsToUpdate.balance = newBal;
+
+      if (diff !== 0) {
+        setTreasury(prev => ({
+          ...prev,
+          bankAccounts: Math.max(0, (Number(prev.bankAccounts) || 0) + diff),
+          lastUpdated: new Date().toISOString(),
+          history: [
+            {
+              id: `mov-${Date.now()}-adj-bank`,
+              date: new Date().toISOString(),
+              type: 'adjustment',
+              channel: 'bankAccounts',
+              amount: Math.abs(diff),
+              isIncrease: diff >= 0,
+              notes: `تعديل رصيد الحساب البنكي (${fieldsToUpdate.accountName || existingAcc.accountName}): الفرق ${diff >= 0 ? '+' : ''}${formatCurrency(diff)}`
+            },
+            ...(prev.history || [])
+          ]
+        }));
+      }
+    }
+
+    setBankAccountsList(prev => prev.map(a => {
+      if (a.id === id) {
+        return { ...a, ...fieldsToUpdate };
+      }
+      if (fieldsToUpdate.isDefault && a.id !== id) {
+        return { ...a, isDefault: false };
+      }
+      return a;
+    }));
+    showToast('تم تحديث بيانات الحساب البنكي بنجاح');
+    return true;
+  };
+
+  const deleteBankAccount = (id) => {
+    if (!requirePermission('allowDelete')) return false;
+    const acc = bankAccountsList.find(a => a.id === id);
+    if (!acc) return false;
+
+    const bal = Number(acc.balance) || 0;
+    if (bal > 0) {
+      setTreasury(prev => ({
+        ...prev,
+        bankAccounts: Math.max(0, (Number(prev.bankAccounts) || 0) - bal),
+        lastUpdated: new Date().toISOString(),
+        history: [
+          {
+            id: `mov-${Date.now()}-del-bank`,
+            date: new Date().toISOString(),
+            type: 'withdraw',
+            channel: 'bankAccounts',
+            amount: bal,
+            notes: `خصم رصيد الحساب البنكي المحذوف: ${acc.accountName}`
+          },
+          ...(prev.history || [])
+        ]
+      }));
+    }
+
+    setBankAccountsList(prev => prev.filter(a => a.id !== id));
+    showToast(`تم حذف الحساب البنكي (${acc.accountName})`, 'info');
+    return true;
   };
 
   // ==========================================
@@ -6566,7 +6718,7 @@ export function CashProvider({ children }) {
       return false;
     }
 
-    // If a specific Vodafone Cash line or InstaPay account is being adjusted
+    // If a specific Vodafone Cash line, InstaPay account, or Bank account is being adjusted
     if (channel === 'vodafoneCash' && subAccountId) {
       const wallet = shopWallets.find(w => w.id === subAccountId);
       if (wallet) {
@@ -6577,7 +6729,14 @@ export function CashProvider({ children }) {
     if (channel === 'instapay' && subAccountId) {
       const acc = instapayAccounts.find(a => a.id === subAccountId);
       if (acc) {
-        updateInstapayAccount(subAccountId, { balance: num });
+        updateInstapayAccount(subAccountId, { balance: num }, { allowBalanceChange: true });
+        return true;
+      }
+    }
+    if (channel === 'bankAccounts' && subAccountId) {
+      const bankAcc = bankAccountsList.find(a => a.id === subAccountId);
+      if (bankAcc) {
+        updateBankAccount(subAccountId, { balance: num }, { allowBalanceChange: true });
         return true;
       }
     }
@@ -6626,8 +6785,10 @@ export function CashProvider({ children }) {
 
     const fromWallet = fromChannel === 'vodafoneCash' && fromSubAccountId ? shopWallets.find(w => w.id === fromSubAccountId) : null;
     const fromInsta = fromChannel === 'instapay' && fromSubAccountId ? instapayAccounts.find(a => a.id === fromSubAccountId) : null;
+    const fromBank = fromChannel === 'bankAccounts' && fromSubAccountId ? bankAccountsList.find(a => a.id === fromSubAccountId) : null;
     const toWallet = toChannel === 'vodafoneCash' && toSubAccountId ? shopWallets.find(w => w.id === toSubAccountId) : null;
     const toInsta = toChannel === 'instapay' && toSubAccountId ? instapayAccounts.find(a => a.id === toSubAccountId) : null;
+    const toBank = toChannel === 'bankAccounts' && toSubAccountId ? bankAccountsList.find(a => a.id === toSubAccountId) : null;
 
     // Validate available balance (per selected sub-account if specified, or total channel)
     if (fromWallet) {
@@ -6640,6 +6801,12 @@ export function CashProvider({ children }) {
       const aBal = Number(fromInsta.balance) || 0;
       if (num > aBal) {
         showToast(`الرصيد المتاح في حساب (${fromInsta.accountName}) هو (${formatCurrency(aBal)}) وهو أقل من المبلغ المطلوب!`, 'error');
+        return false;
+      }
+    } else if (fromBank) {
+      const bBal = Number(fromBank.balance) || 0;
+      if (num > bBal) {
+        showToast(`الرصيد المتاح في الحساب البنكي (${fromBank.accountName}) هو (${formatCurrency(bBal)}) وهو أقل من المبلغ المطلوب!`, 'error');
         return false;
       }
     } else {
@@ -6692,6 +6859,15 @@ export function CashProvider({ children }) {
       }));
     }
 
+    if (fromBank || toBank) {
+      setBankAccountsList(prev => prev.map(acc => {
+        let bal = Number(acc.balance) || 0;
+        if (fromBank && acc.id === fromBank.id) bal = Math.max(0, bal - num);
+        if (toBank && acc.id === toBank.id) bal = bal + num;
+        return (fromBank?.id === acc.id || toBank?.id === acc.id) ? { ...acc, balance: bal } : acc;
+      }));
+    }
+
     const channelNames = {
       drawerCash: 'كاش الدرج',
       vodafoneCash: 'فودافون كاش',
@@ -6701,12 +6877,16 @@ export function CashProvider({ children }) {
 
     const fromDesc = fromInsta
       ? `${channelNames[fromChannel]} (${fromInsta.accountName})`
+      : fromBank
+      ? `${channelNames[fromChannel]} (${fromBank.accountName})`
       : fromWallet
       ? `${channelNames[fromChannel]} (${fromWallet.label})`
       : channelNames[fromChannel];
 
     const toDesc = toInsta
       ? `${channelNames[toChannel]} (${toInsta.accountName})`
+      : toBank
+      ? `${channelNames[toChannel]} (${toBank.accountName})`
       : toWallet
       ? `${channelNames[toChannel]} (${toWallet.label})`
       : channelNames[toChannel];
@@ -6753,6 +6933,7 @@ export function CashProvider({ children }) {
 
     const targetWallet = channel === 'vodafoneCash' && subAccountId ? shopWallets.find(w => w.id === subAccountId) : null;
     const targetInsta = channel === 'instapay' && subAccountId ? instapayAccounts.find(a => a.id === subAccountId) : null;
+    const targetBank = channel === 'bankAccounts' && subAccountId ? bankAccountsList.find(a => a.id === subAccountId) : null;
 
     let isDepositOverCap = false;
     if (targetWallet) {
@@ -6777,6 +6958,11 @@ export function CashProvider({ children }) {
         a.id === targetInsta.id ? { ...a, balance: (Number(a.balance) || 0) + num } : a
       ));
     }
+    if (targetBank) {
+      setBankAccountsList(prev => prev.map(a =>
+        a.id === targetBank.id ? { ...a, balance: (Number(a.balance) || 0) + num } : a
+      ));
+    }
 
     const channelNames = {
       drawerCash: 'كاش الدرج',
@@ -6787,6 +6973,8 @@ export function CashProvider({ children }) {
 
     const destLabel = targetInsta
       ? `${channelNames[channel]} (${targetInsta.accountName})`
+      : targetBank
+      ? `${channelNames[channel]} (${targetBank.accountName})`
       : targetWallet
       ? `${channelNames[channel]} (${targetWallet.label})`
       : (channelNames[channel] || channel);
@@ -6823,6 +7011,7 @@ export function CashProvider({ children }) {
 
     const targetWallet = channel === 'vodafoneCash' && subAccountId ? shopWallets.find(w => w.id === subAccountId) : null;
     const targetInsta = channel === 'instapay' && subAccountId ? instapayAccounts.find(a => a.id === subAccountId) : null;
+    const targetBank = channel === 'bankAccounts' && subAccountId ? bankAccountsList.find(a => a.id === subAccountId) : null;
 
     if (targetWallet) {
       const wBal = Number(targetWallet.balance) || 0;
@@ -6834,6 +7023,12 @@ export function CashProvider({ children }) {
       const aBal = Number(targetInsta.balance) || 0;
       if (num > aBal) {
         showToast(`الرصيد المتاح في (${targetInsta.accountName}) هو (${formatCurrency(aBal)}) أقل من المبلغ المطلوب سحبه`, 'error');
+        return false;
+      }
+    } else if (targetBank) {
+      const bBal = Number(targetBank.balance) || 0;
+      if (num > bBal) {
+        showToast(`الرصيد المتاح في (${targetBank.accountName}) هو (${formatCurrency(bBal)}) أقل من المبلغ المطلوب سحبه`, 'error');
         return false;
       }
     } else {
@@ -6858,6 +7053,11 @@ export function CashProvider({ children }) {
         a.id === targetInsta.id ? { ...a, balance: Math.max(0, (Number(a.balance) || 0) - num) } : a
       ));
     }
+    if (targetBank) {
+      setBankAccountsList(prev => prev.map(a =>
+        a.id === targetBank.id ? { ...a, balance: Math.max(0, (Number(a.balance) || 0) - num) } : a
+      ));
+    }
 
     const channelNames = {
       drawerCash: 'كاش الدرج',
@@ -6868,6 +7068,8 @@ export function CashProvider({ children }) {
 
     const srcLabel = targetInsta
       ? `${channelNames[channel]} (${targetInsta.accountName})`
+      : targetBank
+      ? `${channelNames[channel]} (${targetBank.accountName})`
       : targetWallet
       ? `${channelNames[channel]} (${targetWallet.label})`
       : (channelNames[channel] || channel);
@@ -6902,6 +7104,10 @@ export function CashProvider({ children }) {
     if (channel === 'instapay') {
       const sum = instapayAccounts.reduce((acc, a) => acc + (Number(a.balance) || 0), 0);
       return updateTreasuryBalance('instapay', sum, 'مزامنة إجمالي إنستاباي مع أرصدة الحسابات الفعلية');
+    }
+    if (channel === 'bankAccounts') {
+      const sum = bankAccountsList.reduce((acc, a) => acc + (Number(a.balance) || 0), 0);
+      return updateTreasuryBalance('bankAccounts', sum, 'مزامنة إجمالي الحسابات البنكية مع أرصدة الحسابات الفعلية');
     }
     return false;
   };
@@ -7176,6 +7382,7 @@ export function CashProvider({ children }) {
     setTrash(empty.trash);
     setShopWallets([]);
     setInstapayAccounts([]);
+    setBankAccountsList([]);
     setInstantBalanceAccounts([]);
     setClientArchivesRaw([]);
     setPurchasesRaw([]);
@@ -7209,7 +7416,8 @@ export function CashProvider({ children }) {
         inboundArchive,
         inboundSession,
         securitySettings: securityConfig,
-        dismissedArchiveIds: Array.from(dismissedArchiveIds || [])
+        dismissedArchiveIds: Array.from(dismissedArchiveIds || []),
+        bankAccountsList
       }
     );
     showToast('تم تصدير النسخة الاحتياطية بنجاح');
@@ -7232,6 +7440,9 @@ export function CashProvider({ children }) {
     }
     if (Array.isArray(backupData.instapayAccounts)) {
       setInstapayAccounts(backupData.instapayAccounts);
+    }
+    if (Array.isArray(backupData.bankAccountsList)) {
+      setBankAccountsList(backupData.bankAccountsList);
     }
     if (Array.isArray(backupData.instantBalanceAccounts)) {
       setInstantBalanceAccounts(backupData.instantBalanceAccounts);
@@ -10539,6 +10750,7 @@ export function CashProvider({ children }) {
         inventory,
         shopWallets,
         instapayAccounts,
+        bankAccountsList,
         instantBalanceAccounts,
         purchases,
         treasury,
@@ -10573,6 +10785,9 @@ export function CashProvider({ children }) {
         addInstapayAccount,
         updateInstapayAccount,
         deleteInstapayAccount,
+        addBankAccount,
+        updateBankAccount,
+        deleteBankAccount,
         addInstantBalanceAccount,
         updateInstantBalanceAccount,
         deleteInstantBalanceAccount,

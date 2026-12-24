@@ -1521,7 +1521,7 @@ export default function NewTransferModal() {
                               >
                                 {instapayAccounts.map(acc => (
                                   <option key={acc.id} value={acc.id}>
-                                    {acc.accountName} - ({acc.handle}) [المتاح: {formatCurrency(acc.balance || 0)}] {acc.isDefault ? '★ افتراضي' : ''}
+                                    {acc.accountName}{acc.handle ? ` - (${acc.handle})` : ''} [المتاح: {formatCurrency(acc.balance || 0)}] {acc.isDefault ? '★ افتراضي' : ''}
                                   </option>
                                 ))}
                               </select>

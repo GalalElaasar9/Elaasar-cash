@@ -1986,7 +1986,7 @@ export default function AddPurchaseModal() {
                     >
                       {instapayAccounts.map(acc => (
                         <option key={acc.id} value={acc.id}>
-                          {acc.accountName} ({acc.bankName}) - {acc.handle} [المتاح: {formatCurrency(acc.balance || 0)}] {acc.isDefault ? '★ افتراضي' : ''}
+                          {acc.accountName} ({acc.bankName}){acc.handle ? ` - ${acc.handle}` : ''} [المتاح: {formatCurrency(acc.balance || 0)}] {acc.isDefault ? '★ افتراضي' : ''}
                         </option>
                       ))}
                     </select>
@@ -3237,7 +3237,7 @@ export default function AddPurchaseModal() {
                       >
                         {sourceInstapayList.map(acc => (
                           <option key={acc.id} value={acc.id}>
-                            {acc.accountName} ({acc.bankName}) - {acc.handle} [المتاح: {formatCurrency(acc.balance || 0)}] {acc.isDefault ? '★ افتراضي' : ''}
+                            {acc.accountName} ({acc.bankName}){acc.handle ? ` - ${acc.handle}` : ''} [المتاح: {formatCurrency(acc.balance || 0)}] {acc.isDefault ? '★ افتراضي' : ''}
                           </option>
                         ))}
                       </select>

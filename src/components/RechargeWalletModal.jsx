@@ -935,7 +935,7 @@ export default function RechargeWalletModal() {
                       {instapayAccounts.length === 0 && <option value="">إجمالي إنستاباي العام ({formatCurrency(treasury?.instapay || 0)})</option>}
                       {instapayAccounts.map((acc) => (
                         <option key={acc.id} value={acc.id}>
-                          {acc.accountName} ({acc.handle}) — المتاح: {formatCurrency(acc.balance || 0)}
+                          {acc.accountName}{acc.handle ? ` (${acc.handle})` : ''} — المتاح: {formatCurrency(acc.balance || 0)}
                         </option>
                       ))}
                     </select>
@@ -1077,7 +1077,7 @@ export default function RechargeWalletModal() {
                             >
                               {instapayAccounts.map((acc) => (
                                 <option key={acc.id} value={acc.id}>
-                                  {acc.accountName} ({acc.handle}) — {formatCurrency(acc.balance || 0)}
+                                  {acc.accountName}{acc.handle ? ` (${acc.handle})` : ''} — {formatCurrency(acc.balance || 0)}
                                 </option>
                               ))}
                             </select>
@@ -1442,7 +1442,7 @@ export default function RechargeWalletModal() {
                     >
                       {instapayAccounts.map(acc => (
                         <option key={acc.id} value={acc.id}>
-                          {acc.accountName} - ({acc.handle}) [المتاح: {formatCurrency(acc.balance || 0)}] {acc.isDefault ? '★ افتراضي' : ''}
+                          {acc.accountName}{acc.handle ? ` - (${acc.handle})` : ''} [المتاح: {formatCurrency(acc.balance || 0)}] {acc.isDefault ? '★ افتراضي' : ''}
                         </option>
                       ))}
                     </select>

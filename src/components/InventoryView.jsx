@@ -53,12 +53,14 @@ import {
   Coins
 } from 'lucide-react';
 import InstantBalanceInventorySection from './InstantBalanceInventorySection';
+import BankAccountsInventorySection from './BankAccountsInventorySection';
 
 export default function InventoryView() {
   const { 
     inventory, 
     shopWallets,
     instapayAccounts = [],
+    bankAccountsList = [],
     instantBalanceAccounts = [],
     deleteInstapayAccount,
     transactions,
@@ -88,7 +90,7 @@ export default function InventoryView() {
   const canNewTransfer = hasPermission ? hasPermission('allowNewTransfer') : true;
 
   const [inventorySection, setInventorySection] = useState(() =>
-    getPersistedNavValue('elaasar_inventory_section', 'devices', ['devices', 'shop_wallets', 'shop_instapay', 'instant_balance'])
+    getPersistedNavValue('elaasar_inventory_section', 'devices', ['devices', 'shop_wallets', 'shop_instapay', 'shop_bank', 'instant_balance'])
   );
 
   useEffect(() => {
@@ -509,6 +511,23 @@ export default function InventoryView() {
               inventorySection === 'shop_instapay' ? 'bg-white/20 text-white' : 'bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
             }`}>
               {instapayAccounts?.length || 0}
+            </span>
+          </button>
+
+          <button
+            onClick={() => setInventorySection('shop_bank')}
+            className={`btn-interactive flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-5 py-2 text-[11px] sm:text-sm font-black rounded-xl transition-all whitespace-nowrap ${
+              inventorySection === 'shop_bank'
+                ? 'bg-gradient-to-r from-blue-600 to-blue-700 text-white shadow-xs shadow-blue-600/25'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Building2 className="w-4 h-4 shrink-0" />
+            <span className="truncate">الحسابات البنكية</span>
+            <span className={`px-1.5 sm:px-2 py-0.5 text-[10px] font-bold rounded-full shrink-0 ${
+              inventorySection === 'shop_bank' ? 'bg-white/20 text-white' : 'bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
+            }`}>
+              {bankAccountsList?.length || 0}
             </span>
           </button>
 
@@ -2769,6 +2788,8 @@ export default function InventoryView() {
 
         </div>
       )}
+
+      {inventorySection === 'shop_bank' && <BankAccountsInventorySection />}
 
       {inventorySection === 'instant_balance' && <InstantBalanceInventorySection />}
 

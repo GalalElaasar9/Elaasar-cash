@@ -32,6 +32,7 @@ export default function AdjustCapitalModal() {
     treasury, 
     shopWallets = [],
     instapayAccounts = [],
+    bankAccountsList = [],
     transactions = [],
     updateTreasuryBalance, 
     transferBetweenTreasury, 
@@ -70,6 +71,7 @@ export default function AdjustCapitalModal() {
   const getDefaultSubId = (channel) => {
     if (channel === 'vodafoneCash') return shopWallets?.[0]?.id || '';
     if (channel === 'instapay') return instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '';
+    if (channel === 'bankAccounts') return bankAccountsList?.find(a => a.isDefault)?.id || bankAccountsList?.[0]?.id || '';
     return '';
   };
 
@@ -111,7 +113,7 @@ export default function AdjustCapitalModal() {
       setDwAmount('');
       setDwNotes('');
     }
-  }, [isOpen, modalData, treasury, shopWallets, instapayAccounts]);
+  }, [isOpen, modalData, treasury, shopWallets, instapayAccounts, bankAccountsList]);
 
   if (!shouldRender) return null;
 
@@ -123,6 +125,10 @@ export default function AdjustCapitalModal() {
     if (channel === 'instapay' && subId) {
       const a = instapayAccounts.find(x => x.id === subId);
       if (a) return Number(a.balance) || 0;
+    }
+    if (channel === 'bankAccounts' && subId) {
+      const b = bankAccountsList.find(x => x.id === subId);
+      if (b) return Number(b.balance) || 0;
     }
     return Number(treasury?.[channel]) || 0;
   };
@@ -136,7 +142,7 @@ export default function AdjustCapitalModal() {
     try {
       const isSameChannelDifferentSub =
         fromChannel === toChannel &&
-        (fromChannel === 'vodafoneCash' || fromChannel === 'instapay') &&
+        (fromChannel === 'vodafoneCash' || fromChannel === 'instapay' || fromChannel === 'bankAccounts') &&
         fromSubAccountId &&
         toSubAccountId &&
         fromSubAccountId !== toSubAccountId;
@@ -151,9 +157,10 @@ export default function AdjustCapitalModal() {
         return;
       }
 
+      const supportsSub = (ch) => ch === 'vodafoneCash' || ch === 'instapay' || ch === 'bankAccounts';
       const success = transferBetweenTreasury(fromChannel, toChannel, amt, transferNotes, {
-        fromSubAccountId: (fromChannel === 'vodafoneCash' || fromChannel === 'instapay') ? (fromSubAccountId || null) : null,
-        toSubAccountId: (toChannel === 'vodafoneCash' || toChannel === 'instapay') ? (toSubAccountId || null) : null
+        fromSubAccountId: supportsSub(fromChannel) ? (fromSubAccountId || null) : null,
+        toSubAccountId: supportsSub(toChannel) ? (toSubAccountId || null) : null
       });
       if (success) {
         didComplete = true;
@@ -187,11 +194,16 @@ export default function AdjustCapitalModal() {
         return;
       }
 
+      if (selectedChannel === 'bankAccounts' && bankAccountsList.length > 0 && !adjustSubAccountId) {
+        showToast('يرجى اختيار الحساب البنكي المراد تسوية رصيده ليبقى مطابقاً مع الخزينة', 'error');
+        return;
+      }
+
       const success = updateTreasuryBalance(
         selectedChannel,
         val,
         adjustReason,
-        (selectedChannel === 'vodafoneCash' || selectedChannel === 'instapay') ? (adjustSubAccountId || null) : null
+        (selectedChannel === 'vodafoneCash' || selectedChannel === 'instapay' || selectedChannel === 'bankAccounts') ? (adjustSubAccountId || null) : null
       );
       if (success) {
         didComplete = true;
@@ -225,7 +237,12 @@ export default function AdjustCapitalModal() {
         return;
       }
 
-      const subId = (dwChannel === 'vodafoneCash' || dwChannel === 'instapay') ? (dwSubAccountId || null) : null;
+      if (dwChannel === 'bankAccounts' && bankAccountsList.length > 0 && !dwSubAccountId) {
+        showToast('يرجى اختيار الحساب البنكي المستهدف لضمان تطابق السيولة', 'error');
+        return;
+      }
+
+      const subId = (dwChannel === 'vodafoneCash' || dwChannel === 'instapay' || dwChannel === 'bankAccounts') ? (dwSubAccountId || null) : null;
       let success = false;
       if (dwType === 'deposit') {
         success = depositToTreasury(dwChannel, amt, dwNotes, subId);
@@ -384,6 +401,21 @@ export default function AdjustCapitalModal() {
                       ))}
                     </select>
                   )}
+
+                  {fromChannel === 'bankAccounts' && bankAccountsList.length > 0 && (
+                    <select
+                      value={fromSubAccountId}
+                      onChange={(e) => setFromSubAccountId(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-xl font-bold text-blue-900 dark:text-blue-200"
+                    >
+                      <option value="">-- الإجمالي العام للحسابات البنكية --</option>
+                      {bankAccountsList.map(b => (
+                        <option key={b.id} value={b.id}>
+                          {b.accountName} - المتاح: {formatCurrency(b.balance || 0)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 {/* To Channel */}
@@ -400,7 +432,7 @@ export default function AdjustCapitalModal() {
                     }}
                     className="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold focus:outline-none"
                   >
-                    {CHANNELS.filter(c => c.id !== fromChannel || c.id === 'vodafoneCash' || c.id === 'instapay').map(ch => (
+                    {CHANNELS.filter(c => c.id !== fromChannel || c.id === 'vodafoneCash' || c.id === 'instapay' || c.id === 'bankAccounts').map(ch => (
                       <option key={ch.id} value={ch.id}>
                         {ch.label} ({formatCurrency(treasury?.[ch.id] || 0)})
                       </option>
@@ -435,6 +467,21 @@ export default function AdjustCapitalModal() {
                       {instapayAccounts.map(a => (
                         <option key={a.id} value={a.id}>
                           {a.accountName} - الحالي: {formatCurrency(a.balance || 0)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  {toChannel === 'bankAccounts' && bankAccountsList.length > 0 && (
+                    <select
+                      value={toSubAccountId}
+                      onChange={(e) => setToSubAccountId(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-xl font-bold text-blue-900 dark:text-blue-200"
+                    >
+                      <option value="">-- الإجمالي العام للحسابات البنكية --</option>
+                      {bankAccountsList.map(b => (
+                        <option key={b.id} value={b.id}>
+                          {b.accountName} - الحالي: {formatCurrency(b.balance || 0)}
                         </option>
                       ))}
                     </select>
@@ -576,6 +623,26 @@ export default function AdjustCapitalModal() {
                     {instapayAccounts.map(a => (
                       <option key={a.id} value={a.id}>
                         حساب: {a.accountName} - الحالي: {formatCurrency(a.balance || 0)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {selectedChannel === 'bankAccounts' && bankAccountsList.length > 0 && (
+                  <select
+                    value={adjustSubAccountId}
+                    onChange={(e) => {
+                      const subId = e.target.value;
+                      setAdjustSubAccountId(subId);
+                      setNewBalance(getSubAccountBalance('bankAccounts', subId));
+                    }}
+                    required
+                    className="w-full px-3 py-2 text-xs bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-xl font-bold text-blue-900 dark:text-blue-200"
+                  >
+                    <option value="">-- اختر الحساب البنكي لتسوية رصيده --</option>
+                    {bankAccountsList.map(b => (
+                      <option key={b.id} value={b.id}>
+                        حساب: {b.accountName} - الحالي: {formatCurrency(b.balance || 0)}
                       </option>
                     ))}
                   </select>
@@ -737,6 +804,21 @@ export default function AdjustCapitalModal() {
                     {instapayAccounts.map(a => (
                       <option key={a.id} value={a.id}>
                         {a.accountName} - المتاح: {formatCurrency(a.balance || 0)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {dwChannel === 'bankAccounts' && bankAccountsList.length > 0 && (
+                  <select
+                    value={dwSubAccountId}
+                    onChange={(e) => setDwSubAccountId(e.target.value)}
+                    className="w-full px-3 py-2 text-xs bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-xl font-bold text-blue-900 dark:text-blue-200"
+                  >
+                    <option value="">-- الإجمالي العام للحسابات البنكية --</option>
+                    {bankAccountsList.map(b => (
+                      <option key={b.id} value={b.id}>
+                        {b.accountName} - المتاح: {formatCurrency(b.balance || 0)}
                       </option>
                     ))}
                   </select>
