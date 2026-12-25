@@ -105,8 +105,8 @@ export default function Sidebar({
     },
     { 
       id: 'inventory', 
-      label: 'مخزون الأجهزة', 
-      shortLabel: 'المخزون',
+      label: 'قائمة المنتجات', 
+      shortLabel: 'المنتجات',
       icon: Smartphone, 
       badge: lowStockProductsCount > 0 ? lowStockProductsCount : null,
       isWarning: lowStockProductsCount > 0

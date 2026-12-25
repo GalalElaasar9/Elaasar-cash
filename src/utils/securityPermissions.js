@@ -27,7 +27,7 @@ export const TAB_PERMISSION_DEFINITIONS = [
   },
   {
     id: 'inventory',
-    label: 'مخزون الأجهزة والحسابات',
+    label: 'قائمة المنتجات والحسابات',
     description: 'عرض المنتجات والخطوط وحسابات أوباي ومصاري وفوري وإنستاباي',
     defaultCashier: true,
     sensitive: false

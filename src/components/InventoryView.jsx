@@ -594,7 +594,7 @@ export default function InventoryView() {
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-base sm:text-lg md:text-xl font-black text-slate-900 dark:text-white leading-tight">
-                <span>مخزون الهواتف والإكسسوارات</span>
+                <span>قائمة المنتجات</span>
               </h2>
               <span className="hidden sm:inline-flex px-2.5 py-0.5 text-xs font-bold rounded-full bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-900/50 shrink-0 whitespace-nowrap">
                 محل خدمات المحمول

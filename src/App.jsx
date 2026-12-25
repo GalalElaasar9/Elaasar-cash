@@ -512,7 +512,11 @@ function MainApp() {
           activeTab === 'sales' || activeTab === 'accounts' || activeTab === 'supplierAccounts' || activeTab === 'clientDetails' || activeTab === 'supplierDetails'
             ? 'max-w-[1860px]'
             : 'max-w-[1550px]'
-        } mx-auto px-3 sm:px-5 lg:px-6 pt-16 lg:pt-6 pb-24 sm:pb-28 lg:pb-12 relative`}>
+        } mx-auto px-3 sm:px-5 lg:px-6 ${
+          activeTab === 'sales'
+            ? 'pt-16 lg:pt-4 pb-24 sm:pb-28 lg:pb-4'
+            : 'pt-16 lg:pt-6 pb-24 sm:pb-28 lg:pb-12'
+        } relative`}>
 
         {currentUser && (syncError || (syncStatus === 'offline' && pendingSyncCount > 0)) && (
           <div

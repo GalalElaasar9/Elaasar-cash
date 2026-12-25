@@ -6478,24 +6478,217 @@ export function CashProvider({ children }) {
   // SHOP SALES INVOICES (فواتير البيع للعملاء)
   // ==========================================
 
-  const addSalesInvoice = ({
-    customerMode = 'walkin', // 'walkin' | 'client'
-    clientId = null,
-    customerName = '',
-    customerPhone = '',
-    items = [],
-    discount = 0,
-    paymentStatus = 'paid', // 'paid' | 'partial' | 'unpaid'
-    paidAmount = 0,
-    paymentMethod = 'cash',
-    vodafoneCommission = 0,
-    shopWalletId = null,
-    instapayAccountId = null,
-    instantBalanceAccountId = null,
-    notes = '',
-    date = null
+  const computeRevertedSalesInvoiceState = (inv, baseState) => {
+    const restoreItems = Array.isArray(inv?.items) ? inv.items : [];
+    const restoreProductItems = restoreItems.filter((it) => it.itemType !== 'balance');
+    const restoredProductIds = new Set(restoreProductItems.map((i) => i.productId));
+
+    const nextInventory = (baseState.inventory || []).map((prod) => {
+      const matched = restoreProductItems.filter((it) => it.productId === prod.id);
+      if (matched.length === 0) return prod;
+      const addByColor = new Map();
+      matched.forEach((it) => {
+        addByColor.set(it.variantColor, (addByColor.get(it.variantColor) || 0) + (Number(it.quantity) || 0));
+      });
+      const updatedVariants = (prod.variants || []).map((v) => {
+        const inc = addByColor.get(v.color) || 0;
+        return inc ? { ...v, quantity: (Number(v.quantity) || 0) + inc } : v;
+      });
+      const newTotal = updatedVariants.reduce((s, v) => s + (Number(v.quantity) || 0), 0);
+      return { ...prod, variants: updatedVariants, totalQuantity: newTotal };
+    });
+
+    const restoreBalanceItems = restoreItems.filter((it) => it.itemType === 'balance');
+    let nextShopWallets = [...(baseState.shopWallets || [])];
+    let nextInstapayAccounts = [...(baseState.instapayAccounts || [])];
+    let nextBankAccountsList = [...(baseState.bankAccountsList || [])];
+    let nextInstantBalanceAccounts = [...(baseState.instantBalanceAccounts || [])];
+    let nextTreasury = {
+      ...(baseState.treasury || {}),
+      history: [...((baseState.treasury && baseState.treasury.history) || [])]
+    };
+
+    if (restoreBalanceItems.length > 0) {
+      const vfRest = restoreBalanceItems.filter((it) => it.balanceKind === 'vodafone_cash');
+      if (vfRest.length > 0) {
+        nextShopWallets = nextShopWallets.map((w) => {
+          const matches = vfRest.filter((it) => it.accountId === w.id);
+          if (matches.length === 0) return w;
+          let updated = w;
+          matches.forEach((it) => {
+            updated = restoreAccountWithCostBasis(updated, Number(it.amount) || 0, Number(it.lineCost) || 0, Number(it.costRate) || 1);
+          });
+          return updated;
+        });
+      }
+
+      const instaRest = restoreBalanceItems.filter((it) => it.balanceKind === 'instapay');
+      if (instaRest.length > 0) {
+        nextInstapayAccounts = nextInstapayAccounts.map((a) => {
+          const matches = instaRest.filter((it) => it.accountId === a.id);
+          if (matches.length === 0) return a;
+          let updated = a;
+          matches.forEach((it) => {
+            updated = restoreAccountWithCostBasis(updated, Number(it.amount) || 0, Number(it.lineCost) || 0, Number(it.costRate) || 1);
+          });
+          return updated;
+        });
+      }
+
+      const bankRest = restoreBalanceItems.filter((it) => it.balanceKind === 'bank');
+      if (bankRest.length > 0) {
+        const totalBankRest = bankRest.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+        nextBankAccountsList = nextBankAccountsList.map((b) => {
+          const matches = bankRest.filter((it) => it.accountId === b.id);
+          if (matches.length === 0) return b;
+          const sumAmt = matches.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+          return { ...b, balance: Number(((Number(b.balance) || 0) + sumAmt).toFixed(2)) };
+        });
+        nextTreasury = {
+          ...nextTreasury,
+          bankAccounts: Number(((Number(nextTreasury.bankAccounts) || 0) + totalBankRest).toFixed(2)),
+          lastUpdated: new Date().toISOString()
+        };
+      }
+
+      const instantRest = restoreBalanceItems.filter((it) => it.balanceKind === 'instant');
+      if (instantRest.length > 0) {
+        nextInstantBalanceAccounts = nextInstantBalanceAccounts.map((a) => {
+          const matches = instantRest.filter((it) => it.accountId === a.id);
+          if (matches.length === 0) return a;
+          let updated = a;
+          matches.forEach((it) => {
+            if (a.provider === 'fawry' && it.balanceTarget === 'card_air') {
+              updated = {
+                ...updated,
+                cardAirBalance: Number(((Number(updated.cardAirBalance) || 0) + (Number(it.amount) || 0)).toFixed(2))
+              };
+            } else {
+              updated = restoreAccountWithCostBasis(updated, Number(it.amount) || 0, Number(it.lineCost) || 0, Number(it.costRate) || 1);
+            }
+          });
+          return updated;
+        });
+      }
+    }
+
+    const revPaid = Number(inv.walletCollectedAmount ?? inv.paidAmount) || 0;
+    const revChannel = inv.paidChannel;
+    if (revPaid > 0 && revChannel) {
+      if (revChannel === 'vodafoneCash' && inv.shopWalletId) {
+        nextShopWallets = nextShopWallets.map((w) =>
+          w.id === inv.shopWalletId ? { ...w, balance: Math.max(0, Number(((Number(w.balance) || 0) - revPaid).toFixed(2))) } : w
+        );
+      } else if (revChannel === 'instapay' && inv.instapayAccountId) {
+        nextInstapayAccounts = nextInstapayAccounts.map((a) =>
+          a.id === inv.instapayAccountId ? { ...a, balance: Math.max(0, Number(((Number(a.balance) || 0) - revPaid).toFixed(2))) } : a
+        );
+      } else if (revChannel === 'instantBalance' && inv.instantBalanceAccountId) {
+        nextInstantBalanceAccounts = nextInstantBalanceAccounts.map((a) =>
+          a.id === inv.instantBalanceAccountId ? { ...a, balance: Math.max(0, Number(((Number(a.balance) || 0) - revPaid).toFixed(2))) } : a
+        );
+      }
+      nextTreasury = {
+        ...nextTreasury,
+        ...(revChannel !== 'instantBalance'
+          ? { [revChannel]: Math.max(0, Number(((Number(nextTreasury[revChannel]) || 0) - revPaid).toFixed(2))) }
+          : {}),
+        lastUpdated: new Date().toISOString(),
+        history: [
+          {
+            id: `mov-${Date.now()}-rev-sinv`,
+            date: new Date().toISOString(),
+            type: 'product_sale_reversal',
+            channel: revChannel,
+            amount: revPaid,
+            isIncrease: false,
+            notes: `عكس فاتورة مبيعات (${inv.invoiceNumber}) — استرداد ${formatCurrency(revPaid)}`
+          },
+          ...(nextTreasury.history || [])
+        ]
+      };
+    }
+
+    const explicitTxIdSet = new Set([...(inv.saleTxIds || []), ...(inv.assignedTxId ? [inv.assignedTxId] : [])]);
+    const removedTxIdSet = new Set(explicitTxIdSet);
+    const remainingTxs = (baseState.transactions || []).filter((t) => {
+      const match = t.salesInvoiceId === inv.id || explicitTxIdSet.has(t.id);
+      if (match) removedTxIdSet.add(t.id);
+      return !match;
+    });
+
+    const remainingArchives = (baseState.clientArchives || []).filter(
+      (a) => a.salesInvoiceId !== inv.id && (!inv.assignedTxId || a.transactionId !== inv.assignedTxId)
+    );
+
+    let nextClients = [...(baseState.clients || [])];
+    let revertedClientUpdate = null;
+    if (inv.clientId && (Number(inv.clientDebtAdded) > 0 || Number(inv.clientCreditConsumed) > 0 || inv.assignedTxId)) {
+      const targetClient = nextClients.find((c) => c.id === inv.clientId);
+      if (targetClient) {
+        const nextDebt = Math.max(0, Number(((Number(targetClient.excessDebt) || 0) - (Number(inv.clientDebtAdded) || 0)).toFixed(2)));
+        const nextCredit = Number(((Number(targetClient.excessCredit) || 0) + (Number(inv.clientCreditConsumed) || 0)).toFixed(2));
+        const provisionalClient = {
+          ...targetClient,
+          excessDebt: nextDebt,
+          excessCredit: nextCredit
+        };
+        const snap = resolveClientLedgerSnapshot(provisionalClient, remainingTxs, {
+          defaultClientType: 'عادي',
+          useLocalFallback: true
+        });
+        const nextType = snap.effectiveClientType;
+        const patch = {
+          clientType: nextType,
+          excessDebt: nextDebt > 0 ? nextDebt : 0,
+          ...(nextDebt <= 0 ? { excessDebtDate: null } : {}),
+          excessCredit: nextCredit > 0 ? nextCredit : 0,
+          ...(nextCredit <= 0 ? { excessCreditDate: null } : {})
+        };
+        revertedClientUpdate = { clientId: targetClient.id, patch };
+        nextClients = nextClients.map((c) => (c.id === targetClient.id ? { ...c, ...patch } : c));
+      }
+    }
+
+    return {
+      inventory: nextInventory,
+      shopWallets: nextShopWallets,
+      instapayAccounts: nextInstapayAccounts,
+      bankAccountsList: nextBankAccountsList,
+      instantBalanceAccounts: nextInstantBalanceAccounts,
+      treasury: nextTreasury,
+      transactions: remainingTxs,
+      clientArchives: remainingArchives,
+      clients: nextClients,
+      restoredProductIds,
+      removedTxIdSet,
+      revertedClientUpdate
+    };
+  };
+
+  const commitSalesInvoiceFromSnapshot = ({
+    payload,
+    snapshot,
+    existingInvoice = null
   }) => {
-    if (!requirePermission('allowProductSale', 'إصدار فاتورة بيع')) return null;
+    const {
+      customerMode = 'walkin', // 'walkin' | 'client'
+      clientId = null,
+      customerName = '',
+      customerPhone = '',
+      items = [],
+      discount = 0,
+      paymentStatus = 'paid', // 'paid' | 'partial' | 'unpaid'
+      paidAmount = 0,
+      paymentMethod = 'cash',
+      vodafoneCommission = 0,
+      shopWalletId = null,
+      instapayAccountId = null,
+      instantBalanceAccountId = null,
+      invoiceName = '',
+      notes = '',
+      date = null
+    } = payload || {};
 
     const cleanItems = (Array.isArray(items) ? items : [])
       .map((item) => {
@@ -6529,7 +6722,7 @@ export function CashProvider({ children }) {
     }
 
     const isClientMode = customerMode === 'client';
-    const targetClient = isClientMode ? clients.find((c) => c.id === clientId) : null;
+    const targetClient = isClientMode ? snapshot.clients.find((c) => c.id === clientId) : null;
     if (isClientMode && !targetClient) {
       showToast('يرجى اختيار العميل المسجل من القائمة', 'error');
       return null;
@@ -6552,7 +6745,7 @@ export function CashProvider({ children }) {
         let costRate = 1;
 
         if (rawItem.balanceKind === 'vodafone_cash') {
-          acc = shopWallets.find((w) => w.id === rawItem.accountId);
+          acc = snapshot.shopWallets.find((w) => w.id === rawItem.accountId);
           if (!acc) {
             showToast('خط فودافون كاش المختار غير موجود', 'error');
             return null;
@@ -6562,7 +6755,7 @@ export function CashProvider({ children }) {
           brandLabel = 'فودافون كاش';
           displayName = `رصيد فودافون كاش (${acc.label || acc.phoneNumber})`;
         } else if (rawItem.balanceKind === 'instapay') {
-          acc = instapayAccounts.find((a) => a.id === rawItem.accountId);
+          acc = snapshot.instapayAccounts.find((a) => a.id === rawItem.accountId);
           if (!acc) {
             showToast('حساب إنستاباي المختار غير موجود', 'error');
             return null;
@@ -6572,7 +6765,7 @@ export function CashProvider({ children }) {
           brandLabel = 'إنستاباي';
           displayName = `رصيد إنستاباي (${acc.accountName})`;
         } else if (rawItem.balanceKind === 'bank') {
-          acc = bankAccountsList.find((b) => b.id === rawItem.accountId);
+          acc = snapshot.bankAccountsList.find((b) => b.id === rawItem.accountId);
           if (!acc) {
             showToast('الحساب البنكي المختار غير موجود', 'error');
             return null;
@@ -6582,7 +6775,7 @@ export function CashProvider({ children }) {
           brandLabel = 'حساب بنكي';
           displayName = `رصيد بنكي (${acc.accountName})`;
         } else if (rawItem.balanceKind === 'instant') {
-          acc = instantBalanceAccounts.find((a) => a.id === rawItem.accountId);
+          acc = snapshot.instantBalanceAccounts.find((a) => a.id === rawItem.accountId);
           if (!acc) {
             showToast('حساب الرصيد الفوري المختار غير موجود', 'error');
             return null;
@@ -6633,7 +6826,7 @@ export function CashProvider({ children }) {
         continue;
       }
 
-      const prod = inventory.find((p) => p.id === rawItem.productId);
+      const prod = snapshot.inventory.find((p) => p.id === rawItem.productId);
       if (!prod) {
         showToast('أحد المنتجات المختارة غير موجود في المخزون', 'error');
         return null;
@@ -6702,13 +6895,13 @@ export function CashProvider({ children }) {
     };
     const paidChannel = effectivePaid > 0 ? (channelMap[paymentMethod] || 'drawerCash') : null;
     const selectedWallet = paidChannel === 'vodafoneCash' && shopWalletId
-      ? shopWallets.find((w) => w.id === shopWalletId)
+      ? snapshot.shopWallets.find((w) => w.id === shopWalletId)
       : null;
     const selectedInsta = paidChannel === 'instapay' && instapayAccountId
-      ? instapayAccounts.find((a) => a.id === instapayAccountId)
+      ? snapshot.instapayAccounts.find((a) => a.id === instapayAccountId)
       : null;
     const selectedInstant = paidChannel === 'instantBalance' && instantBalanceAccountId
-      ? instantBalanceAccounts.find((a) => a.id === instantBalanceAccountId)
+      ? snapshot.instantBalanceAccounts.find((a) => a.id === instantBalanceAccountId)
       : null;
 
     if (effectivePaid > 0 && paidChannel === 'instantBalance' && !selectedInstant) {
@@ -6724,6 +6917,7 @@ export function CashProvider({ children }) {
       : (customerPhone || '').trim();
 
     if (!claimUniqueOperation('sales_invoice', [
+      existingInvoice ? `edit:${existingInvoice.id}` : 'new',
       customerMode,
       clientId || resolvedCustomerName,
       netTotal,
@@ -6736,87 +6930,95 @@ export function CashProvider({ children }) {
     const dateObj = date ? new Date(date) : new Date();
     const dateOnly = getLocalDateString(dateObj);
     const timeStr = dateObj.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
-    const invoiceId = createUniqueId('sinv');
-    const invoiceNumber = `INV-${String(Date.now()).slice(-6)}`;
+    const invoiceId = existingInvoice ? existingInvoice.id : createUniqueId('sinv');
+    const invoiceNumber = existingInvoice ? existingInvoice.invoiceNumber : `INV-${String(Date.now()).slice(-6)}`;
 
     // 1. Deduct inventory quantities and collect low-stock alerts
     const productItems = resolvedItems.filter((it) => it.itemType !== 'balance');
     const lowStockAlerts = [];
-    if (productItems.length > 0) {
-      setInventory((prev) => {
-        const next = prev.map((prod) => {
-          const matchItems = productItems.filter((it) => it.productId === prod.id);
-          if (matchItems.length === 0) return prod;
-          const deductByColor = new Map();
-          matchItems.forEach((it) => {
-            deductByColor.set(it.variantColor, (deductByColor.get(it.variantColor) || 0) + it.quantity);
-          });
-          const updatedVariants = (prod.variants || []).map((v) => {
-            const dec = deductByColor.get(v.color) || 0;
-            if (!dec) return v;
-            return { ...v, quantity: Math.max(0, (Number(v.quantity) || 0) - dec) };
-          });
-          const newTotal = updatedVariants.reduce((sum, v) => sum + (Number(v.quantity) || 0), 0);
-          const alertThreshold = prod.minStockAlert !== undefined ? prod.minStockAlert : 5;
-          if (newTotal === 0 || newTotal < alertThreshold) {
-            lowStockAlerts.push({ name: prod.name, newTotal, alertThreshold });
-          }
-          return {
-            ...prod,
-            variants: updatedVariants,
-            totalQuantity: newTotal
-          };
+    const touchedInventoryIds = new Set([
+      ...(snapshot.restoredProductIds || []),
+      ...productItems.map((i) => i.productId)
+    ]);
+    let nextInventory = snapshot.inventory;
+    if (productItems.length > 0 || (snapshot.restoredProductIds && snapshot.restoredProductIds.size > 0)) {
+      nextInventory = snapshot.inventory.map((prod) => {
+        const matchItems = productItems.filter((it) => it.productId === prod.id);
+        if (matchItems.length === 0) return prod;
+        const deductByColor = new Map();
+        matchItems.forEach((it) => {
+          deductByColor.set(it.variantColor, (deductByColor.get(it.variantColor) || 0) + it.quantity);
         });
-        const touchedIds = new Set(productItems.map((i) => i.productId));
-        next.filter((p) => touchedIds.has(p.id)).forEach((p) => realtime.saveProduct(p));
-        return next;
+        const updatedVariants = (prod.variants || []).map((v) => {
+          const dec = deductByColor.get(v.color) || 0;
+          if (!dec) return v;
+          return { ...v, quantity: Math.max(0, (Number(v.quantity) || 0) - dec) };
+        });
+        const newTotal = updatedVariants.reduce((sum, v) => sum + (Number(v.quantity) || 0), 0);
+        const alertThreshold = prod.minStockAlert !== undefined ? prod.minStockAlert : 5;
+        if (newTotal === 0 || newTotal < alertThreshold) {
+          lowStockAlerts.push({ name: prod.name, newTotal, alertThreshold });
+        }
+        return {
+          ...prod,
+          variants: updatedVariants,
+          totalQuantity: newTotal
+        };
       });
+      setInventory(nextInventory);
+      nextInventory.filter((p) => touchedInventoryIds.has(p.id)).forEach((p) => realtime.saveProduct(p));
     }
 
-    // 1B. Deduct sold shop balance items (Vodafone Cash, InstaPay, Bank, Instant Balance)
+    // 1B. Deduct sold shop balance items & 2. Credit treasury/sub-accounts for collected portion
+    let nextShopWallets = snapshot.shopWallets;
+    let nextInstapayAccounts = snapshot.instapayAccounts;
+    let nextBankAccountsList = snapshot.bankAccountsList;
+    let nextInstantBalanceAccounts = snapshot.instantBalanceAccounts;
+    let nextTreasury = snapshot.treasury;
+
     const balanceItems = resolvedItems.filter((it) => it.itemType === 'balance');
     if (balanceItems.length > 0) {
       const vfSold = balanceItems.filter((it) => it.balanceKind === 'vodafone_cash');
       if (vfSold.length > 0) {
-        setShopWallets((prev) => prev.map((w) => {
+        nextShopWallets = nextShopWallets.map((w) => {
           const matches = vfSold.filter((it) => it.accountId === w.id);
           if (matches.length === 0) return w;
           const sumAmt = matches.reduce((s, it) => s + (Number(it.amount) || 0), 0);
           const sumCost = matches.reduce((s, it) => s + (Number(it.lineCost) || 0), 0);
           return debitAccountWithCostBasis(w, sumAmt, sumCost);
-        }));
+        });
       }
 
       const instaSold = balanceItems.filter((it) => it.balanceKind === 'instapay');
       if (instaSold.length > 0) {
-        setInstapayAccounts((prev) => prev.map((a) => {
+        nextInstapayAccounts = nextInstapayAccounts.map((a) => {
           const matches = instaSold.filter((it) => it.accountId === a.id);
           if (matches.length === 0) return a;
           const sumAmt = matches.reduce((s, it) => s + (Number(it.amount) || 0), 0);
           const sumCost = matches.reduce((s, it) => s + (Number(it.lineCost) || 0), 0);
           return debitAccountWithCostBasis(a, sumAmt, sumCost);
-        }));
+        });
       }
 
       const bankSold = balanceItems.filter((it) => it.balanceKind === 'bank');
       if (bankSold.length > 0) {
         const totalBankSold = bankSold.reduce((s, it) => s + (Number(it.amount) || 0), 0);
-        setBankAccountsList((prev) => prev.map((b) => {
+        nextBankAccountsList = nextBankAccountsList.map((b) => {
           const matches = bankSold.filter((it) => it.accountId === b.id);
           if (matches.length === 0) return b;
           const sumAmt = matches.reduce((s, it) => s + (Number(it.amount) || 0), 0);
           return { ...b, balance: Math.max(0, Number(((Number(b.balance) || 0) - sumAmt).toFixed(2))) };
-        }));
-        setTreasury((prev) => ({
-          ...prev,
-          bankAccounts: Math.max(0, Number(((Number(prev.bankAccounts) || 0) - totalBankSold).toFixed(2))),
+        });
+        nextTreasury = {
+          ...nextTreasury,
+          bankAccounts: Math.max(0, Number(((Number(nextTreasury.bankAccounts) || 0) - totalBankSold).toFixed(2))),
           lastUpdated: new Date().toISOString()
-        }));
+        };
       }
 
       const instantSold = balanceItems.filter((it) => it.balanceKind === 'instant');
       if (instantSold.length > 0) {
-        setInstantBalanceAccounts((prev) => prev.map((a) => {
+        nextInstantBalanceAccounts = nextInstantBalanceAccounts.map((a) => {
           const matches = instantSold.filter((it) => it.accountId === a.id);
           if (matches.length === 0) return a;
           let updated = a;
@@ -6831,11 +7033,10 @@ export function CashProvider({ children }) {
             }
           });
           return updated;
-        }));
+        });
       }
     }
 
-    // 2. Credit treasury & sub-account for collected portion
     if (effectivePaid > 0 && paidChannel) {
       const channelLabels = {
         drawerCash: 'الدرج النقدي',
@@ -6854,23 +7055,24 @@ export function CashProvider({ children }) {
         : (channelLabels[paidChannel] || paidChannel);
 
       if (paidChannel === 'vodafoneCash' && selectedWallet) {
-        setShopWallets((prev) => prev.map((w) =>
+        nextShopWallets = nextShopWallets.map((w) =>
           w.id === selectedWallet.id ? { ...w, balance: Number(((Number(w.balance) || 0) + totalWalletCollected).toFixed(2)) } : w
-        ));
+        );
       } else if (paidChannel === 'instapay' && selectedInsta) {
-        setInstapayAccounts((prev) => prev.map((a) =>
+        nextInstapayAccounts = nextInstapayAccounts.map((a) =>
           a.id === selectedInsta.id ? { ...a, balance: Number(((Number(a.balance) || 0) + totalWalletCollected).toFixed(2)) } : a
-        ));
+        );
       } else if (paidChannel === 'instantBalance' && selectedInstant) {
-        setInstantBalanceAccounts((prev) => prev.map((a) =>
+        nextInstantBalanceAccounts = nextInstantBalanceAccounts.map((a) =>
           a.id === selectedInstant.id ? { ...a, balance: Number(((Number(a.balance) || 0) + totalWalletCollected).toFixed(2)) } : a
-        ));
+        );
       }
 
-      setTreasury((prev) => ({
-        ...prev,
+      const txPrefix = existingInvoice ? 'تعديل فاتورة بيع' : 'فاتورة بيع';
+      nextTreasury = {
+        ...nextTreasury,
         ...(paidChannel !== 'instantBalance'
-          ? { [paidChannel]: Number(((Number(prev[paidChannel]) || 0) + totalWalletCollected).toFixed(2)) }
+          ? { [paidChannel]: Number(((Number(nextTreasury[paidChannel]) || 0) + totalWalletCollected).toFixed(2)) }
           : {}),
         lastUpdated: new Date().toISOString(),
         history: [
@@ -6882,15 +7084,37 @@ export function CashProvider({ children }) {
             amount: totalWalletCollected,
             isIncrease: true,
             notes: effectiveVodafoneCommission !== 0
-              ? `فاتورة بيع (${invoiceNumber}) للعميل ${resolvedCustomerName} -> ${channelDesc} (عمولة فودافون كاش ${effectiveVodafoneCommission > 0 ? '+' : '-'}${formatCurrency(Math.abs(effectiveVodafoneCommission))})`
-              : `فاتورة بيع (${invoiceNumber}) للعميل ${resolvedCustomerName} -> ${channelDesc}`
+              ? `${txPrefix} (${invoiceNumber}) للعميل ${resolvedCustomerName} -> ${channelDesc} (عمولة فودافون كاش ${effectiveVodafoneCommission > 0 ? '+' : '-'}${formatCurrency(Math.abs(effectiveVodafoneCommission))})`
+              : `${txPrefix} (${invoiceNumber}) للعميل ${resolvedCustomerName} -> ${channelDesc}`
           },
-          ...(prev.history || [])
+          ...(nextTreasury.history || [])
         ]
-      }));
+      };
     }
 
-    // 3. Pro-rate netTotal & effectivePaid across items as product_sale txs so DailyLog & ProfitAnalytics match accurately
+    setShopWallets(nextShopWallets);
+    setInstapayAccounts(nextInstapayAccounts);
+    setBankAccountsList(nextBankAccountsList);
+    setInstantBalanceAccounts(nextInstantBalanceAccounts);
+    setTreasury(nextTreasury);
+
+    // 3. Remove old invoice txs & archives if editing, apply prior client revert if needed, then create new txs
+    if (existingInvoice) {
+      setTransactions(snapshot.transactions);
+      (snapshot.removedTxIdSet || []).forEach((id) => realtime.deleteTransaction(id));
+      setClientArchives(snapshot.clientArchives);
+      if (
+        snapshot.revertedClientUpdate &&
+        (!isClientMode || remainingAmount <= 0 || snapshot.revertedClientUpdate.clientId !== targetClient?.id)
+      ) {
+        updateClient(
+          snapshot.revertedClientUpdate.clientId,
+          snapshot.revertedClientUpdate.patch,
+          { internal: true, silentToast: true }
+        );
+      }
+    }
+
     let runningNetAllocated = 0;
     let runningPaidAllocated = 0;
     const saleTxs = resolvedItems.map((it, idx) => {
@@ -6946,7 +7170,6 @@ export function CashProvider({ children }) {
       };
     });
 
-    // 4. If remaining balance > 0 on a registered client, record deferred debt on client ledger + archive
     let assignedTxId = null;
     let clientDebtAdded = 0;
     let clientCreditConsumed = 0;
@@ -7037,9 +7260,14 @@ export function CashProvider({ children }) {
     setTransactions((prev) => [...allNewTxs, ...prev]);
     allNewTxs.forEach((tx) => realtime.addTransaction(tx));
 
+    const resolvedInvoiceName = String(
+      invoiceName !== undefined ? invoiceName : (existingInvoice?.invoiceName || '')
+    ).trim();
+
     const newInvoice = {
       id: invoiceId,
       invoiceNumber,
+      invoiceName: resolvedInvoiceName,
       customerMode: isClientMode ? 'client' : 'walkin',
       clientId: isClientMode ? targetClient.id : null,
       customerName: resolvedCustomerName,
@@ -7066,15 +7294,21 @@ export function CashProvider({ children }) {
       clientDebtAdded,
       clientCreditConsumed,
       notes: notes.trim(),
-      performedBy: activeActorName,
+      performedBy: existingInvoice?.performedBy || activeActorName,
+      ...(existingInvoice ? { editedBy: activeActorName, editedAt: new Date().toISOString() } : {}),
       date: dateObj.toISOString(),
       dateOnly,
       time: timeStr
     };
 
-    setSalesInvoices((prev) => [newInvoice, ...(prev || [])]);
-    triggerConfetti();
-    showToast(`تم إصدار فاتورة البيع رقم (${invoiceNumber}) بإجمالي ${formatCurrency(netTotal)} بنجاح`);
+    if (existingInvoice) {
+      setSalesInvoices((prev) => (prev || []).map((s) => (s.id === existingInvoice.id ? newInvoice : s)));
+      showToast(`تم تعديل فاتورة البيع رقم (${invoiceNumber}) وتحديث المخزون والحسابات بنجاح`);
+    } else {
+      setSalesInvoices((prev) => [newInvoice, ...(prev || [])]);
+      triggerConfetti();
+      showToast(`تم إصدار فاتورة البيع رقم (${invoiceNumber}) بإجمالي ${formatCurrency(netTotal)} بنجاح`);
+    }
 
     if (lowStockAlerts.length > 0) {
       const firstAlert = lowStockAlerts[0];
@@ -7096,171 +7330,104 @@ export function CashProvider({ children }) {
     return newInvoice;
   };
 
+  const addSalesInvoice = (payload) => {
+    if (!requirePermission('allowProductSale', 'إصدار فاتورة بيع')) return null;
+    return commitSalesInvoiceFromSnapshot({
+      payload,
+      snapshot: {
+        inventory,
+        shopWallets,
+        instapayAccounts,
+        bankAccountsList,
+        instantBalanceAccounts,
+        treasury,
+        transactions,
+        clientArchives,
+        clients
+      }
+    });
+  };
+
+  const updateSalesInvoice = (invoiceId, payload) => {
+    if (!requirePermission('allowEdit', 'تعديل فاتورة مبيعات')) return null;
+    const oldInv = (salesInvoices || []).find((s) => s.id === invoiceId);
+    if (!oldInv) {
+      showToast('لم يتم العثور على الفاتورة المطلوب تعديلها', 'error');
+      return null;
+    }
+    const restoredSnapshot = computeRevertedSalesInvoiceState(oldInv, {
+      inventory,
+      shopWallets,
+      instapayAccounts,
+      bankAccountsList,
+      instantBalanceAccounts,
+      treasury,
+      transactions,
+      clientArchives,
+      clients
+    });
+    return commitSalesInvoiceFromSnapshot({
+      payload,
+      snapshot: restoredSnapshot,
+      existingInvoice: oldInv
+    });
+  };
+
+  const renameSalesInvoice = (invoiceId, newName = '') => {
+    if (!requirePermission('allowEdit', 'تعديل اسم الفاتورة')) return null;
+    const oldInv = (salesInvoices || []).find((s) => s.id === invoiceId);
+    if (!oldInv) return null;
+    const cleanName = String(newName || '').trim();
+    const updatedInv = {
+      ...oldInv,
+      invoiceName: cleanName,
+      editedBy: activeActorName,
+      editedAt: new Date().toISOString()
+    };
+    setSalesInvoices((prev) => (prev || []).map((s) => (s.id === invoiceId ? updatedInv : s)));
+    showToast(
+      cleanName
+        ? `تم تعديل اسم الفاتورة إلى "${cleanName}"`
+        : `تمت استعادة رقم الفاتورة الافتراضي (${oldInv.invoiceNumber})`
+    );
+    return updatedInv;
+  };
+
   const deleteSalesInvoice = (invoiceId) => {
     if (!requirePermission('allowDelete', 'حذف فاتورة مبيعات')) return false;
     const inv = (salesInvoices || []).find((s) => s.id === invoiceId);
     if (!inv) return false;
 
-    // 1. Restore deducted inventory quantities & sold shop balance items
-    const restoreItems = Array.isArray(inv.items) ? inv.items : [];
-    const restoreProductItems = restoreItems.filter((it) => it.itemType !== 'balance');
-    if (restoreProductItems.length > 0) {
-      setInventory((prev) => {
-        const next = prev.map((prod) => {
-          const matched = restoreProductItems.filter((it) => it.productId === prod.id);
-          if (matched.length === 0) return prod;
-          const addByColor = new Map();
-          matched.forEach((it) => {
-            addByColor.set(it.variantColor, (addByColor.get(it.variantColor) || 0) + (Number(it.quantity) || 0));
-          });
-          const updatedVariants = (prod.variants || []).map((v) => {
-            const inc = addByColor.get(v.color) || 0;
-            return inc ? { ...v, quantity: (Number(v.quantity) || 0) + inc } : v;
-          });
-          const newTotal = updatedVariants.reduce((s, v) => s + (Number(v.quantity) || 0), 0);
-          return { ...prod, variants: updatedVariants, totalQuantity: newTotal };
-        });
-        const touchedIds = new Set(restoreProductItems.map((i) => i.productId));
-        next.filter((p) => touchedIds.has(p.id)).forEach((p) => realtime.saveProduct(p));
-        return next;
+    const restored = computeRevertedSalesInvoiceState(inv, {
+      inventory,
+      shopWallets,
+      instapayAccounts,
+      bankAccountsList,
+      instantBalanceAccounts,
+      treasury,
+      transactions,
+      clientArchives,
+      clients
+    });
+
+    if (restored.restoredProductIds.size > 0) {
+      setInventory(restored.inventory);
+      restored.inventory.filter((p) => restored.restoredProductIds.has(p.id)).forEach((p) => realtime.saveProduct(p));
+    }
+    setShopWallets(restored.shopWallets);
+    setInstapayAccounts(restored.instapayAccounts);
+    setBankAccountsList(restored.bankAccountsList);
+    setInstantBalanceAccounts(restored.instantBalanceAccounts);
+    setTreasury(restored.treasury);
+    if (restored.revertedClientUpdate) {
+      updateClient(restored.revertedClientUpdate.clientId, restored.revertedClientUpdate.patch, {
+        internal: true,
+        silentToast: true
       });
     }
-
-    const restoreBalanceItems = restoreItems.filter((it) => it.itemType === 'balance');
-    if (restoreBalanceItems.length > 0) {
-      const vfRest = restoreBalanceItems.filter((it) => it.balanceKind === 'vodafone_cash');
-      if (vfRest.length > 0) {
-        setShopWallets((prev) => prev.map((w) => {
-          const matches = vfRest.filter((it) => it.accountId === w.id);
-          if (matches.length === 0) return w;
-          let updated = w;
-          matches.forEach((it) => {
-            updated = restoreAccountWithCostBasis(updated, Number(it.amount) || 0, Number(it.lineCost) || 0, Number(it.costRate) || 1);
-          });
-          return updated;
-        }));
-      }
-
-      const instaRest = restoreBalanceItems.filter((it) => it.balanceKind === 'instapay');
-      if (instaRest.length > 0) {
-        setInstapayAccounts((prev) => prev.map((a) => {
-          const matches = instaRest.filter((it) => it.accountId === a.id);
-          if (matches.length === 0) return a;
-          let updated = a;
-          matches.forEach((it) => {
-            updated = restoreAccountWithCostBasis(updated, Number(it.amount) || 0, Number(it.lineCost) || 0, Number(it.costRate) || 1);
-          });
-          return updated;
-        }));
-      }
-
-      const bankRest = restoreBalanceItems.filter((it) => it.balanceKind === 'bank');
-      if (bankRest.length > 0) {
-        const totalBankRest = bankRest.reduce((s, it) => s + (Number(it.amount) || 0), 0);
-        setBankAccountsList((prev) => prev.map((b) => {
-          const matches = bankRest.filter((it) => it.accountId === b.id);
-          if (matches.length === 0) return b;
-          const sumAmt = matches.reduce((s, it) => s + (Number(it.amount) || 0), 0);
-          return { ...b, balance: Number(((Number(b.balance) || 0) + sumAmt).toFixed(2)) };
-        }));
-        setTreasury((prev) => ({
-          ...prev,
-          bankAccounts: Number(((Number(prev.bankAccounts) || 0) + totalBankRest).toFixed(2)),
-          lastUpdated: new Date().toISOString()
-        }));
-      }
-
-      const instantRest = restoreBalanceItems.filter((it) => it.balanceKind === 'instant');
-      if (instantRest.length > 0) {
-        setInstantBalanceAccounts((prev) => prev.map((a) => {
-          const matches = instantRest.filter((it) => it.accountId === a.id);
-          if (matches.length === 0) return a;
-          let updated = a;
-          matches.forEach((it) => {
-            if (a.provider === 'fawry' && it.balanceTarget === 'card_air') {
-              updated = {
-                ...updated,
-                cardAirBalance: Number(((Number(updated.cardAirBalance) || 0) + (Number(it.amount) || 0)).toFixed(2))
-              };
-            } else {
-              updated = restoreAccountWithCostBasis(updated, Number(it.amount) || 0, Number(it.lineCost) || 0, Number(it.costRate) || 1);
-            }
-          });
-          return updated;
-        }));
-      }
-    }
-
-    // 2. Reverse collected treasury & sub-account funds
-    const revPaid = Number(inv.walletCollectedAmount ?? inv.paidAmount) || 0;
-    const revChannel = inv.paidChannel;
-    if (revPaid > 0 && revChannel) {
-      if (revChannel === 'vodafoneCash' && inv.shopWalletId) {
-        setShopWallets((prev) => prev.map((w) =>
-          w.id === inv.shopWalletId ? { ...w, balance: Math.max(0, Number(((Number(w.balance) || 0) - revPaid).toFixed(2))) } : w
-        ));
-      } else if (revChannel === 'instapay' && inv.instapayAccountId) {
-        setInstapayAccounts((prev) => prev.map((a) =>
-          a.id === inv.instapayAccountId ? { ...a, balance: Math.max(0, Number(((Number(a.balance) || 0) - revPaid).toFixed(2))) } : a
-        ));
-      } else if (revChannel === 'instantBalance' && inv.instantBalanceAccountId) {
-        setInstantBalanceAccounts((prev) => prev.map((a) =>
-          a.id === inv.instantBalanceAccountId ? { ...a, balance: Math.max(0, Number(((Number(a.balance) || 0) - revPaid).toFixed(2))) } : a
-        ));
-      }
-      setTreasury((prev) => ({
-        ...prev,
-        ...(revChannel !== 'instantBalance'
-          ? { [revChannel]: Math.max(0, Number(((Number(prev[revChannel]) || 0) - revPaid).toFixed(2))) }
-          : {}),
-        lastUpdated: new Date().toISOString(),
-        history: [
-          {
-            id: `mov-${Date.now()}-rev-sinv`,
-            date: new Date().toISOString(),
-            type: 'product_sale_reversal',
-            channel: revChannel,
-            amount: revPaid,
-            isIncrease: false,
-            notes: `حذف فاتورة مبيعات (${inv.invoiceNumber}) — استرداد ${formatCurrency(revPaid)}`
-          },
-          ...(prev.history || [])
-        ]
-      }));
-    }
-
-    // 3. Remove linked ledger transactions & client archives & invoice record, then sync affected client
-    const txIdSet = new Set([...(inv.saleTxIds || []), ...(inv.assignedTxId ? [inv.assignedTxId] : [])]);
-    const remainingTxs = transactions.filter((t) => t.salesInvoiceId !== inv.id && !txIdSet.has(t.id));
-
-    if (inv.clientId && (Number(inv.clientDebtAdded) > 0 || Number(inv.clientCreditConsumed) > 0)) {
-      const targetClient = clients.find((c) => c.id === inv.clientId);
-      if (targetClient) {
-        const nextDebt = Math.max(0, Number(((Number(targetClient.excessDebt) || 0) - (Number(inv.clientDebtAdded) || 0)).toFixed(2)));
-        const nextCredit = Number(((Number(targetClient.excessCredit) || 0) + (Number(inv.clientCreditConsumed) || 0)).toFixed(2));
-        const provisionalClient = {
-          ...targetClient,
-          excessDebt: nextDebt,
-          excessCredit: nextCredit
-        };
-        const snap = resolveClientLedgerSnapshot(provisionalClient, remainingTxs, {
-          defaultClientType: 'عادي',
-          useLocalFallback: true
-        });
-        const nextType = snap.effectiveClientType;
-        updateClient(targetClient.id, {
-          clientType: nextType,
-          excessDebt: nextDebt > 0 ? nextDebt : 0,
-          ...(nextDebt <= 0 ? { excessDebtDate: null } : {}),
-          excessCredit: nextCredit > 0 ? nextCredit : 0,
-          ...(nextCredit <= 0 ? { excessCreditDate: null } : {})
-        }, { internal: true, silentToast: true });
-      }
-    }
-
-    setTransactions(remainingTxs);
-    txIdSet.forEach((id) => realtime.deleteTransaction(id));
-    setClientArchives((prev) => (prev || []).filter((a) => a.salesInvoiceId !== inv.id && (!inv.assignedTxId || a.transactionId !== inv.assignedTxId)));
+    setTransactions(restored.transactions);
+    restored.removedTxIdSet.forEach((id) => realtime.deleteTransaction(id));
+    setClientArchives(restored.clientArchives);
     setSalesInvoices((prev) => (prev || []).filter((s) => s.id !== inv.id));
 
     showToast(`تم حذف فاتورة (${inv.invoiceNumber}) وإعادة الكميات للمخزون وعكس الحسابات بنجاح`, 'info');
@@ -12568,6 +12735,8 @@ export function CashProvider({ children }) {
         // Sales Invoices Actions
         salesInvoices,
         addSalesInvoice,
+        updateSalesInvoice,
+        renameSalesInvoice,
         deleteSalesInvoice,
         salesInvoiceDraft,
         setSalesInvoiceDraft,
