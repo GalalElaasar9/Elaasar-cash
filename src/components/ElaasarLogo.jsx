@@ -1,4 +1,7 @@
 import React, { useState } from 'react';
+import elaasarLogoImg from '../assets/elaasar-logo.png';
+
+const LOGO_SOURCES = [elaasarLogoImg, '/elaasar-logo.jpg', '/icons/icon-192.png'];
 
 /**
  * ElaasarLogo - الشعار والهوية البصرية الرسمية لـ "الأعصر لخدمات المحمول"
@@ -12,7 +15,8 @@ export default function ElaasarLogo({
   onClick,
   className = ''
 }) {
-  const [imageError, setImageError] = useState(false);
+  const [logoIndex, setLogoIndex] = useState(0);
+  const currentLogoSrc = LOGO_SOURCES[logoIndex] || null;
 
   // Responsive size definitions
   const emblemSizes = {
@@ -43,32 +47,24 @@ export default function ElaasarLogo({
 
         {/* Emblem Body */}
         <div className="relative w-full h-full rounded-2xl overflow-hidden bg-slate-950 ring-1 ring-white/20 shadow-md shadow-red-600/20 flex items-center justify-center">
-          {!imageError ? (
+          {currentLogoSrc ? (
             <img
-              src="/elaasar-logo.jpg"
+              src={currentLogoSrc}
               alt="الأعصر لخدمات المحمول"
-              onError={() => setImageError(true)}
+              onError={() => setLogoIndex((idx) => idx + 1)}
               className="w-full h-full object-cover object-center group-hover:scale-110 transition-transform duration-300"
             />
           ) : (
-            /* Fallback Vector SVG in case image is missing */
+            /* Fallback Vector SVG in case all image sources fail */
             <svg
               viewBox="0 0 100 100"
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
               className="w-full h-full p-1"
             >
-              <defs>
-                <linearGradient id="fallbackGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#ff2442" />
-                  <stop offset="100%" stopColor="#9e000d" />
-                </linearGradient>
-              </defs>
-              <rect width="100" height="100" rx="20" fill="url(#fallbackGrad)" />
-              {/* Smartphone + Arabic Alif / Lightning */}
-              <rect x="25" y="16" width="50" height="68" rx="8" fill="#0f172a" stroke="#ffffff" strokeWidth="2" strokeOpacity="0.4" />
-              <path d="M 54 26 L 40 48 L 48 48 L 43 70 L 62 44 L 52 44 Z" fill="#f59e0b" />
-              <circle cx="75" cy="25" r="3" fill="#ffffff" />
+              <rect width="100" height="100" rx="20" fill="#0f172a" />
+              <rect x="28" y="16" width="44" height="68" rx="8" fill="#1e293b" stroke="#e11d48" strokeWidth="3" />
+              <path d="M 24 62 C 42 54, 58 44, 68 24 L 68 62 C 56 68, 40 70, 24 62 Z" fill="#dc2626" />
             </svg>
           )}
         </div>

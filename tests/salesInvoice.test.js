@@ -142,6 +142,8 @@ describe('Sales Invoice Page & Context Integration', () => {
     expect(salesViewCode).toContain('إدارة أ/ أحمد الأعصر');
     expect(salesViewCode).toContain('updateSalesInvoiceCustomerName');
     expect(salesViewCode).toContain('print:hidden');
+    expect(salesViewCode).toContain('dateFilter');
+    expect(salesViewCode).toContain('dayScopedInvoices');
     expect(indexCssCode).toMatch(/@page\s*\{[\s\S]*margin:\s*0mm/);
     expect(indexCssCode).toContain('print-color-adjust: exact');
   });

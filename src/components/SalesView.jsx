@@ -7,7 +7,9 @@ import {
   convertArabicDigits,
   normalizeClientTier,
   calculateMultiplierCommission,
-  buildWhatsAppUrl
+  buildWhatsAppUrl,
+  getTodayString,
+  getLocalDateString
 } from '../utils/formatters';
 import { storage } from '../utils/storage';
 import { getInstantProvider } from '../utils/instantBalance';
@@ -263,6 +265,7 @@ export default function SalesView() {
   const [quickFilterType, setQuickFilterType] = useState('all'); // 'all' | 'product' | 'balance'
   const [quickFilterSearch, setQuickFilterSearch] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [dateFilter, setDateFilter] = useState(''); // '' (كل الأيام) | 'YYYY-MM-DD'
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'paid' | 'partial' | 'unpaid'
   const [customerModeFilter, setCustomerModeFilter] = useState('all'); // 'all' | 'client' | 'walkin'
   const [currentPage, setCurrentPage] = useState(1);
@@ -1404,21 +1407,31 @@ export default function SalesView() {
   };
 
   // Invoices Dashboard Stats & Filtering
-  const invoiceStats = useMemo(() => {
+  const todayKey = getTodayString();
+  const getInvoiceDateKey = (inv) => inv?.dateOnly || (inv?.date ? getLocalDateString(inv.date) : '');
+
+  const dayScopedInvoices = useMemo(() => {
     const list = salesInvoices || [];
+    if (!dateFilter) return list;
+    return list.filter((inv) => getInvoiceDateKey(inv) === dateFilter);
+  }, [salesInvoices, dateFilter]);
+
+  const invoiceStats = useMemo(() => {
+    const list = dayScopedInvoices;
     return {
       count: list.length,
+      totalAllCount: (salesInvoices || []).length,
       totalSales: list.reduce((s, inv) => s + (Number(inv.netTotal) || 0), 0),
       totalCollected: list.reduce((s, inv) => s + (Number(inv.paidAmount) || 0), 0),
       totalRemaining: list.reduce((s, inv) => s + (Number(inv.remainingAmount) || 0), 0),
       totalProfit: list.reduce((s, inv) => s + (Number(inv.totalProfit) || 0), 0),
       totalUnits: list.reduce((s, inv) => s + (Number(inv.itemsCount) || 0), 0)
     };
-  }, [salesInvoices]);
+  }, [dayScopedInvoices, salesInvoices]);
 
   const filteredInvoices = useMemo(() => {
     const q = convertArabicDigits(searchTerm).trim().toLowerCase();
-    return (salesInvoices || [])
+    return dayScopedInvoices
       .filter((inv) => {
         if (statusFilter !== 'all' && inv.paymentStatus !== statusFilter) return false;
         if (customerModeFilter !== 'all' && inv.customerMode !== customerModeFilter) return false;
@@ -1429,11 +1442,11 @@ export default function SalesView() {
           .includes(q);
       })
       .sort((a, b) => new Date(b.date) - new Date(a.date));
-  }, [salesInvoices, searchTerm, statusFilter, customerModeFilter]);
+  }, [dayScopedInvoices, searchTerm, statusFilter, customerModeFilter]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, statusFilter, customerModeFilter]);
+  }, [searchTerm, statusFilter, customerModeFilter, dateFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredInvoices.length / ITEMS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
@@ -1549,7 +1562,7 @@ export default function SalesView() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             {activeView === 'pos' ? (
               <button
                 type="button"
@@ -1575,6 +1588,55 @@ export default function SalesView() {
               )
             )}
 
+            {activeView === 'pos' && (
+              <button
+                type="button"
+                onClick={() => invoiceSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                className="lg:hidden inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs transition-colors shrink-0"
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                <span>({invoiceItems.length})</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="inline-flex flex-wrap items-center gap-1 p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+            <button
+              type="button"
+              onClick={() => setDateFilter('')}
+              className={`h-7 px-2.5 rounded-lg text-[11px] font-black transition-all ${
+                !dateFilter
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              كل الأيام
+            </button>
+            <button
+              type="button"
+              onClick={() => setDateFilter(todayKey)}
+              className={`h-7 px-2.5 rounded-lg text-[11px] font-black transition-all ${
+                dateFilter === todayKey
+                  ? 'bg-red-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              اليوم
+            </button>
+            <input
+              type="date"
+              dir="ltr"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              title="تحديد يوم معين"
+              aria-label="تحديد يوم معين"
+              className="h-7 px-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-mono font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:border-red-500 cursor-pointer"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5">
             {[
               {
                 key: 'sales',
@@ -1625,22 +1687,24 @@ export default function SalesView() {
                 </button>
               );
             })}
-
-            {activeView === 'pos' && (
-              <button
-                type="button"
-                onClick={() => invoiceSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                className="lg:hidden inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs transition-colors shrink-0 mr-1"
-              >
-                <Receipt className="w-3.5 h-3.5" />
-                <span>({invoiceItems.length})</span>
-              </button>
-            )}
           </div>
         </div>
 
         {openStatKeys.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-xs">
+          <div className="space-y-2 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+            {dateFilter && (
+              <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                <span>إحصائيات يوم: <strong className="text-slate-800 dark:text-slate-100">{formatDateArabic(dateFilter)}</strong></span>
+                <button
+                  type="button"
+                  onClick={() => setDateFilter('')}
+                  className="text-red-600 hover:underline font-black"
+                >
+                  إلغاء تحديد اليوم
+                </button>
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
             {openStatKeys.includes('sales') && (
               <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 flex items-center justify-between gap-2">
                 <span className="font-bold text-slate-500 dark:text-slate-400">المبيعات ({invoiceStats.count})</span>
@@ -1681,6 +1745,7 @@ export default function SalesView() {
                 </span>
               </div>
             )}
+            </div>
           </div>
         )}
       </div>
@@ -3121,20 +3186,40 @@ export default function SalesView() {
             <div className="p-10 text-center space-y-2">
               <Receipt className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600" />
               <p className="text-sm font-black text-slate-700 dark:text-slate-200">
-                لا توجد فواتير مسجلة
+                {(salesInvoices || []).length > 0
+                  ? 'لا توجد فواتير مطابقة لليوم أو الفلتر المحدد'
+                  : 'لا توجد فواتير مسجلة'}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 font-bold">
-                اضغط على زر العودة للفواتير لإصدار أول فاتورة بيع من المحل.
+                {(salesInvoices || []).length > 0
+                  ? 'جرّب تغيير التاريخ أو مسح الفلاتر لعرض جميع الفواتير.'
+                  : 'اضغط على زر العودة للفواتير لإصدار أول فاتورة بيع من المحل.'}
               </p>
-              {canSell && (
+              {(salesInvoices || []).length > 0 ? (
                 <button
                   type="button"
-                  onClick={() => navigateSalesView('pos')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-black transition-colors"
+                  onClick={() => {
+                    setDateFilter('');
+                    setSearchTerm('');
+                    setStatusFilter('all');
+                    setCustomerModeFilter('all');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black transition-colors"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>إصدار فاتورة جديدة</span>
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>عرض كل الفواتير</span>
                 </button>
+              ) : (
+                canSell && (
+                  <button
+                    type="button"
+                    onClick={() => navigateSalesView('pos')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-black transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>إصدار فاتورة جديدة</span>
+                  </button>
+                )
               )}
             </div>
           ) : (
