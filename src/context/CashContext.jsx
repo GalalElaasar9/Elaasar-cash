@@ -5906,47 +5906,66 @@ export function CashProvider({ children }) {
         });
       }
 
-      // Reverse treasury & sub-account revenue if product sale had credited a channel
-      const saleAmt = tx.paidCollectedAmount !== undefined ? (Number(tx.paidCollectedAmount) || 0) : (Number(tx.amount) || 0);
-      const revChannel = tx.paidChannel !== undefined ? tx.paidChannel : (
+      // Reverse treasury & sub-account revenue if product sale had credited a channel (supports split payments)
+      const fallbackAmt = tx.paidCollectedAmount !== undefined ? (Number(tx.paidCollectedAmount) || 0) : (Number(tx.amount) || 0);
+      const fallbackChannel = tx.paidChannel !== undefined ? tx.paidChannel : (
         tx.paymentMethod === 'vodafone_cash' ? 'vodafoneCash' :
         tx.paymentMethod === 'instapay' ? 'instapay' :
         tx.paymentMethod === 'bank' ? 'bankAccounts' :
         tx.paymentMethod === 'cash' ? 'drawerCash' : null
       );
-      if (revChannel && saleAmt > 0) {
-        if (revChannel === 'vodafoneCash' && tx.shopWalletId) {
-          setShopWallets(prev => prev.map(w =>
-            w.id === tx.shopWalletId ? { ...w, balance: Math.max(0, (Number(w.balance) || 0) - saleAmt) } : w
-          ));
-        } else if (revChannel === 'instapay' && tx.instapayAccountId) {
-          setInstapayAccounts(prev => prev.map(a =>
-            a.id === tx.instapayAccountId ? { ...a, balance: Math.max(0, (Number(a.balance) || 0) - saleAmt) } : a
-          ));
-        } else if (revChannel === 'instantBalance' && tx.instantBalanceAccountId) {
-          setInstantBalanceAccounts(prev => prev.map(a =>
-            a.id === tx.instantBalanceAccountId ? { ...a, balance: Math.max(0, Number(((Number(a.balance) || 0) - saleAmt).toFixed(2))) } : a
-          ));
-        }
-        setTreasury(prev => ({
-          ...prev,
-          ...(revChannel !== 'instantBalance'
-            ? { [revChannel]: Math.max(0, Number(((Number(prev[revChannel]) || 0) - saleAmt).toFixed(2))) }
-            : {}),
-          lastUpdated: new Date().toISOString(),
-          history: [
-            {
-              id: `mov-${Date.now()}-rev-sale`,
-              date: new Date().toISOString(),
-              type: 'product_sale_reversal',
-              channel: revChannel,
-              amount: saleAmt,
-              isIncrease: false,
-              notes: `عكس مبيعات محذوفة: ${tx.productName || 'منتج'} (${formatCurrency(saleAmt)})`
-            },
-            ...(prev.history || [])
-          ]
-        }));
+      const revSplits = Array.isArray(tx.paymentSplits) && tx.paymentSplits.length > 0
+        ? tx.paymentSplits
+        : (fallbackChannel && fallbackAmt > 0
+            ? [{
+                channel: fallbackChannel,
+                collectedAmount: fallbackAmt,
+                shopWalletId: tx.shopWalletId || null,
+                instapayAccountId: tx.instapayAccountId || null,
+                instantBalanceAccountId: tx.instantBalanceAccountId || null
+              }]
+            : []);
+
+      const activeRevSplits = revSplits.filter((sp) => (Number(sp?.collectedAmount ?? sp?.amount) || 0) > 0 && sp?.channel);
+      if (activeRevSplits.length > 0) {
+        activeRevSplits.forEach((sp) => {
+          const spAmt = Number(sp.collectedAmount ?? sp.amount) || 0;
+          if (sp.channel === 'vodafoneCash' && sp.shopWalletId) {
+            setShopWallets(prev => prev.map(w =>
+              w.id === sp.shopWalletId ? { ...w, balance: Math.max(0, Number(((Number(w.balance) || 0) - spAmt).toFixed(2))) } : w
+            ));
+          } else if (sp.channel === 'instapay' && sp.instapayAccountId) {
+            setInstapayAccounts(prev => prev.map(a =>
+              a.id === sp.instapayAccountId ? { ...a, balance: Math.max(0, Number(((Number(a.balance) || 0) - spAmt).toFixed(2))) } : a
+            ));
+          } else if (sp.channel === 'instantBalance' && sp.instantBalanceAccountId) {
+            setInstantBalanceAccounts(prev => prev.map(a =>
+              a.id === sp.instantBalanceAccountId ? { ...a, balance: Math.max(0, Number(((Number(a.balance) || 0) - spAmt).toFixed(2))) } : a
+            ));
+          }
+        });
+        setTreasury(prev => {
+          let nextT = { ...prev, lastUpdated: new Date().toISOString(), history: [...(prev.history || [])] };
+          activeRevSplits.forEach((sp, idx) => {
+            const spAmt = Number(sp.collectedAmount ?? sp.amount) || 0;
+            if (sp.channel !== 'instantBalance') {
+              nextT[sp.channel] = Math.max(0, Number(((Number(nextT[sp.channel]) || 0) - spAmt).toFixed(2)));
+            }
+            nextT.history = [
+              {
+                id: `mov-${Date.now()}-rev-sale-${idx}`,
+                date: new Date().toISOString(),
+                type: 'product_sale_reversal',
+                channel: sp.channel,
+                amount: spAmt,
+                isIncrease: false,
+                notes: `عكس مبيعات محذوفة: ${tx.productName || 'منتج'} (${formatCurrency(spAmt)})`
+              },
+              ...nextT.history
+            ];
+          });
+          return nextT;
+        });
       }
 
       showToast(`تم حذف حركة البيع وإعادة (${tx.quantity || 1}) قطعة إلى مخزون "${tx.productName || 'المنتج'}"`, 'info');
@@ -6572,42 +6591,56 @@ export function CashProvider({ children }) {
       }
     }
 
-    const revPaid = Number(inv.walletCollectedAmount ?? inv.paidAmount) || 0;
-    const revChannel = inv.paidChannel;
-    if (revPaid > 0 && revChannel) {
-      if (revChannel === 'vodafoneCash' && inv.shopWalletId) {
+    const revPaidFallback = Number(inv.walletCollectedAmount ?? inv.paidAmount) || 0;
+    const revChannelFallback = inv.paidChannel;
+    const revSplits = Array.isArray(inv.paymentSplits) && inv.paymentSplits.length > 0
+      ? inv.paymentSplits.filter((sp) => (Number(sp?.collectedAmount ?? sp?.amount) || 0) > 0 && sp?.channel)
+      : (revPaidFallback > 0 && revChannelFallback
+          ? [{
+              channel: revChannelFallback,
+              collectedAmount: revPaidFallback,
+              shopWalletId: inv.shopWalletId || null,
+              instapayAccountId: inv.instapayAccountId || null,
+              instantBalanceAccountId: inv.instantBalanceAccountId || null
+            }]
+          : []);
+
+    revSplits.forEach((sp, idx) => {
+      const spAmt = Number(sp.collectedAmount ?? sp.amount) || 0;
+      if (spAmt <= 0 || !sp.channel) return;
+      if (sp.channel === 'vodafoneCash' && sp.shopWalletId) {
         nextShopWallets = nextShopWallets.map((w) =>
-          w.id === inv.shopWalletId ? { ...w, balance: Math.max(0, Number(((Number(w.balance) || 0) - revPaid).toFixed(2))) } : w
+          w.id === sp.shopWalletId ? { ...w, balance: Math.max(0, Number(((Number(w.balance) || 0) - spAmt).toFixed(2))) } : w
         );
-      } else if (revChannel === 'instapay' && inv.instapayAccountId) {
+      } else if (sp.channel === 'instapay' && sp.instapayAccountId) {
         nextInstapayAccounts = nextInstapayAccounts.map((a) =>
-          a.id === inv.instapayAccountId ? { ...a, balance: Math.max(0, Number(((Number(a.balance) || 0) - revPaid).toFixed(2))) } : a
+          a.id === sp.instapayAccountId ? { ...a, balance: Math.max(0, Number(((Number(a.balance) || 0) - spAmt).toFixed(2))) } : a
         );
-      } else if (revChannel === 'instantBalance' && inv.instantBalanceAccountId) {
+      } else if (sp.channel === 'instantBalance' && sp.instantBalanceAccountId) {
         nextInstantBalanceAccounts = nextInstantBalanceAccounts.map((a) =>
-          a.id === inv.instantBalanceAccountId ? { ...a, balance: Math.max(0, Number(((Number(a.balance) || 0) - revPaid).toFixed(2))) } : a
+          a.id === sp.instantBalanceAccountId ? { ...a, balance: Math.max(0, Number(((Number(a.balance) || 0) - spAmt).toFixed(2))) } : a
         );
       }
       nextTreasury = {
         ...nextTreasury,
-        ...(revChannel !== 'instantBalance'
-          ? { [revChannel]: Math.max(0, Number(((Number(nextTreasury[revChannel]) || 0) - revPaid).toFixed(2))) }
+        ...(sp.channel !== 'instantBalance'
+          ? { [sp.channel]: Math.max(0, Number(((Number(nextTreasury[sp.channel]) || 0) - spAmt).toFixed(2))) }
           : {}),
         lastUpdated: new Date().toISOString(),
         history: [
           {
-            id: `mov-${Date.now()}-rev-sinv`,
+            id: `mov-${Date.now()}-rev-sinv-${idx}`,
             date: new Date().toISOString(),
             type: 'product_sale_reversal',
-            channel: revChannel,
-            amount: revPaid,
+            channel: sp.channel,
+            amount: spAmt,
             isIncrease: false,
-            notes: `عكس فاتورة مبيعات (${inv.invoiceNumber}) — استرداد ${formatCurrency(revPaid)}`
+            notes: `عكس فاتورة مبيعات (${inv.invoiceNumber}) — استرداد ${formatCurrency(spAmt)}`
           },
           ...(nextTreasury.history || [])
         ]
       };
-    }
+    });
 
     const explicitTxIdSet = new Set([...(inv.saleTxIds || []), ...(inv.assignedTxId ? [inv.assignedTxId] : [])]);
     const removedTxIdSet = new Set(explicitTxIdSet);
@@ -6681,6 +6714,7 @@ export function CashProvider({ children }) {
       paymentStatus = 'paid', // 'paid' | 'partial' | 'unpaid'
       paidAmount = 0,
       paymentMethod = 'cash',
+      paymentSplits = null,
       vodafoneCommission = 0,
       shopWalletId = null,
       instapayAccountId = null,
@@ -6870,20 +6904,6 @@ export function CashProvider({ children }) {
     const netTotal = Math.max(0, Number((subtotal - discountAmt).toFixed(2)));
     const totalProfit = Number((netTotal - totalCost).toFixed(2));
 
-    let effectivePaid = netTotal;
-    if (effectivePaymentStatus === 'unpaid') {
-      effectivePaid = 0;
-    } else if (effectivePaymentStatus === 'partial') {
-      effectivePaid = Math.min(netTotal, Math.max(0, Number(paidAmount) || 0));
-    }
-    const remainingAmount = Math.max(0, Number((netTotal - effectivePaid).toFixed(2)));
-    const rawVodafoneCommission =
-      effectivePaid > 0 && paymentMethod === 'vodafone_cash'
-        ? (Number(vodafoneCommission) || 0)
-        : 0;
-    const totalWalletCollected = Math.max(0, Number((effectivePaid + rawVodafoneCommission).toFixed(2)));
-    const effectiveVodafoneCommission = Number((totalWalletCollected - effectivePaid).toFixed(2));
-
     const channelMap = {
       cash: 'drawerCash',
       vodafone_cash: 'vodafoneCash',
@@ -6893,18 +6913,101 @@ export function CashProvider({ children }) {
       obay: 'instantBalance',
       masary: 'instantBalance'
     };
-    const paidChannel = effectivePaid > 0 ? (channelMap[paymentMethod] || 'drawerCash') : null;
-    const selectedWallet = paidChannel === 'vodafoneCash' && shopWalletId
-      ? snapshot.shopWallets.find((w) => w.id === shopWalletId)
+
+    const hasExplicitSplits = Array.isArray(paymentSplits) && paymentSplits.length > 0;
+    let resolvedSplits = [];
+    if (hasExplicitSplits) {
+      resolvedSplits = paymentSplits
+        .map((sp) => {
+          const method = String(sp?.method || 'cash').trim();
+          const channel = channelMap[method] || 'drawerCash';
+          const amt = Math.max(0, Number(sp?.amount) || 0);
+          const rawComm = method === 'vodafone_cash' ? (Number(sp?.commission) || 0) : 0;
+          const collected = sp?.collectedAmount !== undefined
+            ? Math.max(0, Number(sp.collectedAmount) || 0)
+            : Math.max(0, Number((amt + rawComm).toFixed(2)));
+          const effComm = method === 'vodafone_cash' ? Number((collected - amt).toFixed(2)) : 0;
+          return {
+            method,
+            channel,
+            amount: Number(amt.toFixed(2)),
+            collectedAmount: Number(collected.toFixed(2)),
+            commission: effComm,
+            shopWalletId: channel === 'vodafoneCash' ? (sp?.shopWalletId ?? shopWalletId ?? null) : null,
+            instapayAccountId: channel === 'instapay' ? (sp?.instapayAccountId ?? instapayAccountId ?? null) : null,
+            instantBalanceAccountId: channel === 'instantBalance' ? (sp?.instantBalanceAccountId ?? instantBalanceAccountId ?? null) : null
+          };
+        })
+        .filter((sp) => sp.amount > 0);
+    }
+
+    let effectivePaid = netTotal;
+    if (hasExplicitSplits) {
+      const splitsSum = Number(resolvedSplits.reduce((s, sp) => s + sp.amount, 0).toFixed(2));
+      if (!isClientMode) {
+        if (Math.abs(splitsSum - netTotal) > 0.05) {
+          showToast(`يجب أن يساوي مجموع وسائل الدفع صافي الفاتورة (${formatCurrency(netTotal)})`, 'error');
+          return null;
+        }
+        effectivePaid = netTotal;
+      } else if (effectivePaymentStatus === 'unpaid') {
+        effectivePaid = 0;
+        resolvedSplits = [];
+      } else {
+        effectivePaid = Math.min(netTotal, splitsSum);
+      }
+    } else {
+      if (effectivePaymentStatus === 'unpaid') {
+        effectivePaid = 0;
+      } else if (effectivePaymentStatus === 'partial') {
+        effectivePaid = Math.min(netTotal, Math.max(0, Number(paidAmount) || 0));
+      }
+      if (effectivePaid > 0) {
+        const ch = channelMap[paymentMethod] || 'drawerCash';
+        const rawComm = paymentMethod === 'vodafone_cash' ? (Number(vodafoneCommission) || 0) : 0;
+        const collected = Math.max(0, Number((effectivePaid + rawComm).toFixed(2)));
+        resolvedSplits = [
+          {
+            method: paymentMethod,
+            channel: ch,
+            amount: Number(effectivePaid.toFixed(2)),
+            collectedAmount: collected,
+            commission: Number((collected - effectivePaid).toFixed(2)),
+            shopWalletId: ch === 'vodafoneCash' ? (shopWalletId || null) : null,
+            instapayAccountId: ch === 'instapay' ? (instapayAccountId || null) : null,
+            instantBalanceAccountId: ch === 'instantBalance' ? (instantBalanceAccountId || null) : null
+          }
+        ];
+      }
+    }
+
+    const remainingAmount = Math.max(0, Number((netTotal - effectivePaid).toFixed(2)));
+    const effectiveVodafoneCommission = Number(
+      resolvedSplits.filter((sp) => sp.method === 'vodafone_cash').reduce((s, sp) => s + (Number(sp.commission) || 0), 0).toFixed(2)
+    );
+    const totalWalletCollected = Number(
+      resolvedSplits.reduce((s, sp) => s + (Number(sp.collectedAmount) || 0), 0).toFixed(2)
+    );
+
+    const isSplitPayment = resolvedSplits.length > 1;
+    const primarySplit = resolvedSplits[0] || null;
+    const resolvedPaymentMethod = effectivePaid > 0 ? (isSplitPayment ? 'split' : (primarySplit?.method || paymentMethod)) : 'deferred';
+    const paidChannel = effectivePaid > 0 ? (isSplitPayment ? 'split' : (primarySplit?.channel || 'drawerCash')) : null;
+    const vfSplit = resolvedSplits.find((sp) => sp.channel === 'vodafoneCash') || null;
+    const instaSplit = resolvedSplits.find((sp) => sp.channel === 'instapay') || null;
+    const instantSplit = resolvedSplits.find((sp) => sp.channel === 'instantBalance') || null;
+
+    const selectedWallet = vfSplit?.shopWalletId
+      ? snapshot.shopWallets.find((w) => w.id === vfSplit.shopWalletId) || null
       : null;
-    const selectedInsta = paidChannel === 'instapay' && instapayAccountId
-      ? snapshot.instapayAccounts.find((a) => a.id === instapayAccountId)
+    const selectedInsta = instaSplit?.instapayAccountId
+      ? snapshot.instapayAccounts.find((a) => a.id === instaSplit.instapayAccountId) || null
       : null;
-    const selectedInstant = paidChannel === 'instantBalance' && instantBalanceAccountId
-      ? snapshot.instantBalanceAccounts.find((a) => a.id === instantBalanceAccountId)
+    const selectedInstant = instantSplit?.instantBalanceAccountId
+      ? snapshot.instantBalanceAccounts.find((a) => a.id === instantSplit.instantBalanceAccountId) || null
       : null;
 
-    if (effectivePaid > 0 && paidChannel === 'instantBalance' && !selectedInstant) {
+    if (instantSplit && !selectedInstant) {
       showToast('يرجى اختيار حساب الماستر المستلم للدفع الفوري', 'error');
       return null;
     }
@@ -6922,6 +7025,8 @@ export function CashProvider({ children }) {
       clientId || resolvedCustomerName,
       netTotal,
       effectivePaid,
+      resolvedPaymentMethod,
+      resolvedSplits.map((sp) => `${sp.method}:${sp.amount}:${sp.collectedAmount}`).join('+'),
       resolvedItems.map((i) => i.itemType === 'balance' ? `${i.productId}:${i.amount}:${i.unitPrice}` : `${i.productId}:${i.variantColor}:${i.quantity}`).join(',')
     ])) {
       return null;
@@ -7037,7 +7142,7 @@ export function CashProvider({ children }) {
       }
     }
 
-    if (effectivePaid > 0 && paidChannel) {
+    if (effectivePaid > 0 && resolvedSplits.length > 0) {
       const channelLabels = {
         drawerCash: 'الدرج النقدي',
         vodafoneCash: 'فودافون كاش',
@@ -7045,50 +7150,68 @@ export function CashProvider({ children }) {
         bankAccounts: 'الحساب البنكي',
         instantBalance: 'أوباي / مصاري / فوري'
       };
-      const instantLabel = paymentMethod === 'fawry' ? 'فوري' : paymentMethod === 'obay' ? 'أوباي' : paymentMethod === 'masary' ? 'مصاري' : '';
-      const channelDesc = selectedInsta
-        ? `${channelLabels[paidChannel]} (${selectedInsta.accountName})`
-        : selectedWallet
-        ? `${channelLabels[paidChannel]} (${selectedWallet.label})`
-        : selectedInstant
-        ? `${instantLabel} (${selectedInstant.label || selectedInstant.phoneNumber})`
-        : (channelLabels[paidChannel] || paidChannel);
-
-      if (paidChannel === 'vodafoneCash' && selectedWallet) {
-        nextShopWallets = nextShopWallets.map((w) =>
-          w.id === selectedWallet.id ? { ...w, balance: Number(((Number(w.balance) || 0) + totalWalletCollected).toFixed(2)) } : w
-        );
-      } else if (paidChannel === 'instapay' && selectedInsta) {
-        nextInstapayAccounts = nextInstapayAccounts.map((a) =>
-          a.id === selectedInsta.id ? { ...a, balance: Number(((Number(a.balance) || 0) + totalWalletCollected).toFixed(2)) } : a
-        );
-      } else if (paidChannel === 'instantBalance' && selectedInstant) {
-        nextInstantBalanceAccounts = nextInstantBalanceAccounts.map((a) =>
-          a.id === selectedInstant.id ? { ...a, balance: Number(((Number(a.balance) || 0) + totalWalletCollected).toFixed(2)) } : a
-        );
-      }
-
       const txPrefix = existingInvoice ? 'تعديل فاتورة بيع' : 'فاتورة بيع';
+      const newHistEntries = [];
+
+      resolvedSplits.forEach((sp, spIdx) => {
+        const spCollected = Number(sp.collectedAmount) || 0;
+        if (spCollected <= 0 || !sp.channel) return;
+        const instantLabel = sp.method === 'fawry' ? 'فوري' : sp.method === 'obay' ? 'أوباي' : sp.method === 'masary' ? 'مصاري' : '';
+        const spWallet = sp.channel === 'vodafoneCash' && sp.shopWalletId
+          ? nextShopWallets.find((w) => w.id === sp.shopWalletId) || null
+          : null;
+        const spInsta = sp.channel === 'instapay' && sp.instapayAccountId
+          ? nextInstapayAccounts.find((a) => a.id === sp.instapayAccountId) || null
+          : null;
+        const spInstant = sp.channel === 'instantBalance' && sp.instantBalanceAccountId
+          ? nextInstantBalanceAccounts.find((a) => a.id === sp.instantBalanceAccountId) || null
+          : null;
+        const channelDesc = spInsta
+          ? `${channelLabels[sp.channel]} (${spInsta.accountName})`
+          : spWallet
+          ? `${channelLabels[sp.channel]} (${spWallet.label})`
+          : spInstant
+          ? `${instantLabel} (${spInstant.label || spInstant.phoneNumber})`
+          : (channelLabels[sp.channel] || sp.channel);
+
+        if (sp.channel === 'vodafoneCash' && spWallet) {
+          nextShopWallets = nextShopWallets.map((w) =>
+            w.id === spWallet.id ? { ...w, balance: Number(((Number(w.balance) || 0) + spCollected).toFixed(2)) } : w
+          );
+        } else if (sp.channel === 'instapay' && spInsta) {
+          nextInstapayAccounts = nextInstapayAccounts.map((a) =>
+            a.id === spInsta.id ? { ...a, balance: Number(((Number(a.balance) || 0) + spCollected).toFixed(2)) } : a
+          );
+        } else if (sp.channel === 'instantBalance' && spInstant) {
+          nextInstantBalanceAccounts = nextInstantBalanceAccounts.map((a) =>
+            a.id === spInstant.id ? { ...a, balance: Number(((Number(a.balance) || 0) + spCollected).toFixed(2)) } : a
+          );
+        }
+
+        if (sp.channel !== 'instantBalance') {
+          nextTreasury = {
+            ...nextTreasury,
+            [sp.channel]: Number(((Number(nextTreasury[sp.channel]) || 0) + spCollected).toFixed(2))
+          };
+        }
+
+        newHistEntries.push({
+          id: `mov-${Date.now()}-sinv-${spIdx}`,
+          date: dateObj.toISOString(),
+          type: 'product_sale',
+          channel: sp.channel,
+          amount: spCollected,
+          isIncrease: true,
+          notes: sp.method === 'vodafone_cash' && Number(sp.commission) !== 0
+            ? `${txPrefix} (${invoiceNumber}) للعميل ${resolvedCustomerName} -> ${channelDesc} (فرق/عمولة فودافون كاش ${Number(sp.commission) > 0 ? '+' : '-'}${formatCurrency(Math.abs(Number(sp.commission)))})`
+            : `${txPrefix} (${invoiceNumber}) للعميل ${resolvedCustomerName} -> ${channelDesc}`
+        });
+      });
+
       nextTreasury = {
         ...nextTreasury,
-        ...(paidChannel !== 'instantBalance'
-          ? { [paidChannel]: Number(((Number(nextTreasury[paidChannel]) || 0) + totalWalletCollected).toFixed(2)) }
-          : {}),
         lastUpdated: new Date().toISOString(),
-        history: [
-          {
-            id: `mov-${Date.now()}-sinv`,
-            date: dateObj.toISOString(),
-            type: 'product_sale',
-            channel: paidChannel,
-            amount: totalWalletCollected,
-            isIncrease: true,
-            notes: effectiveVodafoneCommission !== 0
-              ? `${txPrefix} (${invoiceNumber}) للعميل ${resolvedCustomerName} -> ${channelDesc} (عمولة فودافون كاش ${effectiveVodafoneCommission > 0 ? '+' : '-'}${formatCurrency(Math.abs(effectiveVodafoneCommission))})`
-              : `${txPrefix} (${invoiceNumber}) للعميل ${resolvedCustomerName} -> ${channelDesc}`
-          },
-          ...(nextTreasury.history || [])
-        ]
+        history: [...newHistEntries, ...(nextTreasury.history || [])]
       };
     }
 
@@ -7134,6 +7257,13 @@ export function CashProvider({ children }) {
 
       const itemEffectiveUnitPrice = it.quantity > 0 ? Number((itemNetAmount / it.quantity).toFixed(2)) : it.unitPrice;
       const itemProfit = Number((itemNetAmount - it.lineCost).toFixed(2));
+      const txPaidRatio = effectivePaid > 0 ? (itemCollectedAmount / effectivePaid) : 0;
+      const itemSplits = resolvedSplits.map((sp) => ({
+        ...sp,
+        amount: Number((sp.amount * txPaidRatio).toFixed(2)),
+        collectedAmount: Number((sp.collectedAmount * txPaidRatio).toFixed(2)),
+        commission: Number(((sp.commission || 0) * txPaidRatio).toFixed(2))
+      }));
 
       return {
         id: createUniqueId(`tx-sale-${idx}`),
@@ -7152,8 +7282,9 @@ export function CashProvider({ children }) {
         profit: itemProfit,
         amount: itemNetAmount,
         paidCollectedAmount: itemCollectedAmount,
-        paymentMethod: effectivePaid > 0 ? paymentMethod : 'deferred',
+        paymentMethod: resolvedPaymentMethod,
         paidChannel,
+        paymentSplits: itemSplits,
         shopWalletId: selectedWallet?.id || null,
         instapayAccountId: selectedInsta?.id || null,
         instantBalanceAccountId: selectedInstant?.id || null,
@@ -7224,7 +7355,7 @@ export function CashProvider({ children }) {
         rawRechargeAmount: netTotal,
         amountPaid: effectivePaid,
         rawAmount: effectivePaid,
-        paymentMethod: effectivePaid > 0 ? paymentMethod : 'deferred',
+        paymentMethod: resolvedPaymentMethod,
         finalBalance: finalClientNet,
         resultingType,
         notes: `فاتورة رقم ${invoiceNumber}: الإجمالي ${formatCurrency(netTotal)}، المدفوع ${formatCurrency(effectivePaid)}، المتبقي ${formatCurrency(remainingAmount)}`,
@@ -7244,7 +7375,7 @@ export function CashProvider({ children }) {
         rawRechargeAmount: netTotal,
         amountPaid: effectivePaid,
         rawAmount: effectivePaid,
-        paymentMethod: paymentMethod || 'cash',
+        paymentMethod: resolvedPaymentMethod,
         finalBalance: 0,
         resultingType: targetClient.clientType || 'عادي',
         notes: `فاتورة رقم ${invoiceNumber} (${resolvedItems.map((i) => `${i.quantity}× ${i.productName}`).join('، ')}) — مسددة بالكامل`,
@@ -7284,8 +7415,9 @@ export function CashProvider({ children }) {
       vodafoneCommission: effectiveVodafoneCommission,
       walletCollectedAmount: effectivePaid > 0 ? totalWalletCollected : 0,
       remainingAmount,
-      paymentMethod: effectivePaid > 0 ? paymentMethod : 'deferred',
+      paymentMethod: resolvedPaymentMethod,
       paidChannel,
+      paymentSplits: resolvedSplits,
       shopWalletId: selectedWallet?.id || null,
       instapayAccountId: selectedInsta?.id || null,
       instantBalanceAccountId: selectedInstant?.id || null,
@@ -7390,6 +7522,30 @@ export function CashProvider({ children }) {
         ? `تم تعديل اسم الفاتورة إلى "${cleanName}"`
         : `تمت استعادة رقم الفاتورة الافتراضي (${oldInv.invoiceNumber})`
     );
+    return updatedInv;
+  };
+
+  const updateSalesInvoiceCustomerName = (invoiceId, nextCustomerName = '') => {
+    if (!requirePermission('allowEdit', 'تعديل اسم العميل في الفاتورة')) return null;
+    const oldInv = (salesInvoices || []).find((s) => s.id === invoiceId);
+    if (!oldInv) return null;
+    const cleanCustomerName =
+      String(nextCustomerName || '').trim() ||
+      (oldInv.customerMode === 'client' ? oldInv.customerName : 'عميل نقدي');
+    const updatedInv = {
+      ...oldInv,
+      customerName: cleanCustomerName,
+      editedBy: activeActorName,
+      editedAt: new Date().toISOString()
+    };
+    setSalesInvoices((prev) => (prev || []).map((s) => (s.id === invoiceId ? updatedInv : s)));
+    if (Array.isArray(oldInv.saleTxIds) && oldInv.saleTxIds.length > 0) {
+      const txIdSet = new Set(oldInv.saleTxIds);
+      setTransactions((prev) =>
+        prev.map((tx) => (txIdSet.has(tx.id) ? { ...tx, customerName: cleanCustomerName } : tx))
+      );
+    }
+    showToast(`تم تحديث اسم العميل في الفاتورة إلى "${cleanCustomerName}"`);
     return updatedInv;
   };
 
@@ -12737,6 +12893,7 @@ export function CashProvider({ children }) {
         addSalesInvoice,
         updateSalesInvoice,
         renameSalesInvoice,
+        updateSalesInvoiceCustomerName,
         deleteSalesInvoice,
         salesInvoiceDraft,
         setSalesInvoiceDraft,
@@ -12865,3 +13022,4 @@ export function useCash() {
   }
   return context;
 }
+

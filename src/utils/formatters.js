@@ -724,6 +724,8 @@ export function getPaymentMethodLabel(method) {
       return 'مصاري (ماستر)';
     case 'other_client':
       return 'تحويل لعميل آخر';
+    case 'split':
+      return 'دفع متعدد';
     case 'cash':
     default:
       return 'نقدي (كاش)';
@@ -756,12 +758,30 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
     t.isCreditorPayout &&
     t.paidChannel === 'vodafoneCash';
 
+  const isSplitVfMatch = (sp) =>
+    sp &&
+    (sp.channel === 'vodafoneCash' || sp.method === 'vodafone_cash') &&
+    sp.shopWalletId === wallet.id;
+
   const isShopIncomingTx = (t) =>
     isShop && (
       (t.walletId === wallet.id && (t.type === 'recharge' || t.type === 'limit_reset')) ||
       (t.shopWalletId === wallet.id && t.type === 'client_payment' && !t.isCreditorPayout && t.paidChannel === 'vodafoneCash') ||
-      (t.shopWalletId === wallet.id && t.type === 'product_sale' && (t.paidChannel === 'vodafoneCash' || t.paymentMethod === 'vodafone_cash'))
+      (t.type === 'product_sale' && (
+        (t.shopWalletId === wallet.id && (t.paidChannel === 'vodafoneCash' || t.paymentMethod === 'vodafone_cash')) ||
+        (Array.isArray(t.paymentSplits) && t.paymentSplits.some((sp) => isSplitVfMatch(sp) && (Number(sp.collectedAmount ?? sp.amount) || 0) > 0))
+      ))
     );
+
+  const getShopIncomingAmount = (t) => {
+    if (t?.type === 'product_sale' && Array.isArray(t.paymentSplits) && t.paymentSplits.length > 0) {
+      const splitSum = t.paymentSplits
+        .filter(isSplitVfMatch)
+        .reduce((s, sp) => s + (Number(sp.collectedAmount ?? sp.amount) || 0), 0);
+      if (splitSum > 0) return splitSum;
+    }
+    return getTxRawRechargeAmount(t);
+  };
 
   const isOutgoingTransfer = (t) =>
     t.type === 'transfer_out' || t.type === 'purchase_payment' || isShopCreditorPayout(t);
@@ -780,7 +800,7 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
     .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
   const totalRecharges = isShop
-    ? walletTx.filter(isShopIncomingTx).reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0)
+    ? walletTx.filter(isShopIncomingTx).reduce((sum, t) => sum + getShopIncomingAmount(t), 0)
     : walletTx.filter(t => t.type === 'recharge' || t.type === 'limit_reset').reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0);
 
   // For shop lines: track total monthly incoming liquidity (capped at monthlyReceiveLimit = totalLimit / 200,000)
@@ -833,7 +853,7 @@ export function calculateWalletStats(wallet, transactions = [], targetMonth = nu
 
   // 2. Daily Recharge / Deposit tracking
   const todayRecharges = isShop
-    ? todayTx.filter(isShopIncomingTx).reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0)
+    ? todayTx.filter(isShopIncomingTx).reduce((sum, t) => sum + getShopIncomingAmount(t), 0)
     : todayTx.filter(t => t.type === 'recharge' || t.type === 'limit_reset').reduce((sum, t) => sum + getTxRawRechargeAmount(t), 0);
   const remainingDailyRecharge = Infinity;
   // Room in wallet to reach totalLimit (0 if already at or above cap)

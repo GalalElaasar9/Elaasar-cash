@@ -20,6 +20,7 @@ import {
   hideQuickProductId
 } from '../utils/quickSellPrefs';
 import { ClientCommissionControl, useClientCommission } from './CommissionControl';
+import ElaasarLogo from './ElaasarLogo';
 import {
   Receipt,
   Trash2,
@@ -63,12 +64,23 @@ const PAYMENT_LABELS = {
   cash: 'نقدي (الدرج)',
   vodafone_cash: 'فودافون كاش',
   instapay: 'إنستاباي',
+  split: 'دفع متعدد',
   bank: 'تحويل بنكي',
   fawry: 'فوري',
   obay: 'أوباي',
   masary: 'مصاري',
   deferred: 'آجل بالكامل'
 };
+
+function formatInvoicePaymentText(inv) {
+  if (!inv) return '';
+  if (Array.isArray(inv.paymentSplits) && inv.paymentSplits.length > 1) {
+    return inv.paymentSplits
+      .map((sp) => `${PAYMENT_LABELS[sp.method] || sp.method}: ${formatCurrency(sp.amount)}`)
+      .join(' + ');
+  }
+  return PAYMENT_LABELS[inv.paymentMethod] || inv.paymentMethod || '';
+}
 
 const STATUS_BADGE_MAP = {
   paid: {
@@ -126,6 +138,7 @@ export default function SalesView() {
     addSalesInvoice,
     updateSalesInvoice,
     renameSalesInvoice,
+    updateSalesInvoiceCustomerName,
     deleteSalesInvoice,
     salesInvoiceDraft,
     setSalesInvoiceDraft,
@@ -151,6 +164,9 @@ export default function SalesView() {
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [isRenamingModalInvoice, setIsRenamingModalInvoice] = useState(false);
   const [modalRenameDraft, setModalRenameDraft] = useState('');
+  const [isEditingModalCustomer, setIsEditingModalCustomer] = useState(false);
+  const [modalCustomerDraft, setModalCustomerDraft] = useState('');
+  const [printCustomerOverride, setPrintCustomerOverride] = useState('');
   const [copiedId, setCopiedId] = useState(null);
   const [openStatKeys, setOpenStatKeys] = useState([]); // Collapsible top 4 stat boxes (icons only by default)
   const [pinnedQuickIds, setPinnedQuickIds] = useState(() => readPinnedQuickProductIds());
@@ -227,7 +243,15 @@ export default function SalesView() {
   const handleCloseDetails = () => {
     setSelectedInvoice(null);
     setIsRenamingModalInvoice(false);
+    setIsEditingModalCustomer(false);
+    setPrintCustomerOverride('');
   };
+
+  useEffect(() => {
+    setIsRenamingModalInvoice(false);
+    setIsEditingModalCustomer(false);
+    setPrintCustomerOverride('');
+  }, [selectedInvoice?.id]);
   const shouldRenderDetails = useDialogPresence(Boolean(selectedInvoice), detailsDialogRef, {
     onRequestClose: handleCloseDetails
   });
@@ -255,7 +279,21 @@ export default function SalesView() {
   const [discount, setDiscount] = useState(() => salesInvoiceDraft?.discount || '');
   const [paymentStatus, setPaymentStatus] = useState(() => salesInvoiceDraft?.paymentStatus || 'paid');
   const [paidAmount, setPaidAmount] = useState(() => salesInvoiceDraft?.paidAmount || '');
-  const [paymentMethod, setPaymentMethod] = useState(() => salesInvoiceDraft?.paymentMethod || 'cash');
+  const [selectedMethods, setSelectedMethods] = useState(() => {
+    if (Array.isArray(salesInvoiceDraft?.selectedMethods) && salesInvoiceDraft.selectedMethods.length > 0) {
+      return salesInvoiceDraft.selectedMethods;
+    }
+    return [salesInvoiceDraft?.paymentMethod && salesInvoiceDraft.paymentMethod !== 'split' ? salesInvoiceDraft.paymentMethod : 'cash'];
+  });
+  const [splitAmounts, setSplitAmounts] = useState(() => ({
+    cash: salesInvoiceDraft?.splitAmounts?.cash || '',
+    vodafone_cash: salesInvoiceDraft?.splitAmounts?.vodafone_cash || '',
+    instapay: salesInvoiceDraft?.splitAmounts?.instapay || ''
+  }));
+  const [vfCustomWalletAmount, setVfCustomWalletAmount] = useState(
+    () => salesInvoiceDraft?.vfCustomWalletAmount || ''
+  );
+  const paymentMethod = selectedMethods.length > 1 ? 'split' : (selectedMethods[0] || 'cash');
   const [shopWalletId, setShopWalletId] = useState(
     () => salesInvoiceDraft?.shopWalletId ?? shopWallets?.[0]?.id ?? ''
   );
@@ -312,7 +350,9 @@ export default function SalesView() {
       !discount &&
       paymentStatus === 'paid' &&
       !paidAmount &&
-      paymentMethod === 'cash' &&
+      selectedMethods.length === 1 &&
+      selectedMethods[0] === 'cash' &&
+      !vfCustomWalletAmount &&
       !isCustomDateManual &&
       !invoiceName &&
       !notes;
@@ -331,6 +371,9 @@ export default function SalesView() {
       paymentStatus,
       paidAmount,
       paymentMethod,
+      selectedMethods,
+      splitAmounts,
+      vfCustomWalletAmount,
       shopWalletId,
       instapayAccountId,
       vodafoneMode: vodafoneCommissionCtrl.mode,
@@ -351,6 +394,9 @@ export default function SalesView() {
     paymentStatus,
     paidAmount,
     paymentMethod,
+    selectedMethods,
+    splitAmounts,
+    vfCustomWalletAmount,
     shopWalletId,
     instapayAccountId,
     vodafoneCommissionCtrl.mode,
@@ -655,13 +701,13 @@ export default function SalesView() {
 
   // Default sub-account selection when payment method changes
   useEffect(() => {
-    if (paymentMethod === 'vodafone_cash' && !shopWalletId && shopWallets?.length > 0) {
+    if (selectedMethods.includes('vodafone_cash') && !shopWalletId && shopWallets?.length > 0) {
       setShopWalletId(shopWallets[0].id);
     }
-    if (paymentMethod === 'instapay' && !instapayAccountId && instapayAccounts?.length > 0) {
+    if (selectedMethods.includes('instapay') && !instapayAccountId && instapayAccounts?.length > 0) {
       setInstapayAccountId(instapayAccounts[0].id);
     }
-  }, [paymentMethod, shopWallets, instapayAccounts, shopWalletId, instapayAccountId]);
+  }, [selectedMethods, shopWallets, instapayAccounts, shopWalletId, instapayAccountId]);
 
   const resetSideInvoice = () => {
     setEditingInvoice(null);
@@ -674,7 +720,9 @@ export default function SalesView() {
     setDiscount('');
     setPaymentStatus('paid');
     setPaidAmount('');
-    setPaymentMethod('cash');
+    setSelectedMethods(['cash']);
+    setSplitAmounts({ cash: '', vodafone_cash: '', instapay: '' });
+    setVfCustomWalletAmount('');
     setShopWalletId(shopWallets?.[0]?.id || '');
     setInstapayAccountId(instapayAccounts?.[0]?.id || '');
     vodafoneCommissionCtrl.reset('deduct', '0.99');
@@ -732,25 +780,62 @@ export default function SalesView() {
     setCustomerMode(mode);
     setClientId(mode === 'client' ? (inv.clientId || '') : '');
     setClientSearch('');
-    setCustomerName(mode === 'walkin' ? (inv.customerName || '') : '');
+    setCustomerName(mode === 'walkin' ? (inv.customerName && inv.customerName !== 'عميل نقدي' ? inv.customerName : '') : '');
     setCustomerPhone(mode === 'walkin' ? (inv.customerPhone || '') : '');
     setInvoiceItems(mappedItems);
     setDiscount(Number(inv.discount) > 0 ? String(inv.discount) : '');
     setPaymentStatus(nextStatus);
     setPaidAmount(mode === 'client' ? String(Number(inv.paidAmount) || 0) : '');
-    setPaymentMethod(inv.paymentMethod && inv.paymentMethod !== 'deferred' ? inv.paymentMethod : 'cash');
-    setShopWalletId(inv.shopWalletId || shopWallets?.[0]?.id || '');
-    setInstapayAccountId(inv.instapayAccountId || instapayAccounts?.[0]?.id || '');
 
-    if (inv.paymentMethod === 'vodafone_cash' && Number(inv.paidAmount) > 0) {
-      if (Number(inv.vodafoneCommission) < 0) {
-        const ratio = (Number(inv.paidAmount) + Number(inv.vodafoneCommission)) / Number(inv.paidAmount);
-        vodafoneCommissionCtrl.reset('deduct', String(Number(ratio.toFixed(4))));
+    if (Array.isArray(inv.paymentSplits) && inv.paymentSplits.length > 0) {
+      const methods = Array.from(new Set(inv.paymentSplits.map((sp) => sp.method).filter((m) => ['cash', 'vodafone_cash', 'instapay'].includes(m))));
+      const nextMethods = methods.length > 0 ? methods : ['cash'];
+      setSelectedMethods(nextMethods);
+      const nextSplits = { cash: '', vodafone_cash: '', instapay: '' };
+      inv.paymentSplits.forEach((sp) => {
+        if (sp?.method && nextSplits[sp.method] !== undefined) {
+          nextSplits[sp.method] = String(Number(sp.amount) || 0);
+        }
+      });
+      setSplitAmounts(nextSplits);
+      const vfSp = inv.paymentSplits.find((sp) => sp.method === 'vodafone_cash');
+      if (vfSp && Number(vfSp.amount) > 0) {
+        const collected = Number(vfSp.collectedAmount ?? vfSp.amount) || 0;
+        const comm = Number(vfSp.commission) || 0;
+        if (comm < 0) {
+          const ratio = collected / Number(vfSp.amount);
+          vodafoneCommissionCtrl.reset('deduct', String(Number(ratio.toFixed(4))));
+        } else {
+          vodafoneCommissionCtrl.reset('none', '0.99');
+        }
+        setVfCustomWalletAmount(comm !== 0 ? String(collected) : '');
       } else {
-        vodafoneCommissionCtrl.reset('none', '0.99');
+        vodafoneCommissionCtrl.reset('deduct', '0.99');
+        setVfCustomWalletAmount('');
       }
+      setShopWalletId(vfSp?.shopWalletId || inv.shopWalletId || shopWallets?.[0]?.id || '');
+      const instaSp = inv.paymentSplits.find((sp) => sp.method === 'instapay');
+      setInstapayAccountId(instaSp?.instapayAccountId || inv.instapayAccountId || instapayAccounts?.[0]?.id || '');
     } else {
-      vodafoneCommissionCtrl.reset('deduct', '0.99');
+      const singleMethod = inv.paymentMethod && inv.paymentMethod !== 'deferred' && inv.paymentMethod !== 'split' ? inv.paymentMethod : 'cash';
+      setSelectedMethods([singleMethod]);
+      setSplitAmounts({ cash: '', vodafone_cash: '', instapay: '' });
+      setShopWalletId(inv.shopWalletId || shopWallets?.[0]?.id || '');
+      setInstapayAccountId(inv.instapayAccountId || instapayAccounts?.[0]?.id || '');
+
+      if (singleMethod === 'vodafone_cash' && Number(inv.paidAmount) > 0) {
+        const collected = Number(inv.walletCollectedAmount ?? (Number(inv.paidAmount) + Number(inv.vodafoneCommission || 0)));
+        if (Number(inv.vodafoneCommission) < 0) {
+          const ratio = collected / Number(inv.paidAmount);
+          vodafoneCommissionCtrl.reset('deduct', String(Number(ratio.toFixed(4))));
+        } else {
+          vodafoneCommissionCtrl.reset('none', '0.99');
+        }
+        setVfCustomWalletAmount(Number(inv.vodafoneCommission) !== 0 ? String(collected) : '');
+      } else {
+        vodafoneCommissionCtrl.reset('deduct', '0.99');
+        setVfCustomWalletAmount('');
+      }
     }
 
     setIsCustomDateManual(true);
@@ -982,6 +1067,7 @@ export default function SalesView() {
     const isBelowTotalCost = totalCost > 0 && netTotal < totalCost;
 
     const effectiveStatus = customerMode === 'client' ? paymentStatus : 'paid';
+    const isSplitMode = selectedMethods.length > 1;
     let effectivePaid = netTotal;
     if (effectiveStatus === 'unpaid') effectivePaid = 0;
     else if (effectiveStatus === 'partial') {
@@ -989,19 +1075,57 @@ export default function SalesView() {
     }
     const remainingAmount = Math.max(0, Number((netTotal - effectivePaid).toFixed(2)));
 
+    const resolvedSplits =
+      effectivePaid <= 0
+        ? []
+        : isSplitMode
+        ? selectedMethods.map((mId) => {
+            const amt = Math.max(0, Number(convertArabicDigits(splitAmounts[mId] || '0')) || 0);
+            return { method: mId, amount: Number(amt.toFixed(2)) };
+          })
+        : [{ method: selectedMethods[0] || 'cash', amount: Number(effectivePaid.toFixed(2)) }];
+
+    const splitTotalPaid = Number(resolvedSplits.reduce((s, sp) => s + sp.amount, 0).toFixed(2));
+    const hasSplitMismatch =
+      effectivePaid > 0 && isSplitMode && Math.abs(splitTotalPaid - effectivePaid) > 0.05;
+
+    const vfShareAmount =
+      resolvedSplits.find((sp) => sp.method === 'vodafone_cash')?.amount || 0;
     const resolvedVodafoneMode = vodafoneCommissionCtrl.mode === 'add' ? 'deduct' : vodafoneCommissionCtrl.mode;
     const vodafoneCommCalc =
-      effectivePaid > 0 && paymentMethod === 'vodafone_cash'
-        ? calculateMultiplierCommission(effectivePaid, resolvedVodafoneMode, vodafoneCommissionCtrl.factor)
-        : { finalAmount: effectivePaid, commissionAmount: 0, effectiveMode: 'none' };
-    const walletCollectedAmount =
-      effectivePaid > 0 && paymentMethod === 'vodafone_cash'
-        ? Math.max(0, Math.min(effectivePaid, Number(vodafoneCommCalc.finalAmount.toFixed(2))))
-        : effectivePaid;
-    const vodafoneCommission =
-      effectivePaid > 0 && paymentMethod === 'vodafone_cash'
-        ? Number((walletCollectedAmount - effectivePaid).toFixed(2))
+      vfShareAmount > 0
+        ? calculateMultiplierCommission(vfShareAmount, resolvedVodafoneMode, vodafoneCommissionCtrl.factor)
+        : { finalAmount: 0, commissionAmount: 0, effectiveMode: 'none' };
+    const autoVfWalletAmount =
+      vfShareAmount > 0
+        ? Math.max(0, Math.min(vfShareAmount, Number(vodafoneCommCalc.finalAmount.toFixed(2))))
         : 0;
+    const hasManualVfAmount = vfCustomWalletAmount !== '';
+    const vfCollectedAmount =
+      vfShareAmount > 0
+        ? (hasManualVfAmount
+            ? Math.max(0, Number(convertArabicDigits(vfCustomWalletAmount)) || 0)
+            : autoVfWalletAmount)
+        : 0;
+    const vodafoneCommission =
+      vfShareAmount > 0
+        ? Number((vfCollectedAmount - vfShareAmount).toFixed(2))
+        : 0;
+    const walletCollectedAmount = Number(
+      resolvedSplits
+        .reduce((s, sp) => s + (sp.method === 'vodafone_cash' ? vfCollectedAmount : sp.amount), 0)
+        .toFixed(2)
+    );
+    const enrichedSplits = resolvedSplits
+      .filter((sp) => sp.amount > 0)
+      .map((sp) => ({
+        method: sp.method,
+        amount: sp.amount,
+        collectedAmount: sp.method === 'vodafone_cash' ? vfCollectedAmount : sp.amount,
+        commission: sp.method === 'vodafone_cash' ? vodafoneCommission : 0,
+        shopWalletId: sp.method === 'vodafone_cash' ? shopWalletId : null,
+        instapayAccountId: sp.method === 'instapay' ? instapayAccountId : null
+      }));
 
     return {
       enriched,
@@ -1015,8 +1139,15 @@ export default function SalesView() {
       effectiveStatus,
       effectivePaid,
       remainingAmount,
+      isSplitMode,
+      splitTotalPaid,
+      hasSplitMismatch,
+      vfShareAmount,
+      autoVfWalletAmount,
+      vfCollectedAmount,
       vodafoneCommission,
       walletCollectedAmount,
+      enrichedSplits,
       hasStockError,
       hasLossWarning
     };
@@ -1030,10 +1161,97 @@ export default function SalesView() {
     customerMode,
     paymentStatus,
     paidAmount,
-    paymentMethod,
+    selectedMethods,
+    splitAmounts,
+    vfCustomWalletAmount,
+    shopWalletId,
+    instapayAccountId,
     vodafoneCommissionCtrl.mode,
     vodafoneCommissionCtrl.factor
   ]);
+
+  const vfCommissionProxy = useMemo(
+    () => ({
+      ...vodafoneCommissionCtrl,
+      selectMode: (nextMode) => {
+        setVfCustomWalletAmount('');
+        vodafoneCommissionCtrl.selectMode(nextMode);
+      },
+      changeFactor: (val) => {
+        setVfCustomWalletAmount('');
+        vodafoneCommissionCtrl.changeFactor(val);
+      }
+    }),
+    [vodafoneCommissionCtrl]
+  );
+
+  // Payment method toggles & split amount handlers
+  const handleSelectSingleMethod = (methodId) => {
+    setSelectedMethods([methodId]);
+    setSplitAmounts({ cash: '', vodafone_cash: '', instapay: '' });
+    if (methodId !== 'vodafone_cash') setVfCustomWalletAmount('');
+  };
+
+  const handleAddSplitMethod = (methodId) => {
+    setSelectedMethods((prev) => {
+      if (prev.includes(methodId)) return prev;
+      const next = [...prev, methodId];
+      if (prev.length === 1) {
+        const prevId = prev[0];
+        const targetTotal = invoiceCalculation.effectivePaid;
+        setSplitAmounts((cur) => ({
+          ...cur,
+          [prevId]: targetTotal > 0 ? String(targetTotal) : '',
+          [methodId]: ''
+        }));
+      }
+      return next;
+    });
+  };
+
+  const handleRemoveSplitMethod = (methodId) => {
+    setSelectedMethods((prev) => {
+      if (prev.length <= 1) return prev;
+      const next = prev.filter((m) => m !== methodId);
+      setSplitAmounts((cur) => {
+        const updated = { ...cur, [methodId]: '' };
+        if (next.length === 1) {
+          return { cash: '', vodafone_cash: '', instapay: '' };
+        }
+        return updated;
+      });
+      if (methodId === 'vodafone_cash') setVfCustomWalletAmount('');
+      return next;
+    });
+  };
+
+  const handleSplitAmountChange = (methodId, rawVal) => {
+    const cleaned = convertArabicDigits(rawVal).replace(/[^0-9.]/g, '');
+    const typedNum = Number(cleaned) || 0;
+    setSplitAmounts((prev) => {
+      const next = { ...prev, [methodId]: cleaned };
+      if (customerMode === 'walkin' && selectedMethods.length === 2) {
+        const otherId = selectedMethods.find((m) => m !== methodId);
+        if (otherId) {
+          const remainder = Math.max(0, Number((invoiceCalculation.netTotal - typedNum).toFixed(2)));
+          next[otherId] = String(remainder);
+        }
+      }
+      if (customerMode === 'client') {
+        const net = invoiceCalculation.netTotal;
+        const totalSplits = selectedMethods.reduce(
+          (sum, id) => sum + (Number(convertArabicDigits(String(next[id] || '0'))) || 0),
+          0
+        );
+        const clampedTotal = net > 0 ? Math.min(net, Number(totalSplits.toFixed(2))) : Number(totalSplits.toFixed(2));
+        setPaidAmount(String(clampedTotal));
+        if (clampedTotal <= 0) setPaymentStatus('unpaid');
+        else if (net > 0 && clampedTotal < net) setPaymentStatus('partial');
+        else if (net > 0 && clampedTotal >= net) setPaymentStatus('paid');
+      }
+      return next;
+    });
+  };
 
   // Keep paidAmount and client paymentStatus synchronized when netTotal changes
   useEffect(() => {
@@ -1103,6 +1321,7 @@ export default function SalesView() {
       invoiceItems.length > 0 &&
       invoiceCalculation.selectedItemsCount === invoiceItems.length &&
       !invoiceCalculation.hasStockError &&
+      !invoiceCalculation.hasSplitMismatch &&
       invoiceCalculation.netTotal > 0 &&
       (customerMode === 'walkin' || Boolean(clientId))
   );
@@ -1147,9 +1366,10 @@ export default function SalesView() {
           paymentStatus: invoiceCalculation.effectiveStatus,
           paidAmount: invoiceCalculation.effectivePaid,
           paymentMethod,
+          paymentSplits: invoiceCalculation.enrichedSplits,
           vodafoneCommission: invoiceCalculation.vodafoneCommission,
-          shopWalletId: paymentMethod === 'vodafone_cash' ? shopWalletId : null,
-          instapayAccountId: paymentMethod === 'instapay' ? instapayAccountId : null,
+          shopWalletId: selectedMethods.includes('vodafone_cash') ? shopWalletId : null,
+          instapayAccountId: selectedMethods.includes('instapay') ? instapayAccountId : null,
           invoiceName,
           notes,
           date:
@@ -1261,7 +1481,7 @@ export default function SalesView() {
           ]
         : []),
       `✅ *الإجمالي النهائي:* *${formatCurrency(inv.netTotal)}*`,
-      `💳 *المدفوع:* ${formatCurrency(inv.paidAmount)} (${PAYMENT_LABELS[inv.paymentMethod] || inv.paymentMethod})`,
+      `💳 *المدفوع:* ${formatCurrency(inv.paidAmount)} (${formatInvoicePaymentText(inv)})`,
       ...(Number(inv.remainingAmount) > 0
         ? [`⏳ *المتبقي (آجل):* *${formatCurrency(inv.remainingAmount)}*`]
         : [`✨ *الحالة:* مسددة بالكامل ✓`]),
@@ -1467,7 +1687,8 @@ export default function SalesView() {
   );
 
   return (
-    <div className={`${activeView === 'pos' && canSell ? 'space-y-4 lg:space-y-0' : 'space-y-4'} animate-view-fade`} dir="rtl">
+    <>
+    <div className={`${activeView === 'pos' && canSell ? 'space-y-4 lg:space-y-0' : 'space-y-4'} ${shouldRenderDetails && selectedInvoice ? 'print:hidden' : ''} animate-view-fade`} dir="rtl">
       {activeView === 'history' && headerCard}
 
       {/* ============================================================
@@ -2182,15 +2403,15 @@ export default function SalesView() {
                         type="text"
                         value={customerName}
                         onChange={(e) => setCustomerName(e.target.value)}
-                        placeholder="اسم العميل (اختياري)"
-                        className="w-full h-8 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
+                        placeholder="اكتب اسم العميل ليظهر في الفاتورة..."
+                        className="w-full h-8 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
                       />
                       <input
                         type="text"
                         dir="ltr"
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(convertArabicDigits(e.target.value))}
-                        placeholder="الهاتف (اختياري)"
+                        placeholder="رقم الهاتف / واتساب (اختياري)"
                         className="w-full h-8 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold font-mono text-slate-900 dark:text-white placeholder:text-slate-400 text-right focus:outline-none focus:border-emerald-500"
                       />
                     </div>
@@ -2509,29 +2730,122 @@ export default function SalesView() {
 
                   {invoiceCalculation.effectivePaid > 0 && (
                     <div className="space-y-1.5">
-                      <div className="flex items-center gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
                         {PAYMENT_METHOD_OPTIONS.map((opt) => {
                           const Icon = opt.icon;
-                          const active = paymentMethod === opt.id;
+                          const active = selectedMethods.includes(opt.id);
                           return (
-                            <button
+                            <div
                               key={opt.id}
-                              type="button"
-                              onClick={() => setPaymentMethod(opt.id)}
-                              className={`flex-1 min-w-fit inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg text-[11px] font-black border whitespace-nowrap transition-all ${
+                              className={`flex-1 min-w-fit inline-flex items-stretch rounded-lg border overflow-hidden transition-all ${
                                 active
                                   ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                                  : 'bg-slate-50/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-emerald-50/60 dark:hover:bg-emerald-950/30 hover:text-emerald-700 hover:border-emerald-200'
+                                  : 'bg-slate-50/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                               }`}
                             >
-                              <Icon className="w-3 h-3 shrink-0" />
-                              <span>{opt.label}</span>
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  invoiceCalculation.isSplitMode && !active
+                                    ? handleAddSplitMethod(opt.id)
+                                    : handleSelectSingleMethod(opt.id)
+                                }
+                                className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 text-[11px] font-black whitespace-nowrap transition-colors ${
+                                  active
+                                    ? 'text-white'
+                                    : 'hover:bg-emerald-50/60 dark:hover:bg-emerald-950/30 hover:text-emerald-700'
+                                }`}
+                              >
+                                <Icon className="w-3 h-3 shrink-0" />
+                                <span>{opt.label}</span>
+                              </button>
+                              {!active && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleAddSplitMethod(opt.id)}
+                                  title={`إضافة ${opt.label} للدفع المتعدد`}
+                                  className="px-1.5 border-r border-slate-200 dark:border-slate-700 text-[11px] font-black text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors"
+                                >
+                                  +
+                                </button>
+                              )}
+                            </div>
                           );
                         })}
                       </div>
 
-                      {paymentMethod === 'vodafone_cash' && (
+                      {invoiceCalculation.isSplitMode && (
+                        <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 text-[10px]">
+                            <span className="font-black text-slate-700 dark:text-slate-200">
+                              توزيع المدفوع على الوسائل
+                            </span>
+                            <span
+                              className={`font-mono font-black px-1.5 py-0.5 rounded ${
+                                invoiceCalculation.hasSplitMismatch
+                                  ? 'bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
+                                  : 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                              }`}
+                            >
+                              {formatCurrency(invoiceCalculation.splitTotalPaid)} / {formatCurrency(invoiceCalculation.effectivePaid)}
+                            </span>
+                          </div>
+                          <div className="space-y-1">
+                            {selectedMethods.map((methodId) => {
+                              const opt = PAYMENT_METHOD_OPTIONS.find((o) => o.id === methodId);
+                              const Icon = opt?.icon;
+                              const otherSum = selectedMethods
+                                .filter((id) => id !== methodId)
+                                .reduce((s, id) => s + (parseFloat(splitAmounts[id]) || 0), 0);
+                              const rem = Math.max(0, Math.round((invoiceCalculation.effectivePaid - otherSum) * 100) / 100);
+                              const curVal = parseFloat(splitAmounts[methodId]) || 0;
+                              return (
+                                <div key={methodId} className="flex items-center gap-1.5">
+                                  <span className="inline-flex items-center gap-1 min-w-[84px] text-[11px] font-bold text-slate-700 dark:text-slate-200 shrink-0">
+                                    {Icon && <Icon className="w-3 h-3 text-emerald-600 shrink-0" />}
+                                    <span>{opt?.label || methodId}</span>
+                                  </span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    value={splitAmounts[methodId] ?? ''}
+                                    onChange={(e) => handleSplitAmountChange(methodId, e.target.value)}
+                                    placeholder="0"
+                                    className="flex-1 min-w-0 px-2 py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                                  />
+                                  {Math.abs(curVal - rem) > 0.01 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSplitAmountChange(methodId, String(rem))}
+                                      className="px-1.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-black whitespace-nowrap hover:bg-emerald-100"
+                                    >
+                                      الباقي
+                                    </button>
+                                  )}
+                                  {selectedMethods.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveSplitMethod(methodId)}
+                                      title="إزالة وسيلة الدفع"
+                                      className="px-1.5 py-1 rounded-md text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-black"
+                                    >
+                                      ×
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                          {invoiceCalculation.hasSplitMismatch && (
+                            <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                              مجموع المبالغ الموزعة يجب أن يساوي المدفوع ({formatCurrency(invoiceCalculation.effectivePaid)})
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {selectedMethods.includes('vodafone_cash') && (
                         <div className="space-y-1.5">
                           <select
                             value={shopWalletId}
@@ -2546,19 +2860,54 @@ export default function SalesView() {
                             ))}
                           </select>
 
+                          <div className="p-2 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/50 space-y-1">
+                            <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                              <label className="text-[10px] font-black text-emerald-900 dark:text-emerald-200">
+                                المبلغ المستلم على فودافون كاش (ج.م)
+                              </label>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setVfCustomWalletAmount(String(invoiceCalculation.vfShareAmount))}
+                                  className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
+                                >
+                                  نفس المبلغ
+                                </button>
+                                {vfCustomWalletAmount !== '' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setVfCustomWalletAmount('')}
+                                    className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100"
+                                  >
+                                    الافتراضي ({formatCurrency(invoiceCalculation.autoVfWalletAmount)})
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={vfCustomWalletAmount}
+                              onChange={(e) => setVfCustomWalletAmount(e.target.value)}
+                              placeholder={`الافتراضي: ${invoiceCalculation.autoVfWalletAmount}`}
+                              className="w-full px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-800 text-xs font-mono font-black text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                            />
+                          </div>
+
                           <ClientCommissionControl
                             compact={false}
                             allowNone
                             allowAdd={false}
                             title="عمولة فودافون كاش:"
-                            baseAmount={invoiceCalculation.effectivePaid}
-                            commission={vodafoneCommissionCtrl}
+                            baseAmount={invoiceCalculation.vfShareAmount}
+                            commission={vfCommissionProxy}
                             summaryLabel="صافي بعد العمولة"
                           />
                         </div>
                       )}
 
-                      {paymentMethod === 'instapay' && (
+                      {selectedMethods.includes('instapay') && (
                         <select
                           value={instapayAccountId}
                           onChange={(e) => setInstapayAccountId(e.target.value)}
@@ -2655,7 +3004,24 @@ export default function SalesView() {
                       </div>
                     </div>
 
-                    {paymentMethod === 'vodafone_cash' && invoiceCalculation.effectivePaid > 0 && invoiceCalculation.vodafoneCommission !== 0 && (
+                    {invoiceCalculation.isSplitMode && invoiceCalculation.enrichedSplits.length > 1 && (
+                      <div className="px-2 py-1 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-900/50 flex flex-wrap items-center gap-1.5 text-[10px]">
+                        <span className="font-black text-emerald-900 dark:text-emerald-200">تقسيم الدفع:</span>
+                        {invoiceCalculation.enrichedSplits.map((sp) => (
+                          <span
+                            key={sp.method}
+                            className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 font-bold text-slate-700 dark:text-slate-200"
+                          >
+                            {PAYMENT_LABELS[sp.method] || sp.method}:{' '}
+                            <span className="font-mono font-black text-emerald-700 dark:text-emerald-400">
+                              {formatCurrency(sp.amount)}
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {selectedMethods.includes('vodafone_cash') && invoiceCalculation.vfShareAmount > 0 && invoiceCalculation.vodafoneCommission !== 0 && (
                       <div className="px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 space-y-0.5 text-[10px]">
                         <div className="flex items-center justify-between font-bold text-rose-800 dark:text-rose-200">
                           <span>عمولة فودافون كاش</span>
@@ -2665,8 +3031,8 @@ export default function SalesView() {
                           </span>
                         </div>
                         <div className="flex items-center justify-between font-black text-rose-900 dark:text-rose-100">
-                          <span>الصافي بعد العمولة</span>
-                          <span className="font-mono">{formatCurrency(invoiceCalculation.walletCollectedAmount)}</span>
+                          <span>الصافي المستلم على فودافون كاش</span>
+                          <span className="font-mono">{formatCurrency(invoiceCalculation.vfCollectedAmount)}</span>
                         </div>
                       </div>
                     )}
@@ -2850,7 +3216,7 @@ export default function SalesView() {
                               {formatCurrency(inv.paidAmount)}
                             </span>
                             <span className="text-[11px] font-bold text-slate-400 block">
-                              {PAYMENT_LABELS[inv.paymentMethod] || inv.paymentMethod}
+                              {formatInvoicePaymentText(inv)}
                             </span>
                             {Number(inv.vodafoneCommission) !== 0 && (
                               <span className="text-[10px] font-black text-rose-600 dark:text-rose-400 font-mono block">
@@ -2962,6 +3328,7 @@ export default function SalesView() {
                           ) : (
                             <span>مدفوع: {formatCurrency(inv.paidAmount)}</span>
                           )}
+                          <span className="text-[10px] text-slate-400 block">{formatInvoicePaymentText(inv)}</span>
                         </span>
                         <div className="flex items-center gap-1.5">
                           <button
@@ -3040,6 +3407,8 @@ export default function SalesView() {
       </div>
       )}
 
+      </div>
+
       {/* ============================================================
           INVOICE DETAILS & PRINT PREVIEW MODAL
          ============================================================ */}
@@ -3051,254 +3420,344 @@ export default function SalesView() {
           }}
           aria-labelledby="sales-details-modal-title"
           dir="rtl"
-          className="fixed inset-0 m-auto z-50 w-[95vw] sm:max-w-xl bg-white dark:bg-slate-900 rounded-2xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
+          className="fixed inset-0 m-auto z-50 w-[95vw] sm:max-w-3xl lg:max-w-4xl bg-white dark:bg-slate-900 rounded-2xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden print:static print:inset-auto print:m-0 print:w-full print:max-w-full print:border-0 print:shadow-none print:rounded-none print:overflow-visible print:bg-white"
         >
-          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <span className="w-8 h-8 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
-                <Receipt className="w-4 h-4" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                  {selectedInvoice.invoiceName ? `فاتورة مبيعات • ${selectedInvoice.invoiceNumber}` : 'فاتورة مبيعات'}
-                </p>
-                {isRenamingModalInvoice ? (
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <input
-                      type="text"
-                      autoFocus
-                      value={modalRenameDraft}
-                      onChange={(e) => setModalRenameDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
+          <div className="flex flex-col max-h-[90vh] overflow-hidden print:block print:max-h-none print:overflow-visible">
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0 print:border-slate-300 print:px-4 print:py-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <ElaasarLogo size="lg" hideText showSubtitle={false} className="cursor-default pointer-events-none shrink-0" />
+                <div className="min-w-0">
+                  <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white leading-tight print:text-black">
+                    الأعصر
+                  </h2>
+                  <p className="text-xs font-bold text-slate-600 dark:text-slate-300 leading-tight mt-0.5 print:text-slate-700">
+                    إدارة أ/ أحمد الأعصر
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="min-w-0 text-left">
+                  <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    {selectedInvoice.invoiceName ? `فاتورة مبيعات • ${selectedInvoice.invoiceNumber}` : 'فاتورة مبيعات'}
+                  </p>
+                  {isRenamingModalInvoice ? (
+                    <div className="flex items-center gap-1.5 mt-0.5 print:hidden">
+                      <input
+                        type="text"
+                        autoFocus
+                        value={modalRenameDraft}
+                        onChange={(e) => setModalRenameDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const updated = renameSalesInvoice(selectedInvoice.id, modalRenameDraft);
+                            if (updated) {
+                              setSelectedInvoice(updated);
+                              if (lastIssuedInvoice?.id === updated.id) setLastIssuedInvoice(updated);
+                            }
+                            setIsRenamingModalInvoice(false);
+                          } else if (e.key === 'Escape') {
+                            setIsRenamingModalInvoice(false);
+                          }
+                        }}
+                        placeholder={`اسم الفاتورة (${selectedInvoice.invoiceNumber})...`}
+                        className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-black text-slate-900 dark:text-white focus:outline-none focus:border-red-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
                           const updated = renameSalesInvoice(selectedInvoice.id, modalRenameDraft);
                           if (updated) {
                             setSelectedInvoice(updated);
                             if (lastIssuedInvoice?.id === updated.id) setLastIssuedInvoice(updated);
                           }
                           setIsRenamingModalInvoice(false);
-                        } else if (e.key === 'Escape') {
-                          setIsRenamingModalInvoice(false);
-                        }
-                      }}
-                      placeholder={`اسم الفاتورة (${selectedInvoice.invoiceNumber})...`}
-                      className="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-black text-slate-900 dark:text-white focus:outline-none focus:border-red-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const updated = renameSalesInvoice(selectedInvoice.id, modalRenameDraft);
-                        if (updated) {
-                          setSelectedInvoice(updated);
-                          if (lastIssuedInvoice?.id === updated.id) setLastIssuedInvoice(updated);
-                        }
-                        setIsRenamingModalInvoice(false);
-                      }}
-                      title="حفظ الاسم"
-                      className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shrink-0"
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsRenamingModalInvoice(false)}
-                      title="إلغاء"
-                      className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5">
-                    <h3 id="sales-details-modal-title" className="text-sm font-black text-slate-900 dark:text-white truncate">
-                      {selectedInvoice.invoiceName || selectedInvoice.invoiceNumber}
-                    </h3>
-                    {canEdit && (
+                        }}
+                        title="حفظ الاسم"
+                        className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shrink-0"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          setModalRenameDraft(selectedInvoice.invoiceName || '');
-                          setIsRenamingModalInvoice(true);
-                        }}
-                        title="تعديل اسم الفاتورة"
-                        className="p-1 rounded-md text-slate-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors shrink-0"
+                        onClick={() => setIsRenamingModalInvoice(false)}
+                        title="إلغاء"
+                        className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0"
                       >
-                        <Pencil className="w-3.5 h-3.5" />
+                        <X className="w-3.5 h-3.5" />
                       </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleCloseDetails}
-              className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          <div className="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
-            <div className="grid grid-cols-2 gap-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl p-3 text-xs">
-              <div>
-                <span className="text-slate-500 dark:text-slate-400 font-bold block">العميل</span>
-                <span className="font-black text-slate-900 dark:text-white text-sm">{selectedInvoice.customerName}</span>
-                {selectedInvoice.customerPhone && (
-                  <span className="block font-mono text-slate-500 mt-0.5">{selectedInvoice.customerPhone}</span>
-                )}
-              </div>
-              <div className="text-left">
-                <span className="text-slate-500 dark:text-slate-400 font-bold block">التاريخ والوقت</span>
-                <span className="font-black text-slate-900 dark:text-white">
-                  {formatDateArabic(selectedInvoice.date)}{selectedInvoice.time ? ` • ${selectedInvoice.time}` : ''}
-                </span>
-                <span className="block text-[11px] text-slate-500 mt-0.5">
-                  {selectedInvoice.performedBy || 'صاحب المحل'}
-                </span>
-              </div>
-            </div>
-
-            <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-              <table className="w-full text-right text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 font-black">
-                  <tr>
-                    <th className="py-2 px-3">البند</th>
-                    <th className="py-2 px-3">الكمية</th>
-                    <th className="py-2 px-3">السعر</th>
-                    <th className="py-2 px-3 text-left">الإجمالي</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {(selectedInvoice.items || []).map((it, i) => (
-                    <tr key={i} className="font-bold text-slate-800 dark:text-slate-200">
-                      <td className="py-2 px-3">
-                        {it.productName} <span className="text-slate-400 font-normal">({it.variantColor})</span>
-                      </td>
-                      <td className="py-2 px-3 font-mono">{it.quantity}</td>
-                      <td className="py-2 px-3 font-mono">{formatCurrency(it.unitPrice)}</td>
-                      <td className="py-2 px-3 font-mono text-left font-black">{formatCurrency(it.lineTotal)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="space-y-1.5 text-xs border-t border-slate-200 dark:border-slate-800 pt-3">
-              <div className="flex justify-between font-bold text-slate-500 dark:text-slate-400">
-                <span>المجموع قبل الخصم</span>
-                <span className="font-mono">{formatCurrency(selectedInvoice.subtotal)}</span>
-              </div>
-              {Number(selectedInvoice.discount) > 0 && (
-                <div className="flex justify-between font-bold text-amber-600 dark:text-amber-400">
-                  <span>الخصم</span>
-                  <span className="font-mono">-{formatCurrency(selectedInvoice.discount)}</span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-end gap-1.5">
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModalRenameDraft(selectedInvoice.invoiceName || '');
+                            setIsRenamingModalInvoice(true);
+                          }}
+                          title="تعديل اسم الفاتورة"
+                          className="p-1 rounded-md text-slate-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors shrink-0 print:hidden"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <h3 id="sales-details-modal-title" className="text-sm font-black text-slate-900 dark:text-white truncate print:text-black">
+                        {selectedInvoice.invoiceName || selectedInvoice.invoiceNumber}
+                      </h3>
+                    </div>
+                  )}
                 </div>
-              )}
-              <div className="flex justify-between text-sm font-black text-slate-900 dark:text-white pt-1">
-                <span>الإجمالي النهائي</span>
-                <span className="font-mono">{formatCurrency(selectedInvoice.netTotal)}</span>
-              </div>
-              <div className="flex justify-between font-bold text-emerald-700 dark:text-emerald-400">
-                <span>المدفوع ({PAYMENT_LABELS[selectedInvoice.paymentMethod] || selectedInvoice.paymentMethod})</span>
-                <span className="font-mono">{formatCurrency(selectedInvoice.paidAmount)}</span>
-              </div>
-              {Number(selectedInvoice.vodafoneCommission) !== 0 && (
-                <>
-                  <div className="flex justify-between font-bold text-rose-700 dark:text-rose-400">
-                    <span>عمولة فودافون كاش</span>
-                    <span className="font-mono" dir="ltr">
-                      {Number(selectedInvoice.vodafoneCommission) > 0 ? '+' : '-'}
-                      {formatCurrency(Math.abs(Number(selectedInvoice.vodafoneCommission)))}
-                    </span>
-                  </div>
-                  <div className="flex justify-between font-black text-rose-800 dark:text-rose-300">
-                    <span>الصافي بعد العمولة</span>
-                    <span className="font-mono">
-                      {formatCurrency(selectedInvoice.walletCollectedAmount ?? (Number(selectedInvoice.paidAmount) + Number(selectedInvoice.vodafoneCommission)))}
-                    </span>
-                  </div>
-                </>
-              )}
-              {Number(selectedInvoice.remainingAmount) > 0 && (
-                <div className="flex justify-between font-black text-rose-600 dark:text-rose-400">
-                  <span>المتبقي (آجل)</span>
-                  <span className="font-mono">{formatCurrency(selectedInvoice.remainingAmount)}</span>
-                </div>
-              )}
-              {selectedInvoice.notes && (
-                <p className="text-slate-500 dark:text-slate-400 pt-1">
-                  ملاحظات: {selectedInvoice.notes}
-                </p>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {resolveInvoiceWhatsAppPhone(selectedInvoice) && (
-                  <button
-                    type="button"
-                    onClick={() => handleSendWhatsApp(selectedInvoice)}
-                    title={`إرسال للرقم ${resolveInvoiceWhatsAppPhone(selectedInvoice)}`}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition-colors"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    <span>إرسال واتساب</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleCopySummary(selectedInvoice)}
-                  title="نسخ نص الفاتورة للواتساب"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-black transition-colors"
-                >
-                  {copiedId === selectedInvoice.id ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedId === selectedInvoice.id ? 'تم النسخ' : 'نسخ'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print?.()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black transition-colors"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>طباعة</span>
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {canEdit && canSell && (
-                  <button
-                    type="button"
-                    onClick={() => handleStartEditInvoice(selectedInvoice)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-xs font-black transition-colors"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                    <span>تعديل</span>
-                  </button>
-                )}
-                {canDelete && (
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteInvoice(selectedInvoice)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-black transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>حذف</span>
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={handleCloseDetails}
-                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black transition-colors"
+                  className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 print:hidden"
                 >
-                  إغلاق
+                  <X className="w-5 h-5" />
                 </button>
+              </div>
+            </div>
+
+            <div className="p-4 sm:p-5 flex-1 min-h-0 flex flex-col gap-3.5 overflow-hidden print:block print:overflow-visible print:space-y-3 print:p-3">
+              <div className="grid grid-cols-2 gap-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl p-3 text-xs shrink-0 print:bg-slate-50 print:border print:border-slate-200">
+                <div>
+                  <span className="text-slate-500 dark:text-slate-400 font-bold block">العميل</span>
+                  {isEditingModalCustomer ? (
+                    <div className="flex items-center gap-1 mt-1 print:hidden">
+                      <input
+                        type="text"
+                        autoFocus
+                        value={modalCustomerDraft}
+                        onChange={(e) => setModalCustomerDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const cleanCust = modalCustomerDraft.trim();
+                            if (canEdit) {
+                              const updated = updateSalesInvoiceCustomerName(selectedInvoice.id, cleanCust);
+                              if (updated) {
+                                setSelectedInvoice(updated);
+                                if (lastIssuedInvoice?.id === updated.id) setLastIssuedInvoice(updated);
+                              }
+                              setPrintCustomerOverride('');
+                            } else {
+                              setPrintCustomerOverride(cleanCust);
+                            }
+                            setIsEditingModalCustomer(false);
+                          } else if (e.key === 'Escape') {
+                            setIsEditingModalCustomer(false);
+                          }
+                        }}
+                        placeholder="اكتب اسم العميل..."
+                        className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-black text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const cleanCust = modalCustomerDraft.trim();
+                          if (canEdit) {
+                            const updated = updateSalesInvoiceCustomerName(selectedInvoice.id, cleanCust);
+                            if (updated) {
+                              setSelectedInvoice(updated);
+                              if (lastIssuedInvoice?.id === updated.id) setLastIssuedInvoice(updated);
+                            }
+                            setPrintCustomerOverride('');
+                          } else {
+                            setPrintCustomerOverride(cleanCust);
+                          }
+                          setIsEditingModalCustomer(false);
+                        }}
+                        title="حفظ اسم العميل"
+                        className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shrink-0"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingModalCustomer(false)}
+                        title="إلغاء"
+                        className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-black text-slate-900 dark:text-white text-sm print:text-black">
+                        {printCustomerOverride || selectedInvoice.customerName}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const current = printCustomerOverride || selectedInvoice.customerName || '';
+                          setModalCustomerDraft(current === 'عميل نقدي' ? '' : current);
+                          setIsEditingModalCustomer(true);
+                        }}
+                        title="كتابة أو تعديل اسم العميل"
+                        className="p-1 rounded-md text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors shrink-0 print:hidden"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+                  {selectedInvoice.customerPhone && (
+                    <span className="block font-mono text-slate-500 mt-0.5">{selectedInvoice.customerPhone}</span>
+                  )}
+                </div>
+                <div className="text-left">
+                  <span className="text-slate-500 dark:text-slate-400 font-bold block">التاريخ والوقت</span>
+                  <span className="font-black text-slate-900 dark:text-white print:text-black">
+                    {formatDateArabic(selectedInvoice.date)}{selectedInvoice.time ? ` • ${selectedInvoice.time}` : ''}
+                  </span>
+                  <span className="block text-[11px] text-slate-500 mt-0.5">
+                    {selectedInvoice.performedBy || 'صاحب المحل'} • {(selectedInvoice.items || []).length} بند
+                  </span>
+                </div>
+              </div>
+
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl flex-1 min-h-0 overflow-y-auto print:overflow-visible print:max-h-none print:border-slate-300">
+                <table className="w-full text-right text-xs sm:text-[13px]">
+                  <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-black border-b border-slate-200 dark:border-slate-700 print:static">
+                    <tr>
+                      <th className="py-2 px-3 w-8 text-center text-slate-400">#</th>
+                      <th className="py-2 px-3">البند</th>
+                      <th className="py-2 px-3 text-center whitespace-nowrap">الكمية</th>
+                      <th className="py-2 px-3 text-center whitespace-nowrap">السعر</th>
+                      <th className="py-2 px-3 text-left whitespace-nowrap">الإجمالي</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {(selectedInvoice.items || []).map((it, i) => (
+                      <tr key={i} className="font-bold text-slate-800 dark:text-slate-200 print:text-black">
+                        <td className="py-2 px-3 text-center font-mono text-[11px] text-slate-400">{i + 1}</td>
+                        <td className="py-2 px-3">
+                          {it.productName} <span className="text-slate-400 font-normal">({it.variantColor})</span>
+                        </td>
+                        <td className="py-2 px-3 text-center font-mono whitespace-nowrap">{it.quantity}</td>
+                        <td className="py-2 px-3 text-center font-mono whitespace-nowrap">{formatCurrency(it.unitPrice)}</td>
+                        <td className="py-2 px-3 font-mono text-left font-black whitespace-nowrap">{formatCurrency(it.lineTotal)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="space-y-1.5 text-xs border-t border-slate-200 dark:border-slate-800 pt-3 shrink-0">
+                <div className="flex justify-between font-bold text-slate-500 dark:text-slate-400">
+                  <span>المجموع قبل الخصم</span>
+                  <span className="font-mono whitespace-nowrap">{formatCurrency(selectedInvoice.subtotal)}</span>
+                </div>
+                {Number(selectedInvoice.discount) > 0 && (
+                  <div className="flex justify-between font-bold text-amber-600 dark:text-amber-400">
+                    <span>الخصم</span>
+                    <span className="font-mono whitespace-nowrap">-{formatCurrency(selectedInvoice.discount)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-sm font-black text-slate-900 dark:text-white pt-1 print:text-black">
+                  <span>الإجمالي النهائي</span>
+                  <span className="font-mono whitespace-nowrap">{formatCurrency(selectedInvoice.netTotal)}</span>
+                </div>
+                <div className="flex justify-between font-bold text-emerald-700 dark:text-emerald-400">
+                  <span>المدفوع ({formatInvoicePaymentText(selectedInvoice)})</span>
+                  <span className="font-mono whitespace-nowrap">{formatCurrency(selectedInvoice.paidAmount)}</span>
+                </div>
+                {Number(selectedInvoice.vodafoneCommission) !== 0 && (
+                  <>
+                    <div className="flex justify-between font-bold text-rose-700 dark:text-rose-400">
+                      <span>عمولة فودافون كاش</span>
+                      <span className="font-mono whitespace-nowrap" dir="ltr">
+                        {Number(selectedInvoice.vodafoneCommission) > 0 ? '+' : '-'}
+                        {formatCurrency(Math.abs(Number(selectedInvoice.vodafoneCommission)))}
+                      </span>
+                    </div>
+                    <div className="flex justify-between font-black text-rose-800 dark:text-rose-300">
+                      <span>الصافي بعد العمولة</span>
+                      <span className="font-mono whitespace-nowrap">
+                        {formatCurrency(selectedInvoice.walletCollectedAmount ?? (Number(selectedInvoice.paidAmount) + Number(selectedInvoice.vodafoneCommission)))}
+                      </span>
+                    </div>
+                  </>
+                )}
+                {Number(selectedInvoice.remainingAmount) > 0 && (
+                  <div className="flex justify-between font-black text-rose-600 dark:text-rose-400">
+                    <span>المتبقي (آجل)</span>
+                    <span className="font-mono whitespace-nowrap">{formatCurrency(selectedInvoice.remainingAmount)}</span>
+                  </div>
+                )}
+                {selectedInvoice.notes && (
+                  <p className="text-slate-500 dark:text-slate-400 pt-1">
+                    ملاحظات: {selectedInvoice.notes}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 dark:border-slate-800 shrink-0 print:hidden">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {resolveInvoiceWhatsAppPhone(selectedInvoice) && (
+                    <button
+                      type="button"
+                      onClick={() => handleSendWhatsApp(selectedInvoice)}
+                      title={`إرسال للرقم ${resolveInvoiceWhatsAppPhone(selectedInvoice)}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>إرسال واتساب</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleCopySummary(selectedInvoice)}
+                    title="نسخ نص الفاتورة للواتساب"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-black transition-colors"
+                  >
+                    {copiedId === selectedInvoice.id ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedId === selectedInvoice.id ? 'تم النسخ' : 'نسخ'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.print?.()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black transition-colors"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>طباعة</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {canEdit && canSell && (
+                    <button
+                      type="button"
+                      onClick={() => handleStartEditInvoice(selectedInvoice)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-xs font-black transition-colors"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>تعديل</span>
+                    </button>
+                  )}
+                  {canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteInvoice(selectedInvoice)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-black transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>حذف</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleCloseDetails}
+                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black transition-colors"
+                  >
+                    إغلاق
+                  </button>
+                </div>
               </div>
             </div>
           </div>
         </dialog>
       )}
-    </div>
+    </>
   );
 }

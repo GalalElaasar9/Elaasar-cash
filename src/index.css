@@ -645,9 +645,50 @@ tbody tr {
 
 /* Print styles for receipts and daily reports */
 @media print {
+  @page {
+    size: auto;
+    margin: 0mm;
+  }
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
   body {
     background: white !important;
     color: black !important;
+    padding: 10mm !important;
+  }
+  body:has(dialog[open]) aside,
+  body:has(dialog[open]) nav,
+  body:has(dialog[open]) header {
+    display: none !important;
+  }
+  dialog[open] {
+    position: static !important;
+    inset: auto !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    background: white !important;
+  }
+  dialog[open] table {
+    page-break-inside: auto;
+  }
+  dialog[open] thead {
+    display: table-header-group;
+  }
+  dialog[open] tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  dialog[open]::backdrop {
+    display: none !important;
+    background: transparent !important;
   }
   .no-print {
     display: none !important;

@@ -48,6 +48,7 @@ describe('Sales Invoice Page & Context Integration', () => {
     const storageCode = readSrc('src/utils/storage.js');
     const ctxCode = readSrc('src/context/CashContext.jsx');
     const salesViewCode = readSrc('src/components/SalesView.jsx');
+    const indexCssCode = readSrc('src/index.css');
     const inventoryViewCode = readSrc('src/components/InventoryView.jsx');
     const instantSectionCode = readSrc('src/components/InstantBalanceInventorySection.jsx');
     const bankSectionCode = readSrc('src/components/BankAccountsInventorySection.jsx');
@@ -131,6 +132,43 @@ describe('Sales Invoice Page & Context Integration', () => {
     expect(ctxCode).toContain('vodafoneCommission');
     expect(ctxCode).toContain('walletCollectedAmount');
     expect(ctxCode).toContain("item?.itemType === 'balance'");
+    expect(ctxCode).toContain('paymentSplits');
+    expect(ctxCode).toContain('updateSalesInvoiceCustomerName');
+    expect(salesViewCode).toContain('vfCustomWalletAmount');
+    expect(salesViewCode).toContain('handleAddSplitMethod');
+    expect(salesViewCode).toContain('handleSplitAmountChange');
+    expect(salesViewCode).toContain('formatInvoicePaymentText');
+    expect(salesViewCode).toContain('ElaasarLogo');
+    expect(salesViewCode).toContain('إدارة أ/ أحمد الأعصر');
+    expect(salesViewCode).toContain('updateSalesInvoiceCustomerName');
+    expect(salesViewCode).toContain('print:hidden');
+    expect(indexCssCode).toMatch(/@page\s*\{[\s\S]*margin:\s*0mm/);
+    expect(indexCssCode).toContain('print-color-adjust: exact');
+  });
+
+  it('tracks split Vodafone Cash wallet share accurately in calculateWalletStats', () => {
+    const todayIso = new Date().toISOString();
+    const walletStats = calculateWalletStats(
+      { id: 'shop-wallet-1', isShopWallet: true, walletType: 'vodafone_cash', phoneNumber: '01000000001', totalLimit: 200000, balance: 10000 },
+      [
+        {
+          id: 'tx-split-1',
+          type: 'product_sale',
+          paymentMethod: 'split',
+          amount: 1500,
+          walletCollectedAmount: 590,
+          shopWalletId: 'shop-wallet-1',
+          date: todayIso,
+          paymentSplits: [
+            { method: 'cash', amount: 900, collectedAmount: 900 },
+            { method: 'vodafone_cash', amount: 600, collectedAmount: 590, shopWalletId: 'shop-wallet-1' }
+          ]
+        }
+      ]
+    );
+    expect(walletStats.hasLimit).toBe(true);
+    expect(walletStats.totalRecharges).toBe(590);
+    expect(walletStats.todayRecharges).toBe(590);
   });
 
   it('aggregates pro-rated sales invoice product_sale transactions accurately in profit analytics', () => {
