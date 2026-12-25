@@ -11,6 +11,7 @@ import {
   computeSupplierAccounts,
   computeTotalSupplierDebt
 } from '../src/utils/supplierAccounting.js';
+import { computePurchaseMetrics, buildGoodsFinalItems } from '../src/utils/purchaseFormUtils.js';
 
 describe('Purchase Defaults (0.99 Discount, Source Tabs & Registered Client Credits)', () => {
   it('computes 0.99 deduct discount cleanly without double-discounting', () => {
@@ -192,5 +193,49 @@ describe('Purchase Defaults (0.99 Discount, Source Tabs & Registered Client Cred
     expect(accounts).toHaveLength(0);
     expect(totals.totalSupplierDebt).toBe(0);
     expect(totals.purchaseSupplierDebt).toBe(0);
+  });
+
+  it('wires PurchasesView with SalesView-style split workspace while preserving all Purchases metrics & guards', () => {
+    const purchasesViewSrc = fs.readFileSync(path.resolve('src/components/PurchasesView.jsx'), 'utf8');
+    expect(purchasesViewSrc).toContain('startResizeSplit');
+    expect(purchasesViewSrc).toContain('lg:h-[calc(100vh-2rem)] lg:overflow-hidden');
+    expect(purchasesViewSrc).toContain('lg:h-full lg:sticky lg:top-4');
+    expect(purchasesViewSrc).toContain('سجل المشتريات');
+    expect(purchasesViewSrc).toContain('purchaseDraft');
+    expect(purchasesViewSrc).toContain('addPurchase');
+    expect(purchasesViewSrc).toContain('InstantMasterPicker');
+    expect(purchasesViewSrc).toContain('InstapayFeeControl');
+    expect(purchasesViewSrc).toContain('من أحد الموردين');
+    expect(purchasesViewSrc).toContain('عميل من دليل العملاء');
+    expect(purchasesViewSrc).toContain('عميل غير مسجل');
+
+    const metrics = computePurchaseMetrics({
+      purchaseType: 'cash_liquidity',
+      purchasedCashAmount: '10000',
+      cashCostAmount: '10000',
+      cashCommissionMode: 'deduct',
+      cashCommissionFactor: '0.99',
+      paymentMethod: 'cash',
+      liquiditySourceType: 'supplier',
+      treasury: { drawerCash: 5000 }
+    });
+    expect(metrics.totalInvoiceAmount).toBe(9900);
+    expect(metrics.isPurchaseInsufficient).toBe(true);
+    expect(metrics.isPurchaseBlocked).toBe(true);
+
+    const accItems = buildGoodsFinalItems({
+      goodsFocus: 'accessories',
+      items: [
+        {
+          name: 'شاحن أصلي',
+          category: 'chargers',
+          unitCost: 200,
+          suggestedSalePrice: 300,
+          variants: [{ color: '', hex: '#1e293b', quantity: 5 }]
+        }
+      ]
+    });
+    expect(accItems[0].quantity).toBe(5);
+    expect(accItems[0].totalCost).toBe(1000);
   });
 });

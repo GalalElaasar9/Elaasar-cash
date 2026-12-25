@@ -14,6 +14,11 @@ import {
 import { storage } from '../utils/storage';
 import { getInstantProvider } from '../utils/instantBalance';
 import {
+  EXPENSE_CATEGORIES,
+  buildPurchaseInvoiceNumber,
+  formatLocalDateTimeInput
+} from '../utils/purchaseFormUtils';
+import {
   readPinnedQuickProductIds,
   readPinnedQuickBalanceKeys,
   readHiddenQuickProductIds,
@@ -150,6 +155,8 @@ export default function SalesView() {
     instapayAccounts,
     bankAccountsList = [],
     instantBalanceAccounts = [],
+    treasury = {},
+    addPurchase,
     hasPermission,
     askConfirm,
     showToast
@@ -160,6 +167,7 @@ export default function SalesView() {
   const canDelete = hasPermission('allowDelete');
   const canViewCost = hasPermission('viewCostPrices');
   const canViewProfits = hasPermission('viewProfits');
+  const canManagePurchases = hasPermission('allowPurchasesAndSuppliers');
 
   const [activeView, setActiveView] = useState(() => (canSell ? 'pos' : 'history'));
   const [editingInvoice, setEditingInvoice] = useState(null);
@@ -169,6 +177,15 @@ export default function SalesView() {
   const [isEditingModalCustomer, setIsEditingModalCustomer] = useState(false);
   const [modalCustomerDraft, setModalCustomerDraft] = useState('');
   const [printCustomerOverride, setPrintCustomerOverride] = useState('');
+  const [showQuickExpenseModal, setShowQuickExpenseModal] = useState(false);
+  const [quickExpCategory, setQuickExpCategory] = useState('other');
+  const [quickExpStatement, setQuickExpStatement] = useState('');
+  const [quickExpAmount, setQuickExpAmount] = useState('');
+  const [quickExpNotes, setQuickExpNotes] = useState('');
+  const quickExpDialogRef = useRef(null);
+  const shouldRenderQuickExpense = useDialogPresence(showQuickExpenseModal, quickExpDialogRef, {
+    onRequestClose: () => setShowQuickExpenseModal(false)
+  });
   const [copiedId, setCopiedId] = useState(null);
   const [openStatKeys, setOpenStatKeys] = useState([]); // Collapsible top 4 stat boxes (icons only by default)
   const [pinnedQuickIds, setPinnedQuickIds] = useState(() => readPinnedQuickProductIds());
@@ -1563,6 +1580,24 @@ export default function SalesView() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {canManagePurchases && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickExpCategory('other');
+                  setQuickExpStatement('');
+                  setQuickExpAmount('');
+                  setQuickExpNotes('');
+                  setShowQuickExpenseModal(true);
+                }}
+                title="تسجيل مصروف عام وخصمه من نقدية الدرج مباشرة"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-xs font-black transition-colors shrink-0"
+              >
+                <Zap className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <span>+ مصروف عام</span>
+              </button>
+            )}
+
             {activeView === 'pos' ? (
               <button
                 type="button"
@@ -3493,6 +3528,190 @@ export default function SalesView() {
       )}
 
       </div>
+
+      {/* ============================================================
+          QUICK GENERAL EXPENSE MODAL (خصم مباشر من نقدية الدرج)
+         ============================================================ */}
+      {shouldRenderQuickExpense && (
+        <dialog
+          ref={quickExpDialogRef}
+          onClick={(e) => {
+            if (e.target === quickExpDialogRef.current) setShowQuickExpenseModal(false);
+          }}
+          aria-labelledby="sales-quick-expense-title"
+          dir="rtl"
+          className="fixed inset-0 m-auto z-50 w-[95vw] sm:max-w-md bg-white dark:bg-slate-900 rounded-2xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden print:hidden"
+        >
+          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <Zap className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <h3 id="sales-quick-expense-title" className="text-sm font-black text-slate-900 dark:text-white leading-tight">
+                  تسجيل مصروف عام سريع
+                </h3>
+                <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                  يُخصم مباشرة من نقدية الدرج ويُحفظ في سجل المشتريات
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowQuickExpenseModal(false)}
+              className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const cleanStatement = quickExpStatement.trim();
+              const expAmt = Number(quickExpAmount) || 0;
+              const drawerAvail = Math.max(0, Number(treasury?.drawerCash) || 0);
+              if (!cleanStatement) {
+                showToast('يرجى كتابة بيان وتفاصيل المصروف', 'error');
+                return;
+              }
+              if (expAmt <= 0) {
+                showToast('يرجى إدخال قيمة المصروف بشكل صحيح أكبر من صفر', 'error');
+                return;
+              }
+              if (expAmt > drawerAvail) {
+                showToast(`نقدية الدرج المتاحة (${formatCurrency(drawerAvail)}) لا تكفي لخصم (${formatCurrency(expAmt)})!`, 'error');
+                return;
+              }
+              const saved = addPurchase?.({
+                type: 'general_expense',
+                invoiceNumber: buildPurchaseInvoiceNumber('general_expense'),
+                date: formatLocalDateTimeInput(),
+                supplierName: 'مصروف عام للمحل',
+                expenseCategory: quickExpCategory,
+                items: [
+                  {
+                    name: cleanStatement,
+                    category: quickExpCategory,
+                    quantity: 1,
+                    unitCost: expAmt,
+                    totalCost: expAmt
+                  }
+                ],
+                totalAmount: expAmt,
+                paidAmount: expAmt,
+                remainingAmount: 0,
+                paymentMethod: 'cash',
+                paidChannel: 'drawerCash',
+                updateInventory: false,
+                notes: quickExpNotes.trim()
+              });
+              if (saved) {
+                setShowQuickExpenseModal(false);
+              }
+            }}
+            className="p-5 space-y-3.5"
+          >
+            <div className="px-3 py-2 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 flex items-center justify-between text-xs">
+              <span className="font-bold text-emerald-800 dark:text-emerald-200">نقدية الدرج المتاحة حالياً:</span>
+              <span className="font-mono font-black text-emerald-700 dark:text-emerald-400">
+                {formatCurrency(treasury?.drawerCash || 0)}
+              </span>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                تصنيف المصروف *
+              </label>
+              <select
+                value={quickExpCategory}
+                onChange={(e) => setQuickExpCategory(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+              >
+                {EXPENSE_CATEGORIES.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                بيان المصروف *
+              </label>
+              <input
+                type="text"
+                autoFocus
+                value={quickExpStatement}
+                onChange={(e) => setQuickExpStatement(e.target.value)}
+                placeholder="مثال: فاتورة كهرباء، ضيافة، صيانة، نثريات..."
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                المبلغ المخصوم من الدرج (ج.م) *
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={quickExpAmount}
+                onChange={(e) => setQuickExpAmount(convertArabicDigits(e.target.value))}
+                placeholder="0"
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono font-black text-amber-600 dark:text-amber-400 focus:outline-none focus:border-amber-500"
+                required
+              />
+              <div className="flex flex-wrap gap-1.5 mt-1.5">
+                {[50, 100, 250, 500, 1000].map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => setQuickExpAmount(String(amt))}
+                    className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-bold hover:bg-amber-100 dark:hover:bg-amber-950/40"
+                  >
+                    {formatCurrency(amt)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                ملاحظات (اختياري)
+              </label>
+              <input
+                type="text"
+                value={quickExpNotes}
+                onChange={(e) => setQuickExpNotes(e.target.value)}
+                placeholder="أي تفاصيل إضافية..."
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setShowQuickExpenseModal(false)}
+                className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                disabled={(Number(quickExpAmount) || 0) > (Number(treasury?.drawerCash) || 0)}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white text-xs font-black flex items-center gap-1.5"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>تأكيد وخصم من الدرج</span>
+              </button>
+            </div>
+          </form>
+        </dialog>
+      )}
 
       {/* ============================================================
           INVOICE DETAILS & PRINT PREVIEW MODAL

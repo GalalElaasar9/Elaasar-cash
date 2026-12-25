@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   computeDailyProfitSummary,
   computePeriodProfitSummary,
-  computeActiveInboundShiftFromSession
+  computeActiveInboundShiftFromSession,
+  groupInvoiceProfitItems
 } from '../src/utils/profitAnalytics.js';
 import { getShopWalletCostRate, calculateShopSaleProfit } from '../src/utils/formatters.js';
 
@@ -238,5 +241,66 @@ describe('Daily Profit Analytics & Sale-Time Margin Computation', () => {
     expect(combinedSummary.grossDailyProfit).toBe(1230);
     expect(combinedSummary.netDailyProfit).toBe(1230);
     expect(combinedSummary.liquidityRows.some(r => r.sourceLabel === 'ربح بيع رصيد إنستاباي')).toBe(true);
+  });
+
+  it('groups same-invoice product_sale profit items into a single invoice row with itemized details and opens on sales tab by default', () => {
+    const summary = computeDailyProfitSummary({
+      selectedDate: '2026-12-26',
+      daySalesTxs: [
+        {
+          id: 'tx-1',
+          type: 'product_sale',
+          salesInvoiceId: 'inv-1',
+          salesInvoiceNumber: 'INV-101',
+          customerName: 'محمد حسن',
+          productName: 'آيفون 15',
+          quantity: 1,
+          amount: 40000,
+          costPrice: 37000,
+          profit: 3000,
+          date: '2026-12-26T10:00:00Z'
+        },
+        {
+          id: 'tx-2',
+          type: 'product_sale',
+          salesInvoiceId: 'inv-1',
+          salesInvoiceNumber: 'INV-101',
+          customerName: 'محمد حسن',
+          productName: 'اسكرينة سيراميك',
+          quantity: 2,
+          amount: 200,
+          costPrice: 30,
+          profit: 140,
+          date: '2026-12-26T10:00:00Z'
+        },
+        {
+          id: 'tx-3',
+          type: 'product_sale',
+          productName: 'بيع مباشر',
+          quantity: 1,
+          amount: 100,
+          costPrice: 60,
+          profit: 40,
+          date: '2026-12-26T11:00:00Z'
+        }
+      ]
+    });
+
+    const grouped = groupInvoiceProfitItems(summary.allProfitItems, [
+      { id: 'inv-1', invoiceNumber: 'INV-101', customerName: 'محمد حسن', netTotal: 40200, paidAmount: 40200, remainingAmount: 0, paymentMethod: 'cash' }
+    ]);
+
+    expect(grouped).toHaveLength(2);
+    const invRow = grouped.find((r) => r.salesInvoiceId === 'inv-1');
+    expect(invRow).toBeTruthy();
+    expect(invRow.isInvoiceGroup).toBe(true);
+    expect(invRow.party).toBe('محمد حسن');
+    expect(invRow.revenue).toBe(40200);
+    expect(invRow.cost).toBe(37060);
+    expect(invRow.profit).toBe(3140);
+    expect(invRow.groupedItems).toHaveLength(2);
+
+    const appSrc = fs.readFileSync(path.resolve('src/App.jsx'), 'utf8');
+    expect(appSrc).toContain("getPersistedNavValue('elaasar_active_tab', 'sales', VALID_TABS)");
   });
 });

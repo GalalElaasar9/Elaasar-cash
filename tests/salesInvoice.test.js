@@ -144,6 +144,9 @@ describe('Sales Invoice Page & Context Integration', () => {
     expect(salesViewCode).toContain('print:hidden');
     expect(salesViewCode).toContain('dateFilter');
     expect(salesViewCode).toContain('dayScopedInvoices');
+    expect(salesViewCode).toContain('showQuickExpenseModal');
+    expect(salesViewCode).toContain("type: 'general_expense'");
+    expect(salesViewCode).toContain("paidChannel: 'drawerCash'");
     expect(indexCssCode).toMatch(/@page\s*\{[\s\S]*margin:\s*0mm/);
     expect(indexCssCode).toContain('print-color-adjust: exact');
   });

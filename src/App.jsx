@@ -68,11 +68,11 @@ function MainApp() {
     } catch {
       // ignore hash access error
     }
-    return getPersistedNavValue('elaasar_active_tab', 'clients', VALID_TABS);
+    return getPersistedNavValue('elaasar_active_tab', 'sales', VALID_TABS);
   });
 
   const setActiveTab = React.useCallback((tabId) => {
-    const next = VALID_TABS.includes(tabId) ? tabId : 'clients';
+    const next = VALID_TABS.includes(tabId) ? tabId : 'sales';
     setActiveTabState(next);
     setPersistedNavValue('elaasar_active_tab', next);
     try {
@@ -509,11 +509,11 @@ function MainApp() {
 
         {/* Main Content Container - Wide Table Comfort on Accounts & POS Tabs with Mobile Bottom Bar Clearance */}
         <main className={`flex-1 w-full ${
-          activeTab === 'sales' || activeTab === 'accounts' || activeTab === 'supplierAccounts' || activeTab === 'clientDetails' || activeTab === 'supplierDetails'
+          activeTab === 'sales' || activeTab === 'purchases' || activeTab === 'accounts' || activeTab === 'supplierAccounts' || activeTab === 'clientDetails' || activeTab === 'supplierDetails'
             ? 'max-w-[1860px]'
             : 'max-w-[1550px]'
         } mx-auto px-3 sm:px-5 lg:px-6 ${
-          activeTab === 'sales'
+          activeTab === 'sales' || activeTab === 'purchases'
             ? 'pt-16 lg:pt-4 pb-24 sm:pb-28 lg:pb-4'
             : 'pt-16 lg:pt-6 pb-24 sm:pb-28 lg:pb-12'
         } relative`}>

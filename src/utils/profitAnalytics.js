@@ -370,3 +370,98 @@ export function computePeriodProfitSummary({
     periodPurchases
   };
 }
+
+/**
+ * Consolidates individual `product_sale` profit rows that belong to the same sales invoice
+ * (`raw.salesInvoiceId`) into one per-invoice row while keeping all itemized details for modal inspection.
+ */
+export function groupInvoiceProfitItems(profitItems = [], salesInvoices = []) {
+  const invoicesById = new Map((salesInvoices || []).filter(Boolean).map((inv) => [inv.id, inv]));
+  const invoiceGroups = new Map();
+  const result = [];
+
+  for (const item of profitItems || []) {
+    const invId = item?.sourceType === 'product_sale' ? item?.raw?.salesInvoiceId : null;
+    if (!invId) {
+      result.push(item);
+      continue;
+    }
+
+    let group = invoiceGroups.get(invId);
+    if (!group) {
+      const matchedInv = invoicesById.get(invId) || null;
+      group = {
+        id: `prof-invoice-${invId}`,
+        sourceType: 'product_sale',
+        sourceLabel: 'فاتورة مبيعات',
+        isInvoiceGroup: true,
+        salesInvoiceId: invId,
+        salesInvoice: matchedInv,
+        date: matchedInv?.date || item.date,
+        party: matchedInv?.customerName || item.party || 'عميل نقدي',
+        title: '',
+        revenue: 0,
+        cost: 0,
+        profit: 0,
+        hasCostData: true,
+        hasPartialMissingCost: false,
+        groupedItems: []
+      };
+      invoiceGroups.set(invId, group);
+      result.push(group);
+    }
+
+    group.groupedItems.push(item);
+    group.revenue = Number((group.revenue + (Number(item.revenue) || 0)).toFixed(2));
+    group.cost = Number((group.cost + (Number(item.cost) || 0)).toFixed(2));
+    group.profit = Number((group.profit + (Number(item.profit) || 0)).toFixed(2));
+    if (!item.hasCostData) {
+      group.hasCostData = false;
+      group.hasPartialMissingCost = true;
+    }
+  }
+
+  for (const group of invoiceGroups.values()) {
+    const inv = group.salesInvoice;
+    const invNumber = inv?.invoiceNumber || group.groupedItems[0]?.raw?.salesInvoiceNumber || '';
+    const invTitle = inv?.invoiceName ? `${inv.invoiceName} (${invNumber})` : invNumber || 'فاتورة';
+    const count = group.groupedItems.length;
+    const previewNames = group.groupedItems
+      .slice(0, 2)
+      .map((it) => it.raw?.productName || it.title)
+      .filter(Boolean)
+      .join('، ');
+    const moreText = count > 2 ? ` +${count - 2} أخرى` : '';
+    group.title = `${invTitle} — ${count} ${count === 1 ? 'صنف' : count === 2 ? 'صنفان' : count <= 10 ? 'أصناف' : 'صنف'}${previewNames ? `: ${previewNames}${moreText}` : ''}`;
+
+    if (!group.salesInvoice) {
+      group.salesInvoice = {
+        id: group.salesInvoiceId,
+        invoiceNumber: invNumber || '—',
+        customerName: group.party,
+        date: group.date,
+        subtotal: group.revenue,
+        discount: 0,
+        netTotal: group.revenue,
+        paidAmount: group.revenue,
+        remainingAmount: 0,
+        totalCost: group.cost,
+        totalProfit: group.profit,
+        items: group.groupedItems.map((it) => ({
+          productName: it.raw?.productName || it.title,
+          variantColor: it.raw?.variantColor || '',
+          quantity: Number(it.raw?.quantity) || 1,
+          unitPrice:
+            (Number(it.raw?.quantity) || 1) > 0
+              ? Number(((Number(it.revenue) || 0) / (Number(it.raw?.quantity) || 1)).toFixed(2))
+              : Number(it.revenue) || 0,
+          lineTotal: Number(it.revenue) || 0,
+          costPrice: Number(it.raw?.costPrice) || 0,
+          profit: Number(it.profit) || 0
+        }))
+      };
+    }
+  }
+
+  return result;
+}

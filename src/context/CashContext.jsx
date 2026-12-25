@@ -208,6 +208,7 @@ export function CashProvider({ children }) {
   const [purchases, setPurchasesRaw] = useState(() => storage.getPurchases());
   const [salesInvoices, setSalesInvoices] = useState(() => storage.getSalesInvoices());
   const [salesInvoiceDraft, setSalesInvoiceDraft] = useState(null);
+  const [purchaseDraft, setPurchaseDraft] = useState(null);
   const [treasury, setTreasuryRaw] = useState(() => storage.getTreasury());
   const [instapayAccounts, setInstapayAccounts] = useState(() => storage.getInstapayAccounts());
   const [bankAccountsList, setBankAccountsList] = useState(() => storage.getBankAccounts());
@@ -11974,7 +11975,6 @@ export function CashProvider({ children }) {
       rawAmount: rawAmt,
       hasPresetClientCommission: Boolean(tr.hasPresetClientCommission || tr.clientCommissionMode !== undefined),
       clientCommissionMode: tr.clientCommissionMode || 'none',
-      clientCommissionFactor: tr.clientCommissionFactor || '0.995',
       clientCommissionAmt: Number(tr.clientCommissionAmt) || 0,
       paymentType: 'deferred',
       rechargeSource: 'supplier',
@@ -12897,6 +12897,8 @@ export function CashProvider({ children }) {
         deleteSalesInvoice,
         salesInvoiceDraft,
         setSalesInvoiceDraft,
+        purchaseDraft,
+        setPurchaseDraft,
         
         // Data tools
         backendStatus,

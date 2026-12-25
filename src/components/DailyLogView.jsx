@@ -1,5 +1,6 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { useDialogPresence } from '../design-system';
 import { getPersistedNavValue, setPersistedNavValue } from '../utils/storage';
 import { 
   formatCurrency, 
@@ -8,10 +9,12 @@ import {
   formatDateArabic,
   formatDateTimeArabic,
   getTodayString,
-  getLocalDateString
+  getLocalDateString,
+  getPaymentMethodLabel
 } from '../utils/formatters';
 import {
   computeDailyProfitSummary,
+  groupInvoiceProfitItems,
   computeActiveInboundShiftFromSession,
   resolveRecordDateKey,
   resolveInboundShiftDateKey
@@ -64,13 +67,15 @@ import {
   UserCheck,
   ShieldCheck,
   Filter,
-  ArrowLeftRight
+  ArrowLeftRight,
+  X
 } from 'lucide-react';
 
 export default function DailyLogView({ onNavigateToInbound }) {
   const { 
     transactions, 
     purchases = [],
+    salesInvoices = [],
     inventory = [],
     suppliers = [],
     treasury = {},
@@ -134,6 +139,13 @@ export default function DailyLogView({ onNavigateToInbound }) {
   const [expandedShiftIds, setExpandedShiftIds] = useState({});
   const [inboundItemSearch, setInboundItemSearch] = useState({});
   const [moveInboundShiftTarget, setMoveInboundShiftTarget] = useState(null);
+  const [selectedProfitGroup, setSelectedProfitGroup] = useState(null);
+  const profitInvoiceDialogRef = useRef(null);
+  const shouldRenderProfitInvoiceModal = useDialogPresence(
+    Boolean(selectedProfitGroup),
+    profitInvoiceDialogRef,
+    { onRequestClose: () => setSelectedProfitGroup(null) }
+  );
 
   const todayStr = getTodayString();
   const isToday = selectedDate === todayStr;
@@ -627,6 +639,11 @@ export default function DailyLogView({ onNavigateToInbound }) {
         validPurchaseIds
       }),
     [daySalesTxs, dayTransactions, dayPurchases, daySupplierTransfers, dayInboundShifts, activeInboundShift, inventory, selectedDate, validPurchaseIds]
+  );
+
+  const groupedProfitItems = useMemo(
+    () => groupInvoiceProfitItems(dailyProfitSummary.allProfitItems, salesInvoices),
+    [dailyProfitSummary.allProfitItems, salesInvoices]
   );
 
   const toggleShiftItems = (shiftId) => {
@@ -1989,11 +2006,12 @@ export default function DailyLogView({ onNavigateToInbound }) {
       {activeDailyStream === 'profits' && canViewProfits && (() => {
         const q = searchDaily.trim().toLowerCase();
         const filteredProfitItems = !q
-          ? dailyProfitSummary.allProfitItems
-          : dailyProfitSummary.allProfitItems.filter(it =>
+          ? groupedProfitItems
+          : groupedProfitItems.filter(it =>
               (it.title || '').toLowerCase().includes(q) ||
               (it.party || '').toLowerCase().includes(q) ||
-              (it.sourceLabel || '').toLowerCase().includes(q)
+              (it.sourceLabel || '').toLowerCase().includes(q) ||
+              (Array.isArray(it.groupedItems) && it.groupedItems.some(sub => (sub.title || '').toLowerCase().includes(q)))
             );
 
         return (
@@ -2011,7 +2029,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
                   {formatCurrency(dailyProfitSummary.grossDailyProfit)}
                 </div>
                 <div className="text-[11px] text-emerald-100/90">
-                  من {dailyProfitSummary.allProfitItems.length} عملية ربحية مسجلة في هذا اليوم
+                  من {groupedProfitItems.length} فاتورة وعملية ربحية مسجلة في هذا اليوم
                 </div>
               </div>
 
@@ -2110,6 +2128,17 @@ export default function DailyLogView({ onNavigateToInbound }) {
                         <div className="flex items-center justify-between text-[11px] text-slate-500">
                           <span>القيمة: <strong className="font-mono text-slate-700 dark:text-slate-200">{formatCurrency(item.revenue)}</strong></span>
                           <span>التكلفة: <strong className="font-mono">{item.cost > 0 ? formatCurrency(item.cost) : '—'}</strong></span>
+                          {item.isInvoiceGroup && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedProfitGroup(item)}
+                              title="عرض تفاصيل أصناف الفاتورة"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-black"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>تفاصيل</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -2126,6 +2155,7 @@ export default function DailyLogView({ onNavigateToInbound }) {
                         <th className="py-3 px-4">قيمة العملية / البيع</th>
                         <th className="py-3 px-4">التكلفة</th>
                         <th className="py-3 px-4">صافي الربح / الخسارة</th>
+                        <th className="py-3 px-4 text-center">إجراءات</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -2174,6 +2204,20 @@ export default function DailyLogView({ onNavigateToInbound }) {
                               : 'text-slate-400'
                           }`}>
                             {item.profit > 0 ? '+' : ''}{formatCurrency(item.profit)}
+                          </td>
+                          <td className="py-3 px-4 text-center whitespace-nowrap">
+                            {item.isInvoiceGroup ? (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedProfitGroup(item)}
+                                title="عرض تفاصيل أصناف الفاتورة"
+                                className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/40 transition-colors"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
+                            ) : (
+                              <span className="text-slate-300 dark:text-slate-700">—</span>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -2418,6 +2462,166 @@ export default function DailyLogView({ onNavigateToInbound }) {
           )}
         </div>
       )}
+
+      {shouldRenderProfitInvoiceModal && selectedProfitGroup && (() => {
+        const inv = selectedProfitGroup.salesInvoice || {};
+        const invNumber = inv.invoiceNumber || '—';
+        const invTitle = inv.invoiceName ? `${inv.invoiceName} (${invNumber})` : invNumber;
+        const groupedRows = selectedProfitGroup.groupedItems || [];
+        return (
+          <dialog
+            ref={profitInvoiceDialogRef}
+            onClick={(e) => {
+              if (e.target === profitInvoiceDialogRef.current) setSelectedProfitGroup(null);
+            }}
+            aria-labelledby="daily-profit-invoice-title"
+            dir="rtl"
+            className="fixed inset-0 m-auto z-50 w-[95vw] sm:max-w-3xl bg-white dark:bg-slate-900 rounded-2xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
+          >
+            <div className="flex flex-col max-h-[88vh]">
+              <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                    <Receipt className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                      تفاصيل أرباح فاتورة مبيعات
+                    </p>
+                    <h3 id="daily-profit-invoice-title" className="text-sm font-black text-slate-900 dark:text-white truncate">
+                      {invTitle}
+                    </h3>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedProfitGroup(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 overflow-y-auto flex-1 min-h-0">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl p-3 text-xs">
+                  <div>
+                    <span className="text-slate-400 font-bold block">العميل</span>
+                    <span className="font-black text-slate-900 dark:text-white">{selectedProfitGroup.party}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 font-bold block">التاريخ والوقت</span>
+                    <span className="font-black text-slate-900 dark:text-white">
+                      {selectedProfitGroup.date ? formatDateTimeArabic(selectedProfitGroup.date) : '—'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 font-bold block">طريقة السداد</span>
+                    <span className="font-black text-slate-900 dark:text-white">
+                      {inv.paymentMethod === 'split' && Array.isArray(inv.paymentSplits)
+                        ? inv.paymentSplits.map((sp) => getPaymentMethodLabel(sp.method)).join(' + ')
+                        : getPaymentMethodLabel(inv.paymentMethod || 'cash')}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 font-bold block">القائم بالحركة</span>
+                    <span className="font-black text-slate-900 dark:text-white">{inv.performedBy || 'صاحب المحل'}</span>
+                  </div>
+                </div>
+
+                <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-right text-xs">
+                      <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 font-black border-b border-slate-200 dark:border-slate-700">
+                        <tr>
+                          <th className="py-2.5 px-3 text-center w-8">#</th>
+                          <th className="py-2.5 px-3">الصنف</th>
+                          <th className="py-2.5 px-3 text-center whitespace-nowrap">الكمية</th>
+                          <th className="py-2.5 px-3 text-center whitespace-nowrap">قيمة البيع</th>
+                          <th className="py-2.5 px-3 text-center whitespace-nowrap">التكلفة</th>
+                          <th className="py-2.5 px-3 text-left whitespace-nowrap">صافي الربح</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {groupedRows.map((row, idx) => (
+                          <tr key={row.id || idx} className="font-bold text-slate-800 dark:text-slate-200">
+                            <td className="py-2 px-3 text-center font-mono text-slate-400">{idx + 1}</td>
+                            <td className="py-2 px-3">
+                              {row.raw?.productName || row.title}
+                              {row.raw?.variantColor && (
+                                <span className="text-slate-400 font-normal mr-1">({row.raw.variantColor})</span>
+                              )}
+                            </td>
+                            <td className="py-2 px-3 text-center font-mono">{Number(row.raw?.quantity) || 1}</td>
+                            <td className="py-2 px-3 text-center font-mono whitespace-nowrap">{formatCurrency(row.revenue)}</td>
+                            <td className="py-2 px-3 text-center font-mono text-slate-500 whitespace-nowrap">
+                              {row.cost > 0 ? formatCurrency(row.cost) : '—'}
+                            </td>
+                            <td className={`py-2 px-3 font-mono text-left font-black whitespace-nowrap ${
+                              row.profit > 0 ? 'text-emerald-600 dark:text-emerald-400' : row.profit < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400'
+                            }`}>
+                              {row.profit > 0 ? '+' : ''}{formatCurrency(row.profit)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 text-xs border-t border-slate-200 dark:border-slate-800 pt-3">
+                  {Number(inv.discount) > 0 && (
+                    <>
+                      <div className="flex justify-between font-bold text-slate-500">
+                        <span>المجموع قبل الخصم</span>
+                        <span className="font-mono">{formatCurrency(inv.subtotal)}</span>
+                      </div>
+                      <div className="flex justify-between font-bold text-amber-600">
+                        <span>الخصم</span>
+                        <span className="font-mono">-{formatCurrency(inv.discount)}</span>
+                      </div>
+                    </>
+                  )}
+                  <div className="flex justify-between font-bold text-slate-700 dark:text-slate-200">
+                    <span>إجمالي البيع</span>
+                    <span className="font-mono">{formatCurrency(selectedProfitGroup.revenue)}</span>
+                  </div>
+                  <div className="flex justify-between font-bold text-slate-500">
+                    <span>إجمالي التكلفة</span>
+                    <span className="font-mono">{formatCurrency(selectedProfitGroup.cost)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm font-black pt-1 border-t border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-900 dark:text-white">صافي ربح الفاتورة</span>
+                    <span className={`font-mono ${
+                      selectedProfitGroup.profit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                    }`}>
+                      {selectedProfitGroup.profit > 0 ? '+' : ''}{formatCurrency(selectedProfitGroup.profit)}
+                    </span>
+                  </div>
+                  {Number(inv.remainingAmount) > 0 && (
+                    <div className="flex justify-between font-black text-rose-600">
+                      <span>المتبقي (آجل على العميل)</span>
+                      <span className="font-mono">{formatCurrency(inv.remainingAmount)}</span>
+                    </div>
+                  )}
+                  {inv.notes && (
+                    <p className="text-slate-500 pt-1">ملاحظات: {inv.notes}</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex justify-end shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setSelectedProfitGroup(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black transition-colors"
+                >
+                  إغلاق
+                </button>
+              </div>
+            </div>
+          </dialog>
+        );
+      })()}
 
       <MoveShiftDateModal
         isOpen={Boolean(moveInboundShiftTarget)}
