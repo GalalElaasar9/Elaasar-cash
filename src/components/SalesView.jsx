@@ -874,17 +874,30 @@ export default function SalesView() {
       return;
     }
     const variantsWithStock = (prod?.variants || []).filter((v) => (Number(v.quantity) || 0) > 0);
+    if (variantsWithStock.length === 0) return;
+
+    const getAllocatedInList = (list, color) =>
+      list
+        .filter((it) => it.itemType !== 'balance' && it.productId === prod.id && it.variantColor === color)
+        .reduce((s, it) => s + (Number(it.quantity) || 0), 0);
+
     const targetVar = preferredColor
       ? variantsWithStock.find((v) => v.color === preferredColor) || variantsWithStock[0]
-      : variantsWithStock[0];
+      : (
+          variantsWithStock.find((v) => (Number(v.quantity) || 0) - getAllocatedInList(invoiceItems, v.color) > 0) ||
+          variantsWithStock[0]
+        );
     if (!targetVar) return;
 
-    const existingItem = invoiceItems.find(
-      (it) => it.itemType !== 'balance' && it.productId === prod.id && it.variantColor === targetVar.color
-    );
     const maxStock = Number(targetVar.quantity) || 0;
-    if (existingItem && (Number(existingItem.quantity) || 0) + 1 > maxStock) {
-      showToast(`تم الوصول للحد الأقصى المتاح من ${prod.name} (${targetVar.color})`, 'warning');
+    const allocatedInTarget = getAllocatedInList(invoiceItems, targetVar.color);
+    if (allocatedInTarget + 1 > maxStock) {
+      showToast(
+        preferredColor
+          ? `تم الوصول للحد الأقصى المتاح من ${prod.name} (${targetVar.color})`
+          : `تم الوصول للحد الأقصى المتاح من جميع ألوان ${prod.name}`,
+        'warning'
+      );
       return;
     }
 
@@ -893,8 +906,8 @@ export default function SalesView() {
         (it) => it.itemType !== 'balance' && it.productId === prod.id && it.variantColor === targetVar.color
       );
       if (existingIdx !== -1) {
-        const existing = prev[existingIdx];
-        if ((Number(existing.quantity) || 0) + 1 <= maxStock) {
+        const currentAlloc = getAllocatedInList(prev, targetVar.color);
+        if (currentAlloc + 1 <= maxStock) {
           return prev.map((it, idx) => (idx === existingIdx ? { ...it, quantity: Number(it.quantity) + 1 } : it));
         }
       }
@@ -909,6 +922,44 @@ export default function SalesView() {
           unitPrice: String(Number(prod.salePrice) || 0)
         }
       ];
+    });
+  };
+
+  const handleAddProductVariantLine = (afterKey, prod) => {
+    if (!canSell || !prod) return;
+    const variantsWithStock = (prod?.variants || []).filter((v) => (Number(v.quantity) || 0) > 0);
+    if (variantsWithStock.length === 0) return;
+
+    const currentRow = invoiceItems.find((it) => it.key === afterKey);
+    const getAllocated = (color) =>
+      invoiceItems
+        .filter((it) => it.itemType !== 'balance' && it.productId === prod.id && it.variantColor === color)
+        .reduce((s, it) => s + (Number(it.quantity) || 0), 0);
+
+    const nextVar =
+      variantsWithStock.find(
+        (v) => v.color !== currentRow?.variantColor && (Number(v.quantity) || 0) - getAllocated(v.color) > 0
+      ) ||
+      variantsWithStock.find((v) => (Number(v.quantity) || 0) - getAllocated(v.color) > 0);
+
+    if (!nextVar) {
+      showToast(`لا توجد كمية متبقية من ألوان أخرى لـ ${prod.name}`, 'warning');
+      return;
+    }
+
+    const newRow = {
+      key: `line-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+      itemType: 'product',
+      productId: prod.id,
+      variantColor: nextVar.color,
+      quantity: 1,
+      unitPrice: currentRow?.unitPrice || String(Number(prod.salePrice) || 0)
+    };
+
+    setInvoiceItems((prev) => {
+      const idx = prev.findIndex((it) => it.key === afterKey);
+      if (idx === -1) return [...prev, newRow];
+      return [...prev.slice(0, idx + 1), newRow, ...prev.slice(idx + 1)];
     });
   };
 
@@ -971,6 +1022,16 @@ export default function SalesView() {
           updated.variantColor = firstVar?.color || '';
           updated.unitPrice = prod ? String(Number(prod.salePrice) || 0) : '';
           updated.quantity = 1;
+        } else if (patch.variantColor !== undefined && patch.variantColor !== it.variantColor) {
+          const prod = availableProducts.find((p) => p.id === updated.productId);
+          const targetVar = (prod?.variants || []).find((v) => v.color === patch.variantColor);
+          const otherAllocated = prev
+            .filter((o) => o.key !== key && o.itemType !== 'balance' && o.productId === updated.productId && o.variantColor === patch.variantColor)
+            .reduce((s, o) => s + (Number(o.quantity) || 0), 0);
+          const maxForColor = Math.max(1, (Number(targetVar?.quantity) || 1) - otherAllocated);
+          if ((Number(updated.quantity) || 1) > maxForColor) {
+            updated.quantity = maxForColor;
+          }
         }
         return updated;
       })
@@ -2051,22 +2112,42 @@ export default function SalesView() {
 
                                   {variantsWithStock.length > 1 && (
                                     <div className="flex flex-wrap items-center gap-1">
-                                      {variantsWithStock.map((v) => (
-                                        <button
-                                          key={v.color}
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleAddProductToInvoice(p, v.color);
-                                            if (filteredProductsForCatalog.length + filteredBalancesForCatalog.length <= 1) {
-                                              setProductSearch('');
-                                            }
-                                          }}
-                                          className="px-1.5 py-0.2 rounded bg-slate-50 dark:bg-slate-800 hover:bg-emerald-600 hover:text-white border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-600 dark:text-slate-300 transition-colors"
-                                        >
-                                          {v.color} ({v.quantity})
-                                        </button>
-                                      ))}
+                                      {variantsWithStock.map((v) => {
+                                        const inColorQty = invoiceItems
+                                          .filter((it) => it.itemType !== 'balance' && it.productId === p.id && it.variantColor === v.color)
+                                          .reduce((s, it) => s + (Number(it.quantity) || 0), 0);
+                                        const remaining = Math.max(0, (Number(v.quantity) || 0) - inColorQty);
+                                        return (
+                                          <button
+                                            key={v.color}
+                                            type="button"
+                                            disabled={remaining <= 0}
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              handleAddProductToInvoice(p, v.color);
+                                              if (filteredProductsForCatalog.length + filteredBalancesForCatalog.length <= 1) {
+                                                setProductSearch('');
+                                              }
+                                            }}
+                                            className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded border text-[10px] font-bold transition-colors ${
+                                              inColorQty > 0
+                                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                                : remaining <= 0
+                                                ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700 opacity-60 cursor-not-allowed'
+                                                : 'bg-slate-50 dark:bg-slate-800 hover:bg-emerald-600 hover:text-white border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                                            }`}
+                                          >
+                                            {v.hex && (
+                                              <span
+                                                className="w-2 h-2 rounded-full border border-black/15 shrink-0"
+                                                style={{ backgroundColor: v.hex }}
+                                              />
+                                            )}
+                                            <span>{v.color} ({remaining})</span>
+                                            {inColorQty > 0 && <span className="font-mono text-[9px] font-black">×{inColorQty}</span>}
+                                          </button>
+                                        );
+                                      })}
                                     </div>
                                   )}
                                 </div>
@@ -2246,6 +2327,7 @@ export default function SalesView() {
                     }
 
                     const { prod, isPinned, repeatCount, totalStock } = entry;
+                    const quickVariantsWithStock = (prod.variants || []).filter((v) => (Number(v.quantity) || 0) > 0);
                     const addedQty = invoiceItems
                       .filter((it) => it.itemType !== 'balance' && it.productId === prod.id)
                       .reduce((s, it) => s + (Number(it.quantity) || 0), 0);
@@ -2310,6 +2392,46 @@ export default function SalesView() {
                             <X className="w-3.5 h-3.5" />
                           </button>
                         </div>
+
+                        {quickVariantsWithStock.length > 1 && (
+                          <div className="flex flex-wrap gap-1">
+                            {quickVariantsWithStock.map((v) => {
+                              const inColorQty = invoiceItems
+                                .filter((it) => it.itemType !== 'balance' && it.productId === prod.id && it.variantColor === v.color)
+                                .reduce((s, it) => s + (Number(it.quantity) || 0), 0);
+                              const remaining = Math.max(0, (Number(v.quantity) || 0) - inColorQty);
+                              return (
+                                <button
+                                  key={v.color}
+                                  type="button"
+                                  disabled={remaining <= 0}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleAddProductToInvoice(prod, v.color);
+                                  }}
+                                  title={`إضافة قطعة بلون ${v.color}`}
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-bold transition-colors ${
+                                    inColorQty > 0
+                                      ? 'bg-emerald-600 text-white border-emerald-600'
+                                      : remaining <= 0
+                                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700 opacity-60 cursor-not-allowed'
+                                      : 'bg-white dark:bg-slate-900 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                                  }`}
+                                >
+                                  {v.hex && (
+                                    <span
+                                      className="w-2 h-2 rounded-full border border-black/15 shrink-0"
+                                      style={{ backgroundColor: v.hex }}
+                                    />
+                                  )}
+                                  <span>{v.color}</span>
+                                  <span className="font-mono text-[9px] opacity-85">({remaining})</span>
+                                  {inColorQty > 0 && <span className="font-mono text-[9px] font-black">×{inColorQty}</span>}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
 
                         <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-slate-200/70 dark:border-slate-700/70">
                           <span className="px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/60 font-mono font-black text-[11px] text-emerald-700 dark:text-emerald-300">
@@ -2682,6 +2804,17 @@ export default function SalesView() {
                       }
 
                       const variantsWithStock = (item.prod?.variants || []).filter((v) => (Number(v.quantity) || 0) > 0);
+                      const getMaxForLineColor = (color) => {
+                        const vObj = variantsWithStock.find((v) => v.color === color);
+                        const vStock = Number(vObj?.quantity) || 0;
+                        const totalAlloc = allocatedByVariant.get(`${item.productId}:::${color}`) || 0;
+                        const thisLineAlloc = color === item.variantColor ? (Number(item.qty) || 0) : 0;
+                        return Math.max(0, vStock - (totalAlloc - thisLineAlloc));
+                      };
+                      const maxForSelectedColor = getMaxForLineColor(item.variantColor);
+                      const otherAvailableVariants = variantsWithStock.filter(
+                        (v) => v.color !== item.variantColor && getMaxForLineColor(v.color) > 0
+                      );
                       return (
                         <div
                           key={item.key}
@@ -2696,7 +2829,18 @@ export default function SalesView() {
                                 {item.prod?.name || 'منتج'}
                               </span>
                             </div>
-                            <div className="flex items-center gap-2 shrink-0">
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {otherAvailableVariants.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleAddProductVariantLine(item.key, item.prod)}
+                                  title="إضافة قطعة بلون آخر من نفس الجهاز"
+                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-600 hover:text-white text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-black transition-colors"
+                                >
+                                  <Plus className="w-2.5 h-2.5" />
+                                  <span>لون آخر</span>
+                                </button>
+                              )}
                               <span className="font-mono font-black text-emerald-700 dark:text-emerald-400">
                                 {formatCurrency(item.lineTotal)}
                               </span>
@@ -2717,11 +2861,18 @@ export default function SalesView() {
                               onChange={(e) => handleUpdateLineItem(item.key, { variantColor: e.target.value })}
                               className="col-span-5 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-900 dark:text-white"
                             >
-                              {variantsWithStock.map((v) => (
-                                <option key={v.color} value={v.color}>
-                                  {v.color} ({v.quantity})
-                                </option>
-                              ))}
+                              {variantsWithStock.map((v) => {
+                                const avail = getMaxForLineColor(v.color);
+                                return (
+                                  <option
+                                    key={v.color}
+                                    value={v.color}
+                                    disabled={avail <= 0 && v.color !== item.variantColor}
+                                  >
+                                    {v.color} ({avail})
+                                  </option>
+                                );
+                              })}
                             </select>
 
                             <div className="col-span-3 flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 overflow-hidden">
@@ -2752,7 +2903,7 @@ export default function SalesView() {
                                 type="button"
                                 onClick={() =>
                                   handleUpdateLineItem(item.key, {
-                                    quantity: Math.min(item.variantStock || 1, (Number(item.quantity) || 1) + 1)
+                                    quantity: Math.min(Math.max(1, maxForSelectedColor), (Number(item.quantity) || 1) + 1)
                                   })
                                 }
                                 className="px-1.5 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"

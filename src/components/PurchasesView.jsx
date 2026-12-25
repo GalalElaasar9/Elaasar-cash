@@ -28,21 +28,19 @@ import {
 } from '../utils/purchaseVariants';
 import {
   GOODS_CATEGORIES,
-  EXPENSE_CATEGORIES,
   INSTANT_PROVIDERS,
   formatLocalDateTimeInput,
   buildPurchaseInvoiceNumber,
   createGoodsPurchaseItem,
-  isInstantPaymentMethodKey,
   computePurchaseMetrics,
-  buildGoodsFinalItems
+  buildGoodsFinalItems,
+  resolveScopedGoodsSearch
 } from '../utils/purchaseFormUtils';
 import {
   PHONE_MODELS_BY_BRAND,
   ACCESSORY_BRANDS,
   STORAGE_PRESETS
 } from './AddProductModal';
-import InstantMasterPicker, { getMasterAccountsForProvider } from './InstantMasterPicker';
 import {
   ClientCommissionControl,
   useClientCommission,
@@ -308,11 +306,27 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
   // ==========================================
   // PURCHASE COMPOSER STATE (Preserves 100% of Purchases Logic)
   // ==========================================
-  const [purchaseType, setPurchaseType] = useState(() => purchaseDraft?.purchaseType || 'inventory_goods');
+  const [purchaseType, setPurchaseType] = useState(() =>
+    purchaseDraft?.purchaseType && purchaseDraft.purchaseType !== 'general_expense'
+      ? purchaseDraft.purchaseType
+      : 'inventory_goods'
+  );
   const [invoiceNumber, setInvoiceNumber] = useState(
     () => purchaseDraft?.invoiceNumber || buildPurchaseInvoiceNumber('inventory_goods')
   );
-  const [date, setDate] = useState(() => purchaseDraft?.date || formatLocalDateTimeInput());
+  const [isCustomDateManual, setIsCustomDateManual] = useState(false);
+  const [date, setDate] = useState(() => formatLocalDateTimeInput());
+
+  useEffect(() => {
+    if (isCustomDateManual) return undefined;
+    const syncLiveClock = () => {
+      const nowStr = formatLocalDateTimeInput();
+      setDate((prev) => (prev === nowStr ? prev : nowStr));
+    };
+    syncLiveClock();
+    const timerId = setInterval(syncLiveClock, 5000);
+    return () => clearInterval(timerId);
+  }, [isCustomDateManual]);
   const [supplierName, setSupplierName] = useState(() => purchaseDraft?.supplierName || '');
   const [supplierPhone, setSupplierPhone] = useState(() => purchaseDraft?.supplierPhone || '');
   const [notes, setNotes] = useState(() => purchaseDraft?.notes || '');
@@ -320,6 +334,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
   // Goods Specific State
   const [goodsFocus, setGoodsFocus] = useState(() => purchaseDraft?.goodsFocus || 'accessories');
   const [goodsSearch, setGoodsSearch] = useState('');
+  const [goodsSearchLimit, setGoodsSearchLimit] = useState(40);
   const [updateInventory, setUpdateInventory] = useState(() =>
     purchaseDraft?.updateInventory !== undefined ? purchaseDraft.updateInventory : true
   );
@@ -388,13 +403,11 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
     purchaseDraft?.walletPayCommissionFactor || '0.995'
   );
 
-  // General Expense Specific State
-  const [expenseCategory, setExpenseCategory] = useState(() => purchaseDraft?.expenseCategory || 'other');
-  const [expenseStatement, setExpenseStatement] = useState(() => purchaseDraft?.expenseStatement || '');
-  const [expenseAmount, setExpenseAmount] = useState(() => purchaseDraft?.expenseAmount || '');
-
-  // Payment State
-  const [paymentMethod, setPaymentMethod] = useState(() => purchaseDraft?.paymentMethod || 'cash');
+  // Payment State (Cash Drawer, InstaPay, Bank, Vodafone Cash, Partial, Credit — no Fawry/Masary/OPay)
+  const [paymentMethod, setPaymentMethod] = useState(() => {
+    const pm = purchaseDraft?.paymentMethod || 'cash';
+    return pm === 'fawry' || pm === 'obay' || pm === 'masary' ? 'cash' : pm;
+  });
   const [selectedWalletId, setSelectedWalletId] = useState(
     () => purchaseDraft?.selectedWalletId || shopWallets?.[0]?.id || ''
   );
@@ -405,12 +418,10 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
       instapayAccounts?.[0]?.id ||
       ''
   );
-  const [selectedInstantAccountId, setSelectedInstantAccountId] = useState(
-    () => purchaseDraft?.selectedInstantAccountId || ''
-  );
-  const [selectedPaidChannel, setSelectedPaidChannel] = useState(
-    () => purchaseDraft?.selectedPaidChannel || 'drawerCash'
-  );
+  const [selectedPaidChannel, setSelectedPaidChannel] = useState(() => {
+    const ch = purchaseDraft?.selectedPaidChannel || 'drawerCash';
+    return ch === 'fawry' || ch === 'obay' || ch === 'masary' ? 'drawerCash' : ch;
+  });
   const [customPaidAmount, setCustomPaidAmount] = useState(() => purchaseDraft?.customPaidAmount || '');
 
   // Sync defaults if accounts load later
@@ -461,13 +472,9 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
       instapayBuyCommissionFactor: instapayBuyCommission.factor,
       walletPayCommissionMode: walletPayCommission.mode,
       walletPayCommissionFactor: walletPayCommission.factor,
-      expenseCategory,
-      expenseStatement,
-      expenseAmount,
       paymentMethod,
       selectedWalletId,
       selectedInstapayAccountId,
-      selectedInstantAccountId,
       selectedPaidChannel,
       customPaidAmount
     });
@@ -503,13 +510,9 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
     instapayBuyCommission.factor,
     walletPayCommission.mode,
     walletPayCommission.factor,
-    expenseCategory,
-    expenseStatement,
-    expenseAmount,
     paymentMethod,
     selectedWalletId,
     selectedInstapayAccountId,
-    selectedInstantAccountId,
     selectedPaidChannel,
     customPaidAmount,
     setPurchaseDraft
@@ -530,7 +533,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
         purchasedInstapayAmount,
         instapayBuyCommissionMode: instapayBuyCommission.mode,
         instapayBuyCommissionFactor: instapayBuyCommission.factor,
-        expenseAmount,
+        expenseAmount: 0,
         paymentMethod,
         customPaidAmount,
         selectedPaidChannel,
@@ -541,7 +544,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
         walletPayCommissionFactor: walletPayCommission.factor,
         selectedWalletId,
         selectedInstapayAccountId,
-        selectedInstantAccountId,
+        selectedInstantAccountId: '',
         targetWalletId,
         shopWallets,
         instapayAccounts,
@@ -562,7 +565,6 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
       purchasedInstapayAmount,
       instapayBuyCommission.mode,
       instapayBuyCommission.factor,
-      expenseAmount,
       paymentMethod,
       customPaidAmount,
       selectedPaidChannel,
@@ -572,7 +574,6 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
       walletPayCommission.factor,
       selectedWalletId,
       selectedInstapayAccountId,
-      selectedInstantAccountId,
       targetWalletId,
       shopWallets,
       instapayAccounts,
@@ -598,7 +599,6 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
     isCashWalkin,
     isPayingViaWallet,
     isPayingViaInstapay,
-    isPayingViaInstant,
     instapayFeeCalc,
     totalInstapayWithFee,
     walletCommCalc,
@@ -616,21 +616,24 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
   } = metrics;
 
   const resetPurchaseComposer = (nextType = purchaseType) => {
+    const safeType = nextType === 'general_expense' ? 'inventory_goods' : nextType;
     const newItemId = `item-${Date.now()}-1`;
-    setPurchaseType(nextType);
-    setInvoiceNumber(buildPurchaseInvoiceNumber(nextType));
+    setPurchaseType(safeType);
+    setInvoiceNumber(buildPurchaseInvoiceNumber(safeType));
+    setIsCustomDateManual(false);
     setDate(formatLocalDateTimeInput());
     setSelectedSupplierId('');
     setSelectedClientId('');
     setLiquiditySourceType('supplier');
-    if (nextType === 'cash_liquidity') setSupplierName('موزع فودافون كاش المعتمد');
-    else if (nextType === 'instant_liquidity') {
+    if (safeType === 'cash_liquidity') setSupplierName('موزع فودافون كاش المعتمد');
+    else if (safeType === 'instant_liquidity') {
       setSupplierName(`موزع ${INSTANT_PROVIDERS[instantProvider]?.label || 'أوباي / مصاري / فوري'}`);
-    } else if (nextType === 'instapay_liquidity') setSupplierName('موزع إنستاباي');
+    } else if (safeType === 'instapay_liquidity') setSupplierName('موزع إنستاباي');
     else setSupplierName('');
     setSupplierPhone('');
     setNotes('');
     setGoodsSearch('');
+    setGoodsSearchLimit(40);
     setUpdateInventory(true);
     const cat = goodsFocus === 'phones' ? 'phones' : 'accessories';
     setItems([createGoodsPurchaseItem(newItemId, cat)]);
@@ -641,13 +644,10 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
     setIsCustomCost(false);
     setPurchasedInstantAmount('');
     setPurchasedInstapayAmount('');
-    setExpenseCategory('other');
-    setExpenseStatement('');
-    setExpenseAmount('');
     const isBal =
-      nextType === 'cash_liquidity' ||
-      nextType === 'instant_liquidity' ||
-      nextType === 'instapay_liquidity';
+      safeType === 'cash_liquidity' ||
+      safeType === 'instant_liquidity' ||
+      safeType === 'instapay_liquidity';
     setPaymentMethod(isBal ? 'credit' : 'cash');
     setSelectedPaidChannel('drawerCash');
     setCustomPaidAmount('');
@@ -685,7 +685,6 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
       setLiquiditySourceType('supplier');
       setSelectedClientId('');
       setPaymentMethod('credit');
-      if (isInstantPaymentMethodKey(selectedPaidChannel)) setSelectedPaidChannel('drawerCash');
       if (!supplierName.trim() || supplierName.startsWith('موزع ') || supplierName === 'عميل غير مسجل') {
         setSupplierName(`موزع ${provLabel}`);
       }
@@ -727,6 +726,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
   // Goods Handlers
   const handleSwitchGoodsFocus = (nextFocus) => {
     setGoodsFocus(nextFocus);
+    setGoodsSearchLimit(40);
     const targetCat = nextFocus === 'phones' ? 'phones' : 'accessories';
     setItems((prev) =>
       prev.map((it) => {
@@ -1127,10 +1127,6 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
           showToast('إجمالي التكلفة المطلوب سدادها يجب أن يكون أكبر من صفر', 'error');
           return;
         }
-        if (isPayingViaInstant && finalPaidAmount > 0 && selectedInstantAccountId === targetInstantAccountId) {
-          showToast('لا يمكن السداد من نفس الحساب المستهدف شحنه!', 'error');
-          return;
-        }
       } else if (isInstapayLiquidity) {
         if (liquiditySourceType === 'registered_client' && !selectedClientId) {
           showToast('يرجى اختيار العميل من «عميل من دليل العملاء» أولاً', 'error');
@@ -1150,15 +1146,6 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
         }
         if (isPayingViaInstapay && finalPaidAmount > 0 && (!targetInstapayAccountId || selectedInstapayAccountId === targetInstapayAccountId)) {
           showToast('لا يمكن السداد من نفس حساب إنستاباي المستهدف شحنه!', 'error');
-          return;
-        }
-      } else {
-        if (!expenseStatement.trim()) {
-          showToast('يرجى كتابة بيان المصروف أو تفاصيل المشترى', 'error');
-          return;
-        }
-        if (!expenseAmount || Number(expenseAmount) <= 0) {
-          showToast('يرجى إدخال قيمة المصروف بمبلغ صحيح أكبر من صفر', 'error');
           return;
         }
       }
@@ -1195,18 +1182,6 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
         const accObj = instapayAccounts.find((a) => a.id === selectedInstapayAccountId);
         if (accObj && totalInstapayWithFee > (Number(accObj.balance) || 0)) {
           showToast(`الرصيد المتاح في حساب إنستاباي (${accObj.accountName}) لا يكفي لسداد (${formatCurrency(totalInstapayWithFee)})!`, 'error');
-          return;
-        }
-      }
-
-      if (isPayingViaInstant && finalPaidAmount > 0) {
-        if (!selectedInstantAccountId) {
-          showToast('يرجى اختيار حساب ماستر لإتمام السداد', 'error');
-          return;
-        }
-        const accObj = instantBalanceAccounts.find((a) => a.id === selectedInstantAccountId);
-        if (accObj && finalPaidAmount > (Number(accObj.balance) || 0)) {
-          showToast(`الرصيد المتاح في حساب ${accObj.label || accObj.phoneNumber} لا يكفي لسداد (${formatCurrency(finalPaidAmount)})!`, 'error');
           return;
         }
       }
@@ -1256,16 +1231,6 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
             purchasedCashAmount: Number(purchasedInstapayAmount)
           }
         ];
-      } else {
-        finalItems = [
-          {
-            name: expenseStatement.trim(),
-            category: expenseCategory,
-            quantity: 1,
-            unitCost: Number(expenseAmount),
-            totalCost: Number(expenseAmount)
-          }
-        ];
       }
 
       if (purchaseType === 'inventory_goods') {
@@ -1292,6 +1257,11 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
         }
       }
 
+      const submitDateIso =
+        isCustomDateManual && date
+          ? date
+          : new Date().toISOString();
+
       const purchasePayload = {
         type: purchaseType,
         goodsCategory: purchaseType === 'inventory_goods' ? goodsFocus : null,
@@ -1299,7 +1269,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
         supplierId: isBalanceTopUp && liquiditySourceType === 'supplier' ? (selectedSupplierId || null) : null,
         clientId: isBalanceTopUp && !isInstantLiquidity && liquiditySourceType === 'registered_client' ? (selectedClientId || null) : null,
         invoiceNumber: invoiceNumber.trim(),
-        date,
+        date: submitDateIso,
         supplierName:
           purchaseType === 'inventory_goods'
             ? supplierName.trim()
@@ -1307,9 +1277,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
             ? supplierName.trim() || (liquiditySourceType === 'walkin_client' ? 'عميل غير مسجل' : 'موزع فودافون كاش معتمد')
             : isInstantLiquidity
             ? supplierName.trim() || `موزع ${instantProviderLabel}`
-            : isInstapayLiquidity
-            ? supplierName.trim() || (liquiditySourceType === 'walkin_client' ? 'عميل غير مسجل' : 'موزع إنستاباي')
-            : supplierName.trim() || 'مصروف عام للمحل',
+            : supplierName.trim() || (liquiditySourceType === 'walkin_client' ? 'عميل غير مسجل' : 'موزع إنستاباي'),
         supplierPhone: supplierPhone.trim(),
         targetWalletId: purchaseType === 'cash_liquidity' ? targetWalletId : null,
         targetWalletPhone: purchaseType === 'cash_liquidity' ? (targetWalletObj?.phoneNumber || '') : null,
@@ -1328,7 +1296,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
         applyVodafoneDiscount: purchaseType === 'cash_liquidity' ? cashCommission.mode === 'deduct' : false,
         instapayFeeRate: isBalanceTopUp && isPayingViaInstapay ? instapayFeeCalc.rateNum : 0,
         instapayFeeAmount: isBalanceTopUp && isPayingViaInstapay ? instapayFeeCalc.feeAmount : 0,
-        expenseCategory: purchaseType === 'general_expense' ? expenseCategory : null,
+        expenseCategory: null,
         items: finalItems,
         totalAmount:
           !isBalanceTopUp && isPayingViaWallet && walletPayCommission.mode !== 'none'
@@ -1352,7 +1320,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
         paidChannel: effectivePaidChannel,
         paidFromWalletId: isPayingViaWallet ? selectedWalletId : null,
         paidFromInstapayAccountId: isPayingViaInstapay ? selectedInstapayAccountId : null,
-        paidFromInstantAccountId: isPayingViaInstant ? selectedInstantAccountId : null,
+        paidFromInstantAccountId: null,
         cashCommissionMode:
           purchaseType === 'cash_liquidity'
             ? cashCommission.mode
@@ -1596,17 +1564,30 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
     showToast('تم تصدير تقرير المشتريات بنجاح');
   };
 
-  // Filtered quick inventory matches for goods mode
-  const scopedQuickInventory = useMemo(() => {
-    const base = goodsFocus === 'phones'
-      ? inventory.filter((p) => p.category === 'phones')
-      : inventory.filter((p) => p.category !== 'phones');
-    const q = goodsSearch.trim().toLowerCase();
-    if (!q) return [];
-    return base
-      .filter((p) => `${p.name || ''} ${p.brand || ''} ${p.storage || ''}`.toLowerCase().includes(q))
-      .slice(0, 8);
-  }, [inventory, goodsFocus, goodsSearch]);
+  const handleGoodsSearchChange = (nextSearch) => {
+    setGoodsSearch(nextSearch);
+    setGoodsSearchLimit(40);
+    const resolution = resolveScopedGoodsSearch({
+      inventory,
+      goodsFocus,
+      searchQuery: nextSearch
+    });
+    if (resolution.didAutoSwitch && resolution.nextFocus !== goodsFocus) {
+      handleSwitchGoodsFocus(resolution.nextFocus);
+    }
+  };
+
+  // Filtered quick inventory matches for goods mode (no 8-item cap; auto-switches across phones/accessories)
+  const goodsSearchMeta = useMemo(
+    () => resolveScopedGoodsSearch({ inventory, goodsFocus, searchQuery: goodsSearch }),
+    [inventory, goodsFocus, goodsSearch]
+  );
+  const scopedQuickInventory = goodsSearchMeta.matches;
+  const visibleQuickInventory = useMemo(
+    () => scopedQuickInventory.slice(0, goodsSearchLimit),
+    [scopedQuickInventory, goodsSearchLimit]
+  );
+  const otherTabSearchCount = goodsSearchMeta.otherTabCount;
 
   // ==========================================
   // HEADER CARD (Exact SalesView 2-Row Structure)
@@ -2023,15 +2004,14 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
               </div>
             )}
 
-            {/* Purchase Type Tabs (Exact 5 Modes of Purchases Logic) */}
+            {/* Purchase Type Tabs (4 Modes — General Expenses moved to Sales Page Drawer Quick Action) */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-2">
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {[
                   { id: 'inventory_goods', label: 'بضاعة ومخزون', Icon: Package, activeCls: 'bg-red-600 text-white border-red-600 shadow-xs' },
                   { id: 'cash_liquidity', label: 'فودافون كاش', Icon: Coins, activeCls: 'bg-amber-600 text-white border-amber-600 shadow-xs' },
                   { id: 'instant_liquidity', label: 'أوباي / مصاري / فوري', Icon: Zap, activeCls: 'bg-emerald-600 text-white border-emerald-600 shadow-xs' },
-                  { id: 'instapay_liquidity', label: 'إنستاباي', Icon: Smartphone, activeCls: 'bg-blue-600 text-white border-blue-600 shadow-xs' },
-                  { id: 'general_expense', label: 'مصروف عام', Icon: Layers, activeCls: 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100 shadow-xs' }
+                  { id: 'instapay_liquidity', label: 'إنستاباي', Icon: Smartphone, activeCls: 'bg-blue-600 text-white border-blue-600 shadow-xs' }
                 ].map((tab) => {
                   const IconComp = tab.Icon;
                   const active = purchaseType === tab.id;
@@ -2103,18 +2083,18 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                     <input
                       type="text"
                       value={goodsSearch}
-                      onChange={(e) => setGoodsSearch(e.target.value)}
+                      onChange={(e) => handleGoodsSearchChange(e.target.value)}
                       placeholder={
                         goodsFocus === 'phones'
-                          ? 'ابحث في المخزون لإضافة هاتف وتزويد رصيده سريعاً...'
-                          : 'ابحث في المخزون لإضافة منتج وتزويد رصيده سريعاً...'
+                          ? 'ابحث في المخزون لإضافة هاتف أو إكسسوار وتزويد رصيده سريعاً...'
+                          : 'ابحث في المخزون لإضافة منتج أو هاتف وتزويد رصيده سريعاً...'
                       }
                       className="w-full pr-9 pl-8 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-red-500"
                     />
                     {goodsSearch && (
                       <button
                         type="button"
-                        onClick={() => setGoodsSearch('')}
+                        onClick={() => handleGoodsSearchChange('')}
                         className="p-1 text-slate-400 hover:text-slate-700 absolute left-2 top-1/2 -translate-y-1/2"
                       >
                         <X className="w-3.5 h-3.5" />
@@ -2122,28 +2102,85 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                     )}
                   </div>
 
-                  {scopedQuickInventory.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto p-1 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700">
-                      {scopedQuickInventory.map((prod) => (
-                        <button
-                          key={prod.id}
-                          type="button"
-                          onClick={() => handleQuickAddInventoryProduct(prod)}
-                          className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-red-400 text-right flex items-center justify-between gap-2 transition-colors"
-                        >
-                          <div className="min-w-0">
-                            <span className="text-xs font-black text-slate-900 dark:text-white block truncate">
-                              {prod.name}
-                            </span>
-                            <span className="text-[10px] font-bold text-slate-400">
-                              متاح: {prod.totalQuantity} • بيع: {formatCurrency(prod.salePrice || 0)}
-                            </span>
+                  {goodsSearch.trim() && (
+                    <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700 overflow-hidden">
+                      <div className="px-2.5 py-1.5 border-b border-slate-200/70 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-[11px] bg-white/70 dark:bg-slate-900/50">
+                        <span className="font-black text-slate-700 dark:text-slate-200">
+                          {scopedQuickInventory.length > 0
+                            ? `نتائج البحث في ${goodsFocus === 'phones' ? 'الهواتف' : 'الإكسسوارات والبضاعة'} (${scopedQuickInventory.length})`
+                            : 'لا توجد منتجات مطابقة في الهواتف أو الإكسسوارات'}
+                        </span>
+                        {otherTabSearchCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleSwitchGoodsFocus(goodsFocus === 'phones' ? 'accessories' : 'phones')}
+                            className="px-2 py-0.5 rounded-lg bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200/80 dark:border-red-900/60 font-black hover:bg-red-100 transition-colors"
+                          >
+                            عرض ({otherTabSearchCount}) في {goodsFocus === 'phones' ? 'إكسسوارات وبضاعة' : 'الهواتف والموبايلات'}
+                          </button>
+                        )}
+                      </div>
+
+                      {scopedQuickInventory.length > 0 && (
+                        <div className="p-1.5 space-y-1.5 max-h-80 overflow-y-auto">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            {visibleQuickInventory.map((prod) => {
+                              const alreadyAdded = items.some((it) => it.productId === prod.id);
+                              return (
+                                <button
+                                  key={prod.id}
+                                  type="button"
+                                  onClick={() => handleQuickAddInventoryProduct(prod)}
+                                  className={`p-2 rounded-xl border text-right flex items-center justify-between gap-2 transition-colors ${
+                                    alreadyAdded
+                                      ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-400 dark:border-emerald-700'
+                                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:border-red-400'
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="text-xs font-black text-slate-900 dark:text-white truncate">
+                                        {prod.name}
+                                      </span>
+                                      {alreadyAdded && (
+                                        <span className="px-1.5 py-0.2 rounded bg-emerald-600 text-white text-[9px] font-black shrink-0">
+                                          مضاف
+                                        </span>
+                                      )}
+                                    </div>
+                                    <span className="text-[10px] font-bold text-slate-400 block truncate">
+                                      {prod.storage ? `${prod.storage} • ` : prod.brand ? `${prod.brand} • ` : ''}
+                                      متاح: {prod.totalQuantity} • بيع: {formatCurrency(prod.salePrice || 0)}
+                                    </span>
+                                  </div>
+                                  <span className="px-2 py-0.5 rounded-lg bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 font-mono text-[11px] font-black shrink-0">
+                                    {formatCurrency(prod.costPrice || 0)}
+                                  </span>
+                                </button>
+                              );
+                            })}
                           </div>
-                          <span className="px-2 py-0.5 rounded-lg bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 font-mono text-[11px] font-black shrink-0">
-                            {formatCurrency(prod.costPrice || 0)}
-                          </span>
-                        </button>
-                      ))}
+
+                          {scopedQuickInventory.length > goodsSearchLimit && (
+                            <div className="flex flex-wrap items-center justify-center gap-2 pt-1 pb-0.5">
+                              <button
+                                type="button"
+                                onClick={() => setGoodsSearchLimit((prev) => prev + 40)}
+                                className="px-3 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-red-400 text-[11px] font-black text-slate-700 dark:text-slate-200 transition-colors"
+                              >
+                                عرض 40 إضافية ({scopedQuickInventory.length - goodsSearchLimit} متبقي)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setGoodsSearchLimit(scopedQuickInventory.length)}
+                                className="px-3 py-1 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/50 text-[11px] font-black text-red-600 dark:text-red-400 hover:bg-red-100 transition-colors"
+                              >
+                                عرض الكل ({scopedQuickInventory.length})
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -3273,67 +3310,6 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                 })()}
               </div>
             )}
-
-            {/* WORKSPACE C: GENERAL EXPENSE */}
-            {purchaseType === 'general_expense' && (
-              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
-                <h3 className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                  <Zap className="w-4 h-4 text-amber-500" />
-                  <span>تفاصيل المصروف أو المشترى العام</span>
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      تصنيف المصروف *
-                    </label>
-                    <select
-                      value={expenseCategory}
-                      onChange={(e) => setExpenseCategory(e.target.value)}
-                      className="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-bold focus:outline-none"
-                    >
-                      {EXPENSE_CATEGORIES.map((cat) => (
-                        <option key={cat.id} value={cat.id}>{cat.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      قيمة المصروف (ج.م) *
-                    </label>
-                    <NumericInput
-                      value={expenseAmount}
-                      onChange={(e) => setExpenseAmount(e.target.value)}
-                      placeholder="مثال: 500"
-                      className="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl font-black text-amber-600"
-                    />
-                    <div className="flex flex-wrap gap-1.5 mt-1.5">
-                      {[100, 250, 500, 1000].map((amt) => (
-                        <button
-                          key={amt}
-                          type="button"
-                          onClick={() => setExpenseAmount(String(amt))}
-                          className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-bold"
-                        >
-                          {formatCurrency(amt)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    بيان وتفاصيل المصروف *
-                  </label>
-                  <input
-                    type="text"
-                    value={expenseStatement}
-                    onChange={(e) => setExpenseStatement(e.target.value)}
-                    placeholder="مثال: فاتورة كهرباء المحل، أكياس ومطبوعات، صيانة..."
-                    className="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none"
-                  />
-                </div>
-              </div>
-            )}
           </div>
 
           {/* RESIZABLE DIVIDER HANDLE (Exact SalesView Split Drag) */}
@@ -3410,8 +3386,6 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                         placeholder={
                           isBalanceTopUp && liquiditySourceType === 'walkin_client'
                             ? 'عميل غير مسجل (اختياري)'
-                            : purchaseType === 'general_expense'
-                            ? 'الجهة / المورد (اختياري)'
                             : 'اسم المورد / الموزع *'
                         }
                         className={`w-full h-8 px-2.5 rounded-lg border text-xs font-bold focus:outline-none ${
@@ -3485,7 +3459,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                         </div>
                       );
                     })
-                  ) : isBalanceTopUp ? (
+                  ) : (
                     <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5 text-xs">
                       <div className="flex items-center justify-between font-black text-slate-900 dark:text-white">
                         <span>
@@ -3516,16 +3490,6 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                         <span className="text-slate-600 dark:text-slate-300">التكلفة المطلوبة:</span>
                         <span className="font-mono font-black text-red-600">{formatCurrency(totalInvoiceAmount)}</span>
                       </div>
-                    </div>
-                  ) : (
-                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1 text-xs">
-                      <div className="flex items-center justify-between font-black text-slate-900 dark:text-white">
-                        <span>{expenseStatement.trim() || 'مصروف عام للمحل'}</span>
-                        <span className="font-mono text-amber-600">{formatCurrency(Number(expenseAmount) || 0)}</span>
-                      </div>
-                      <span className="text-[11px] font-bold text-slate-500">
-                        {EXPENSE_CATEGORIES.find((c) => c.id === expenseCategory)?.label || expenseCategory}
-                      </span>
                     </div>
                   )}
                 </div>
@@ -3625,19 +3589,6 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                           )}
                         </div>
 
-                        {!isCashWalkin && !isInstantLiquidity && (
-                          <InstantMasterPicker
-                            paymentMethod={paymentMethod}
-                            onSelectMethod={(key, defaultId) => {
-                              setPaymentMethod(key);
-                              if (defaultId) setSelectedInstantAccountId(defaultId);
-                            }}
-                            selectedAccountId={selectedInstantAccountId}
-                            onSelectAccountId={setSelectedInstantAccountId}
-                            accounts={instantBalanceAccounts}
-                          />
-                        )}
-
                         {/* Partial Sub-panel */}
                         {paymentMethod === 'partial' && (
                           <div className="p-2 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/50 space-y-1.5">
@@ -3659,48 +3610,15 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                               </div>
                               <select
                                 value={selectedPaidChannel}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setSelectedPaidChannel(val);
-                                  if (isInstantPaymentMethodKey(val)) {
-                                    const pool = isInstantLiquidity
-                                      ? instantBalanceAccounts.filter((a) => a.id !== targetInstantAccountId)
-                                      : instantBalanceAccounts;
-                                    const first = getMasterAccountsForProvider(pool, val)[0];
-                                    setSelectedInstantAccountId(first?.id || '');
-                                  }
-                                }}
+                                onChange={(e) => setSelectedPaidChannel(e.target.value)}
                                 className="w-full px-2 py-1 text-[11px] font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg"
                               >
                                 <option value="drawerCash">كاش الدرج</option>
                                 {!isInstapayLiquidity && <option value="instapay">إنستاباي</option>}
                                 <option value="bankAccounts">حساب بنكي</option>
                                 {purchaseType !== 'cash_liquidity' && <option value="vodafoneCash">فودافون كاش</option>}
-                                {!isCashWalkin && !isInstantLiquidity && (
-                                  <>
-                                    <option value="fawry">فوري (ماستر)</option>
-                                    <option value="obay">أوباي (ماستر)</option>
-                                    <option value="masary">مصاري (ماستر)</option>
-                                  </>
-                                )}
                               </select>
                             </div>
-                            {!isCashWalkin && !isInstantLiquidity && isInstantPaymentMethodKey(selectedPaidChannel) && (() => {
-                              const partialMasters = getMasterAccountsForProvider(instantBalanceAccounts, selectedPaidChannel);
-                              return partialMasters.length > 0 ? (
-                                <select
-                                  value={selectedInstantAccountId}
-                                  onChange={(e) => setSelectedInstantAccountId(e.target.value)}
-                                  className="w-full px-2 py-1 text-[11px] font-bold bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-lg"
-                                >
-                                  {partialMasters.map((acc) => (
-                                    <option key={acc.id} value={acc.id}>
-                                      {acc.label?.trim() || acc.phoneNumber} ({formatCurrency(acc.balance)})
-                                    </option>
-                                  ))}
-                                </select>
-                              ) : null;
-                            })()}
                           </div>
                         )}
 
@@ -3771,7 +3689,10 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                     <input
                       type="datetime-local"
                       value={date}
-                      onChange={(e) => setDate(e.target.value)}
+                      onChange={(e) => {
+                        setIsCustomDateManual(true);
+                        setDate(e.target.value);
+                      }}
                       className="sm:col-span-6 w-full h-8 px-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-mono font-bold text-slate-900 dark:text-white focus:outline-none"
                     />
                     <input

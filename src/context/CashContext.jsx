@@ -6212,7 +6212,7 @@ export function CashProvider({ children }) {
   /**
    * Sell / deduct product variant from stock and add revenue to liquid capital / treasury
    */
-  const sellProductVariant = (productId, colorName, quantitySold = 1, notes = '', customSalePrice = null, paymentOptions = {}) => {
+  const executeProductVariantSale = (productId, rawEntries = [], notes = '', customSalePrice = null, paymentOptions = {}) => {
     if (!requirePermission('allowProductSale')) return false;
     const {
       paymentMethod = 'cash',
@@ -6227,33 +6227,47 @@ export function CashProvider({ children }) {
       return false;
     }
 
-    const qtyToDeduct = Math.max(1, Number(quantitySold) || 1);
-    let soldVariantFound = false;
-
-    const updatedVariants = (prod.variants || []).map(v => {
-      if (v.color === colorName) {
-        soldVariantFound = true;
-        if (v.quantity < qtyToDeduct) {
-          return v;
-        }
-        return {
-          ...v,
-          quantity: Math.max(0, v.quantity - qtyToDeduct)
-        };
-      }
-      return v;
+    // Aggregate duplicate colors safely while preserving order
+    const qtyByColor = new Map();
+    (Array.isArray(rawEntries) ? rawEntries : []).forEach((entry) => {
+      const col = String(entry?.color || '').trim();
+      const q = Math.max(0, Math.floor(Number(entry?.quantity) || 0));
+      if (!col || q <= 0) return;
+      qtyByColor.set(col, (qtyByColor.get(col) || 0) + q);
     });
 
-    const targetVariant = prod.variants?.find(v => v.color === colorName);
-    if (targetVariant && targetVariant.quantity < qtyToDeduct) {
-      showToast(`الكمية المتاحة من اللون (${colorName}) غير كافية! المتبقي: ${targetVariant.quantity}`, 'error');
+    if (qtyByColor.size === 0) {
+      showToast('يرجى تحديد لون وكمية صالحة للبيع', 'error');
       return false;
     }
 
+    for (const [col, q] of qtyByColor.entries()) {
+      const targetVariant = prod.variants?.find(v => v.color === col);
+      if (!targetVariant) {
+        showToast(`اللون (${col}) غير موجود لهذا المنتج`, 'error');
+        return false;
+      }
+      if ((Number(targetVariant.quantity) || 0) < q) {
+        showToast(`الكمية المتاحة من اللون (${col}) غير كافية! المتبقي: ${targetVariant.quantity}`, 'error');
+        return false;
+      }
+    }
+
+    const normalizedEntries = Array.from(qtyByColor.entries()).map(([color, quantity]) => ({ color, quantity }));
+    const totalQtySold = normalizedEntries.reduce((s, e) => s + e.quantity, 0);
+
+    const updatedVariants = (prod.variants || []).map(v => {
+      const dec = qtyByColor.get(v.color) || 0;
+      if (!dec) return v;
+      return {
+        ...v,
+        quantity: Math.max(0, (Number(v.quantity) || 0) - dec)
+      };
+    });
+
     const effectivePrice = customSalePrice !== null && !isNaN(Number(customSalePrice)) ? Number(customSalePrice) : Number(prod.salePrice);
-    const totalSaleAmount = effectivePrice * qtyToDeduct;
+    const totalSaleAmount = Number((effectivePrice * totalQtySold).toFixed(2));
     const unitCost = Number(prod.costPrice) || 0;
-    const totalProfit = totalSaleAmount - (unitCost * qtyToDeduct);
 
     const INSTANT_METHODS = ['fawry', 'obay', 'masary'];
     const isInstant = INSTANT_METHODS.includes(paymentMethod);
@@ -6303,7 +6317,8 @@ export function CashProvider({ children }) {
       return false;
     }
 
-    if (!claimUniqueOperation('product_sale', [productId, colorName, qtyToDeduct, totalSaleAmount, paymentMethod])) {
+    const dedupKey = normalizedEntries.map(e => `${e.color}:${e.quantity}`).join('+');
+    if (!claimUniqueOperation('product_sale', [productId, dedupKey, totalQtySold, totalSaleAmount, paymentMethod])) {
       return false;
     }
 
@@ -6324,6 +6339,10 @@ export function CashProvider({ children }) {
       if (updated) realtime.saveProduct(updated);
       return next;
     });
+
+    const colorsSummaryLabel = normalizedEntries.length === 1
+      ? normalizedEntries[0].color
+      : normalizedEntries.map(e => `${e.color} ×${e.quantity}`).join('، ');
 
     // Credit revenue to liquid treasury and sub-account so total capital increases by profit
     if (totalSaleAmount > 0) {
@@ -6351,7 +6370,6 @@ export function CashProvider({ children }) {
         : (channelLabels[paidChannel] || paidChannel);
 
       setTreasury(prev => {
-        // For instant balance, don't update treasury sub-channel
         if (paidChannel === 'instantBalance') {
           return {
             ...prev,
@@ -6364,7 +6382,7 @@ export function CashProvider({ children }) {
                 channel: paidChannel,
                 amount: totalSaleAmount,
                 isIncrease: true,
-                notes: `مبيعات: (${qtyToDeduct}) ${prod.name} [${colorName}] -> ${channelDesc}`
+                notes: `مبيعات: (${totalQtySold}) ${prod.name} [${colorsSummaryLabel}] -> ${channelDesc}`
               },
               ...(prev.history || [])
             ]
@@ -6382,7 +6400,7 @@ export function CashProvider({ children }) {
               channel: paidChannel,
               amount: totalSaleAmount,
               isIncrease: true,
-              notes: `مبيعات: (${qtyToDeduct}) ${prod.name} [${colorName}] -> ${channelDesc}`
+              notes: `مبيعات: (${totalQtySold}) ${prod.name} [${colorsSummaryLabel}] -> ${channelDesc}`
             },
             ...(prev.history || [])
           ]
@@ -6392,45 +6410,53 @@ export function CashProvider({ children }) {
 
     triggerConfetti();
 
-    // Record product sale transaction in daily ledger immediately
+    // Record one product_sale transaction per color variant so deletion & per-color accounting stay exact
     const dateObj = new Date();
     const dateOnly = getLocalDateString(dateObj);
     const timeStr = dateObj.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
     const custName = (notes || '').trim() || 'عميل نقدي (مبيعات أجهزة)';
 
-    const saleTx = {
-      id: createUniqueId('tx-sale'),
-      type: 'product_sale',
-      productId: prod.id,
-      productName: prod.name,
-      brand: prod.brand || '',
-      category: prod.category || 'هواتف وأجهزة',
-      variantColor: colorName,
-      quantity: qtyToDeduct,
-      unitPrice: effectivePrice,
-      costPrice: unitCost,
-      profit: totalProfit,
-      amount: totalSaleAmount,
-      paymentMethod,
-      paidChannel,
-      shopWalletId: selectedWallet?.id || null,
-      instapayAccountId: selectedInsta?.id || null,
-      instantBalanceAccountId: selectedInstant?.id || null,
-      customerName: custName,
-      transactionCode: `DEV-${Math.floor(100000 + Math.random() * 900000)}`,
-      notes: notes.trim()
-        ? `بيع (${qtyToDeduct}) ${prod.name} [لون: ${colorName}] - العميل/ملاحظات: ${notes.trim()}`
-        : `بيع (${qtyToDeduct}) ${prod.name} [لون: ${colorName}]`,
-      performedBy: activeActorName,
-      date: dateObj.toISOString(),
-      dateOnly,
-      time: timeStr
-    };
+    const saleTxs = normalizedEntries.map((entry) => {
+      const entryAmount = Number((effectivePrice * entry.quantity).toFixed(2));
+      const entryProfit = Number((entryAmount - (unitCost * entry.quantity)).toFixed(2));
+      return {
+        id: createUniqueId('tx-sale'),
+        type: 'product_sale',
+        productId: prod.id,
+        productName: prod.name,
+        brand: prod.brand || '',
+        category: prod.category || 'هواتف وأجهزة',
+        variantColor: entry.color,
+        quantity: entry.quantity,
+        unitPrice: effectivePrice,
+        costPrice: unitCost,
+        profit: entryProfit,
+        amount: entryAmount,
+        paymentMethod,
+        paidChannel,
+        shopWalletId: selectedWallet?.id || null,
+        instapayAccountId: selectedInsta?.id || null,
+        instantBalanceAccountId: selectedInstant?.id || null,
+        customerName: custName,
+        transactionCode: `DEV-${Math.floor(100000 + Math.random() * 900000)}`,
+        notes: notes.trim()
+          ? `بيع (${entry.quantity}) ${prod.name} [لون: ${entry.color}] - العميل/ملاحظات: ${notes.trim()}`
+          : `بيع (${entry.quantity}) ${prod.name} [لون: ${entry.color}]`,
+        performedBy: activeActorName,
+        date: dateObj.toISOString(),
+        dateOnly,
+        time: timeStr
+      };
+    });
 
-    setTransactions(prev => [saleTx, ...prev]);
-    realtime.addTransaction(saleTx);
+    setTransactions(prev => [...saleTxs, ...prev]);
+    saleTxs.forEach(tx => realtime.addTransaction(tx));
 
-    showToast(`تم تسجيل بيع (${qtyToDeduct}) قطعة [لون: ${colorName}] بقيمة ${formatCurrency(totalSaleAmount)} وإضافتها لرأس المال`);
+    showToast(
+      normalizedEntries.length === 1
+        ? `تم تسجيل بيع (${totalQtySold}) قطعة [لون: ${normalizedEntries[0].color}] بقيمة ${formatCurrency(totalSaleAmount)} وإضافتها لرأس المال`
+        : `تم تسجيل بيع (${totalQtySold}) قطعة [${colorsSummaryLabel}] بقيمة ${formatCurrency(totalSaleAmount)} وإضافتها لرأس المال`
+    );
 
     // Check low stock alert (< 5)
     const alertThreshold = prod.minStockAlert !== undefined ? prod.minStockAlert : 5;
@@ -6449,6 +6475,26 @@ export function CashProvider({ children }) {
     }
 
     return true;
+  };
+
+  const sellProductVariant = (productId, colorName, quantitySold = 1, notes = '', customSalePrice = null, paymentOptions = {}) => {
+    return executeProductVariantSale(
+      productId,
+      [{ color: colorName, quantity: quantitySold }],
+      notes,
+      customSalePrice,
+      paymentOptions
+    );
+  };
+
+  const sellProductVariants = (productId, variantEntries = [], notes = '', customSalePrice = null, paymentOptions = {}) => {
+    return executeProductVariantSale(
+      productId,
+      variantEntries,
+      notes,
+      customSalePrice,
+      paymentOptions
+    );
   };
 
   /**
@@ -12886,6 +12932,7 @@ export function CashProvider({ children }) {
         updateProduct,
         deleteProduct,
         sellProductVariant,
+        sellProductVariants,
         restockProductVariant,
 
         // Sales Invoices Actions

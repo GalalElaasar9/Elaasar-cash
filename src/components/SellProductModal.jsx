@@ -13,6 +13,7 @@ import {
   DollarSign,
   User,
   Minus,
+  Plus,
   Wallet,
   Building2,
   TrendingDown,
@@ -27,6 +28,7 @@ export default function SellProductModal() {
     setActiveModal,
     modalData,
     sellProductVariant,
+    sellProductVariants,
     shopWallets = [],
     instapayAccounts = [],
     instantBalanceAccounts = [],
@@ -44,6 +46,8 @@ export default function SellProductModal() {
 
   const [selectedColor, setSelectedColor] = useState('');
   const [quantity, setQuantity] = useState(1);
+  const [isMultiColor, setIsMultiColor] = useState(false);
+  const [multiQtys, setMultiQtys] = useState({});
   const [salePrice, setSalePrice] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cash');
@@ -64,8 +68,11 @@ export default function SellProductModal() {
     if (isOpen && product) {
       submitLockRef.current = false;
       const availableVariant = product.variants?.find(v => v.quantity > 0);
-      setSelectedColor(availableVariant ? availableVariant.color : product.variants?.[0]?.color || '');
+      const initColor = availableVariant ? availableVariant.color : product.variants?.[0]?.color || '';
+      setSelectedColor(initColor);
       setQuantity(1);
+      setIsMultiColor(false);
+      setMultiQtys(initColor && availableVariant ? { [initColor]: 1 } : {});
       setSalePrice(product.salePrice || '');
       setCustomerName('');
       setPaymentMethod('cash');
@@ -76,16 +83,23 @@ export default function SellProductModal() {
 
   if (!shouldRender || !product) return null;
 
+  const inStockVariants = (product.variants || []).filter(v => (Number(v.quantity) || 0) > 0);
+  const canMultiColor = inStockVariants.length > 1;
   const currentVariant = product.variants?.find(v => v.color === selectedColor);
   const availableInColor = currentVariant ? currentVariant.quantity : 0;
-  const isOutOfStock = availableInColor <= 0;
+  const selectedEntries = inStockVariants
+    .map(v => ({ color: v.color, quantity: Math.max(0, Math.min(Number(v.quantity) || 0, Number(multiQtys[v.color]) || 0)) }))
+    .filter(e => e.quantity > 0);
+  const totalMultiQty = selectedEntries.reduce((s, e) => s + e.quantity, 0);
+  const effectiveQty = isMultiColor ? totalMultiQty : (Number(quantity) || 1);
+  const isOutOfStock = isMultiColor ? (inStockVariants.length === 0) : availableInColor <= 0;
 
   const unitCost = Number(product?.costPrice) || 0;
   const effectiveUnitPrice = salePrice !== '' && !isNaN(Number(salePrice))
     ? Number(salePrice)
     : (Number(product?.salePrice) || 0);
   const unitMargin = effectiveUnitPrice - unitCost;
-  const totalMargin = unitMargin * (Number(quantity) || 1);
+  const totalMargin = unitMargin * effectiveQty;
   const isLossSale = unitCost > 0 && effectiveUnitPrice < unitCost;
 
   const handleSubmit = async (e) => {
@@ -94,14 +108,21 @@ export default function SellProductModal() {
     submitLockRef.current = true;
     let didComplete = false;
     try {
-      if (!selectedColor) {
-        showToast('يرجى اختيار اللون المباع', 'error');
-        return;
-      }
+      if (isMultiColor) {
+        if (selectedEntries.length === 0 || totalMultiQty <= 0) {
+          showToast('يرجى تحديد كمية للون واحد على الأقل', 'error');
+          return;
+        }
+      } else {
+        if (!selectedColor) {
+          showToast('يرجى اختيار اللون المباع', 'error');
+          return;
+        }
 
-      if (quantity > availableInColor) {
-        showToast(`الكمية المتاحة من اللون (${selectedColor}) هي ${availableInColor} فقط!`, 'error');
-        return;
+        if (quantity > availableInColor) {
+          showToast(`الكمية المتاحة من اللون (${selectedColor}) هي ${availableInColor} فقط!`, 'error');
+          return;
+        }
       }
 
       if (paymentMethod === 'vodafone_cash' && shopWallets.length > 0 && !selectedWalletId) {
@@ -124,7 +145,7 @@ export default function SellProductModal() {
         const confirmed = await askConfirm({
           title: '⚠️ تحذير: البيع بأقل من سعر الشراء (خسارة)',
           message: `أنت على وشك بيع "${product.name}" بسعر (${formatCurrency(effectiveUnitPrice)}) وهو أقل من سعر الشراء (${formatCurrency(unitCost)})!`,
-          details: `ستتحمل خسارة قدرها ${formatCurrency(Math.abs(unitMargin))} للقطعة الواحدة (إجمالي خسارة: ${formatCurrency(Math.abs(totalMargin))} لعدد ${quantity} قطعة). هل تريد الاستمرار وتأكيد البيع بالخسارة؟`,
+          details: `ستتحمل خسارة قدرها ${formatCurrency(Math.abs(unitMargin))} للقطعة الواحدة (إجمالي خسارة: ${formatCurrency(Math.abs(totalMargin))} لعدد ${effectiveQty} قطعة). هل تريد الاستمرار وتأكيد البيع بالخسارة؟`,
           type: 'danger',
           confirmText: 'نعم، تأكيد البيع رغم الخسارة',
           cancelText: 'تراجع وتعديل السعر'
@@ -132,19 +153,25 @@ export default function SellProductModal() {
         if (!confirmed) return;
       }
 
-      const ok = sellProductVariant(
-        product.id,
-        selectedColor,
-        Number(quantity),
-        customerName.trim(),
-        effectiveUnitPrice,
-        {
-          paymentMethod,
-          shopWalletId: paymentMethod === 'vodafone_cash' ? selectedWalletId : null,
-          instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayId : null,
-          instantBalanceAccountId: isInstantMethodKey(paymentMethod) ? selectedInstantAccountId : null
-        }
-      );
+      const paymentPayload = {
+        paymentMethod,
+        shopWalletId: paymentMethod === 'vodafone_cash' ? selectedWalletId : null,
+        instapayAccountId: paymentMethod === 'instapay' ? selectedInstapayId : null,
+        instantBalanceAccountId: isInstantMethodKey(paymentMethod) ? selectedInstantAccountId : null
+      };
+
+      const ok = isMultiColor
+        ? (sellProductVariants
+            ? sellProductVariants(product.id, selectedEntries, customerName.trim(), effectiveUnitPrice, paymentPayload)
+            : false)
+        : sellProductVariant(
+            product.id,
+            selectedColor,
+            Number(quantity),
+            customerName.trim(),
+            effectiveUnitPrice,
+            paymentPayload
+          );
 
       if (ok) {
         didComplete = true;
@@ -226,20 +253,100 @@ export default function SellProductModal() {
         
         {/* Color Variant Selection */}
         <div>
-          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2 flex items-center justify-between">
+          <div className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-2 flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-1.5">
               <Palette className="w-3.5 h-3.5 text-slate-500" />
-              <span>اختر اللون المباع:</span>
+              <span>{isMultiColor ? 'توزيع الكمية على الألوان:' : 'اختر اللون المباع:'}</span>
             </span>
-            <span className="text-[11px] text-slate-400">
-              متبقي من هذا اللون: <strong className={availableInColor > 0 ? 'text-emerald-600' : 'text-rose-600'}>{availableInColor} قطع</strong>
-            </span>
-          </label>
+            <div className="flex items-center gap-2">
+              {!isMultiColor && (
+                <span className="text-[11px] text-slate-400">
+                  متبقي من هذا اللون: <strong className={availableInColor > 0 ? 'text-emerald-600' : 'text-rose-600'}>{availableInColor} قطع</strong>
+                </span>
+              )}
+              {canMultiColor && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isMultiColor) {
+                      setMultiQtys(
+                        selectedColor && availableInColor > 0
+                          ? { [selectedColor]: Math.max(1, Math.min(availableInColor, Number(quantity) || 1)) }
+                          : {}
+                      );
+                    }
+                    setIsMultiColor(v => !v);
+                  }}
+                  className={`px-2 py-0.5 rounded-lg text-[10px] font-black border transition-colors ${
+                    isMultiColor
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100'
+                  }`}
+                >
+                  {isMultiColor ? 'تحديد لون واحد' : '+ بيع أكثر من لون'}
+                </button>
+              )}
+            </div>
+          </div>
 
           <div className="grid grid-cols-2 gap-2">
             {(product.variants || []).map((v) => {
+              const vMax = Number(v.quantity) || 0;
+              const hasStock = vMax > 0;
+              if (isMultiColor) {
+                const picked = Math.max(0, Math.min(vMax, Number(multiQtys[v.color]) || 0));
+                return (
+                  <div
+                    key={v.color}
+                    className={`flex flex-col gap-1.5 p-2.5 rounded-xl border text-xs font-bold transition-all ${
+                      !hasStock
+                        ? 'opacity-40 bg-slate-100 dark:bg-slate-800 text-slate-400 border-dashed'
+                        : picked > 0
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500 text-emerald-800 dark:text-emerald-200 ring-1 ring-emerald-500/30'
+                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      disabled={!hasStock}
+                      onClick={() =>
+                        setMultiQtys(prev => ({ ...prev, [v.color]: picked > 0 ? 0 : 1 }))
+                      }
+                      className="flex items-center justify-between w-full text-right"
+                    >
+                      <span className="truncate">{v.color}</span>
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-mono ${
+                        hasStock ? 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200' : 'bg-rose-100 text-rose-600'
+                      }`}>
+                        {hasStock ? `متاح ${vMax}` : 'نفد'}
+                      </span>
+                    </button>
+                    {hasStock && (
+                      <div className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => setMultiQtys(prev => ({ ...prev, [v.color]: Math.max(0, picked - 1) }))}
+                          className="px-2 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="font-mono font-black text-xs text-slate-900 dark:text-white">
+                          {picked}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setMultiQtys(prev => ({ ...prev, [v.color]: Math.min(vMax, picked + 1) }))}
+                          className="px-2 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
               const isSelected = selectedColor === v.color;
-              const hasStock = v.quantity > 0;
 
               return (
                 <button
@@ -271,16 +378,22 @@ export default function SellProductModal() {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              الكمية المباعة:
+              {isMultiColor ? 'إجمالي القطع المختارة:' : 'الكمية المباعة:'}
             </label>
-            <NumericInput
-              allowDecimal={false}
-              required
-              disabled={isOutOfStock}
-              value={quantity}
-              onChange={(e) => setQuantity(Math.max(1, Math.min(availableInColor, Number(e.target.value) || 1)))}
-              className="w-full px-3 py-2 text-base font-black text-center bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
-            />
+            {isMultiColor ? (
+              <div className="w-full px-3 py-2 text-base font-black text-center bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-xl text-emerald-700 dark:text-emerald-300 font-mono">
+                {totalMultiQty} قطعة
+              </div>
+            ) : (
+              <NumericInput
+                allowDecimal={false}
+                required
+                disabled={isOutOfStock}
+                value={quantity}
+                onChange={(e) => setQuantity(Math.max(1, Math.min(availableInColor, Number(e.target.value) || 1)))}
+                className="w-full px-3 py-2 text-base font-black text-center bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white"
+              />
+            )}
           </div>
 
           <div>
@@ -402,7 +515,7 @@ export default function SellProductModal() {
               </select>
               {(() => {
                 const selW = shopWallets.find(w => w.id === selectedWalletId);
-                const saleAmt = effectiveUnitPrice * quantity;
+                const saleAmt = effectiveUnitPrice * effectiveQty;
                 if (!selW || !(saleAmt > 0)) return null;
                 const selStats = calculateWalletStats({ ...selW, isShopWallet: true }, transactions);
                 const nextBal = (Number(selW.balance) || 0) + saleAmt;
@@ -441,7 +554,7 @@ export default function SellProductModal() {
             إجمالي المبلغ المحصل:
           </span>
           <span className="text-lg font-black text-emerald-600 dark:text-emerald-400 font-mono">
-            {formatCurrency(effectiveUnitPrice * quantity)}
+            {formatCurrency(effectiveUnitPrice * effectiveQty)}
           </span>
         </div>
 
@@ -457,7 +570,7 @@ export default function SellProductModal() {
 
           <button
             type="submit"
-            disabled={isOutOfStock}
+            disabled={isOutOfStock || effectiveQty <= 0}
             className="btn-interactive flex items-center gap-1.5 px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-600 hover:from-emerald-700 hover:to-emerald-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-emerald-600/30 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Check className="w-4 h-4" />

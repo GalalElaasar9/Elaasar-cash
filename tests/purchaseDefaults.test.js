@@ -11,7 +11,11 @@ import {
   computeSupplierAccounts,
   computeTotalSupplierDebt
 } from '../src/utils/supplierAccounting.js';
-import { computePurchaseMetrics, buildGoodsFinalItems } from '../src/utils/purchaseFormUtils.js';
+import {
+  computePurchaseMetrics,
+  buildGoodsFinalItems,
+  resolveScopedGoodsSearch
+} from '../src/utils/purchaseFormUtils.js';
 
 describe('Purchase Defaults (0.99 Discount, Source Tabs & Registered Client Credits)', () => {
   it('computes 0.99 deduct discount cleanly without double-discounting', () => {
@@ -203,7 +207,13 @@ describe('Purchase Defaults (0.99 Discount, Source Tabs & Registered Client Cred
     expect(purchasesViewSrc).toContain('سجل المشتريات');
     expect(purchasesViewSrc).toContain('purchaseDraft');
     expect(purchasesViewSrc).toContain('addPurchase');
-    expect(purchasesViewSrc).toContain('InstantMasterPicker');
+    expect(purchasesViewSrc).not.toContain('InstantMasterPicker');
+    expect(purchasesViewSrc).not.toContain('<option value="fawry">');
+    expect(purchasesViewSrc).not.toContain('<option value="obay">');
+    expect(purchasesViewSrc).not.toContain('<option value="masary">');
+    expect(purchasesViewSrc).not.toContain("label: 'مصروف عام', Icon:");
+    expect(purchasesViewSrc).not.toContain('expenseStatement');
+    expect(purchasesViewSrc).toContain('isCustomDateManual');
     expect(purchasesViewSrc).toContain('InstapayFeeControl');
     expect(purchasesViewSrc).toContain('من أحد الموردين');
     expect(purchasesViewSrc).toContain('عميل من دليل العملاء');
@@ -237,5 +247,44 @@ describe('Purchase Defaults (0.99 Discount, Source Tabs & Registered Client Cred
     });
     expect(accItems[0].quantity).toBe(5);
     expect(accItems[0].totalCost).toBe(1000);
+  });
+
+  it('auto-switches from phones to accessories when searching accessories and returns all matching items without an 8-item cap', () => {
+    const sampleInventory = [
+      { id: 'ph-1', name: 'Samsung Galaxy A55', brand: 'Samsung', storage: '256GB', category: 'phones', variants: [{ color: 'أزرق', quantity: 2 }] },
+      ...Array.from({ length: 15 }, (_, idx) => ({
+        id: `acc-${idx + 1}`,
+        name: `شاحن سريع رقم ${idx + 1}`,
+        brand: 'Anker',
+        category: 'chargers',
+        variants: [{ color: '', quantity: 10 }]
+      }))
+    ];
+
+    const fromPhonesToAcc = resolveScopedGoodsSearch({
+      inventory: sampleInventory,
+      goodsFocus: 'phones',
+      searchQuery: 'شاحن'
+    });
+    expect(fromPhonesToAcc.didAutoSwitch).toBe(true);
+    expect(fromPhonesToAcc.nextFocus).toBe('accessories');
+    expect(fromPhonesToAcc.matches).toHaveLength(15);
+
+    const fromAccToPhones = resolveScopedGoodsSearch({
+      inventory: sampleInventory,
+      goodsFocus: 'accessories',
+      searchQuery: 'A55'
+    });
+    expect(fromAccToPhones.didAutoSwitch).toBe(true);
+    expect(fromAccToPhones.nextFocus).toBe('phones');
+    expect(fromAccToPhones.matches).toHaveLength(1);
+
+    const purchasesViewSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/PurchasesView.jsx'),
+      'utf8'
+    );
+    expect(purchasesViewSrc).toContain('handleGoodsSearchChange');
+    expect(purchasesViewSrc).toContain('goodsSearchLimit');
+    expect(purchasesViewSrc).toContain('visibleQuickInventory');
   });
 });

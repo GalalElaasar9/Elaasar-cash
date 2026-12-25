@@ -403,4 +403,61 @@ export function buildGoodsFinalItems({ items, goodsFocus }) {
   });
 }
 
+export function matchesPurchaseInventoryQuery(product, rawQuery) {
+  const q = String(rawQuery || '').trim().toLowerCase();
+  if (!q) return false;
+  const variantColors = (product?.variants || [])
+    .map((v) => v?.color || '')
+    .join(' ');
+  const haystack = `${product?.name || ''} ${product?.brand || ''} ${product?.storage || ''} ${product?.category || ''} ${variantColors}`.toLowerCase();
+  const tokens = q.split(/\s+/).filter(Boolean);
+  return tokens.length > 0 && tokens.every((tok) => haystack.includes(tok));
+}
+
+export function resolveScopedGoodsSearch({ inventory = [], goodsFocus = 'accessories', searchQuery = '' }) {
+  const q = String(searchQuery || '').trim();
+  if (!q) {
+    return { nextFocus: goodsFocus, matches: [], otherTabCount: 0, didAutoSwitch: false };
+  }
+  const phoneMatches = [];
+  const accessoryMatches = [];
+  (inventory || []).forEach((p) => {
+    if (!matchesPurchaseInventoryQuery(p, q)) return;
+    if (p?.category === 'phones') phoneMatches.push(p);
+    else accessoryMatches.push(p);
+  });
+
+  if (goodsFocus === 'phones') {
+    if (phoneMatches.length === 0 && accessoryMatches.length > 0) {
+      return {
+        nextFocus: 'accessories',
+        matches: accessoryMatches,
+        otherTabCount: 0,
+        didAutoSwitch: true
+      };
+    }
+    return {
+      nextFocus: 'phones',
+      matches: phoneMatches,
+      otherTabCount: accessoryMatches.length,
+      didAutoSwitch: false
+    };
+  }
+
+  if (phoneMatches.length > 0 && accessoryMatches.length === 0) {
+    return {
+      nextFocus: 'phones',
+      matches: phoneMatches,
+      otherTabCount: 0,
+      didAutoSwitch: true
+    };
+  }
+  return {
+    nextFocus: 'accessories',
+    matches: accessoryMatches,
+    otherTabCount: phoneMatches.length,
+    didAutoSwitch: false
+  };
+}
+
 export { INSTANT_PROVIDERS };

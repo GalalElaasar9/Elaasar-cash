@@ -235,4 +235,23 @@ describe('Sales Invoice Page & Context Integration', () => {
     expect(periodSummary.totalSalesRevenue).toBe(10000);
     expect(periodSummary.totalSalesProfit).toBe(1300);
   });
+
+  it('supports selling multiple colors of the same product in SalesView, SellProductModal, and CashContext', () => {
+    const ctxCode = readSrc('src/context/CashContext.jsx');
+    const salesViewCode = readSrc('src/components/SalesView.jsx');
+    const sellModalCode = readSrc('src/components/SellProductModal.jsx');
+
+    expect(ctxCode).toContain('executeProductVariantSale');
+    expect(ctxCode).toContain('sellProductVariants');
+    expect(ctxCode).toMatch(/sellProductVariant[\s\S]*sellProductVariants/);
+
+    expect(salesViewCode).toContain('handleAddProductVariantLine');
+    expect(salesViewCode).toContain('getMaxForLineColor');
+    expect(salesViewCode).toContain('لون آخر');
+    expect(salesViewCode).not.toContain('handleAddLineItem');
+
+    expect(sellModalCode).toContain('isMultiColor');
+    expect(sellModalCode).toContain('multiQtys');
+    expect(sellModalCode).toContain('sellProductVariants');
+  });
 });
