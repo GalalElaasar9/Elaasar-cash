@@ -48,6 +48,9 @@ describe('Sales Invoice Page & Context Integration', () => {
     const storageCode = readSrc('src/utils/storage.js');
     const ctxCode = readSrc('src/context/CashContext.jsx');
     const salesViewCode = readSrc('src/components/SalesView.jsx');
+    const inventoryViewCode = readSrc('src/components/InventoryView.jsx');
+    const instantSectionCode = readSrc('src/components/InstantBalanceInventorySection.jsx');
+    const bankSectionCode = readSrc('src/components/BankAccountsInventorySection.jsx');
 
     const salesTab = TAB_PERMISSION_DEFINITIONS.find((t) => t.id === 'sales');
     expect(salesTab).toBeTruthy();
@@ -69,6 +72,53 @@ describe('Sales Invoice Page & Context Integration', () => {
     expect(salesViewCode).toMatch(/useDialogPresence\(/);
     expect(salesViewCode).toMatch(/<dialog/);
     expect(salesViewCode).toMatch(/normalizeClientTier\([^)]*\)\s*===\s*'regular'/);
+    expect(salesViewCode).toContain('askConfirm');
+    expect(salesViewCode).not.toContain('showConfirm');
+    expect(salesViewCode).toContain('deleteSalesInvoice');
+    expect(salesViewCode).not.toContain('handleAddLineItem');
+    expect(salesViewCode).not.toContain('createDialogRef');
+    expect(salesViewCode).toContain('المنتجات والأرصدة السريعة');
+    expect(salesViewCode).toContain('togglePinQuickProduct');
+    expect(salesViewCode).toContain('togglePinQuickBalance');
+    expect(salesViewCode).toContain('removeProductFromQuick');
+    expect(salesViewCode).toContain('hasActiveSearch');
+    expect(salesViewCode).toContain('startResizeSplit');
+    expect(salesViewCode).toContain('lg:sticky lg:top-4');
+    expect(appCode).toContain('overflow-x-clip');
+    expect(salesViewCode).toContain('BALANCE_PROVIDER_FILTERS');
+    expect(salesViewCode).not.toContain('cardAirBalance');
+    expect(salesViewCode).toContain("itemType: 'balance'");
+    expect(inventoryViewCode).toContain('togglePinnedQuickProductId');
+    expect(inventoryViewCode).toContain('togglePinnedQuickBalanceKey');
+    expect(instantSectionCode).toContain('togglePinnedQuickBalanceKey');
+    expect(bankSectionCode).toContain('togglePinnedQuickBalanceKey');
+    expect(salesViewCode).toContain('openStatKeys');
+    expect(salesViewCode).toContain('salesInvoiceDraft');
+    expect(ctxCode).toContain('salesInvoiceDraft');
+    expect(ctxCode).toMatch(/\/\/ Sales Invoices Actions[\s\S]*?salesInvoiceDraft,[\s\S]*?setSalesInvoiceDraft,/);
+    expect(salesViewCode).toContain('ClientCommissionControl');
+    expect(salesViewCode).toContain('useClientCommission');
+    expect(salesViewCode).toMatch(
+      /useClientCommission\(\s*salesInvoiceDraft\?\.vodafoneMode \|\| 'deduct',\s*salesInvoiceDraft\?\.vodafoneFactor \|\| '0\.99',\s*\{\s*allowAdd:\s*false\s*\}\s*\)/
+    );
+    expect(salesViewCode).toContain('allowAdd={false}');
+    expect(salesViewCode).not.toContain('تقدير الربح');
+    expect(salesViewCode).not.toContain('estimatedProfit');
+    expect(salesViewCode).toContain('عمولة فودافون كاش');
+    expect(salesViewCode).toContain("customerModeFilter !== 'walkin'");
+    expect(salesViewCode).toContain("const effectiveStatus = customerMode === 'client' ? paymentStatus : 'paid';");
+    expect(salesViewCode).toContain('handlePaidAmountChange');
+    expect(salesViewCode).toContain('handleSelectPaymentStatus');
+    expect(salesViewCode).toContain('isCustomDateManual');
+    expect(salesViewCode).toContain('المبلغ المدفوع من العميل');
+    const optionsBlock = salesViewCode.match(/const PAYMENT_METHOD_OPTIONS = \[[\s\S]*?\];/)?.[0] || '';
+    expect(optionsBlock).toContain("'cash'");
+    expect(optionsBlock).toContain("'vodafone_cash'");
+    expect(optionsBlock).toContain("'instapay'");
+    expect(optionsBlock).not.toMatch(/'bank'|'fawry'|'obay'|'masary'/);
+    expect(ctxCode).toContain('vodafoneCommission');
+    expect(ctxCode).toContain('walletCollectedAmount');
+    expect(ctxCode).toContain("item?.itemType === 'balance'");
   });
 
   it('aggregates pro-rated sales invoice product_sale transactions accurately in profit analytics', () => {

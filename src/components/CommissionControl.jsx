@@ -5,12 +5,17 @@ import NumericInput from './NumericInput';
 /**
  * Shared React hook for the unified multiplier Commission Control (بدون | إضافة + | خصم - | × 0.995).
  */
-export function useClientCommission(defaultMode = 'none', defaultFactor = '0.995', { allowDeduct = true } = {}) {
+export function useClientCommission(
+  defaultMode = 'none',
+  defaultFactor = '0.995',
+  { allowDeduct = true, allowAdd = true } = {}
+) {
   const [mode, setMode] = useState(defaultMode);
   const [factor, setFactor] = useState(defaultFactor);
 
   const selectMode = (nextMode) => {
     if (!allowDeduct && nextMode === 'deduct') return;
+    if (!allowAdd && nextMode === 'add') return;
     setMode(nextMode);
     if (nextMode !== 'none') {
       setFactor((prev) => toggleCommissionFactor(prev, nextMode));
@@ -29,6 +34,8 @@ export function useClientCommission(defaultMode = 'none', defaultFactor = '0.995
     if (n >= 0.5) {
       if (!allowDeduct && n < 1) {
         setMode('add');
+      } else if (!allowAdd && n > 1) {
+        setMode('deduct');
       } else {
         setMode(n < 1 ? 'deduct' : 'add');
       }
@@ -58,6 +65,7 @@ export function ClientCommissionControl({
   onSelectMode,
   onChangeFactor,
   allowNone = false,
+  allowAdd = true,
   allowDeduct = true,
   compact = true,
   title = 'العمولة:',
@@ -102,17 +110,19 @@ export function ClientCommissionControl({
               >
                 بدون
               </button>
-              <button
-                type="button"
-                onClick={() => handleSelectMode?.('add')}
-                className={`px-2 py-0.5 rounded-md text-[11px] font-black transition-all whitespace-nowrap ${
-                  isAdd
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-emerald-600'
-                }`}
-              >
-                إضافة +
-              </button>
+              {allowAdd && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectMode?.('add')}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-black transition-all whitespace-nowrap ${
+                    isAdd
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-emerald-600'
+                  }`}
+                >
+                  إضافة +
+                </button>
+              )}
               {allowDeduct && (
                 <button
                   type="button"

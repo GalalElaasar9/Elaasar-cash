@@ -15,8 +15,14 @@ import {
   CreditCard,
   LayoutGrid,
   Table as TableIcon,
-  ArrowRightLeft
+  ArrowRightLeft,
+  Star
 } from 'lucide-react';
+import {
+  buildQuickBalanceKey,
+  readPinnedQuickBalanceKeys,
+  togglePinnedQuickBalanceKey
+} from '../utils/quickSellPrefs';
 
 export default function BankAccountsInventorySection() {
   const {
@@ -34,6 +40,18 @@ export default function BankAccountsInventorySection() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedId, setCopiedId] = useState(null);
+  const [pinnedQuickBalanceKeys, setPinnedQuickBalanceKeys] = useState(() => readPinnedQuickBalanceKeys());
+
+  const handleToggleQuickBalance = (acc) => {
+    const key = buildQuickBalanceKey('bank', acc.id, 'main');
+    const { nextKeys, added } = togglePinnedQuickBalanceKey(key);
+    setPinnedQuickBalanceKeys(nextKeys);
+    showToast(
+      added
+        ? `تمت إضافة "${acc.accountName}" إلى السريع في الفاتورة`
+        : `تمت إزالة "${acc.accountName}" من السريع في الفاتورة`
+    );
+  };
   const [viewMode, setViewMode] = useState(() =>
     getPersistedNavValue('elaasar_bank_accounts_view', 'cards', ['cards', 'table'])
   );
@@ -319,6 +337,23 @@ export default function BankAccountsInventorySection() {
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div className="flex items-center justify-center gap-1.5">
+                          {(() => {
+                            const isBalPinned = pinnedQuickBalanceKeys.includes(buildQuickBalanceKey('bank', acc.id, 'main'));
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleQuickBalance(acc)}
+                                className={`btn-interactive p-1.5 rounded-xl border transition-colors ${
+                                  isBalPinned
+                                    ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-500 border-amber-300 dark:border-amber-800'
+                                    : 'bg-slate-100 hover:bg-amber-50 dark:bg-slate-800 text-slate-400 hover:text-amber-500 border-slate-200 dark:border-slate-700'
+                                }`}
+                                title={isBalPinned ? 'إزالة من السريع في الفاتورة' : 'إضافة للسريع في الفاتورة'}
+                              >
+                                <Star className={`w-3.5 h-3.5 ${isBalPinned ? 'fill-current' : ''}`} />
+                              </button>
+                            );
+                          })()}
                           {canManageWallets && (
                             <button
                               type="button"
@@ -452,6 +487,21 @@ export default function BankAccountsInventorySection() {
                     >
                       <ArrowRightLeft className="w-3.5 h-3.5" />
                       <span>تحويل / تسوية</span>
+                    </button>
+                  )}
+
+                  {canManageWallets && (
+                    <button
+                      type="button"
+                      onClick={() => handleToggleQuickBalance(acc)}
+                      className={`btn-interactive p-2 rounded-xl border text-xs font-bold transition-colors ${
+                        pinnedQuickBalanceKeys.includes(buildQuickBalanceKey('bank', acc.id, 'main'))
+                          ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-500 border-amber-300 dark:border-amber-800'
+                          : 'bg-slate-100 hover:bg-amber-50 dark:bg-slate-800 text-slate-400 hover:text-amber-500 border-slate-200 dark:border-slate-700'
+                      }`}
+                      title={pinnedQuickBalanceKeys.includes(buildQuickBalanceKey('bank', acc.id, 'main')) ? 'إزالة من السريع في الفاتورة' : 'إضافة للسريع في الفاتورة'}
+                    >
+                      <Star className={`w-3.5 h-3.5 ${pinnedQuickBalanceKeys.includes(buildQuickBalanceKey('bank', acc.id, 'main')) ? 'fill-current' : ''}`} />
                     </button>
                   )}
 

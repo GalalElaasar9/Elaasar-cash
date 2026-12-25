@@ -50,8 +50,16 @@ import {
   Zap,
   Building2,
   CreditCard,
-  Coins
+  Coins,
+  Star
 } from 'lucide-react';
+import {
+  buildQuickBalanceKey,
+  readPinnedQuickProductIds,
+  readPinnedQuickBalanceKeys,
+  togglePinnedQuickProductId,
+  togglePinnedQuickBalanceKey
+} from '../utils/quickSellPrefs';
 import InstantBalanceInventorySection from './InstantBalanceInventorySection';
 import BankAccountsInventorySection from './BankAccountsInventorySection';
 
@@ -119,6 +127,28 @@ export default function InventoryView() {
   const [viewMode, setViewMode] = useState('table'); // 'table' (default requested) | 'grid'
   const [openMenuProductId, setOpenMenuProductId] = useState(null); // Active 3-dots popover
   const [currentPage, setCurrentPage] = useState(1); // Pagination page
+  const [pinnedQuickProductIds, setPinnedQuickProductIds] = useState(() => readPinnedQuickProductIds());
+  const [pinnedQuickBalanceKeys, setPinnedQuickBalanceKeys] = useState(() => readPinnedQuickBalanceKeys());
+
+  const handleToggleQuickProduct = (product) => {
+    const { nextIds, added } = togglePinnedQuickProductId(product?.id);
+    setPinnedQuickProductIds(nextIds);
+    showToast(
+      added
+        ? `تمت إضافة "${product?.name}" إلى المنتجات السريعة`
+        : `تمت إزالة "${product?.name}" من المنتجات السريعة`
+    );
+  };
+
+  const handleToggleQuickBalance = (balanceKey, label) => {
+    const { nextKeys, added } = togglePinnedQuickBalanceKey(balanceKey);
+    setPinnedQuickBalanceKeys(nextKeys);
+    showToast(
+      added
+        ? `تمت إضافة رصيد "${label}" إلى السريع في الفاتورة`
+        : `تمت إزالة رصيد "${label}" من السريع`
+    );
+  };
 
   const ITEMS_PER_PAGE = 6; // User requested: pagination when > 6 items
 
@@ -1040,6 +1070,20 @@ export default function InventoryView() {
                       <td className="py-3 px-3 whitespace-nowrap text-center">
                         <div className="flex items-center justify-center gap-1.5">
                           
+                          {/* Quick-Sell Star Toggle */}
+                          <button
+                            type="button"
+                            onClick={() => handleToggleQuickProduct(product)}
+                            className={`btn-interactive p-1.5 rounded-xl border transition-all ${
+                              pinnedQuickProductIds.includes(product.id)
+                                ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-500 border-amber-300 dark:border-amber-800'
+                                : 'bg-slate-100 hover:bg-amber-50 dark:bg-slate-800 text-slate-400 hover:text-amber-500 border-slate-200 dark:border-slate-700'
+                            }`}
+                            title={pinnedQuickProductIds.includes(product.id) ? 'إزالة من المنتجات السريعة' : 'إضافة للمنتجات السريعة'}
+                          >
+                            <Star className={`w-3.5 h-3.5 ${pinnedQuickProductIds.includes(product.id) ? 'fill-current' : ''}`} />
+                          </button>
+
                           {/* 1. Quick Sell Button */}
                           {canProductSale && (
                             <button
@@ -1133,7 +1177,21 @@ export default function InventoryView() {
                                   <span>توريد / إضافة كميات</span>
                                 </button>
 
-                                {/* 4. Edit Product */}
+                                {/* 4. Toggle Quick Product */}
+                                <button
+                                  onClick={() => {
+                                    setOpenMenuProductId(null);
+                                    handleToggleQuickProduct(product);
+                                  }}
+                                  className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-amber-950/40 hover:text-amber-600 dark:hover:text-amber-400 font-bold transition-colors"
+                                >
+                                  <div className="p-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-500">
+                                    <Star className={`w-3.5 h-3.5 ${pinnedQuickProductIds.includes(product.id) ? 'fill-current' : ''}`} />
+                                  </div>
+                                  <span>{pinnedQuickProductIds.includes(product.id) ? 'إزالة من المنتجات السريعة' : 'إضافة للمنتجات السريعة'}</span>
+                                </button>
+
+                                {/* 5. Edit Product */}
                                 <button
                                   onClick={() => {
                                     setOpenMenuProductId(null);
@@ -1313,8 +1371,21 @@ export default function InventoryView() {
 
                 </div>
 
-                {/* Actions: Quick Sell + 3-Dots Action Popover */}
+                {/* Actions: Quick Pin + Quick Sell + 3-Dots Action Popover */}
                 <div className="flex items-center gap-2 pt-3 border-t border-slate-200/80 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleQuickProduct(product)}
+                    className={`btn-interactive p-2 rounded-xl border transition-colors ${
+                      pinnedQuickProductIds.includes(product.id)
+                        ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-500 border-amber-300 dark:border-amber-800'
+                        : 'bg-slate-100 hover:bg-amber-50 dark:bg-slate-800 text-slate-400 hover:text-amber-500 border-slate-200 dark:border-slate-700'
+                    }`}
+                    title={pinnedQuickProductIds.includes(product.id) ? 'إزالة من المنتجات السريعة' : 'إضافة للمنتجات السريعة'}
+                  >
+                    <Star className={`w-4 h-4 ${pinnedQuickProductIds.includes(product.id) ? 'fill-current' : ''}`} />
+                  </button>
+
                   {canProductSale && (
                     <button
                       onClick={() => handleOpenSell(product)}
@@ -1376,7 +1447,21 @@ export default function InventoryView() {
                           </button>
                         )}
 
-                        {/* 3. Edit Product */}
+                        {/* 3. Toggle Quick Product */}
+                        <button
+                          onClick={() => {
+                            setOpenMenuProductId(null);
+                            handleToggleQuickProduct(product);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-amber-950/40 hover:text-amber-600 dark:hover:text-amber-400 font-bold transition-colors"
+                        >
+                          <div className="p-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-500">
+                            <Star className={`w-3.5 h-3.5 ${pinnedQuickProductIds.includes(product.id) ? 'fill-current' : ''}`} />
+                          </div>
+                          <span>{pinnedQuickProductIds.includes(product.id) ? 'إزالة من المنتجات السريعة' : 'إضافة للمنتجات السريعة'}</span>
+                        </button>
+
+                        {/* 4. Edit Product */}
                         {canEdit && (
                           <button
                             onClick={() => {
@@ -1873,6 +1958,24 @@ export default function InventoryView() {
 
                           <td className="py-3 px-4 whitespace-nowrap">
                             <div className="flex items-center justify-center gap-1.5">
+                              {(() => {
+                                const bKey = buildQuickBalanceKey('vodafone_cash', wallet.id, 'main');
+                                const isBalPinned = pinnedQuickBalanceKeys.includes(bKey);
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleQuickBalance(bKey, wallet.label || wallet.phoneNumber)}
+                                    className={`btn-interactive p-1.5 rounded-xl border transition-colors ${
+                                      isBalPinned
+                                        ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-500 border-amber-300 dark:border-amber-800'
+                                        : 'bg-slate-100 hover:bg-amber-50 dark:bg-slate-800 text-slate-400 hover:text-amber-500 border-slate-200 dark:border-slate-700'
+                                    }`}
+                                    title={isBalPinned ? 'إزالة من السريع في الفاتورة' : 'إضافة للسريع في الفاتورة'}
+                                  >
+                                    <Star className={`w-3.5 h-3.5 ${isBalPinned ? 'fill-current' : ''}`} />
+                                  </button>
+                                );
+                              })()}
                               {!stats.isLocked && !stats.isDailyTransferExhausted && !stats.isBalanceEmpty ? (
                                 <button
                                   type="button"
@@ -2174,6 +2277,26 @@ export default function InventoryView() {
                           <span className="truncate">تحويل وخصم</span>
                         </button>
                       )}
+
+                      {/* Quick-Sell Pin Toggle */}
+                      {(() => {
+                        const bKey = buildQuickBalanceKey('vodafone_cash', wallet.id, 'main');
+                        const isBalPinned = pinnedQuickBalanceKeys.includes(bKey);
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleQuickBalance(bKey, wallet.label || wallet.phoneNumber)}
+                            className={`btn-interactive shrink-0 h-9 sm:h-10 w-9 sm:w-10 flex items-center justify-center rounded-xl border transition-colors shadow-xs ${
+                              isBalPinned
+                                ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-500 border-amber-300 dark:border-amber-800'
+                                : 'bg-white dark:bg-slate-800 text-slate-400 hover:text-amber-500 border-slate-200 dark:border-slate-700'
+                            }`}
+                            title={isBalPinned ? 'إزالة من السريع في الفاتورة' : 'إضافة للسريع في الفاتورة'}
+                          >
+                            <Star className={`w-3.5 h-3.5 ${isBalPinned ? 'fill-current' : ''}`} />
+                          </button>
+                        );
+                      })()}
 
                       {/* Edit phone / liquidity / limit (icon only, no text) */}
                       {canManageWallets && (
@@ -2620,6 +2743,24 @@ export default function InventoryView() {
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
                             <div className="flex items-center justify-center gap-1.5">
+                              {(() => {
+                                const bKey = buildQuickBalanceKey('instapay', acc.id, 'main');
+                                const isBalPinned = pinnedQuickBalanceKeys.includes(bKey);
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleQuickBalance(bKey, acc.accountName)}
+                                    className={`btn-interactive p-1.5 rounded-xl border transition-colors ${
+                                      isBalPinned
+                                        ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-500 border-amber-300 dark:border-amber-800'
+                                        : 'bg-slate-100 hover:bg-amber-50 dark:bg-slate-800 text-slate-400 hover:text-amber-500 border-slate-200 dark:border-slate-700'
+                                    }`}
+                                    title={isBalPinned ? 'إزالة من السريع في الفاتورة' : 'إضافة للسريع في الفاتورة'}
+                                  >
+                                    <Star className={`w-3.5 h-3.5 ${isBalPinned ? 'fill-current' : ''}`} />
+                                  </button>
+                                );
+                              })()}
                               <button
                                 type="button"
                                 onClick={() => {
@@ -2742,6 +2883,24 @@ export default function InventoryView() {
 
                     {/* Actions Row */}
                     <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                      {(() => {
+                        const bKey = buildQuickBalanceKey('instapay', acc.id, 'main');
+                        const isBalPinned = pinnedQuickBalanceKeys.includes(bKey);
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleQuickBalance(bKey, acc.accountName)}
+                            className={`btn-interactive p-2 rounded-xl border transition-colors ${
+                              isBalPinned
+                                ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-500 border-amber-300 dark:border-amber-800'
+                                : 'bg-slate-100 hover:bg-amber-50 dark:bg-slate-800 text-slate-400 hover:text-amber-500 border-slate-200 dark:border-slate-700'
+                            }`}
+                            title={isBalPinned ? 'إزالة من السريع في الفاتورة' : 'إضافة للسريع في الفاتورة'}
+                          >
+                            <Star className={`w-3.5 h-3.5 ${isBalPinned ? 'fill-current' : ''}`} />
+                          </button>
+                        );
+                      })()}
                       <button
                         type="button"
                         onClick={() => {

@@ -26,8 +26,14 @@ import {
   LayoutGrid,
   Table as TableIcon,
   ArrowLeftRight,
-  Send
+  Send,
+  Star
 } from 'lucide-react';
+import {
+  buildQuickBalanceKey,
+  readPinnedQuickBalanceKeys,
+  togglePinnedQuickBalanceKey
+} from '../utils/quickSellPrefs';
 
 export default function InstantBalanceInventorySection() {
   const {
@@ -49,6 +55,19 @@ export default function InstantBalanceInventorySection() {
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedId, setCopiedId] = useState(null);
   const [transferTargetAccount, setTransferTargetAccount] = useState(null);
+  const [pinnedQuickBalanceKeys, setPinnedQuickBalanceKeys] = useState(() => readPinnedQuickBalanceKeys());
+
+  const handleToggleQuickBalance = (acc) => {
+    const key = buildQuickBalanceKey('instant', acc.id, 'main');
+    const { nextKeys, added } = togglePinnedQuickBalanceKey(key);
+    setPinnedQuickBalanceKeys(nextKeys);
+    const label = acc.label?.trim() || acc.phoneNumber;
+    showToast(
+      added
+        ? `تمت إضافة "${label}" إلى السريع في الفاتورة`
+        : `تمت إزالة "${label}" من السريع في الفاتورة`
+    );
+  };
   const [viewMode, setViewMode] = useState(() =>
     getPersistedNavValue('elaasar_instant_view', 'cards', ['cards', 'table'])
   );
@@ -382,6 +401,23 @@ export default function InstantBalanceInventorySection() {
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       <div className="flex items-center justify-center gap-1.5">
+                        {(() => {
+                          const isBalPinned = pinnedQuickBalanceKeys.includes(buildQuickBalanceKey('instant', acc.id, 'main'));
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleQuickBalance(acc)}
+                              className={`btn-interactive p-1.5 rounded-xl border transition-colors ${
+                                isBalPinned
+                                  ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-500 border-amber-300 dark:border-amber-800'
+                                  : 'bg-slate-100 hover:bg-amber-50 dark:bg-slate-800 text-slate-400 hover:text-amber-500 border-slate-200 dark:border-slate-700'
+                              }`}
+                              title={isBalPinned ? 'إزالة من السريع في الفاتورة' : 'إضافة للسريع في الفاتورة'}
+                            >
+                              <Star className={`w-3.5 h-3.5 ${isBalPinned ? 'fill-current' : ''}`} />
+                            </button>
+                          );
+                        })()}
                         {canManageWallets && (
                           <>
                             {acc.provider === 'fawry' && acc.numberType === 'master' && (
@@ -558,6 +594,25 @@ export default function InstantBalanceInventorySection() {
                           <span>كارت وهوا</span>
                         </button>
                       )}
+
+                      {/* Quick-Sell Pin Toggle */}
+                      {(() => {
+                        const isBalPinned = pinnedQuickBalanceKeys.includes(buildQuickBalanceKey('instant', acc.id, 'main'));
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleQuickBalance(acc)}
+                            className={`btn-interactive p-2 rounded-xl border transition-colors ${
+                              isBalPinned
+                                ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-500 border-amber-300 dark:border-amber-800'
+                                : 'bg-slate-100 hover:bg-amber-50 dark:bg-slate-800 text-slate-400 hover:text-amber-500 border-slate-200 dark:border-slate-700'
+                            }`}
+                            title={isBalPinned ? 'إزالة من السريع في الفاتورة' : 'إضافة للسريع في الفاتورة'}
+                          >
+                            <Star className={`w-3.5 h-3.5 ${isBalPinned ? 'fill-current' : ''}`} />
+                          </button>
+                        );
+                      })()}
 
                       {/* Edit button — icon only, separate */}
                       <button

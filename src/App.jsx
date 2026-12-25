@@ -503,13 +503,13 @@ function MainApp() {
       />
 
       {/* Main Content Area - Shifted in Desktop RTL for Sidebar */}
-      <div className={`flex-1 min-w-0 overflow-x-hidden transition-all duration-300 ${
+      <div className={`flex-1 min-w-0 overflow-x-clip transition-all duration-300 ${
         isSidebarCollapsed ? 'lg:mr-20' : 'lg:mr-60 xl:mr-64'
       } flex flex-col min-h-screen`}>
 
-        {/* Main Content Container - Wide Table Comfort on Accounts Tab with Mobile Bottom Bar Clearance */}
+        {/* Main Content Container - Wide Table Comfort on Accounts & POS Tabs with Mobile Bottom Bar Clearance */}
         <main className={`flex-1 w-full ${
-          activeTab === 'accounts' || activeTab === 'supplierAccounts' || activeTab === 'clientDetails' || activeTab === 'supplierDetails'
+          activeTab === 'sales' || activeTab === 'accounts' || activeTab === 'supplierAccounts' || activeTab === 'clientDetails' || activeTab === 'supplierDetails'
             ? 'max-w-[1860px]'
             : 'max-w-[1550px]'
         } mx-auto px-3 sm:px-5 lg:px-6 pt-16 lg:pt-6 pb-24 sm:pb-28 lg:pb-12 relative`}>
@@ -536,7 +536,7 @@ function MainApp() {
         )}
         
         {/* KPI Stat Cards (Only on clients, daily, matrix tabs) */}
-        {activeTab !== 'inventory' && activeTab !== 'inbound' && activeTab !== 'trash' && activeTab !== 'accounts' && activeTab !== 'suppliers' && activeTab !== 'supplierAccounts' && activeTab !== 'purchases' && activeTab !== 'capital' && activeTab !== 'permissions' && activeTab !== 'clientDetails' && activeTab !== 'supplierDetails' && (
+        {activeTab !== 'sales' && activeTab !== 'inventory' && activeTab !== 'inbound' && activeTab !== 'trash' && activeTab !== 'accounts' && activeTab !== 'suppliers' && activeTab !== 'supplierAccounts' && activeTab !== 'purchases' && activeTab !== 'capital' && activeTab !== 'permissions' && activeTab !== 'clientDetails' && activeTab !== 'supplierDetails' && (
           <StatCards onSelectDailyTab={() => hasTabAccess('daily') && setActiveTab('daily')} />
         )}
 

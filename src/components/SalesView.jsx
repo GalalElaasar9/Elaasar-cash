@@ -5,13 +5,22 @@ import {
   formatCurrency,
   formatDateArabic,
   convertArabicDigits,
-  normalizeClientTier
+  normalizeClientTier,
+  calculateMultiplierCommission
 } from '../utils/formatters';
-import { getMasterAccountsForProvider, isInstantMethodKey } from './InstantMasterPicker';
-import InstantMasterPicker from './InstantMasterPicker';
+import { storage } from '../utils/storage';
+import { getInstantProvider } from '../utils/instantBalance';
+import {
+  readPinnedQuickProductIds,
+  readPinnedQuickBalanceKeys,
+  readHiddenQuickProductIds,
+  togglePinnedQuickProductId,
+  togglePinnedQuickBalanceKey,
+  hideQuickProductId
+} from '../utils/quickSellPrefs';
+import { ClientCommissionControl, useClientCommission } from './CommissionControl';
 import {
   Receipt,
-  Plus,
   Trash2,
   Search,
   UserCheck,
@@ -25,20 +34,24 @@ import {
   Banknote,
   Smartphone,
   Building2,
-  CreditCard,
-  Zap,
   ChevronRight,
-  ChevronLeft
+  ChevronLeft,
+  Zap,
+  Flame,
+  Package,
+  Plus,
+  Minus,
+  RotateCcw,
+  Wallet,
+  Clock,
+  TrendingUp,
+  Star
 } from 'lucide-react';
 
 const PAYMENT_METHOD_OPTIONS = [
   { id: 'cash', label: 'الدرج', icon: Banknote },
   { id: 'vodafone_cash', label: 'فودافون كاش', icon: Smartphone },
-  { id: 'instapay', label: 'إنستاباي', icon: Building2 },
-  { id: 'bank', label: 'بنكي', icon: CreditCard },
-  { id: 'fawry', label: 'فوري', icon: Zap },
-  { id: 'obay', label: 'أوباي', icon: Zap },
-  { id: 'masary', label: 'مصاري', icon: Zap }
+  { id: 'instapay', label: 'إنستاباي', icon: Building2 }
 ];
 
 const PAYMENT_LABELS = {
@@ -67,6 +80,26 @@ const STATUS_BADGE_MAP = {
   }
 };
 
+const SEARCH_SCOPE_TABS = [
+  { id: 'all', label: 'الكل' },
+  { id: 'products', label: 'منتجات' },
+  { id: 'balances', label: 'أرصدة' }
+];
+
+const BALANCE_PROVIDER_FILTERS = [
+  { id: 'all', label: 'كل الأرصدة' },
+  { id: 'vodafone_cash', label: 'فودافون كاش' },
+  { id: 'instapay', label: 'إنستاباي' },
+  { id: 'bank', label: 'بنكي' },
+  { id: 'fawry', label: 'فوري' },
+  { id: 'masary', label: 'مصاري' },
+  { id: 'obay', label: 'أوباي' }
+];
+
+const QUICK_BALANCE_AMOUNTS = [100, 200, 500, 1000];
+const SPLIT_WIDTH_STORAGE_KEY = 'elaasar_sales_catalog_pct_v1';
+const DEFAULT_CATALOG_PCT = 58;
+
 function getNowInputValue() {
   const now = new Date();
   const offset = now.getTimezoneOffset() * 60000;
@@ -80,13 +113,16 @@ export default function SalesView() {
     salesInvoices,
     addSalesInvoice,
     deleteSalesInvoice,
+    salesInvoiceDraft,
+    setSalesInvoiceDraft,
     inventory,
     clients,
     shopWallets,
     instapayAccounts,
-    instantBalanceAccounts,
+    bankAccountsList = [],
+    instantBalanceAccounts = [],
     hasPermission,
-    showConfirm,
+    askConfirm,
     showToast
   } = useCash();
 
@@ -95,46 +131,208 @@ export default function SalesView() {
   const canViewCost = hasPermission('viewCostPrices');
   const canViewProfits = hasPermission('viewProfits');
 
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
-  const createDialogRef = useRef(null);
+  const [openStatKeys, setOpenStatKeys] = useState([]); // Collapsible top 4 stat boxes (icons only by default)
+  const [pinnedQuickIds, setPinnedQuickIds] = useState(() => readPinnedQuickProductIds());
+  const [pinnedQuickBalanceKeys, setPinnedQuickBalanceKeys] = useState(() => readPinnedQuickBalanceKeys());
+  const [hiddenQuickIds, setHiddenQuickIds] = useState(() => readHiddenQuickProductIds());
   const detailsDialogRef = useRef(null);
-
-  const handleCloseCreate = () => setIsCreateOpen(false);
-  const handleCloseDetails = () => setSelectedInvoice(null);
-
-  const shouldRenderCreate = useDialogPresence(isCreateOpen, createDialogRef, {
-    onRequestClose: handleCloseCreate
+  const invoiceSectionRef = useRef(null);
+  const workspaceRef = useRef(null);
+  const [catalogWidthPct, setCatalogWidthPct] = useState(() => {
+    const raw = Number(storage.getScopedMeta(SPLIT_WIDTH_STORAGE_KEY, String(DEFAULT_CATALOG_PCT)));
+    return Number.isFinite(raw) ? Math.min(72, Math.max(35, raw)) : DEFAULT_CATALOG_PCT;
   });
+  const [isResizingSplit, setIsResizingSplit] = useState(false);
+
+  useEffect(() => {
+    if (!isResizingSplit) return undefined;
+    const prevUserSelect = document.body.style.userSelect;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+
+    const updateWidthFromClientX = (clientX) => {
+      if (!workspaceRef.current || typeof clientX !== 'number') return;
+      const rect = workspaceRef.current.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      // In RTL, catalog is anchored on the right edge
+      const distanceFromRight = rect.right - clientX;
+      const nextPct = Math.round(Math.min(72, Math.max(35, (distanceFromRight / rect.width) * 100)) * 10) / 10;
+      setCatalogWidthPct(nextPct);
+    };
+
+    const handleMouseMove = (ev) => updateWidthFromClientX(ev.clientX);
+    const handleTouchMove = (ev) => {
+      if (ev.touches?.[0]) updateWidthFromClientX(ev.touches[0].clientX);
+    };
+    const stopResize = () => {
+      setIsResizingSplit(false);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('touchmove', handleTouchMove, { passive: true });
+    window.addEventListener('mouseup', stopResize);
+    window.addEventListener('touchend', stopResize);
+
+    return () => {
+      document.body.style.userSelect = prevUserSelect;
+      document.body.style.cursor = prevCursor;
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('mouseup', stopResize);
+      window.removeEventListener('touchend', stopResize);
+    };
+  }, [isResizingSplit]);
+
+  useEffect(() => {
+    storage.setScopedMeta(SPLIT_WIDTH_STORAGE_KEY, String(catalogWidthPct));
+  }, [catalogWidthPct]);
+
+  const startResizeSplit = (e) => {
+    e.preventDefault();
+    setIsResizingSplit(true);
+  };
+
+  const resetSplitWidth = () => {
+    setCatalogWidthPct(DEFAULT_CATALOG_PCT);
+  };
+
+  const toggleStatKey = (key) => {
+    setOpenStatKeys((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  };
+
+  const handleCloseDetails = () => setSelectedInvoice(null);
   const shouldRenderDetails = useDialogPresence(Boolean(selectedInvoice), detailsDialogRef, {
     onRequestClose: handleCloseDetails
   });
 
-  // List Filters & Pagination
+  // Catalog & History Filters
+  const [catalogTab, setCatalogTab] = useState('all'); // 'all' | 'phones' | 'accessories' | 'balances'
+  const [balanceProviderFilter, setBalanceProviderFilter] = useState('all'); // 'all' | 'vodafone_cash' | 'instapay' | 'bank' | 'fawry' | 'masary' | 'obay'
+  const [productSearch, setProductSearch] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'paid' | 'partial' | 'unpaid'
   const [customerModeFilter, setCustomerModeFilter] = useState('all'); // 'all' | 'client' | 'walkin'
   const [currentPage, setCurrentPage] = useState(1);
 
-  // New Invoice Form State
-  const [customerMode, setCustomerMode] = useState('walkin'); // 'walkin' | 'client'
-  const [clientId, setClientId] = useState('');
-  const [clientSearch, setClientSearch] = useState('');
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
-  const [invoiceItems, setInvoiceItems] = useState([]);
-  const [productSearch, setProductSearch] = useState('');
-  const [discount, setDiscount] = useState('');
-  const [paymentStatus, setPaymentStatus] = useState('paid'); // 'paid' | 'partial' | 'unpaid'
-  const [paidAmount, setPaidAmount] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('cash');
-  const [shopWalletId, setShopWalletId] = useState('');
-  const [instapayAccountId, setInstapayAccountId] = useState('');
-  const [instantBalanceAccountId, setInstantBalanceAccountId] = useState('');
-  const [customDate, setCustomDate] = useState(getNowInputValue);
-  const [notes, setNotes] = useState('');
+  // Side POS Invoice Form State (persisted in CashContext draft across page switches)
+  const [customerMode, setCustomerMode] = useState(() => salesInvoiceDraft?.customerMode || 'walkin');
+  const [clientId, setClientId] = useState(() => salesInvoiceDraft?.clientId || '');
+  const [clientSearch, setClientSearch] = useState(() => salesInvoiceDraft?.clientSearch || '');
+  const [customerName, setCustomerName] = useState(() => salesInvoiceDraft?.customerName || '');
+  const [customerPhone, setCustomerPhone] = useState(() => salesInvoiceDraft?.customerPhone || '');
+  const [invoiceItems, setInvoiceItems] = useState(() =>
+    Array.isArray(salesInvoiceDraft?.invoiceItems) ? salesInvoiceDraft.invoiceItems : []
+  );
+  const [discount, setDiscount] = useState(() => salesInvoiceDraft?.discount || '');
+  const [paymentStatus, setPaymentStatus] = useState(() => salesInvoiceDraft?.paymentStatus || 'paid');
+  const [paidAmount, setPaidAmount] = useState(() => salesInvoiceDraft?.paidAmount || '');
+  const [paymentMethod, setPaymentMethod] = useState(() => salesInvoiceDraft?.paymentMethod || 'cash');
+  const [shopWalletId, setShopWalletId] = useState(
+    () => salesInvoiceDraft?.shopWalletId ?? shopWallets?.[0]?.id ?? ''
+  );
+  const [instapayAccountId, setInstapayAccountId] = useState(
+    () => salesInvoiceDraft?.instapayAccountId ?? instapayAccounts?.[0]?.id ?? ''
+  );
+  const vodafoneCommissionCtrl = useClientCommission(
+    salesInvoiceDraft?.vodafoneMode || 'deduct',
+    salesInvoiceDraft?.vodafoneFactor || '0.99',
+    { allowAdd: false }
+  );
+  const [customDate, setCustomDate] = useState(() =>
+    salesInvoiceDraft?.isCustomDateManual && salesInvoiceDraft?.customDate
+      ? salesInvoiceDraft.customDate
+      : getNowInputValue()
+  );
+  const [isCustomDateManual, setIsCustomDateManual] = useState(() =>
+    Boolean(salesInvoiceDraft?.isCustomDateManual)
+  );
+  const [notes, setNotes] = useState(() => salesInvoiceDraft?.notes || '');
+  const [lastIssuedInvoice, setLastIssuedInvoice] = useState(null);
   const submitLockRef = useRef(false);
+  const paidInputRef = useRef(null);
+
+  // Keep invoice timestamp synced with live clock continuously unless manually overridden
+  useEffect(() => {
+    if (isCustomDateManual) return undefined;
+    const syncLiveClock = () => {
+      const next = getNowInputValue();
+      setCustomDate((prev) => (prev === next ? prev : next));
+    };
+    syncLiveClock();
+    const timer = window.setInterval(syncLiveClock, 10000);
+    window.addEventListener('focus', syncLiveClock);
+    document.addEventListener('visibilitychange', syncLiveClock);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', syncLiveClock);
+      document.removeEventListener('visibilitychange', syncLiveClock);
+    };
+  }, [isCustomDateManual]);
+
+  // Keep unfinished invoice draft alive in CashContext when navigating between pages
+  useEffect(() => {
+    if (typeof setSalesInvoiceDraft !== 'function') return;
+    const isEmptyDraft =
+      invoiceItems.length === 0 &&
+      customerMode === 'walkin' &&
+      !clientId &&
+      !clientSearch &&
+      !customerName &&
+      !customerPhone &&
+      !discount &&
+      paymentStatus === 'paid' &&
+      !paidAmount &&
+      paymentMethod === 'cash' &&
+      !isCustomDateManual &&
+      !notes;
+    if (isEmptyDraft) {
+      setSalesInvoiceDraft(null);
+      return;
+    }
+    setSalesInvoiceDraft({
+      customerMode,
+      clientId,
+      clientSearch,
+      customerName,
+      customerPhone,
+      invoiceItems,
+      discount,
+      paymentStatus,
+      paidAmount,
+      paymentMethod,
+      shopWalletId,
+      instapayAccountId,
+      vodafoneMode: vodafoneCommissionCtrl.mode,
+      vodafoneFactor: vodafoneCommissionCtrl.factor,
+      customDate,
+      isCustomDateManual,
+      notes
+    });
+  }, [
+    customerMode,
+    clientId,
+    clientSearch,
+    customerName,
+    customerPhone,
+    invoiceItems,
+    discount,
+    paymentStatus,
+    paidAmount,
+    paymentMethod,
+    shopWalletId,
+    instapayAccountId,
+    vodafoneCommissionCtrl.mode,
+    vodafoneCommissionCtrl.factor,
+    customDate,
+    isCustomDateManual,
+    notes,
+    setSalesInvoiceDraft
+  ]);
 
   // Available inventory items (stock > 0)
   const availableProducts = useMemo(() => {
@@ -144,13 +342,201 @@ export default function SalesView() {
     });
   }, [inventory]);
 
-  const filteredProductsForPicker = useMemo(() => {
-    const q = convertArabicDigits(productSearch).trim().toLowerCase();
-    if (!q) return availableProducts;
-    return availableProducts.filter((p) =>
-      `${p.name || ''} ${p.brand || ''} ${p.category || ''}`.toLowerCase().includes(q)
+  // All sellable shop balances (Vodafone Cash, InstaPay, Bank Accounts, Fawry / OPay / Masary)
+  const availableBalances = useMemo(() => {
+    const list = [];
+
+    (shopWallets || []).forEach((w) => {
+      const bal = Number(w?.balance) || 0;
+      if (bal <= 0) return;
+      list.push({
+        key: `vodafone_cash:::${w.id}:::main`,
+        filterKey: 'vodafone_cash',
+        balanceKind: 'vodafone_cash',
+        accountId: w.id,
+        balanceTarget: 'main',
+        providerLabel: 'فودافون كاش',
+        name: w.label?.trim() || w.phoneNumber || 'خط فودافون كاش',
+        subLabel: w.phoneNumber || 'محفظة محل',
+        availableBalance: bal,
+        costRate: Number(w.balance) > 0 && w.costBalance !== undefined && w.costBalance !== null
+          ? (Number(w.costBalance) || 0) / Number(w.balance)
+          : (Number(w.lastCostRate) > 0 ? Number(w.lastCostRate) : 1)
+      });
+    });
+
+    (instapayAccounts || []).forEach((a) => {
+      const bal = Number(a?.balance) || 0;
+      if (bal <= 0) return;
+      list.push({
+        key: `instapay:::${a.id}:::main`,
+        filterKey: 'instapay',
+        balanceKind: 'instapay',
+        accountId: a.id,
+        balanceTarget: 'main',
+        providerLabel: 'إنستاباي',
+        name: a.accountName || a.bankName || 'حساب إنستاباي',
+        subLabel: [a.bankName, a.handle || a.phone].filter(Boolean).join(' • ') || 'إنستاباي',
+        availableBalance: bal,
+        costRate: Number(a.balance) > 0 && a.costBalance !== undefined && a.costBalance !== null
+          ? (Number(a.costBalance) || 0) / Number(a.balance)
+          : (Number(a.lastCostRate) > 0 ? Number(a.lastCostRate) : 1)
+      });
+    });
+
+    (bankAccountsList || []).forEach((b) => {
+      const bal = Number(b?.balance) || 0;
+      if (bal <= 0) return;
+      list.push({
+        key: `bank:::${b.id}:::main`,
+        filterKey: 'bank',
+        balanceKind: 'bank',
+        accountId: b.id,
+        balanceTarget: 'main',
+        providerLabel: 'حساب بنكي',
+        name: b.accountName || b.bankName || 'حساب بنكي',
+        subLabel: [b.bankName, b.accountNumber].filter(Boolean).join(' • ') || 'بنكي',
+        availableBalance: bal,
+        costRate: 1
+      });
+    });
+
+    (instantBalanceAccounts || []).forEach((acc) => {
+      const provLabel = getInstantProvider(acc.provider)?.label || acc.provider || 'رصيد فوري';
+      const baseName = acc.label?.trim() || acc.phoneNumber || provLabel;
+      const mainBal = Number(acc?.balance) || 0;
+      if (mainBal > 0) {
+        list.push({
+          key: `instant:::${acc.id}:::main`,
+          filterKey: acc.provider || 'fawry',
+          balanceKind: 'instant',
+          accountId: acc.id,
+          balanceTarget: 'main',
+          providerLabel: provLabel,
+          name: baseName,
+          subLabel: acc.phoneNumber || provLabel,
+          availableBalance: mainBal,
+          costRate: mainBal > 0 && acc.costBalance !== undefined && acc.costBalance !== null
+            ? (Number(acc.costBalance) || 0) / mainBal
+            : (Number(acc.lastCostRate) > 0 ? Number(acc.lastCostRate) : 1)
+        });
+      }
+    });
+
+    return list;
+  }, [shopWallets, instapayAccounts, bankAccountsList, instantBalanceAccounts]);
+
+  // Quick Products & Balances section: Pinned items + repeated products (minus user-removed ones)
+  const togglePinQuickProduct = (prod) => {
+    if (!prod?.id) return;
+    const { nextIds, added } = togglePinnedQuickProductId(prod.id);
+    setPinnedQuickIds(nextIds);
+    setHiddenQuickIds(readHiddenQuickProductIds());
+    showToast(
+      added
+        ? `تمت إضافة "${prod.name}" للمنتجات السريعة`
+        : `تمت إزالة "${prod.name}" من المنتجات السريعة`
     );
-  }, [availableProducts, productSearch]);
+  };
+
+  const togglePinQuickBalance = (bal) => {
+    if (!bal?.key) return;
+    const { nextKeys, added } = togglePinnedQuickBalanceKey(bal.key);
+    setPinnedQuickBalanceKeys(nextKeys);
+    showToast(
+      added
+        ? `تمت إضافة رصيد "${bal.name}" للسريع`
+        : `تمت إزالة رصيد "${bal.name}" من السريع`
+    );
+  };
+
+  const removeProductFromQuick = (prod) => {
+    if (!prod?.id) return;
+    if (pinnedQuickIds.includes(prod.id)) {
+      const { nextIds } = togglePinnedQuickProductId(prod.id);
+      setPinnedQuickIds(nextIds);
+    }
+    const nextHidden = hideQuickProductId(prod.id);
+    setHiddenQuickIds(nextHidden);
+    showToast(`تمت إزالة "${prod.name}" من المنتجات السريعة`);
+  };
+
+  const quickItems = useMemo(() => {
+    const freqMap = new Map();
+    (salesInvoices || []).forEach((inv) => {
+      (inv.items || []).forEach((it) => {
+        if (!it?.productId || it.itemType === 'balance') return;
+        const prev = freqMap.get(it.productId) || { count: 0, qty: 0 };
+        freqMap.set(it.productId, {
+          count: prev.count + 1,
+          qty: prev.qty + (Number(it.quantity) || 1)
+        });
+      });
+    });
+
+    const hiddenSet = new Set(hiddenQuickIds);
+    const pinnedProdSet = new Set(pinnedQuickIds);
+
+    const pinnedBalances = pinnedQuickBalanceKeys
+      .map((key) => availableBalances.find((b) => b.key === key))
+      .filter(Boolean)
+      .map((bal) => ({ kind: 'balance', key: bal.key, bal, isPinned: true }));
+
+    const withStats = availableProducts.map((p) => {
+      const stat = freqMap.get(p.id) || { count: 0, qty: 0 };
+      const totalStock = (p.variants || []).reduce((s, v) => s + (Number(v.quantity) || 0), 0);
+      return {
+        kind: 'product',
+        key: `prod:${p.id}`,
+        prod: p,
+        isPinned: pinnedProdSet.has(p.id),
+        repeatCount: stat.count,
+        soldQty: stat.qty,
+        totalStock
+      };
+    });
+
+    const pinnedProds = pinnedQuickIds
+      .map((id) => withStats.find((x) => x.prod.id === id))
+      .filter(Boolean);
+
+    const repeatedProds = withStats
+      .filter((x) => !pinnedProdSet.has(x.prod.id) && !hiddenSet.has(x.prod.id) && x.repeatCount > 0)
+      .sort((a, b) => b.repeatCount - a.repeatCount || b.soldQty - a.soldQty || b.totalStock - a.totalStock)
+      .slice(0, 8);
+
+    return [...pinnedBalances, ...pinnedProds, ...repeatedProds];
+  }, [salesInvoices, availableProducts, availableBalances, pinnedQuickIds, pinnedQuickBalanceKeys, hiddenQuickIds]);
+
+  const hasActiveSearch = Boolean(
+    productSearch.trim() || catalogTab === 'balances' || balanceProviderFilter !== 'all'
+  );
+
+  const filteredProductsForCatalog = useMemo(() => {
+    if (catalogTab === 'balances') return [];
+    const q = convertArabicDigits(productSearch).trim().toLowerCase();
+    if (!q) return [];
+    return availableProducts.filter((p) => {
+      const variantColors = (p.variants || [])
+        .filter((v) => (Number(v.quantity) || 0) > 0)
+        .map((v) => v.color || '')
+        .join(' ');
+      return `${p.name || ''} ${p.brand || ''} ${p.category || ''} ${variantColors}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [availableProducts, catalogTab, productSearch]);
+
+  const filteredBalancesForCatalog = useMemo(() => {
+    if (catalogTab === 'products') return [];
+    const q = convertArabicDigits(productSearch).trim().toLowerCase();
+    if (!q && catalogTab !== 'balances' && balanceProviderFilter === 'all') return [];
+    return availableBalances.filter((b) => {
+      if (balanceProviderFilter !== 'all' && b.filterKey !== balanceProviderFilter) return false;
+      if (!q) return true;
+      return `${b.name} ${b.providerLabel} ${b.subLabel}`.toLowerCase().includes(q);
+    });
+  }, [availableBalances, catalogTab, balanceProviderFilter, productSearch]);
 
   // Only regular clients ("عملاء عاديين") appear in sales invoice customer selection
   const regularClients = useMemo(() => {
@@ -179,65 +565,57 @@ export default function SalesView() {
     if (paymentMethod === 'instapay' && !instapayAccountId && instapayAccounts?.length > 0) {
       setInstapayAccountId(instapayAccounts[0].id);
     }
-    if (isInstantMethodKey(paymentMethod)) {
-      const masters = getMasterAccountsForProvider(instantBalanceAccounts, paymentMethod);
-      if (masters.length > 0 && !masters.some((m) => m.id === instantBalanceAccountId)) {
-        setInstantBalanceAccountId(masters[0].id);
-      } else if (masters.length === 0) {
-        setInstantBalanceAccountId('');
-      }
-    }
-  }, [paymentMethod, shopWallets, instapayAccounts, instantBalanceAccounts, shopWalletId, instapayAccountId, instantBalanceAccountId]);
+  }, [paymentMethod, shopWallets, instapayAccounts, shopWalletId, instapayAccountId]);
 
-  const createEmptyLineItem = (preferredProduct = null) => {
-    const targetProd = preferredProduct || availableProducts[0] || null;
-    const firstVariant = (targetProd?.variants || []).find((v) => (Number(v.quantity) || 0) > 0);
-    return {
-      key: `line-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
-      productId: targetProd?.id || '',
-      variantColor: firstVariant?.color || '',
-      quantity: 1,
-      unitPrice: targetProd ? String(Number(targetProd.salePrice) || 0) : ''
-    };
-  };
-
-  const openCreateModal = () => {
-    if (!canSell) {
-      showToast('ليس لديك صلاحية إصدار فواتير البيع', 'error');
-      return;
-    }
+  const resetSideInvoice = () => {
     setCustomerMode('walkin');
     setClientId('');
     setClientSearch('');
     setCustomerName('');
     setCustomerPhone('');
-    setProductSearch('');
-    setInvoiceItems(availableProducts.length > 0 ? [createEmptyLineItem()] : []);
+    setInvoiceItems([]);
     setDiscount('');
     setPaymentStatus('paid');
     setPaidAmount('');
     setPaymentMethod('cash');
     setShopWalletId(shopWallets?.[0]?.id || '');
     setInstapayAccountId(instapayAccounts?.[0]?.id || '');
-    setInstantBalanceAccountId('');
+    vodafoneCommissionCtrl.reset('deduct', '0.99');
+    setIsCustomDateManual(false);
     setCustomDate(getNowInputValue());
     setNotes('');
+    if (typeof setSalesInvoiceDraft === 'function') {
+      setSalesInvoiceDraft(null);
+    }
     submitLockRef.current = false;
-    setIsCreateOpen(true);
   };
 
-  const handleAddLineItem = () => {
-    setInvoiceItems((prev) => [...prev, createEmptyLineItem(filteredProductsForPicker[0] || availableProducts[0])]);
-  };
+  const handleAddProductToInvoice = (prod, preferredColor = null) => {
+    if (!canSell) {
+      showToast('ليس لديك صلاحية إصدار فواتير البيع', 'error');
+      return;
+    }
+    const variantsWithStock = (prod?.variants || []).filter((v) => (Number(v.quantity) || 0) > 0);
+    const targetVar = preferredColor
+      ? variantsWithStock.find((v) => v.color === preferredColor) || variantsWithStock[0]
+      : variantsWithStock[0];
+    if (!targetVar) return;
 
-  const handleQuickAddProduct = (prod) => {
-    const firstVar = (prod?.variants || []).find((v) => (Number(v.quantity) || 0) > 0);
-    if (!firstVar) return;
+    const existingItem = invoiceItems.find(
+      (it) => it.itemType !== 'balance' && it.productId === prod.id && it.variantColor === targetVar.color
+    );
+    const maxStock = Number(targetVar.quantity) || 0;
+    if (existingItem && (Number(existingItem.quantity) || 0) + 1 > maxStock) {
+      showToast(`تم الوصول للحد الأقصى المتاح من ${prod.name} (${targetVar.color})`, 'warning');
+      return;
+    }
+
     setInvoiceItems((prev) => {
-      const existingIdx = prev.findIndex((it) => it.productId === prod.id && it.variantColor === firstVar.color);
+      const existingIdx = prev.findIndex(
+        (it) => it.itemType !== 'balance' && it.productId === prod.id && it.variantColor === targetVar.color
+      );
       if (existingIdx !== -1) {
         const existing = prev[existingIdx];
-        const maxStock = Number(firstVar.quantity) || 0;
         if ((Number(existing.quantity) || 0) + 1 <= maxStock) {
           return prev.map((it, idx) => (idx === existingIdx ? { ...it, quantity: Number(it.quantity) + 1 } : it));
         }
@@ -246,14 +624,49 @@ export default function SalesView() {
         ...prev,
         {
           key: `line-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+          itemType: 'product',
           productId: prod.id,
-          variantColor: firstVar.color,
+          variantColor: targetVar.color,
           quantity: 1,
           unitPrice: String(Number(prod.salePrice) || 0)
         }
       ];
     });
-    setProductSearch('');
+  };
+
+  const handleAddBalanceToInvoice = (balItem) => {
+    if (!canSell) {
+      showToast('ليس لديك صلاحية إصدار فواتير البيع', 'error');
+      return;
+    }
+    if (!balItem || balItem.availableBalance <= 0) return;
+
+    setInvoiceItems((prev) => {
+      const existing = prev.find(
+        (it) =>
+          it.itemType === 'balance' &&
+          it.balanceKind === balItem.balanceKind &&
+          it.accountId === balItem.accountId &&
+          it.balanceTarget === balItem.balanceTarget
+      );
+      if (existing) {
+        showToast(`"${balItem.name}" مضاف بالفعل في الفاتورة — يمكنك تعديل قيمة الرصيد مباشرة`, 'info');
+        return prev;
+      }
+      return [
+        ...prev,
+        {
+          key: `bal-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+          itemType: 'balance',
+          balanceKind: balItem.balanceKind,
+          accountId: balItem.accountId,
+          balanceTarget: balItem.balanceTarget,
+          amount: '',
+          unitPrice: '',
+          priceTouched: false
+        }
+      ];
+    });
   };
 
   const handleRemoveLineItem = (key) => {
@@ -265,6 +678,15 @@ export default function SalesView() {
       prev.map((it) => {
         if (it.key !== key) return it;
         const updated = { ...it, ...patch };
+        if (it.itemType === 'balance') {
+          if (patch.amount !== undefined && !updated.priceTouched && patch.unitPrice === undefined) {
+            updated.unitPrice = patch.amount;
+          }
+          if (patch.unitPrice !== undefined) {
+            updated.priceTouched = true;
+          }
+          return updated;
+        }
         if (patch.productId !== undefined && patch.productId !== it.productId) {
           const prod = availableProducts.find((p) => p.id === patch.productId);
           const firstVar = (prod?.variants || []).find((v) => (Number(v.quantity) || 0) > 0);
@@ -277,13 +699,23 @@ export default function SalesView() {
     );
   };
 
-  // Stock usage map across all lines to prevent over-allocation of same variant
+  // Stock & Balance usage maps across all lines to prevent over-allocation
   const allocatedByVariant = useMemo(() => {
     const map = new Map();
     invoiceItems.forEach((it) => {
-      if (!it.productId || !it.variantColor) return;
+      if (it.itemType === 'balance' || !it.productId || !it.variantColor) return;
       const k = `${it.productId}:::${it.variantColor}`;
       map.set(k, (map.get(k) || 0) + Math.max(0, Number(it.quantity) || 0));
+    });
+    return map;
+  }, [invoiceItems]);
+
+  const allocatedByBalanceKey = useMemo(() => {
+    const map = new Map();
+    invoiceItems.forEach((it) => {
+      if (it.itemType !== 'balance' || !it.accountId) return;
+      const k = `${it.balanceKind}:::${it.accountId}:::${it.balanceTarget || 'main'}`;
+      map.set(k, (map.get(k) || 0) + Math.max(0, Number(convertArabicDigits(String(it.amount || '0'))) || 0));
     });
     return map;
   }, [invoiceItems]);
@@ -293,12 +725,48 @@ export default function SalesView() {
     let subtotal = 0;
     let totalCost = 0;
     let totalQty = 0;
+    let selectedItemsCount = 0;
     let hasStockError = false;
     let hasLossWarning = false;
 
     const enriched = invoiceItems.map((it) => {
-      const prod = (inventory || []).find((p) => p.id === it.productId) || null;
-      const variant = (prod?.variants || []).find((v) => v.color === it.variantColor) || null;
+      if (it.itemType === 'balance') {
+        const balKey = `${it.balanceKind}:::${it.accountId}:::${it.balanceTarget || 'main'}`;
+        const balAcc = availableBalances.find((b) => b.key === balKey) || null;
+        const availableBal = Number(balAcc?.availableBalance) || 0;
+        const totalAllocatedBal = allocatedByBalanceKey.get(balKey) || 0;
+        const amountNum = Math.max(0, Number(convertArabicDigits(String(it.amount || '0'))) || 0);
+        const unitPrice = Math.max(0, Number(convertArabicDigits(String(it.unitPrice || '0'))) || 0);
+        const lineCost = Number((amountNum * (Number(balAcc?.costRate) || 1)).toFixed(2));
+        const lineTotal = Number(unitPrice.toFixed(2));
+        const invalidBal = !balAcc || amountNum <= 0 || totalAllocatedBal > availableBal + 0.009;
+        const belowCost = amountNum > 0 && lineCost > 0 && lineTotal < lineCost;
+        if (balAcc && amountNum > 0) selectedItemsCount += 1;
+        if (invalidBal) hasStockError = true;
+        if (belowCost) hasLossWarning = true;
+        subtotal += lineTotal;
+        totalCost += lineCost;
+        if (balAcc && amountNum > 0) totalQty += 1;
+
+        return {
+          ...it,
+          isSelected: Boolean(balAcc && amountNum > 0),
+          balAcc,
+          availableBal,
+          amountNum,
+          qty: 1,
+          unitPrice,
+          unitCost: lineCost,
+          lineTotal,
+          lineCost,
+          overStock: invalidBal,
+          belowCost
+        };
+      }
+
+      const isSelected = Boolean(it.productId);
+      const prod = isSelected ? (inventory || []).find((p) => p.id === it.productId) || null : null;
+      const variant = prod ? (prod.variants || []).find((v) => v.color === it.variantColor) || null : null;
       const variantStock = Number(variant?.quantity) || 0;
       const totalAllocatedForKey =
         it.productId && it.variantColor
@@ -307,18 +775,19 @@ export default function SalesView() {
       const qty = Math.max(1, Math.floor(Number(convertArabicDigits(String(it.quantity || '1'))) || 1));
       const unitPrice = Math.max(0, Number(convertArabicDigits(String(it.unitPrice || '0'))) || 0);
       const unitCost = Number(prod?.costPrice) || 0;
-      const lineTotal = Number((qty * unitPrice).toFixed(2));
-      const lineCost = Number((qty * unitCost).toFixed(2));
-      const lineProfit = Number((lineTotal - lineCost).toFixed(2));
-      const overStock = !prod || !variant || totalAllocatedForKey > variantStock || qty <= 0;
-      const belowCost = unitCost > 0 && unitPrice < unitCost;
+      const lineTotal = isSelected ? Number((qty * unitPrice).toFixed(2)) : 0;
+      const lineCost = isSelected ? Number((qty * unitCost).toFixed(2)) : 0;
+      const overStock = isSelected && (!prod || !variant || totalAllocatedForKey > variantStock || qty <= 0);
+      const belowCost = isSelected && unitCost > 0 && unitPrice < unitCost;
+      if (isSelected) selectedItemsCount += 1;
       if (overStock) hasStockError = true;
       if (belowCost) hasLossWarning = true;
       subtotal += lineTotal;
       totalCost += lineCost;
-      totalQty += qty;
+      if (isSelected) totalQty += qty;
       return {
         ...it,
+        isSelected,
         prod,
         variant,
         variantStock,
@@ -328,7 +797,6 @@ export default function SalesView() {
         unitCost,
         lineTotal,
         lineCost,
-        lineProfit,
         overStock,
         belowCost
       };
@@ -338,7 +806,7 @@ export default function SalesView() {
     totalCost = Number(totalCost.toFixed(2));
     const discountNum = Math.min(subtotal, Math.max(0, Number(convertArabicDigits(discount)) || 0));
     const netTotal = Math.max(0, Number((subtotal - discountNum).toFixed(2)));
-    const estimatedProfit = Number((netTotal - totalCost).toFixed(2));
+    const isBelowTotalCost = totalCost > 0 && netTotal < totalCost;
 
     const effectiveStatus = customerMode === 'client' ? paymentStatus : 'paid';
     let effectivePaid = netTotal;
@@ -348,41 +816,129 @@ export default function SalesView() {
     }
     const remainingAmount = Math.max(0, Number((netTotal - effectivePaid).toFixed(2)));
 
+    const resolvedVodafoneMode = vodafoneCommissionCtrl.mode === 'add' ? 'deduct' : vodafoneCommissionCtrl.mode;
+    const vodafoneCommCalc =
+      effectivePaid > 0 && paymentMethod === 'vodafone_cash'
+        ? calculateMultiplierCommission(effectivePaid, resolvedVodafoneMode, vodafoneCommissionCtrl.factor)
+        : { finalAmount: effectivePaid, commissionAmount: 0, effectiveMode: 'none' };
+    const walletCollectedAmount =
+      effectivePaid > 0 && paymentMethod === 'vodafone_cash'
+        ? Math.max(0, Math.min(effectivePaid, Number(vodafoneCommCalc.finalAmount.toFixed(2))))
+        : effectivePaid;
+    const vodafoneCommission =
+      effectivePaid > 0 && paymentMethod === 'vodafone_cash'
+        ? Number((walletCollectedAmount - effectivePaid).toFixed(2))
+        : 0;
+
     return {
       enriched,
+      selectedItemsCount,
       subtotal,
       totalCost,
       totalQty,
       discountNum,
       netTotal,
-      estimatedProfit,
+      isBelowTotalCost,
       effectiveStatus,
       effectivePaid,
       remainingAmount,
+      vodafoneCommission,
+      walletCollectedAmount,
       hasStockError,
       hasLossWarning
     };
-  }, [invoiceItems, inventory, allocatedByVariant, discount, customerMode, paymentStatus, paidAmount]);
+  }, [
+    invoiceItems,
+    inventory,
+    availableBalances,
+    allocatedByVariant,
+    allocatedByBalanceKey,
+    discount,
+    customerMode,
+    paymentStatus,
+    paidAmount,
+    paymentMethod,
+    vodafoneCommissionCtrl.mode,
+    vodafoneCommissionCtrl.factor
+  ]);
 
-  const isMissingInstantMaster = Boolean(
-    invoiceCalculation.effectivePaid > 0 &&
-      isInstantMethodKey(paymentMethod) &&
-      !instantBalanceAccountId
-  );
+  // Keep paidAmount and client paymentStatus synchronized when netTotal changes
+  useEffect(() => {
+    if (customerMode !== 'client') return;
+    const net = invoiceCalculation.netTotal;
+    if (paymentStatus === 'paid') {
+      const synced = net > 0 ? String(net) : '';
+      setPaidAmount((prev) => (prev === synced ? prev : synced));
+    } else if (paymentStatus === 'partial' && net > 0) {
+      setPaidAmount((prev) => {
+        const cur = Number(convertArabicDigits(String(prev || '0'))) || 0;
+        if (cur >= net) {
+          setPaymentStatus('paid');
+          return String(net);
+        }
+        return prev;
+      });
+    }
+  }, [customerMode, paymentStatus, invoiceCalculation.netTotal]);
+
+  const handlePaidAmountChange = (rawVal) => {
+    const cleaned = convertArabicDigits(rawVal).replace(/[^0-9.]/g, '');
+    setPaidAmount(cleaned);
+    const num = Number(cleaned) || 0;
+    const net = invoiceCalculation.netTotal;
+    if (!cleaned || num <= 0) {
+      setPaymentStatus('unpaid');
+    } else if (net > 0 && num < net) {
+      setPaymentStatus('partial');
+    } else if (net > 0 && num >= net) {
+      setPaymentStatus('paid');
+    } else {
+      setPaymentStatus('partial');
+    }
+  };
+
+  const handleSelectPaymentStatus = (nextStatus) => {
+    const net = invoiceCalculation.netTotal;
+    setPaymentStatus(nextStatus);
+    if (nextStatus === 'paid') {
+      setPaidAmount(net > 0 ? String(net) : '');
+    } else if (nextStatus === 'unpaid') {
+      setPaidAmount('0');
+    } else {
+      setPaidAmount((prev) => {
+        const cur = Number(convertArabicDigits(String(prev || '0'))) || 0;
+        return cur > 0 && (net <= 0 || cur < net) ? prev : '';
+      });
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => paidInputRef.current?.focus());
+      }
+    }
+  };
+
+  const handleCustomDateChange = (rawVal) => {
+    if (!rawVal) {
+      setIsCustomDateManual(false);
+      setCustomDate(getNowInputValue());
+      return;
+    }
+    setIsCustomDateManual(true);
+    setCustomDate(rawVal);
+  };
 
   const isFormValid = Boolean(
-    invoiceItems.length > 0 &&
+    canSell &&
+      invoiceItems.length > 0 &&
+      invoiceCalculation.selectedItemsCount === invoiceItems.length &&
       !invoiceCalculation.hasStockError &&
       invoiceCalculation.netTotal > 0 &&
-      (customerMode === 'walkin' || Boolean(clientId)) &&
-      !isMissingInstantMaster
+      (customerMode === 'walkin' || Boolean(clientId))
   );
 
-  const handleCreateSubmit = (e) => {
+  const handleCreateSubmit = async (e) => {
     e.preventDefault();
-    if (submitLockRef.current) return;
+    if (submitLockRef.current || !canSell) return;
     if (!isFormValid) {
-      showToast('يرجى التأكد من الأصناف والكميات وبيانات العميل وطريقة السداد', 'error');
+      showToast('يرجى التأكد من الأصناف أو الأرصدة والكميات وبيانات العميل وطريقة السداد', 'error');
       return;
     }
 
@@ -394,41 +950,57 @@ export default function SalesView() {
           clientId: customerMode === 'client' ? clientId : null,
           customerName,
           customerPhone,
-          items: invoiceCalculation.enriched.map((it) => ({
-            productId: it.productId,
-            variantColor: it.variantColor,
-            quantity: it.qty,
-            unitPrice: it.unitPrice
-          })),
+          items: invoiceCalculation.enriched
+            .filter((it) => it.isSelected)
+            .map((it) =>
+              it.itemType === 'balance'
+                ? {
+                    itemType: 'balance',
+                    balanceKind: it.balanceKind,
+                    accountId: it.accountId,
+                    balanceTarget: it.balanceTarget || 'main',
+                    amount: it.amountNum,
+                    unitPrice: it.unitPrice
+                  }
+                : {
+                    itemType: 'product',
+                    productId: it.productId,
+                    variantColor: it.variantColor,
+                    quantity: it.qty,
+                    unitPrice: it.unitPrice
+                  }
+            ),
           discount: invoiceCalculation.discountNum,
           paymentStatus: invoiceCalculation.effectiveStatus,
           paidAmount: invoiceCalculation.effectivePaid,
           paymentMethod,
+          vodafoneCommission: invoiceCalculation.vodafoneCommission,
           shopWalletId: paymentMethod === 'vodafone_cash' ? shopWalletId : null,
           instapayAccountId: paymentMethod === 'instapay' ? instapayAccountId : null,
-          instantBalanceAccountId: isInstantMethodKey(paymentMethod) ? instantBalanceAccountId : null,
           notes,
-          date: customDate ? new Date(customDate).toISOString() : null
+          date:
+            isCustomDateManual && customDate
+              ? new Date(customDate).toISOString()
+              : new Date().toISOString()
         });
         if (res) {
-          setIsCreateOpen(false);
-          setSelectedInvoice(res);
+          setLastIssuedInvoice(res);
+          resetSideInvoice();
         }
       } finally {
         submitLockRef.current = false;
       }
     };
 
-    if (canViewCost && (invoiceCalculation.hasLossWarning || invoiceCalculation.estimatedProfit < 0)) {
-      showConfirm({
+    if (canViewCost && (invoiceCalculation.hasLossWarning || invoiceCalculation.isBelowTotalCost)) {
+      const confirmed = await askConfirm({
         title: '⚠️ تنبيه: سعر البيع أقل من التكلفة',
-        message: `بعض الأصناف أو إجمالي الفاتورة أقل من سعر التكلفة! صافي التقدير: ${formatCurrency(invoiceCalculation.estimatedProfit)}. هل تريد المتابعة وإصدار الفاتورة؟`,
+        message: 'بعض الأصناف أو إجمالي الفاتورة أقل من سعر التكلفة المسجل! هل تريد المتابعة وإصدار الفاتورة؟',
         confirmText: 'متابعة الإصدار',
         cancelText: 'مراجعة الأسعار',
-        type: 'warning',
-        onConfirm: doSubmit
+        type: 'warning'
       });
-      return;
+      if (!confirmed) return;
     }
 
     doSubmit();
@@ -487,6 +1059,12 @@ export default function SalesView() {
       ...(Number(inv.discount) > 0 ? [`الخصم: ${formatCurrency(inv.discount)}`] : []),
       `الإجمالي النهائي: *${formatCurrency(inv.netTotal)}*`,
       `المدفوع: ${formatCurrency(inv.paidAmount)} (${PAYMENT_LABELS[inv.paymentMethod] || inv.paymentMethod})`,
+      ...(Number(inv.vodafoneCommission) !== 0
+        ? [
+            `عمولة فودافون كاش: ${Number(inv.vodafoneCommission) > 0 ? '+' : '-'}${formatCurrency(Math.abs(Number(inv.vodafoneCommission)))}`,
+            `الصافي بعد العمولة: *${formatCurrency(inv.walletCollectedAmount ?? (Number(inv.paidAmount) + Number(inv.vodafoneCommission)))}*`
+          ]
+        : []),
       ...(Number(inv.remainingAmount) > 0 ? [`المتبقي (آجل): *${formatCurrency(inv.remainingAmount)}*`] : ['الحالة: خالصة بالكامل ✓'])
     ].join('\n');
 
@@ -496,687 +1074,915 @@ export default function SalesView() {
     setTimeout(() => setCopiedId(null), 1800);
   };
 
-  const handleDeleteInvoice = (inv) => {
-    if (!canDelete) return;
-    showConfirm({
+  const handleDeleteInvoice = async (inv) => {
+    if (!canDelete || !inv) return;
+    const reversedCollected = Number(inv.walletCollectedAmount ?? inv.paidAmount) || 0;
+    const confirmed = await askConfirm({
       title: `حذف الفاتورة (${inv.invoiceNumber})؟`,
-      message: `سيتم إعادة (${inv.itemsCount || 0}) قطعة إلى المخزون وعكس أي مبالغ محصلة (${formatCurrency(inv.paidAmount)}) أو مديونية مسجلة (${formatCurrency(inv.remainingAmount)}). هل تريد التأكيد؟`,
+      message: `سيتم إعادة (${inv.itemsCount || 0}) بند/قطعة إلى المخزون والأرصدة وعكس أي مبالغ محصلة (${formatCurrency(reversedCollected)}) أو مديونية مسجلة (${formatCurrency(inv.remainingAmount)}).`,
       confirmText: 'حذف وعكس الفاتورة',
       cancelText: 'تراجع',
-      type: 'danger',
-      onConfirm: () => {
-        if (deleteSalesInvoice(inv.id) && selectedInvoice?.id === inv.id) {
-          setSelectedInvoice(null);
-        }
-      }
+      type: 'danger'
     });
+    if (confirmed && deleteSalesInvoice(inv.id)) {
+      if (selectedInvoice?.id === inv.id) setSelectedInvoice(null);
+      if (lastIssuedInvoice?.id === inv.id) setLastIssuedInvoice(null);
+    }
   };
 
   return (
     <div className="space-y-4 animate-view-fade" dir="rtl">
-      {/* Compact Header & Lightweight Stats Bar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 border border-red-200/70 dark:border-red-900 flex items-center justify-center shrink-0">
-              <Receipt className="w-5 h-5" />
+      {/* Compact Header with Collapsible Icon Stats */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 px-4 py-3 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 border border-red-200/70 dark:border-red-900 flex items-center justify-center shrink-0">
+              <Receipt className="w-4 h-4" />
             </div>
             <div>
-              <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
-                فواتير البيع للعملاء
+              <h1 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
+                نقطة البيع وفواتير المحل
               </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-bold">
-                بيع مباشر من المخزون للعملاء النقديين والعملاء العاديين
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-bold">
+                بيع مباشر للأجهزة والإكسسوارات والأرصدة مع عرض الفاتورة جانباً
               </p>
             </div>
           </div>
 
-          {canSell && (
+          <div className="flex items-center gap-1.5">
+            {[
+              {
+                key: 'sales',
+                label: 'المبيعات',
+                title: 'عرض إجمالي المبيعات',
+                Icon: Receipt,
+                activeCls: 'bg-red-600 text-white border-red-600',
+                idleCls: 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+              },
+              {
+                key: 'collected',
+                label: 'المحصل',
+                title: 'عرض إجمالي المحصل',
+                Icon: Banknote,
+                activeCls: 'bg-emerald-600 text-white border-emerald-600',
+                idleCls: 'bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100/70'
+              },
+              {
+                key: 'remaining',
+                label: 'الآجل',
+                title: 'عرض إجمالي الآجل',
+                Icon: Clock,
+                activeCls: 'bg-amber-600 text-white border-amber-600',
+                idleCls: 'bg-amber-50/70 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800 hover:bg-amber-100/70'
+              },
+              {
+                key: 'profit',
+                label: canViewProfits ? 'صافي الربح' : 'إجمالي البنود',
+                title: canViewProfits ? 'عرض صافي الربح' : 'عرض إجمالي البنود',
+                Icon: canViewProfits ? TrendingUp : Package,
+                activeCls: 'bg-blue-600 text-white border-blue-600',
+                idleCls: 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+              }
+            ].map((item) => {
+              const IconComp = item.Icon;
+              const isOpen = openStatKeys.includes(item.key);
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => toggleStatKey(item.key)}
+                  title={item.title}
+                  aria-label={item.title}
+                  aria-pressed={isOpen}
+                  className={`p-2 rounded-xl border transition-colors ${isOpen ? item.activeCls : item.idleCls}`}
+                >
+                  <IconComp className="w-4 h-4" />
+                </button>
+              );
+            })}
+
             <button
               type="button"
-              onClick={openCreateModal}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs sm:text-sm transition-colors shrink-0"
+              onClick={() => invoiceSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              className="lg:hidden inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs transition-colors shrink-0 mr-1"
             >
-              <Plus className="w-4 h-4" />
-              <span>فاتورة بيع جديدة</span>
+              <Receipt className="w-3.5 h-3.5" />
+              <span>({invoiceItems.length})</span>
             </button>
-          )}
-        </div>
-
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
-          <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between gap-2">
-            <span className="font-bold text-slate-500 dark:text-slate-400">المبيعات ({invoiceStats.count})</span>
-            <span className="font-black font-mono text-slate-900 dark:text-white">
-              {formatCurrency(invoiceStats.totalSales)}
-            </span>
-          </div>
-          <div className="px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 flex items-center justify-between gap-2">
-            <span className="font-bold text-emerald-700 dark:text-emerald-300">المحصل</span>
-            <span className="font-black font-mono text-emerald-700 dark:text-emerald-300">
-              {formatCurrency(invoiceStats.totalCollected)}
-            </span>
-          </div>
-          <div className="px-3 py-2 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 flex items-center justify-between gap-2">
-            <span className="font-bold text-amber-700 dark:text-amber-300">الآجل</span>
-            <span className="font-black font-mono text-amber-700 dark:text-amber-300">
-              {formatCurrency(invoiceStats.totalRemaining)}
-            </span>
-          </div>
-          <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between gap-2">
-            <span className="font-bold text-slate-500 dark:text-slate-400">
-              {canViewProfits ? 'صافي الربح' : 'إجمالي القطع'}
-            </span>
-            <span className={`font-black font-mono ${
-              canViewProfits
-                ? invoiceStats.totalProfit >= 0
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-rose-600 dark:text-rose-400'
-                : 'text-slate-900 dark:text-white'
-            }`}>
-              {canViewProfits ? formatCurrency(invoiceStats.totalProfit) : `${invoiceStats.totalUnits} قطعة`}
-            </span>
           </div>
         </div>
-      </div>
 
-      {/* Simple Search & Filter Strip */}
-      <div className="flex flex-col md:flex-row gap-2.5 items-stretch md:items-center justify-between">
-        <div className="relative flex-1 min-w-0">
-          <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="بحث برقم الفاتورة، العميل، أو الصنف..."
-            className="w-full pr-9 pl-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:border-red-500"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { id: 'all', label: 'الكل' },
-            { id: 'paid', label: 'مسددة' },
-            { id: 'partial', label: 'جزئي' },
-            { id: 'unpaid', label: 'آجل' }
-          ].map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setStatusFilter(opt.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black transition-colors border ${
-                statusFilter === opt.id
-                  ? 'bg-red-600 text-white border-red-600'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-
-          <select
-            value={customerModeFilter}
-            onChange={(e) => setCustomerModeFilter(e.target.value)}
-            className="px-3 py-1.5 rounded-xl text-xs font-black bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800 focus:outline-none"
-          >
-            <option value="all">كل العملاء</option>
-            <option value="client">العملاء العاديين</option>
-            <option value="walkin">عملاء نقدي</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Invoices List */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-        {filteredInvoices.length === 0 ? (
-          <div className="p-10 text-center space-y-2.5">
-            <Receipt className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600" />
-            <p className="text-sm font-black text-slate-700 dark:text-slate-200">
-              لا توجد فواتير مسجلة
-            </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-bold">
-              اضغط على «فاتورة بيع جديدة» لإصدار فاتورة وخصم الأصناف تلقائياً.
-            </p>
-          </div>
-        ) : (
-          <>
-            {/* Desktop Table */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-right border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-[11px] font-black text-slate-500 dark:text-slate-400">
-                    <th className="py-3 px-4">الفاتورة</th>
-                    <th className="py-3 px-4">العميل</th>
-                    <th className="py-3 px-4">الأصناف</th>
-                    <th className="py-3 px-4">الإجمالي</th>
-                    <th className="py-3 px-4">المدفوع</th>
-                    <th className="py-3 px-4">الحالة</th>
-                    <th className="py-3 px-4 text-center">إجراءات</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs sm:text-sm">
-                  {paginatedInvoices.map((inv) => {
-                    const statusBadge = STATUS_BADGE_MAP[inv.paymentStatus] || STATUS_BADGE_MAP.paid;
-                    return (
-                      <tr
-                        key={inv.id}
-                        className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
-                      >
-                        <td className="py-3 px-4">
-                          <span className="font-black text-slate-900 dark:text-white font-mono text-xs block">
-                            {inv.invoiceNumber}
-                          </span>
-                          <span className="text-[11px] font-bold text-slate-400">
-                            {formatDateArabic(inv.date)}{inv.time ? ` • ${inv.time}` : ''}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-2">
-                            {inv.customerMode === 'client' ? (
-                              <UserCheck className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                            ) : (
-                              <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            )}
-                            <div>
-                              <span className="font-black text-slate-800 dark:text-slate-100 block text-xs">
-                                {inv.customerName}
-                              </span>
-                              {inv.customerPhone && (
-                                <span className="text-[11px] text-slate-400 font-mono">
-                                  {inv.customerPhone}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="py-3 px-4">
-                          <span className="font-bold text-slate-800 dark:text-slate-200 text-xs block">
-                            {(inv.items || [])[0]?.productName || '—'}
-                            {(inv.items || []).length > 1 ? ` (+${inv.items.length - 1})` : ''}
-                          </span>
-                          <span className="text-[11px] text-slate-400 font-bold">
-                            {inv.itemsCount || 0} قطعة
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 font-mono">
-                          <span className="font-black text-slate-900 dark:text-white block text-xs sm:text-sm">
-                            {formatCurrency(inv.netTotal)}
-                          </span>
-                          {Number(inv.discount) > 0 && (
-                            <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">
-                              خصم {formatCurrency(inv.discount)}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4">
-                          <span className="font-black text-emerald-700 dark:text-emerald-400 font-mono block text-xs sm:text-sm">
-                            {formatCurrency(inv.paidAmount)}
-                          </span>
-                          <span className="text-[11px] font-bold text-slate-400">
-                            {PAYMENT_LABELS[inv.paymentMethod] || inv.paymentMethod}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4">
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-black border ${statusBadge.cls}`}>
-                            {statusBadge.label}
-                          </span>
-                          {Number(inv.remainingAmount) > 0 && (
-                            <span className="block text-[11px] font-black text-rose-600 dark:text-rose-400 font-mono mt-0.5">
-                              متبقي {formatCurrency(inv.remainingAmount)}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="flex items-center justify-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedInvoice(inv)}
-                              title="عرض الفاتورة"
-                              className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
-                            >
-                              <Eye className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleCopySummary(inv)}
-                              title="نسخ للواتساب"
-                              className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors"
-                            >
-                              {copiedId === inv.id ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                            </button>
-                            {canDelete && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteInvoice(inv)}
-                                title="حذف وعكس الفاتورة"
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile List */}
-            <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
-              {paginatedInvoices.map((inv) => {
-                const statusBadge = STATUS_BADGE_MAP[inv.paymentStatus] || STATUS_BADGE_MAP.paid;
-                return (
-                  <div key={inv.id} className="p-3.5 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="font-black text-slate-900 dark:text-white text-sm">{inv.customerName}</p>
-                        <p className="text-[11px] font-bold text-slate-400 font-mono">
-                          {inv.invoiceNumber} • {formatDateArabic(inv.date)}
-                        </p>
-                      </div>
-                      <span className={`px-2 py-0.5 rounded-lg text-[10px] font-black border ${statusBadge.cls}`}>
-                        {statusBadge.label}
-                      </span>
-                    </div>
-
-                    <div className="text-xs text-slate-600 dark:text-slate-300 font-bold flex items-center justify-between">
-                      <span>
-                        {(inv.items || [])[0]?.productName || '—'}
-                        {(inv.items || []).length > 1 ? ` (+${inv.items.length - 1})` : ''} • {inv.itemsCount || 0} قطعة
-                      </span>
-                      <span className="font-black font-mono text-slate-900 dark:text-white">
-                        {formatCurrency(inv.netTotal)}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs pt-1">
-                      <span className="font-bold text-slate-500 dark:text-slate-400">
-                        {Number(inv.remainingAmount) > 0 ? (
-                          <span className="text-rose-600 dark:text-rose-400 font-black font-mono">
-                            متبقي: {formatCurrency(inv.remainingAmount)}
-                          </span>
-                        ) : (
-                          <span>مدفوع: {formatCurrency(inv.paidAmount)}</span>
-                        )}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedInvoice(inv)}
-                          className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-black text-xs"
-                        >
-                          عرض
-                        </button>
-                        {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteInvoice(inv)}
-                            className="p-1 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Pagination */}
-            {totalPages > 1 && (
-              <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400">
-                <span>
-                  صفحة {safePage} من {totalPages}
+        {openStatKeys.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-xs">
+            {openStatKeys.includes('sales') && (
+              <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-500 dark:text-slate-400">المبيعات ({invoiceStats.count})</span>
+                <span className="font-black font-mono text-slate-900 dark:text-white">
+                  {formatCurrency(invoiceStats.totalSales)}
                 </span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={safePage <= 1}
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    className="p-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={safePage >= totalPages}
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    className="p-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                </div>
               </div>
             )}
-          </>
+            {openStatKeys.includes('collected') && (
+              <div className="px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800 flex items-center justify-between gap-2">
+                <span className="font-bold text-emerald-700 dark:text-emerald-300">المحصل</span>
+                <span className="font-black font-mono text-emerald-700 dark:text-emerald-300">
+                  {formatCurrency(invoiceStats.totalCollected)}
+                </span>
+              </div>
+            )}
+            {openStatKeys.includes('remaining') && (
+              <div className="px-3 py-2 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800 flex items-center justify-between gap-2">
+                <span className="font-bold text-amber-700 dark:text-amber-300">الآجل</span>
+                <span className="font-black font-mono text-amber-700 dark:text-amber-300">
+                  {formatCurrency(invoiceStats.totalRemaining)}
+                </span>
+              </div>
+            )}
+            {openStatKeys.includes('profit') && (
+              <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-500 dark:text-slate-400">
+                  {canViewProfits ? 'صافي الربح' : 'إجمالي البنود'}
+                </span>
+                <span className={`font-black font-mono ${
+                  canViewProfits
+                    ? invoiceStats.totalProfit >= 0
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-rose-600 dark:text-rose-400'
+                    : 'text-slate-900 dark:text-white'
+                }`}>
+                  {canViewProfits ? formatCurrency(invoiceStats.totalProfit) : `${invoiceStats.totalUnits} بند`}
+                </span>
+              </div>
+            )}
+          </div>
         )}
       </div>
 
       {/* ============================================================
-          CREATE SALES INVOICE MODAL (Light, Compact POS-style <dialog>)
+          POS SPLIT WORKSPACE: RIGHT (Quick Products + Catalog) | LEFT (Side Invoice)
          ============================================================ */}
-      {shouldRenderCreate && (
-        <dialog
-          ref={createDialogRef}
-          onClick={(e) => {
-            if (e.target === createDialogRef.current) handleCloseCreate();
+      {canSell && (
+        <div
+          ref={workspaceRef}
+          style={{
+            '--sales-catalog-w': `${catalogWidthPct}%`,
+            '--sales-invoice-w': `${100 - catalogWidthPct}%`
           }}
-          aria-labelledby="sales-create-modal-title"
-          dir="rtl"
-          className="fixed inset-0 m-auto z-50 w-[96vw] sm:max-w-3xl lg:max-w-4xl bg-white dark:bg-slate-900 rounded-2xl p-0 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-slate-950/60 overflow-hidden"
+          className="flex flex-col lg:flex-row items-start gap-3 lg:gap-0"
         >
-          {/* Clean Light Header */}
-          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 flex items-center justify-center">
-                <Receipt className="w-4 h-4" />
-              </span>
-              <div>
-                <h2 id="sales-create-modal-title" className="text-base font-black text-slate-900 dark:text-white">
-                  فاتورة بيع جديدة
-                </h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 font-bold">
-                  البيع النقدي أو للعملاء العاديين
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleCloseCreate}
-              className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          <form onSubmit={handleCreateSubmit} noValidate className="p-4 sm:p-5 space-y-4 max-h-[82vh] overflow-y-auto">
-            {/* 1. Compact Customer Row */}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="inline-flex p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0 self-start">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCustomerMode('walkin');
-                    setPaymentStatus('paid');
-                  }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors flex items-center gap-1.5 ${
-                    customerMode === 'walkin'
-                      ? 'bg-white dark:bg-slate-900 text-red-600 dark:text-red-400 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  <User className="w-3.5 h-3.5" />
-                  <span>عميل نقدي</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCustomerMode('client')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors flex items-center gap-1.5 ${
-                    customerMode === 'client'
-                      ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  <UserCheck className="w-3.5 h-3.5" />
-                  <span>عميل عادي مسجل ({regularClients.length})</span>
-                </button>
-              </div>
-
-              {customerMode === 'walkin' ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1">
-                  <input
-                    type="text"
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="اسم العميل (اختياري)"
-                    className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
-                  />
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={customerPhone}
-                    onChange={(e) => setCustomerPhone(convertArabicDigits(e.target.value))}
-                    placeholder="الهاتف (اختياري)"
-                    className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold font-mono text-slate-900 dark:text-white text-right"
-                  />
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1">
-                  <input
-                    type="text"
-                    value={clientSearch}
-                    onChange={(e) => setClientSearch(e.target.value)}
-                    placeholder="بحث في العملاء العاديين..."
-                    className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
-                  />
-                  <select
-                    value={clientId}
-                    onChange={(e) => setClientId(e.target.value)}
-                    className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-black text-slate-900 dark:text-white"
-                  >
-                    <option value="">
-                      {regularClients.length === 0
-                        ? '-- لا يوجد عملاء عاديين مسجلين --'
-                        : '-- اختر العميل العادي --'}
-                    </option>
-                    {filteredClientsForSelect.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
-
-            {customerMode === 'client' && selectedClientObj && (
-              <div className="px-3 py-1.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/70 dark:border-blue-900 text-[11px] font-bold text-blue-800 dark:text-blue-200 flex items-center justify-between">
-                <span>العميل: {selectedClientObj.name}</span>
-                <span>الحالة: {selectedClientObj.clientType || 'عادي'}</span>
-              </div>
-            )}
-
-            {/* 2. Compact Items Table */}
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-black text-slate-700 dark:text-slate-200">
-                  الأصناف ({invoiceItems.length})
-                </span>
-                <div className="flex items-center gap-2 flex-1 sm:flex-initial justify-end">
+          {/* RIGHT COLUMN: Search Bar (Products & Balances) + Quick Products/Balances */}
+          <div className="w-full lg:w-[var(--sales-catalog-w)] min-w-0 space-y-3">
+            {/* 1. Search Input Bar (above invoice/quick area for Products & Balances) */}
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                <div className="relative flex-1 min-w-0">
+                  <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
-                    placeholder="إضافة سريعة بالبحث عن الصنف..."
-                    className="w-full sm:w-56 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-white"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (
+                          productSearch.trim() &&
+                          filteredProductsForCatalog.length === 1 &&
+                          filteredBalancesForCatalog.length === 0
+                        ) {
+                          handleAddProductToInvoice(filteredProductsForCatalog[0]);
+                          setProductSearch('');
+                        }
+                      }
+                    }}
+                    placeholder="ابحث باسم المنتج أو الموديل أو الرصيد لإضافته للفاتورة..."
+                    className="w-full pr-9 pl-8 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500"
                   />
-                  <button
-                    type="button"
-                    onClick={handleAddLineItem}
-                    disabled={availableProducts.length === 0}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-black transition-colors shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>سطر</span>
-                  </button>
+                  {productSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setProductSearch('')}
+                      title="مسح البحث"
+                      className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white absolute left-1.5 top-1/2 -translate-y-1/2 rounded"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  {SEARCH_SCOPE_TABS.map((tab) => {
+                    const active = catalogTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          setCatalogTab(tab.id);
+                          if (tab.id !== 'balances' && tab.id !== 'all') {
+                            setBalanceProviderFilter('all');
+                          }
+                        }}
+                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black border transition-colors ${
+                          active
+                            ? 'bg-red-600 text-white border-red-600'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              {filteredProductsForPicker.length > 0 && productSearch.trim() && (
-                <div className="flex flex-wrap gap-1.5 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
-                  {filteredProductsForPicker.slice(0, 6).map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => handleQuickAddProduct(p)}
-                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 text-[11px] font-bold text-slate-700 dark:text-slate-200 transition-colors"
-                    >
-                      + {p.name} ({formatCurrency(p.salePrice)})
-                    </button>
-                  ))}
+              {(catalogTab === 'balances' || (catalogTab === 'all' && productSearch.trim())) && availableBalances.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1">
+                  {BALANCE_PROVIDER_FILTERS.map((pf) => {
+                    const count =
+                      pf.id === 'all'
+                        ? availableBalances.length
+                        : availableBalances.filter((b) => b.filterKey === pf.id).length;
+                    if (pf.id !== 'all' && count === 0) return null;
+                    const active = balanceProviderFilter === pf.id;
+                    return (
+                      <button
+                        key={pf.id}
+                        type="button"
+                        onClick={() => setBalanceProviderFilter(pf.id)}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-black border transition-colors ${
+                          active
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-blue-950/30'
+                        }`}
+                      >
+                        {pf.label} ({count})
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 
-              {availableProducts.length === 0 ? (
-                <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-center text-xs font-bold text-amber-800 dark:text-amber-200">
-                  لا توجد أصناف متوفرة في المخزون حالياً.
+              {/* Search Results Panel (shown only when typing or selecting balances) */}
+              {hasActiveSearch && (
+                <div className="pt-1 space-y-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-black text-slate-600 dark:text-slate-300">
+                      نتائج البحث ({filteredProductsForCatalog.length + filteredBalancesForCatalog.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProductSearch('');
+                        setCatalogTab('all');
+                        setBalanceProviderFilter('all');
+                      }}
+                      className="text-rose-600 dark:text-rose-400 font-black hover:underline"
+                    >
+                      إغلاق النتائج
+                    </button>
+                  </div>
+
+                  {filteredProductsForCatalog.length === 0 && filteredBalancesForCatalog.length === 0 ? (
+                    <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
+                      لا توجد منتجات أو أرصدة مطابقة للبحث الحالي
+                    </div>
+                  ) : (
+                    <div className="space-y-2 max-h-[24rem] lg:max-h-[calc(100vh-16rem)] overflow-y-auto pl-1">
+                      {filteredBalancesForCatalog.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {filteredBalancesForCatalog.map((bal) => {
+                            const isAdded = invoiceItems.some(
+                              (it) =>
+                                it.itemType === 'balance' &&
+                                it.balanceKind === bal.balanceKind &&
+                                it.accountId === bal.accountId &&
+                                it.balanceTarget === bal.balanceTarget
+                            );
+                            const isBalPinned = pinnedQuickBalanceKeys.includes(bal.key);
+                            return (
+                              <div
+                                key={bal.key}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => handleAddBalanceToInvoice(bal)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    handleAddBalanceToInvoice(bal);
+                                  }
+                                }}
+                                className={`text-right px-2.5 py-1.5 rounded-xl border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                                  isAdded
+                                    ? 'bg-blue-50/70 dark:bg-blue-950/30 border-blue-300 dark:border-blue-800'
+                                    : 'bg-slate-50/70 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 hover:border-blue-400 hover:bg-blue-50/40'
+                                }`}
+                              >
+                                <div className="min-w-0 flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      togglePinQuickBalance(bal);
+                                    }}
+                                    title={isBalPinned ? 'إزالة من السريع' : 'إضافة للسريع'}
+                                    className={`p-0.5 rounded transition-colors shrink-0 ${
+                                      isBalPinned ? 'text-amber-500' : 'text-slate-300 hover:text-amber-500 dark:text-slate-600'
+                                    }`}
+                                  >
+                                    <Star className={`w-3.5 h-3.5 ${isBalPinned ? 'fill-current' : ''}`} />
+                                  </button>
+                                  <span className="px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-800 dark:text-blue-200 text-[10px] font-black shrink-0">
+                                    {bal.providerLabel}
+                                  </span>
+                                  <span className="font-black text-[11px] text-slate-900 dark:text-white truncate">
+                                    {bal.name}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <span className="font-mono text-[11px] font-black text-emerald-700 dark:text-emerald-400">
+                                    {formatCurrency(bal.availableBalance)}
+                                  </span>
+                                  <span className={`w-5 h-5 rounded-md flex items-center justify-center text-white ${isAdded ? 'bg-emerald-600' : 'bg-blue-600'}`}>
+                                    {isAdded ? <Check className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {filteredProductsForCatalog.length > 0 && (
+                        <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800">
+                          {filteredProductsForCatalog.map((p) => {
+                            const variantsWithStock = (p.variants || []).filter((v) => (Number(v.quantity) || 0) > 0);
+                            const totalStock = variantsWithStock.reduce((s, v) => s + (Number(v.quantity) || 0), 0);
+                            const inInvoiceQty = invoiceItems
+                              .filter((it) => it.itemType !== 'balance' && it.productId === p.id)
+                              .reduce((s, it) => s + (Number(it.quantity) || 0), 0);
+                            const isPinned = pinnedQuickIds.includes(p.id);
+
+                            return (
+                              <div
+                                key={p.id}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                  handleAddProductToInvoice(p);
+                                  if (filteredProductsForCatalog.length + filteredBalancesForCatalog.length <= 1) {
+                                    setProductSearch('');
+                                  }
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    handleAddProductToInvoice(p);
+                                    if (filteredProductsForCatalog.length + filteredBalancesForCatalog.length <= 1) {
+                                      setProductSearch('');
+                                    }
+                                  }
+                                }}
+                                className="px-2.5 py-1.5 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/20 transition-colors cursor-pointer flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 text-xs"
+                              >
+                                <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      togglePinQuickProduct(p);
+                                    }}
+                                    title={isPinned ? 'إزالة من المنتجات السريعة' : 'إضافة للمنتجات السريعة'}
+                                    className={`p-1 rounded-md transition-colors shrink-0 ${
+                                      isPinned
+                                        ? 'text-amber-500 bg-amber-50 dark:bg-amber-950/40'
+                                        : 'text-slate-300 hover:text-amber-500 dark:text-slate-600'
+                                    }`}
+                                  >
+                                    <Star className={`w-3.5 h-3.5 ${isPinned ? 'fill-current' : ''}`} />
+                                  </button>
+
+                                  <span className="font-black text-xs text-slate-900 dark:text-white truncate max-w-[14rem]">
+                                    {p.name}
+                                  </span>
+
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                                      totalStock <= 2
+                                        ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
+                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    {totalStock}
+                                  </span>
+
+                                  {variantsWithStock.length > 1 && (
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      {variantsWithStock.map((v) => (
+                                        <button
+                                          key={v.color}
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleAddProductToInvoice(p, v.color);
+                                            if (filteredProductsForCatalog.length + filteredBalancesForCatalog.length <= 1) {
+                                              setProductSearch('');
+                                            }
+                                          }}
+                                          className="px-1.5 py-0.2 rounded bg-slate-50 dark:bg-slate-800 hover:bg-emerald-600 hover:text-white border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-600 dark:text-slate-300 transition-colors"
+                                        >
+                                          {v.color} ({v.quantity})
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {inInvoiceQty > 0 && (
+                                    <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-[10px] font-black">
+                                      ×{inInvoiceQty}
+                                    </span>
+                                  )}
+                                  <span className="font-mono font-black text-xs text-emerald-700 dark:text-emerald-400">
+                                    {formatCurrency(p.salePrice)}
+                                  </span>
+                                  <span className="w-5 h-5 rounded-md bg-emerald-600 text-white flex items-center justify-center">
+                                    <Plus className="w-3 h-3" />
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 2. Quick Products & Balances Section (ONLY what's shown by default on invoice page) */}
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Flame className="w-4 h-4 text-amber-500 shrink-0" />
+                  <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+                    المنتجات والأرصدة السريعة ({quickItems.length})
+                  </h2>
+                </div>
+                <span className="text-[10px] font-bold text-slate-400">
+                  يمكنك الإضافة من صفحة المنتجات والأرصدة ★ أو الإزالة بـ ×
+                </span>
+              </div>
+
+              {quickItems.length === 0 ? (
+                <div className="p-5 rounded-xl bg-slate-50/70 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700 text-center space-y-1">
+                  <p className="text-xs font-black text-slate-600 dark:text-slate-300">
+                    لا توجد منتجات أو أرصدة سريعة حالياً
+                  </p>
+                  <p className="text-[11px] font-bold text-slate-400">
+                    ابحث في الخانة بالأعلى أو اضغط على أيقونة ★ في صفحة المخزون والأرصدة لإضافتها هنا
+                  </p>
                 </div>
               ) : (
-                <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                  {/* Compact Desktop Table */}
-                  <div className="hidden sm:block overflow-x-auto max-h-60 overflow-y-auto">
-                    <table className="w-full text-right border-collapse text-xs">
-                      <thead className="bg-slate-50 dark:bg-slate-800/70 text-[11px] font-black text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800 sticky top-0">
-                        <tr>
-                          <th className="py-2 px-2.5 w-8 text-center">#</th>
-                          <th className="py-2 px-2">الصنف</th>
-                          <th className="py-2 px-2 w-32">اللون</th>
-                          <th className="py-2 px-2 w-20 text-center">الكمية</th>
-                          <th className="py-2 px-2 w-28 text-center">السعر</th>
-                          <th className="py-2 px-2 w-24 text-left">الإجمالي</th>
-                          <th className="py-2 px-2 w-9" />
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {invoiceCalculation.enriched.map((item, idx) => {
-                          const variantsWithStock = (item.prod?.variants || []).filter((v) => (Number(v.quantity) || 0) > 0);
-                          return (
-                            <tr
-                              key={item.key}
-                              className={item.overStock ? 'bg-rose-50/60 dark:bg-rose-950/20' : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/30'}
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5 max-h-[26rem] lg:max-h-[calc(100vh-17rem)] overflow-y-auto pl-0.5">
+                  {quickItems.map((entry) => {
+                    if (entry.kind === 'balance') {
+                      const bal = entry.bal;
+                      const isAdded = invoiceItems.some(
+                        (it) =>
+                          it.itemType === 'balance' &&
+                          it.balanceKind === bal.balanceKind &&
+                          it.accountId === bal.accountId &&
+                          it.balanceTarget === bal.balanceTarget
+                      );
+                      return (
+                        <div
+                          key={entry.key}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => handleAddBalanceToInvoice(bal)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              handleAddBalanceToInvoice(bal);
+                            }
+                          }}
+                          className={`text-right px-2.5 py-1.5 rounded-xl border transition-colors cursor-pointer flex flex-col justify-between gap-1 ${
+                            isAdded
+                              ? 'bg-blue-50/70 dark:bg-blue-950/30 border-blue-300 dark:border-blue-800'
+                              : 'bg-blue-50/30 dark:bg-blue-950/15 border-blue-200/80 dark:border-blue-900/60 hover:border-blue-400'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-1">
+                            <span className="font-black text-[11px] text-slate-900 dark:text-white truncate">
+                              {bal.name}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                togglePinQuickBalance(bal);
+                              }}
+                              title="إزالة من السريع"
+                              className="p-0.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 shrink-0"
                             >
-                              <td className="py-1.5 px-2.5 text-center font-mono text-slate-400">{idx + 1}</td>
-                              <td className="py-1.5 px-2">
-                                <select
-                                  value={item.productId}
-                                  onChange={(e) => handleUpdateLineItem(item.key, { productId: e.target.value })}
-                                  className="w-full px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                          <div className="flex items-center justify-between gap-1 text-[10px]">
+                            <span className="font-mono font-black text-blue-700 dark:text-blue-300">
+                              {formatCurrency(bal.availableBalance)}
+                            </span>
+                            <span className="px-1 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-black">
+                              {bal.providerLabel}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    const { prod, isPinned, repeatCount, totalStock } = entry;
+                    const addedQty = invoiceItems
+                      .filter((it) => it.itemType !== 'balance' && it.productId === prod.id)
+                      .reduce((s, it) => s + (Number(it.quantity) || 0), 0);
+                    return (
+                      <div
+                        key={entry.key}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => handleAddProductToInvoice(prod)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleAddProductToInvoice(prod);
+                          }
+                        }}
+                        className={`text-right px-2.5 py-1.5 rounded-xl border transition-colors cursor-pointer flex flex-col justify-between gap-1 ${
+                          isPinned
+                            ? 'bg-amber-50/50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/70 hover:border-emerald-400'
+                            : 'bg-slate-50/80 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 hover:border-emerald-400'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-1">
+                          <span className="font-black text-[11px] text-slate-900 dark:text-white truncate">
+                            {prod.name}
+                          </span>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            {addedQty > 0 && (
+                              <span className="px-1 rounded bg-blue-600 text-white text-[9px] font-black">
+                                {addedQty}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                removeProductFromQuick(prod);
+                              }}
+                              title="إزالة من المنتجات السريعة"
+                              className="p-0.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between gap-1 text-[10px]">
+                          <span className="font-mono font-black text-emerald-700 dark:text-emerald-400">
+                            {formatCurrency(prod.salePrice)}
+                          </span>
+                          <span className="font-bold text-slate-400">
+                            {repeatCount > 0 ? `×${repeatCount}` : `متاح ${totalStock}`}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* DRAGGABLE RESIZER HANDLE (Desktop lg+) */}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="التحكم في عرض البضاعة والفاتورة"
+            onMouseDown={startResizeSplit}
+            onTouchStart={startResizeSplit}
+            onDoubleClick={resetSplitWidth}
+            title="اسحب بالماوس لتغيير العرض (ضغط مزدوج لإعادة الضبط)"
+            className="hidden lg:flex w-3.5 shrink-0 self-stretch cursor-col-resize items-center justify-center group select-none"
+          >
+            <span
+              className={`w-1 h-16 rounded-full transition-colors ${
+                isResizingSplit
+                  ? 'bg-red-600'
+                  : 'bg-slate-200 dark:bg-slate-700 group-hover:bg-red-500'
+              }`}
+            />
+          </div>
+
+          {/* LEFT COLUMN: Sticky Fixed-Height Embedded Side Invoice */}
+          <div ref={invoiceSectionRef} className="w-full lg:w-[calc(var(--sales-invoice-w)-14px)] min-w-0 lg:sticky lg:top-4">
+            <form
+              onSubmit={handleCreateSubmit}
+              noValidate
+              className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden lg:max-h-[calc(100vh-2rem)] flex flex-col"
+            >
+              {/* Side Invoice Header */}
+              <div className="px-3.5 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-lg bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 flex items-center justify-center">
+                    <Receipt className="w-3.5 h-3.5" />
+                  </span>
+                  <div>
+                    <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white leading-tight">
+                      فاتورة البيع الحالية
+                    </h2>
+                    <p className="text-[10px] font-bold text-slate-400">
+                      {invoiceItems.length === 0
+                        ? 'اختر من المنتجات السريعة أو البحث'
+                        : `${invoiceCalculation.selectedItemsCount} بند جاهز للاعتماد`}
+                    </p>
+                  </div>
+                </div>
+
+                {invoiceItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={resetSideInvoice}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] font-black transition-colors"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>تفريغ</span>
+                  </button>
+                )}
+              </div>
+
+              {lastIssuedInvoice && invoiceItems.length === 0 && (
+                <div className="mx-3 mt-2 px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between gap-2 text-xs shrink-0">
+                  <div className="min-w-0">
+                    <span className="font-black text-emerald-800 dark:text-emerald-200 block truncate">
+                      ✓ تم إصدار {lastIssuedInvoice.invoiceNumber}
+                    </span>
+                    <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 font-mono">
+                      {formatCurrency(lastIssuedInvoice.netTotal)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedInvoice(lastIssuedInvoice)}
+                      className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black"
+                    >
+                      عرض / طباعة
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLastIssuedInvoice(null)}
+                      className="p-1 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 rounded-lg"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="p-2.5 space-y-2 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
+                {/* 1. Customer Selection */}
+                <div className="space-y-1.5 pb-2 border-b border-slate-100 dark:border-slate-800">
+                  <div className="inline-flex p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomerMode('walkin');
+                        setPaymentStatus('paid');
+                        setPaidAmount('');
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-colors flex items-center gap-1 ${
+                        customerMode === 'walkin'
+                          ? 'bg-white dark:bg-slate-900 text-red-600 dark:text-red-400 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <User className="w-3 h-3" />
+                      <span>عميل نقدي</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCustomerMode('client')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-colors flex items-center gap-1 ${
+                        customerMode === 'client'
+                          ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <UserCheck className="w-3 h-3" />
+                      <span>عميل عادي مسجل ({regularClients.length})</span>
+                    </button>
+                  </div>
+
+                  {customerMode === 'walkin' ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        placeholder="اسم العميل (اختياري)"
+                        className="w-full px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
+                      />
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(convertArabicDigits(e.target.value))}
+                        placeholder="الهاتف (اختياري)"
+                        className="w-full px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold font-mono text-slate-900 dark:text-white text-right"
+                      />
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        <input
+                          type="text"
+                          value={clientSearch}
+                          onChange={(e) => setClientSearch(e.target.value)}
+                          placeholder="بحث في العملاء العاديين..."
+                          className="w-full px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
+                        />
+                        <select
+                          value={clientId}
+                          onChange={(e) => setClientId(e.target.value)}
+                          className="w-full px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-black text-slate-900 dark:text-white"
+                        >
+                          <option value="">
+                            {regularClients.length === 0
+                              ? '-- لا يوجد عملاء عاديين مسجلين --'
+                              : '-- اختر العميل العادي --'}
+                          </option>
+                          {filteredClientsForSelect.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      {selectedClientObj && (
+                        <div className="px-2.5 py-1 rounded-lg bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/70 dark:border-blue-900 text-[10px] font-bold text-blue-800 dark:text-blue-200 flex items-center justify-between">
+                          <span>العميل: {selectedClientObj.name}</span>
+                          <span>الحالة: {selectedClientObj.clientType || 'عادي'}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. Side Invoice Lines (Products + Balances) */}
+                {invoiceItems.length === 0 ? (
+                  <div className="py-4 px-3 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/30 text-center space-y-0.5">
+                    <Receipt className="w-5 h-5 mx-auto text-slate-300 dark:text-slate-600" />
+                    <p className="text-xs font-black text-slate-600 dark:text-slate-300">
+                      الفاتورة فارغة حالياً
+                    </p>
+                    <p className="text-[10px] font-bold text-slate-400">
+                      اضغط على أي منتج أو رصيد من اليمين لإضافته هنا فوراً
+                    </p>
+                  </div>
+                ) : (
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 max-h-56 sm:max-h-60 overflow-y-auto">
+                    {invoiceCalculation.enriched.map((item, idx) => {
+                      if (item.itemType === 'balance') {
+                        return (
+                          <div
+                            key={item.key}
+                            className={`p-2.5 space-y-2 text-xs ${
+                              item.overStock ? 'bg-rose-50/60 dark:bg-rose-950/20' : ''
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-mono text-[11px] text-slate-400">{idx + 1}.</span>
+                                  <span className="px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/50 text-blue-800 dark:text-blue-200 text-[10px] font-black">
+                                    {item.balAcc?.providerLabel || 'رصيد'}
+                                  </span>
+                                  <span className="font-black text-slate-900 dark:text-white truncate">
+                                    {item.balAcc?.name || 'حساب رصيد'}
+                                  </span>
+                                </div>
+                                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                  متاح في الحساب: {formatCurrency(item.availableBal)}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveLineItem(item.key)}
+                                className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 shrink-0"
+                                title="حذف البند"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap gap-1">
+                              {QUICK_BALANCE_AMOUNTS.filter((amt) => amt <= item.availableBal).map((amt) => (
+                                <button
+                                  key={amt}
+                                  type="button"
+                                  onClick={() => handleUpdateLineItem(item.key, { amount: String(amt) })}
+                                  className="px-2 py-0.5 rounded bg-slate-100 hover:bg-blue-100 dark:bg-slate-800 dark:hover:bg-blue-900/40 text-[10px] font-black font-mono text-slate-700 dark:text-slate-200"
                                 >
-                                  <option value="">-- اختر الصنف --</option>
-                                  {availableProducts.map((p) => (
-                                    <option key={p.id} value={p.id}>
-                                      {p.name} ({p.totalQuantity || 0})
-                                    </option>
-                                  ))}
-                                </select>
-                              </td>
-                              <td className="py-1.5 px-2">
-                                <select
-                                  value={item.variantColor}
-                                  onChange={(e) => handleUpdateLineItem(item.key, { variantColor: e.target.value })}
-                                  className="w-full px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
-                                >
-                                  <option value="">-- اللون --</option>
-                                  {variantsWithStock.map((v) => (
-                                    <option key={v.color} value={v.color}>
-                                      {v.color} ({v.quantity})
-                                    </option>
-                                  ))}
-                                </select>
-                              </td>
-                              <td className="py-1.5 px-2">
+                                  {amt}
+                                </button>
+                              ))}
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block mb-0.5">
+                                  قيمة الرصيد
+                                </label>
                                 <input
                                   type="text"
                                   dir="ltr"
-                                  inputMode="numeric"
-                                  title={`المتاح: ${item.variantStock}`}
-                                  value={item.quantity}
+                                  inputMode="decimal"
+                                  placeholder="مثال: 500"
+                                  value={item.amount}
                                   onChange={(e) =>
                                     handleUpdateLineItem(item.key, {
-                                      quantity: convertArabicDigits(e.target.value).replace(/[^0-9]/g, '')
+                                      amount: convertArabicDigits(e.target.value).replace(/[^0-9.]/g, '')
                                     })
                                   }
-                                  className={`w-full px-2 py-1.5 rounded-lg border text-xs font-black font-mono text-center ${
+                                  className={`w-full px-2 py-1 rounded-lg border text-xs font-black font-mono text-center ${
                                     item.overStock
                                       ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-400 text-rose-700 dark:text-rose-300'
                                       : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white'
                                   }`}
                                 />
-                              </td>
-                              <td className="py-1.5 px-2">
-                                <div className="relative">
-                                  <input
-                                    type="text"
-                                    dir="ltr"
-                                    inputMode="decimal"
-                                    title={canViewCost && item.prod ? `التكلفة: ${formatCurrency(item.unitCost)}` : ''}
-                                    value={item.unitPrice}
-                                    onChange={(e) =>
-                                      handleUpdateLineItem(item.key, {
-                                        unitPrice: convertArabicDigits(e.target.value).replace(/[^0-9.]/g, '')
-                                      })
-                                    }
-                                    className={`w-full px-2 py-1.5 rounded-lg border text-xs font-black font-mono text-center ${
-                                      canViewCost && item.belowCost
-                                        ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-400 text-amber-800 dark:text-amber-300'
-                                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white'
-                                    }`}
-                                  />
-                                  {canViewCost && item.belowCost && (
-                                    <AlertTriangle
-                                      className="w-3 h-3 text-amber-500 absolute left-1.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                                      title="أقل من التكلفة"
-                                    />
-                                  )}
-                                </div>
-                              </td>
-                              <td className="py-1.5 px-2 font-mono font-black text-slate-900 dark:text-white text-left">
-                                {formatCurrency(item.lineTotal)}
-                              </td>
-                              <td className="py-1.5 px-1.5 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveLineItem(item.key)}
-                                  disabled={invoiceItems.length <= 1}
-                                  className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-30"
-                                  title="حذف السطر"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                              </div>
+                              <div>
+                                <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block mb-0.5">
+                                  سعر البيع
+                                </label>
+                                <input
+                                  type="text"
+                                  dir="ltr"
+                                  inputMode="decimal"
+                                  placeholder="0"
+                                  value={item.unitPrice}
+                                  onChange={(e) =>
+                                    handleUpdateLineItem(item.key, {
+                                      unitPrice: convertArabicDigits(e.target.value).replace(/[^0-9.]/g, '')
+                                    })
+                                  }
+                                  className={`w-full px-2 py-1 rounded-lg border text-xs font-black font-mono text-center ${
+                                    canViewCost && item.belowCost
+                                      ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-400 text-amber-800 dark:text-amber-300'
+                                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white'
+                                  }`}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      }
 
-                  {/* Compact Mobile Rows */}
-                  <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800 max-h-64 overflow-y-auto">
-                    {invoiceCalculation.enriched.map((item, idx) => {
                       const variantsWithStock = (item.prod?.variants || []).filter((v) => (Number(v.quantity) || 0) > 0);
                       return (
-                        <div key={item.key} className="p-2.5 space-y-2 text-xs">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-slate-400 text-[11px]">{idx + 1}.</span>
-                            <select
-                              value={item.productId}
-                              onChange={(e) => handleUpdateLineItem(item.key, { productId: e.target.value })}
-                              className="flex-1 px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-900 dark:text-white"
-                            >
-                              <option value="">-- اختر الصنف --</option>
-                              {availableProducts.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.name} ({p.totalQuantity || 0})
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveLineItem(item.key)}
-                              disabled={invoiceItems.length <= 1}
-                              className="p-1 rounded-lg text-rose-500 disabled:opacity-30"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                        <div
+                          key={item.key}
+                          className={`p-2.5 space-y-2 text-xs ${
+                            item.overStock ? 'bg-rose-50/60 dark:bg-rose-950/20' : ''
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="font-black text-slate-900 dark:text-white block truncate">
+                                <span className="font-mono text-[11px] text-slate-400 ml-1">{idx + 1}.</span>
+                                {item.prod?.name || 'منتج'}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="font-mono font-black text-emerald-700 dark:text-emerald-400">
+                                {formatCurrency(item.lineTotal)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveLineItem(item.key)}
+                                className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                                title="حذف الصنف"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
-                          <div className="grid grid-cols-3 gap-1.5">
+
+                          <div className="grid grid-cols-12 gap-1.5 items-center">
                             <select
                               value={item.variantColor}
                               onChange={(e) => handleUpdateLineItem(item.key, { variantColor: e.target.value })}
-                              className="px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-900 dark:text-white"
+                              className="col-span-5 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-900 dark:text-white"
                             >
                               {variantsWithStock.map((v) => (
                                 <option key={v.color} value={v.color}>
@@ -1184,240 +1990,586 @@ export default function SalesView() {
                                 </option>
                               ))}
                             </select>
-                            <input
-                              type="text"
-                              dir="ltr"
-                              inputMode="numeric"
-                              value={item.quantity}
-                              onChange={(e) =>
-                                handleUpdateLineItem(item.key, {
-                                  quantity: convertArabicDigits(e.target.value).replace(/[^0-9]/g, '')
-                                })
-                              }
-                              placeholder="الكمية"
-                              className="px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-black text-center text-slate-900 dark:text-white"
-                            />
-                            <input
-                              type="text"
-                              dir="ltr"
-                              inputMode="decimal"
-                              value={item.unitPrice}
-                              onChange={(e) =>
-                                handleUpdateLineItem(item.key, {
-                                  unitPrice: convertArabicDigits(e.target.value).replace(/[^0-9.]/g, '')
-                                })
-                              }
-                              placeholder="السعر"
-                              className="px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-black text-center text-slate-900 dark:text-white"
-                            />
+
+                            <div className="col-span-3 flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 overflow-hidden">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateLineItem(item.key, {
+                                    quantity: Math.max(1, (Number(item.quantity) || 1) - 1)
+                                  })
+                                }
+                                className="px-1.5 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+                              >
+                                <Minus className="w-3 h-3" />
+                              </button>
+                              <input
+                                type="text"
+                                dir="ltr"
+                                inputMode="numeric"
+                                value={item.quantity}
+                                onChange={(e) =>
+                                  handleUpdateLineItem(item.key, {
+                                    quantity: convertArabicDigits(e.target.value).replace(/[^0-9]/g, '')
+                                  })
+                                }
+                                className="w-full py-1 text-center font-mono font-black text-xs bg-transparent text-slate-900 dark:text-white focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateLineItem(item.key, {
+                                    quantity: Math.min(item.variantStock || 1, (Number(item.quantity) || 1) + 1)
+                                  })
+                                }
+                                className="px-1.5 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
+                            </div>
+
+                            <div className="col-span-4 relative">
+                              <input
+                                type="text"
+                                dir="ltr"
+                                inputMode="decimal"
+                                placeholder="السعر"
+                                title={canViewCost && item.prod ? `التكلفة: ${formatCurrency(item.unitCost)}` : ''}
+                                value={item.unitPrice}
+                                onChange={(e) =>
+                                  handleUpdateLineItem(item.key, {
+                                    unitPrice: convertArabicDigits(e.target.value).replace(/[^0-9.]/g, '')
+                                  })
+                                }
+                                className={`w-full px-2 py-1 rounded-lg border text-xs font-black font-mono text-center ${
+                                  canViewCost && item.belowCost
+                                    ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-400 text-amber-800 dark:text-amber-300'
+                                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white'
+                                }`}
+                              />
+                              {canViewCost && item.belowCost && (
+                                <AlertTriangle
+                                  className="w-3 h-3 text-amber-500 absolute left-1.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                                  title="أقل من التكلفة"
+                                />
+                              )}
+                            </div>
                           </div>
                         </div>
                       );
                     })}
                   </div>
+                )}
+
+                {invoiceCalculation.hasStockError && invoiceItems.length > 0 && (
+                  <p className="text-[11px] font-black text-rose-600 dark:text-rose-400">
+                    ⚠️ تأكد من الكميات أو مبالغ الأرصدة — يوجد قيمة غير مكتملة أو تتجاوز المتاح.
+                  </p>
+                )}
+              </div>
+
+              {/* 3 & 4. Sticky Bottom Footer: Payment Controls, Totals & Submit */}
+              <div className="bg-slate-50/90 dark:bg-slate-800/70 border-t border-slate-200 dark:border-slate-700 shrink-0 lg:max-h-[60%] lg:overflow-y-auto">
+                {/* 3. Payment Controls */}
+                <div className="px-3 py-2 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-700 space-y-1.5">
+                  {customerMode === 'client' && (
+                    <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+                      {[
+                        { id: 'paid', label: 'مدفوعة بالكامل' },
+                        { id: 'partial', label: 'دفع جزئي' },
+                        { id: 'unpaid', label: 'آجل بالكامل' }
+                      ].map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => handleSelectPaymentStatus(st.id)}
+                          className={`px-1.5 py-1 rounded-md text-[11px] font-black transition-all text-center whitespace-nowrap ${
+                            paymentStatus === st.id
+                              ? 'bg-red-600 text-white shadow-xs'
+                              : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/60'
+                          }`}
+                        >
+                          {st.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {invoiceCalculation.effectivePaid > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-1">
+                        {PAYMENT_METHOD_OPTIONS.map((opt) => {
+                          const Icon = opt.icon;
+                          const active = paymentMethod === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setPaymentMethod(opt.id)}
+                              className={`flex-1 min-w-fit inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg text-[11px] font-black border whitespace-nowrap transition-all ${
+                                active
+                                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                                  : 'bg-slate-50/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-emerald-50/60 dark:hover:bg-emerald-950/30 hover:text-emerald-700 hover:border-emerald-200'
+                              }`}
+                            >
+                              <Icon className="w-3 h-3 shrink-0" />
+                              <span>{opt.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {paymentMethod === 'vodafone_cash' && (
+                        <div className="space-y-1.5">
+                          <select
+                            value={shopWalletId}
+                            onChange={(e) => setShopWalletId(e.target.value)}
+                            className="w-full px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                          >
+                            <option value="">-- اختر خط المحل (اختياري) --</option>
+                            {(shopWallets || []).map((w) => (
+                              <option key={w.id} value={w.id}>
+                                {w.label} - {w.phoneNumber} ({formatCurrency(w.balance || 0)})
+                              </option>
+                            ))}
+                          </select>
+
+                          <ClientCommissionControl
+                            compact={false}
+                            allowNone
+                            allowAdd={false}
+                            title="عمولة فودافون كاش:"
+                            baseAmount={invoiceCalculation.effectivePaid}
+                            commission={vodafoneCommissionCtrl}
+                            summaryLabel="صافي بعد العمولة"
+                          />
+                        </div>
+                      )}
+
+                      {paymentMethod === 'instapay' && (
+                        <select
+                          value={instapayAccountId}
+                          onChange={(e) => setInstapayAccountId(e.target.value)}
+                          className="w-full px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                        >
+                          <option value="">-- اختر حساب إنستاباي --</option>
+                          {(instapayAccounts || []).map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.accountName} ({formatCurrency(a.balance || 0)})
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5">
+                    {customerMode === 'client' && (
+                      <div className="sm:col-span-5 flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus-within:border-emerald-500">
+                        <span className="text-[10px] font-black text-slate-500 dark:text-slate-400 shrink-0">
+                          المدفوع
+                        </span>
+                        <input
+                          ref={paidInputRef}
+                          type="text"
+                          dir="ltr"
+                          inputMode="decimal"
+                          value={paidAmount}
+                          onChange={(e) => handlePaidAmountChange(e.target.value)}
+                          placeholder="0"
+                          aria-label="المبلغ المدفوع من العميل"
+                          className="w-full min-w-0 bg-transparent text-xs font-black font-mono text-center text-slate-900 dark:text-white focus:outline-none"
+                        />
+                      </div>
+                    )}
+                    <input
+                      type="datetime-local"
+                      value={customDate}
+                      onChange={(e) => handleCustomDateChange(e.target.value)}
+                      className={`${
+                        customerMode === 'client' ? 'sm:col-span-7' : 'sm:col-span-6'
+                      } w-full px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-bold font-mono text-slate-700 dark:text-slate-200 focus:outline-none focus:border-emerald-500`}
+                    />
+                    <input
+                      type="text"
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="ملاحظات (اختياري)..."
+                      className={`${
+                        customerMode === 'client' ? 'sm:col-span-12' : 'sm:col-span-6'
+                      } w-full px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500`}
+                    />
+                  </div>
                 </div>
-              )}
 
-              {invoiceCalculation.hasStockError && (
-                <p className="text-[11px] font-black text-rose-600 dark:text-rose-400">
-                  ⚠️ تأكد من الكميات — توجد كمية تتجاوز المتاح في المخزون.
-                </p>
-              )}
-            </div>
+                {/* 4. Receipt Totals & Submit */}
+                <div className="px-3 py-2 space-y-1.5">
+                  <div className="space-y-1 text-xs">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                      <span>المجموع ({invoiceCalculation.totalQty} بند)</span>
+                      <span className="font-mono font-black text-slate-800 dark:text-slate-100">
+                        {formatCurrency(invoiceCalculation.subtotal)}
+                      </span>
+                    </div>
 
-            {/* 3. Light Payment & Summary Row */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 pt-2 border-t border-slate-100 dark:border-slate-800">
-              {/* Payment Controls */}
-              <div className="lg:col-span-7 space-y-2.5">
-                {customerMode === 'client' && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {[
-                      { id: 'paid', label: 'مدفوعة بالكامل' },
-                      { id: 'partial', label: 'دفع جزئي' },
-                      { id: 'unpaid', label: 'آجل بالكامل' }
-                    ].map((st) => (
-                      <button
-                        key={st.id}
-                        type="button"
-                        onClick={() => setPaymentStatus(st.id)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-black border transition-colors ${
-                          paymentStatus === st.id
-                            ? 'bg-red-600 text-white border-red-600'
-                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                        }`}
-                      >
-                        {st.label}
-                      </button>
-                    ))}
-
-                    {paymentStatus === 'partial' && (
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                      <span>الخصم (ج.م)</span>
                       <input
                         type="text"
                         dir="ltr"
                         inputMode="decimal"
-                        value={paidAmount}
-                        onChange={(e) => setPaidAmount(convertArabicDigits(e.target.value).replace(/[^0-9.]/g, ''))}
-                        placeholder="المبلغ المدفوع"
-                        className="w-32 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-black font-mono text-center text-slate-900 dark:text-white"
+                        value={discount}
+                        onChange={(e) => setDiscount(convertArabicDigits(e.target.value).replace(/[^0-9.]/g, ''))}
+                        placeholder="0"
+                        className="w-20 px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono font-black text-center text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
                       />
-                    )}
-                  </div>
-                )}
-
-                {invoiceCalculation.effectivePaid > 0 && (
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap gap-1.5">
-                      {PAYMENT_METHOD_OPTIONS.map((opt) => {
-                        const Icon = opt.icon;
-                        const active = paymentMethod === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => setPaymentMethod(opt.id)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-black border transition-colors ${
-                              active
-                                ? 'bg-emerald-600 text-white border-emerald-600'
-                                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                            }`}
-                          >
-                            <Icon className="w-3 h-3 shrink-0" />
-                            <span>{opt.label}</span>
-                          </button>
-                        );
-                      })}
                     </div>
 
-                    {paymentMethod === 'vodafone_cash' && (
-                      <select
-                        value={shopWalletId}
-                        onChange={(e) => setShopWalletId(e.target.value)}
-                        className="w-full px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
-                      >
-                        <option value="">-- اختر خط المحل (اختياري) --</option>
-                        {(shopWallets || []).map((w) => (
-                          <option key={w.id} value={w.id}>
-                            {w.label} - {w.phoneNumber} ({formatCurrency(w.balance || 0)})
-                          </option>
-                        ))}
-                      </select>
-                    )}
+                    <div className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 space-y-0.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-black text-slate-900 dark:text-white text-xs">الصافي</span>
+                        <span className="text-base font-black font-mono text-emerald-700 dark:text-emerald-400">
+                          {formatCurrency(invoiceCalculation.netTotal)}
+                        </span>
+                      </div>
 
-                    {paymentMethod === 'instapay' && (
-                      <select
-                        value={instapayAccountId}
-                        onChange={(e) => setInstapayAccountId(e.target.value)}
-                        className="w-full px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
-                      >
-                        <option value="">-- اختر حساب إنستاباي --</option>
-                        {(instapayAccounts || []).map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.accountName} ({formatCurrency(a.balance || 0)})
-                          </option>
-                        ))}
-                      </select>
-                    )}
-
-                    {isInstantMethodKey(paymentMethod) && (
-                      <InstantMasterPicker
-                        provider={paymentMethod}
-                        accounts={instantBalanceAccounts}
-                        selectedAccountId={instantBalanceAccountId}
-                        onChange={setInstantBalanceAccountId}
-                      />
-                    )}
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
-                    type="datetime-local"
-                    value={customDate}
-                    onChange={(e) => setCustomDate(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-white"
-                  />
-                  <input
-                    type="text"
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="ملاحظات (اختياري)..."
-                    className="w-full px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-white"
-                  />
-                </div>
-              </div>
-
-              {/* Clean Receipt Summary Card */}
-              <div className="lg:col-span-5 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 flex flex-col justify-between space-y-3">
-                <div className="space-y-2 text-xs">
-                  <div className="flex items-center justify-between font-bold text-slate-600 dark:text-slate-300">
-                    <span>المجموع ({invoiceCalculation.totalQty} قطعة)</span>
-                    <span className="font-mono">{formatCurrency(invoiceCalculation.subtotal)}</span>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 font-bold text-slate-600 dark:text-slate-300">
-                    <span>الخصم (ج.م)</span>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      inputMode="decimal"
-                      value={discount}
-                      onChange={(e) => setDiscount(convertArabicDigits(e.target.value).replace(/[^0-9.]/g, ''))}
-                      placeholder="0"
-                      className="w-24 px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono font-black text-center text-xs text-slate-900 dark:text-white"
-                    />
-                  </div>
-
-                  <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between">
-                    <span className="font-black text-slate-900 dark:text-white text-sm">الصافي</span>
-                    <span className="text-lg font-black font-mono text-emerald-700 dark:text-emerald-400">
-                      {formatCurrency(invoiceCalculation.netTotal)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between text-[11px] font-bold">
-                    <span className="text-slate-500 dark:text-slate-400">
-                      المدفوع: <strong className="font-mono text-emerald-700 dark:text-emerald-400">{formatCurrency(invoiceCalculation.effectivePaid)}</strong>
-                    </span>
-                    <span className="text-slate-500 dark:text-slate-400">
-                      المتبقي: <strong className={`font-mono ${invoiceCalculation.remainingAmount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-600 dark:text-slate-300'}`}>{formatCurrency(invoiceCalculation.remainingAmount)}</strong>
-                    </span>
-                  </div>
-
-                  {canViewProfits && (
-                    <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                      <span>تقدير الربح:</span>
-                      <span className={`font-mono font-black ${invoiceCalculation.estimatedProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                        {formatCurrency(invoiceCalculation.estimatedProfit)}
-                      </span>
+                      <div className="flex items-center justify-between text-[10px] font-bold pt-0.5 border-t border-slate-100 dark:border-slate-800">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          المدفوع: <strong className="font-mono text-emerald-700 dark:text-emerald-400">{formatCurrency(invoiceCalculation.effectivePaid)}</strong>
+                        </span>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          المتبقي: <strong className={`font-mono ${invoiceCalculation.remainingAmount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-600 dark:text-slate-300'}`}>{formatCurrency(invoiceCalculation.remainingAmount)}</strong>
+                        </span>
+                      </div>
                     </div>
-                  )}
-                </div>
 
-                <div className="flex items-center gap-2">
+                    {paymentMethod === 'vodafone_cash' && invoiceCalculation.effectivePaid > 0 && invoiceCalculation.vodafoneCommission !== 0 && (
+                      <div className="px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 space-y-0.5 text-[10px]">
+                        <div className="flex items-center justify-between font-bold text-rose-800 dark:text-rose-200">
+                          <span>عمولة فودافون كاش</span>
+                          <span className="font-mono" dir="ltr">
+                            {invoiceCalculation.vodafoneCommission > 0 ? '+' : '-'}
+                            {formatCurrency(Math.abs(invoiceCalculation.vodafoneCommission))}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between font-black text-rose-900 dark:text-rose-100">
+                          <span>الصافي بعد العمولة</span>
+                          <span className="font-mono">{formatCurrency(invoiceCalculation.walletCollectedAmount)}</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   <button
                     type="submit"
                     disabled={!isFormValid}
-                    className="flex-1 py-2.5 px-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white font-black text-xs transition-colors flex items-center justify-center gap-1.5"
+                    className="w-full py-2 px-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white font-black text-xs shadow-xs transition-colors flex items-center justify-center gap-1.5"
                   >
-                    <Check className="w-4 h-4" />
-                    <span>اعتماد الفاتورة</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCloseCreate}
-                    className="py-2.5 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs"
-                  >
-                    إلغاء
+                    <Check className="w-3.5 h-3.5" />
+                    <span>اعتماد وإصدار الفاتورة</span>
                   </button>
                 </div>
               </div>
-            </div>
-          </form>
-        </dialog>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* ============================================================
-          INVOICE DETAILS & PRINT PREVIEW MODAL (Light Clean <dialog>)
+          SALES INVOICES HISTORY & FILTERS
+         ============================================================ */}
+      <div className="space-y-3 pt-2">
+        <div className="flex flex-col md:flex-row gap-2.5 items-stretch md:items-center justify-between">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="بحث في سجل الفواتير برقم الفاتورة، العميل، أو الصنف..."
+              className="w-full pr-9 pl-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:border-red-500"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: 'all', label: 'الكل' },
+              { id: 'paid', label: 'مسددة' },
+              ...(customerModeFilter !== 'walkin'
+                ? [
+                    { id: 'partial', label: 'جزئي' },
+                    { id: 'unpaid', label: 'آجل' }
+                  ]
+                : [])
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setStatusFilter(opt.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-black transition-colors border ${
+                  statusFilter === opt.id
+                    ? 'bg-red-600 text-white border-red-600'
+                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+
+            <select
+              value={customerModeFilter}
+              onChange={(e) => {
+                const nextMode = e.target.value;
+                setCustomerModeFilter(nextMode);
+                if (nextMode === 'walkin' && (statusFilter === 'partial' || statusFilter === 'unpaid')) {
+                  setStatusFilter('all');
+                }
+              }}
+              className="px-3 py-1.5 rounded-xl text-xs font-black bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800 focus:outline-none"
+            >
+              <option value="all">كل العملاء</option>
+              <option value="client">العملاء العاديين</option>
+              <option value="walkin">عملاء نقدي</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Invoices Table */}
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+          {filteredInvoices.length === 0 ? (
+            <div className="p-10 text-center space-y-2">
+              <Receipt className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600" />
+              <p className="text-sm font-black text-slate-700 dark:text-slate-200">
+                لا توجد فواتير مسجلة
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 font-bold">
+                استخدم الفاتورة الجانبية لإصدار أول فاتورة بيع من المحل.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-right border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-[11px] font-black text-slate-500 dark:text-slate-400">
+                      <th className="py-3 px-4">الفاتورة</th>
+                      <th className="py-3 px-4">العميل</th>
+                      <th className="py-3 px-4">الأصناف</th>
+                      <th className="py-3 px-4">الإجمالي</th>
+                      <th className="py-3 px-4">المدفوع</th>
+                      <th className="py-3 px-4">الحالة</th>
+                      <th className="py-3 px-4 text-center">إجراءات</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs sm:text-sm">
+                    {paginatedInvoices.map((inv) => {
+                      const statusBadge = STATUS_BADGE_MAP[inv.paymentStatus] || STATUS_BADGE_MAP.paid;
+                      return (
+                        <tr
+                          key={inv.id}
+                          className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                        >
+                          <td className="py-3 px-4">
+                            <span className="font-black text-slate-900 dark:text-white font-mono text-xs block">
+                              {inv.invoiceNumber}
+                            </span>
+                            <span className="text-[11px] font-bold text-slate-400">
+                              {formatDateArabic(inv.date)}{inv.time ? ` • ${inv.time}` : ''}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-2">
+                              {inv.customerMode === 'client' ? (
+                                <UserCheck className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                              ) : (
+                                <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              )}
+                              <div>
+                                <span className="font-black text-slate-800 dark:text-slate-100 block text-xs">
+                                  {inv.customerName}
+                                </span>
+                                {inv.customerPhone && (
+                                  <span className="text-[11px] text-slate-400 font-mono">
+                                    {inv.customerPhone}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="font-bold text-slate-800 dark:text-slate-200 text-xs block">
+                              {(inv.items || [])[0]?.productName || '—'}
+                              {(inv.items || []).length > 1 ? ` (+${inv.items.length - 1})` : ''}
+                            </span>
+                            <span className="text-[11px] text-slate-400 font-bold">
+                              {inv.itemsCount || 0} بند
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 font-mono">
+                            <span className="font-black text-slate-900 dark:text-white block text-xs sm:text-sm">
+                              {formatCurrency(inv.netTotal)}
+                            </span>
+                            {Number(inv.discount) > 0 && (
+                              <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold">
+                                خصم {formatCurrency(inv.discount)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="font-black text-emerald-700 dark:text-emerald-400 font-mono block text-xs sm:text-sm">
+                              {formatCurrency(inv.paidAmount)}
+                            </span>
+                            <span className="text-[11px] font-bold text-slate-400 block">
+                              {PAYMENT_LABELS[inv.paymentMethod] || inv.paymentMethod}
+                            </span>
+                            {Number(inv.vodafoneCommission) !== 0 && (
+                              <span className="text-[10px] font-black text-rose-600 dark:text-rose-400 font-mono block">
+                                {Number(inv.vodafoneCommission) > 0 ? '+' : '-'}عمولة {formatCurrency(Math.abs(Number(inv.vodafoneCommission)))}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-black border ${statusBadge.cls}`}>
+                              {statusBadge.label}
+                            </span>
+                            {Number(inv.remainingAmount) > 0 && (
+                              <span className="block text-[11px] font-black text-rose-600 dark:text-rose-400 font-mono mt-0.5">
+                                متبقي {formatCurrency(inv.remainingAmount)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex items-center justify-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedInvoice(inv)}
+                                title="عرض الفاتورة"
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleCopySummary(inv)}
+                                title="نسخ للواتساب"
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors"
+                              >
+                                {copiedId === inv.id ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                              </button>
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteInvoice(inv)}
+                                  title="حذف وعكس الفاتورة"
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile List */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                {paginatedInvoices.map((inv) => {
+                  const statusBadge = STATUS_BADGE_MAP[inv.paymentStatus] || STATUS_BADGE_MAP.paid;
+                  return (
+                    <div key={inv.id} className="p-3.5 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-black text-slate-900 dark:text-white text-sm">{inv.customerName}</p>
+                          <p className="text-[11px] font-bold text-slate-400 font-mono">
+                            {inv.invoiceNumber} • {formatDateArabic(inv.date)}
+                          </p>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded-lg text-[10px] font-black border ${statusBadge.cls}`}>
+                          {statusBadge.label}
+                        </span>
+                      </div>
+
+                      <div className="text-xs text-slate-600 dark:text-slate-300 font-bold flex items-center justify-between">
+                        <span>
+                          {(inv.items || [])[0]?.productName || '—'}
+                          {(inv.items || []).length > 1 ? ` (+${inv.items.length - 1})` : ''} • {inv.itemsCount || 0} بند
+                        </span>
+                        <span className="font-black font-mono text-slate-900 dark:text-white">
+                          {formatCurrency(inv.netTotal)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs pt-1">
+                        <span className="font-bold text-slate-500 dark:text-slate-400">
+                          {Number(inv.remainingAmount) > 0 ? (
+                            <span className="text-rose-600 dark:text-rose-400 font-black font-mono">
+                              متبقي: {formatCurrency(inv.remainingAmount)}
+                            </span>
+                          ) : (
+                            <span>مدفوع: {formatCurrency(inv.paidAmount)}</span>
+                          )}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedInvoice(inv)}
+                            className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-black text-xs"
+                          >
+                            عرض
+                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteInvoice(inv)}
+                              className="p-1 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Pagination */}
+              {totalPages > 1 && (
+                <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400">
+                  <span>
+                    صفحة {safePage} من {totalPages}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={safePage <= 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      className="p-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                      className="p-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* ============================================================
+          INVOICE DETAILS & PRINT PREVIEW MODAL
          ============================================================ */}
       {shouldRenderDetails && selectedInvoice && (
         <dialog
@@ -1474,7 +2626,7 @@ export default function SalesView() {
               <table className="w-full text-right text-xs">
                 <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 font-black">
                   <tr>
-                    <th className="py-2 px-3">الصنف</th>
+                    <th className="py-2 px-3">البند</th>
                     <th className="py-2 px-3">الكمية</th>
                     <th className="py-2 px-3">السعر</th>
                     <th className="py-2 px-3 text-left">الإجمالي</th>
@@ -1514,6 +2666,23 @@ export default function SalesView() {
                 <span>المدفوع ({PAYMENT_LABELS[selectedInvoice.paymentMethod] || selectedInvoice.paymentMethod})</span>
                 <span className="font-mono">{formatCurrency(selectedInvoice.paidAmount)}</span>
               </div>
+              {Number(selectedInvoice.vodafoneCommission) !== 0 && (
+                <>
+                  <div className="flex justify-between font-bold text-rose-700 dark:text-rose-400">
+                    <span>عمولة فودافون كاش</span>
+                    <span className="font-mono" dir="ltr">
+                      {Number(selectedInvoice.vodafoneCommission) > 0 ? '+' : '-'}
+                      {formatCurrency(Math.abs(Number(selectedInvoice.vodafoneCommission)))}
+                    </span>
+                  </div>
+                  <div className="flex justify-between font-black text-rose-800 dark:text-rose-300">
+                    <span>الصافي بعد العمولة</span>
+                    <span className="font-mono">
+                      {formatCurrency(selectedInvoice.walletCollectedAmount ?? (Number(selectedInvoice.paidAmount) + Number(selectedInvoice.vodafoneCommission)))}
+                    </span>
+                  </div>
+                </>
+              )}
               {Number(selectedInvoice.remainingAmount) > 0 && (
                 <div className="flex justify-between font-black text-rose-600 dark:text-rose-400">
                   <span>المتبقي (آجل)</span>
@@ -1527,30 +2696,44 @@ export default function SalesView() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => handleCopySummary(selectedInvoice)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                <span>نسخ للواتساب</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => window.print?.()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>طباعة</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleCloseDetails}
-                className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black"
-              >
-                إغلاق
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div>
+                {canDelete && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteInvoice(selectedInvoice)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-black"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>حذف الفاتورة</span>
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleCopySummary(selectedInvoice)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>نسخ للواتساب</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print?.()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>طباعة</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCloseDetails}
+                  className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black"
+                >
+                  إغلاق
+                </button>
+              </div>
             </div>
           </div>
         </dialog>
