@@ -5576,6 +5576,7 @@ export function CashProvider({ children }) {
       notes: notes.trim(),
       performedBy: activeActorName,
       date: dateObj.toISOString(),
+      createdAt: new Date().toISOString(),
       dateOnly,
       time: timeStr
     };

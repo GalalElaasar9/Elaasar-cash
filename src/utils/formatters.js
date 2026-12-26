@@ -571,10 +571,44 @@ export function getNextMonthResetInfo() {
   };
 }
 
+export function normalizeFlexibleDateValue(val) {
+  if (!val) return null;
+  if (val instanceof Date) {
+    return Number.isNaN(val.getTime()) ? null : val;
+  }
+  if (typeof val === 'object') {
+    if (typeof val.toDate === 'function') {
+      const dt = val.toDate();
+      return Number.isNaN(dt?.getTime?.()) ? null : dt;
+    }
+    if (typeof val.toMillis === 'function') {
+      const dt = new Date(val.toMillis());
+      return Number.isNaN(dt.getTime()) ? null : dt;
+    }
+    const secs = val.seconds ?? val._seconds;
+    if (typeof secs === 'number' && Number.isFinite(secs)) {
+      const dt = new Date(secs * 1000);
+      return Number.isNaN(dt.getTime()) ? null : dt;
+    }
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      const [y, m, day] = trimmed.split('-').map(Number);
+      const dt = new Date(y, m - 1, day, 12, 0, 0);
+      return Number.isNaN(dt.getTime()) ? null : dt;
+    }
+  }
+  const dt = new Date(val);
+  return Number.isNaN(dt.getTime()) ? null : dt;
+}
+
 export function formatDateArabic(dateStr) {
   if (!dateStr) return '';
   try {
-    const d = new Date(dateStr);
+    const d = normalizeFlexibleDateValue(dateStr);
+    if (!d) return typeof dateStr === 'string' ? dateStr : '';
     return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
       weekday: 'long',
       year: 'numeric',
@@ -582,7 +616,7 @@ export function formatDateArabic(dateStr) {
       day: 'numeric'
     }).format(d);
   } catch {
-    return dateStr;
+    return typeof dateStr === 'string' ? dateStr : '';
   }
 }
 

@@ -6,7 +6,9 @@ import {
   reconcileCorruptedClientCycles,
   compareArchiveRecordsChronologically,
   findRecentMatchingClientPayment,
-  findDuplicateClientPaymentTxIds
+  findDuplicateClientPaymentTxIds,
+  getArchiveRecordTimestamp,
+  resolveArchiveRecordDisplayDate
 } from '../src/utils/purchaseClientCredit.js';
 import { calculateClientCycleTotals } from '../src/utils/formatters.js';
 import { resolveClientStatStripSummary } from '../src/utils/entityDetails.js';
@@ -579,5 +581,25 @@ describe('Client Active Ledger Resolution (Fawry/Instant Deferred Recharges & Ex
     const ctxCode = fs.readFileSync(path.resolve('src/context/CashContext.jsx'), 'utf8');
     expect(ctxCode).toContain('verifiedCommitted: true');
     expect(ctxCode).toContain('setClientArchives(prev => prev.filter(a => a.transactionId !== txId))');
+
+    // Firestore Timestamp objects & dateOnly fallback never let older records beat newer ones
+    const dec24Ts = {
+      id: 'arch-dec24-legacy',
+      transactionId: 'tx-pay-99999999999999',
+      date: { seconds: Math.floor(new Date('2026-12-24T05:03:00.000Z').getTime() / 1000) }
+    };
+    const dec26DateOnly = {
+      id: 'arch-dec26-today',
+      transactionId: 'tx-rc-small',
+      date: '',
+      dateOnly: '2026-12-26'
+    };
+    const sortedMixed = [dec26DateOnly, dec24Ts].sort(compareArchiveRecordsChronologically);
+    expect(sortedMixed[sortedMixed.length - 1].id).toBe('arch-dec26-today');
+    expect(getArchiveRecordTimestamp(dec26DateOnly)).toBeGreaterThan(getArchiveRecordTimestamp(dec24Ts));
+    expect(resolveArchiveRecordDisplayDate(dec26DateOnly)).toBe('2026-12-26');
+
+    const cardCode = fs.readFileSync(path.resolve('src/components/ClientCard.jsx'), 'utf8');
+    expect(cardCode).toContain('compareArchiveRecordsChronologically');
   });
 });

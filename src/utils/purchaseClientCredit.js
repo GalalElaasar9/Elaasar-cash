@@ -847,21 +847,80 @@ export function summarizeClientDebtSources(ledger, salesInvoices = [], clientId 
   };
 }
 
+function parseFlexibleTimestampMs(val) {
+  if (val === undefined || val === null || val === '') return 0;
+  if (typeof val === 'number') {
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  }
+  if (val instanceof Date) {
+    const t = val.getTime();
+    return Number.isFinite(t) && t > 0 ? t : 0;
+  }
+  if (typeof val === 'object') {
+    if (typeof val.toMillis === 'function') {
+      const t = val.toMillis();
+      return Number.isFinite(t) && t > 0 ? t : 0;
+    }
+    if (typeof val.toDate === 'function') {
+      const dt = val.toDate();
+      const t = dt?.getTime?.();
+      return Number.isFinite(t) && t > 0 ? t : 0;
+    }
+    const secs = val.seconds ?? val._seconds;
+    if (typeof secs === 'number' && Number.isFinite(secs) && secs > 0) {
+      return secs * 1000;
+    }
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed) return 0;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      const [y, m, d] = trimmed.split('-').map(Number);
+      const dt = new Date(y, m - 1, d, 12, 0, 0);
+      return Number.isNaN(dt.getTime()) ? 0 : dt.getTime();
+    }
+    const t = new Date(trimmed).getTime();
+    return Number.isFinite(t) && t > 0 ? t : 0;
+  }
+  return 0;
+}
+
 /**
  * Resolves the canonical chronological timestamp (ms) for an archive/ledger record.
- * Always prioritizes the actual operation `item.date` so legacy/arbitrary numeric IDs
- * never override newer operations. Falls back strictly to 13-digit epoch IDs.
+ * Always prioritizes actual operation timestamps (`date`, `createdAt`, `dateOnly`)
+ * so legacy/arbitrary numeric IDs never override newer operations. Falls back strictly to 13-digit epoch IDs.
  */
 export function getArchiveRecordTimestamp(item) {
   if (!item) return 0;
-  if (item.date) {
-    const t = new Date(item.date).getTime();
-    if (!Number.isNaN(t) && t > 0) return t;
-  }
+  const fromDate = parseFlexibleTimestampMs(item.date);
+  if (fromDate > 0) return fromDate;
+
+  const fromCreated = parseFlexibleTimestampMs(item.createdAt);
+  if (fromCreated > 0) return fromCreated;
+
+  const dayFallback = item.dateOnly || item.shiftBusinessDate;
+  const fromDay = parseFlexibleTimestampMs(dayFallback);
+  if (fromDay > 0) return fromDay;
+
   const raw = String(item.transactionId || item.id || '');
   const m = raw.match(/(?:^|\D)(1\d{12})(?:\D|$)/);
   if (m) return Number(m[1]);
   return 0;
+}
+
+/**
+ * Returns the best displayable date value for an archive/ledger record.
+ */
+export function resolveArchiveRecordDisplayDate(item) {
+  if (!item) return '';
+  if (parseFlexibleTimestampMs(item.date) > 0) return item.date;
+  if (parseFlexibleTimestampMs(item.createdAt) > 0) return item.createdAt;
+  if (item.dateOnly) return item.dateOnly;
+  if (item.shiftBusinessDate) return item.shiftBusinessDate;
+  const raw = String(item.transactionId || item.id || '');
+  const m = raw.match(/(?:^|\D)(1\d{12})(?:\D|$)/);
+  if (m) return new Date(Number(m[1])).toISOString();
+  return '';
 }
 
 /**

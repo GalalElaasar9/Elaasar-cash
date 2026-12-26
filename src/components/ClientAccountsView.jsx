@@ -34,7 +34,8 @@ import {
   summarizeClientDebtSources,
   compareArchiveRecordsChronologically,
   findDuplicateClientPaymentTxIds,
-  getArchiveRecordTimestamp
+  getArchiveRecordTimestamp,
+  resolveArchiveRecordDisplayDate
 } from '../utils/purchaseClientCredit';
 import { getRerouteAuditText, formatCompactRerouteText, formatRerouteNotesText } from '../utils/rechargeReroute';
 import ClientCommissionControl from './CommissionControl';
@@ -1027,11 +1028,6 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
         group.totalPaid += (Number(arch.amountPaid) || 0);
       }
       group.totalExcess += (Number(arch.excessAmount) || 0);
-
-      if (new Date(arch.date).getTime() > new Date(group.latestDate).getTime()) {
-        group.latestDate = arch.date;
-        group.latestRecord = arch;
-      }
     }
 
     // For each client group:
@@ -1086,7 +1082,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
       // The latest record is the last step chronologically
       if (group.records.length > 0) {
         group.latestRecord = group.records[group.records.length - 1];
-        group.latestDate = group.latestRecord.date;
+        group.latestDate = resolveArchiveRecordDisplayDate(group.latestRecord);
       }
 
       group.rerouteAttributions = Array.from(
@@ -1103,9 +1099,9 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
       );
     }
 
-    // Sort client groups by latest operation date descending
+    // Sort client groups by latest operation timestamp descending
     return Array.from(map.values()).sort(
-      (a, b) => new Date(b.latestDate).getTime() - new Date(a.latestDate).getTime()
+      (a, b) => getArchiveRecordTimestamp(b.latestRecord) - getArchiveRecordTimestamp(a.latestRecord)
     );
   }, [filteredArchives, treasury?.history]);
 
@@ -1245,7 +1241,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
       }
     }
 
-    recharges.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    recharges.sort((a, b) => getArchiveRecordTimestamp(b) - getArchiveRecordTimestamp(a));
 
     // 2. All Payments
     const payments = [];

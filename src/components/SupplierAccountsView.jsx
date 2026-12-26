@@ -25,6 +25,7 @@ import {
   buildSupplierWhatsAppStatement,
   buildSupplierDailyShiftCloseSummary
 } from '../utils/supplierAccounting';
+import { getArchiveRecordTimestamp } from '../utils/purchaseClientCredit';
 import {
   Truck,
   Search,
@@ -171,7 +172,9 @@ export default function SupplierAccountsView({ embedded = false, onNavigateToSup
 
   const archiveSuppliers = useMemo(() => {
     const withActivity = supplierAccountsData.filter(item => item.chronologicalSteps.length > 0);
-    withActivity.sort((a, b) => new Date(b.latestDate || 0).getTime() - new Date(a.latestDate || 0).getTime());
+    withActivity.sort(
+      (a, b) => getArchiveRecordTimestamp({ date: b.latestDate }) - getArchiveRecordTimestamp({ date: a.latestDate })
+    );
     if (!archiveSearchQuery.trim()) return withActivity;
     const q = archiveSearchQuery.trim().toLowerCase();
     return withActivity.filter(
