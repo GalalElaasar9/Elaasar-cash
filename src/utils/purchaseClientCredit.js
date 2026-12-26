@@ -665,3 +665,95 @@ export function reconcileCorruptedClientCycles({
     transactions: txChanged ? nextTransactions : txList
   };
 }
+
+const isSalesInvoiceAssignedTx = (t) =>
+  Boolean(
+    t?.salesInvoiceId ||
+      t?.salesInvoiceNumber ||
+      t?.assignedFromClientName === 'المحل (فاتورة مبيعات)' ||
+      /فاتورة/.test(String(t?.notes || ''))
+  );
+
+/**
+ * Summarizes a client's active debt composition (balance transfers/recharges vs. sales invoices vs. carried/transferred debt)
+ * so UI tables clearly distinguish why the total due differs from recharge amounts alone.
+ */
+export function summarizeClientDebtSources(ledger, salesInvoices = [], clientId = null) {
+  const activeAssigned = Array.isArray(ledger?.activeAssignedDebts) ? ledger.activeAssignedDebts : [];
+  const invoiceTxs = activeAssigned.filter(isSalesInvoiceAssignedTx);
+  const otherTxs = activeAssigned.filter((t) => !isSalesInvoiceAssignedTx(t));
+
+  const assignedInvoicesTotal = Number(invoiceTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0).toFixed(2));
+  const otherAssignedTotal = Number(otherTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0).toFixed(2));
+  let invoiceRefs = invoiceTxs.map((t) => ({
+    id: t.salesInvoiceId || t.id,
+    number: t.salesInvoiceNumber || '',
+    amount: Number(t.amount) || 0,
+    date: t.date || null
+  }));
+
+  let rechargeBase = 0;
+  let rechargeDebt = 0;
+  let invoicesDebt = assignedInvoicesTotal;
+  let otherDebt = otherAssignedTotal;
+  let carriedDebt = 0;
+
+  if (!ledger?.hasExcessDebt && !ledger?.hasExcessCredit) {
+    rechargeBase = Number((ledger?.totals?.baseAmount || 0).toFixed(2));
+    rechargeDebt = Number((ledger?.totals?.finalAmount || 0).toFixed(2));
+  } else if (ledger?.hasExcessDebt) {
+    rechargeDebt = Number((ledger?.postRechargesAmt || 0).toFixed(2));
+    rechargeBase = rechargeDebt;
+    const rawExcess = Number((ledger?.excessDebt || 0).toFixed(2));
+
+    if (invoicesDebt === 0 && clientId && Array.isArray(salesInvoices) && salesInvoices.length > 0) {
+      const settledTs = Number(ledger?.settledTimestamp) || 0;
+      const matchingInvoices = salesInvoices.filter((inv) => {
+        if (!inv || inv.clientId !== clientId || (Number(inv.remainingAmount) || 0) <= 0) return false;
+        const invTs = inv.date ? new Date(inv.date).getTime() : 0;
+        return !settledTs || invTs > settledTs;
+      });
+      if (matchingInvoices.length > 0) {
+        const invRemainingSum = Number(
+          matchingInvoices.reduce((s, inv) => s + (Number(inv.remainingAmount) || 0), 0).toFixed(2)
+        );
+        const invPortion = Math.min(rawExcess, invRemainingSum);
+        invoicesDebt = Number(invPortion.toFixed(2));
+        carriedDebt = Math.max(0, Number((rawExcess - invoicesDebt).toFixed(2)));
+        invoiceRefs = matchingInvoices.map((inv) => ({
+          id: inv.id,
+          number: inv.invoiceNumber || '',
+          amount: Number(inv.remainingAmount) || 0,
+          date: inv.date || null
+        }));
+      } else {
+        carriedDebt = rawExcess;
+      }
+    } else {
+      carriedDebt = rawExcess;
+    }
+  }
+
+  const hasRecharges = rechargeDebt > 0;
+  const hasInvoices = invoicesDebt > 0;
+  const hasOtherDebt = otherDebt > 0;
+  const hasCarriedDebt = carriedDebt > 0;
+  const activeSourceCount = [hasRecharges, hasInvoices, hasOtherDebt, hasCarriedDebt].filter(Boolean).length;
+  const totalDebtBeforePayment = Number((rechargeDebt + invoicesDebt + otherDebt + carriedDebt).toFixed(2));
+
+  return {
+    rechargeBase,
+    rechargeDebt,
+    invoicesDebt,
+    invoicesCount: invoiceRefs.length,
+    invoiceRefs,
+    otherDebt,
+    carriedDebt,
+    hasRecharges,
+    hasInvoices,
+    hasOtherDebt,
+    hasCarriedDebt,
+    hasMixedSources: activeSourceCount > 1,
+    totalDebtBeforePayment
+  };
+}

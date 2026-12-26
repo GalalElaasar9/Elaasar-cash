@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { computeDailyProfitSummary, computePeriodProfitSummary } from '../src/utils/profitAnalytics.js';
 import { calculateWalletStats, computeSalesInvoiceSettlement } from '../src/utils/formatters.js';
+import { summarizeClientDebtSources } from '../src/utils/purchaseClientCredit.js';
 import { TAB_PERMISSION_DEFINITIONS, PERMISSION_PRESETS } from '../src/utils/securityPermissions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -318,5 +319,39 @@ describe('Sales Invoice Page & Context Integration', () => {
     expect(ctxCode).toContain('matchesNetWithVfFee');
     expect(ctxCode).toContain('walletDepositAmount');
     expect(ctxCode).toContain('const spDepositAmt = Number(sp.walletDepositAmount ?? spInvoiceAmt) || 0;');
+
+    const debtSummary = summarizeClientDebtSources(
+      {
+        hasExcessDebt: false,
+        hasExcessCredit: false,
+        totals: { baseAmount: 4000, finalAmount: 4000 },
+        activeAssignedDebts: [
+          {
+            id: 'tx-inv-debt-1',
+            salesInvoiceId: 'sinv-1',
+            salesInvoiceNumber: 'INV-123456',
+            amount: 990,
+            assignedFromClientName: 'المحل (فاتورة مبيعات)',
+            date: '2026-12-26T00:00:00.000Z'
+          }
+        ]
+      },
+      [],
+      'c-1'
+    );
+    expect(debtSummary.rechargeDebt).toBe(4000);
+    expect(debtSummary.invoicesDebt).toBe(990);
+    expect(debtSummary.invoicesCount).toBe(1);
+    expect(debtSummary.hasMixedSources).toBe(true);
+    expect(debtSummary.totalDebtBeforePayment).toBe(4990);
+
+    const clientAccCode = readSrc('src/components/ClientAccountsView.jsx');
+    expect(clientAccCode).toContain('summarizeClientDebtSources');
+    expect(clientAccCode).toContain('ClientInvoicesDebtChip');
+    expect(clientAccCode).toContain('MoreVertical');
+    expect(clientAccCode).toContain('PopoverItem');
+    expect(clientAccCode).toContain('max-h-56 overflow-y-auto');
+    expect(clientAccCode).toContain('رصيد:');
+    expect(clientAccCode).toContain('فواتير');
   });
 });
