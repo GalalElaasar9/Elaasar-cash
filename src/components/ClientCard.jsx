@@ -943,7 +943,7 @@ export default function ClientCard({
   if (hasExcessDebt) {
     commissionAmount = 0;
     effectiveMode = 'none';
-    finalAmount = effectiveClientType === 'دائن' ? 0 : Number((clientExcessDebt + overallPostRecharges).toFixed(2));
+    finalAmount = effectiveClientType === 'دائن' ? 0 : Number((clientExcessDebt + overallPostRecharges + assignedDebtsSum).toFixed(2));
   } else if (hasExcessCredit) {
     commissionAmount = 0;
     effectiveMode = 'none';

@@ -405,4 +405,92 @@ describe('Client Active Ledger Resolution (Fawry/Instant Deferred Recharges & Ex
     expect(mixedLedger.totals.commissionAmount).toBe(25);
     expect(mixedLedger.remainingDebt).toBe(5175);
   });
+
+  it('keeps partial drawer and client-to-client payments active and heals previously corrupted settled partial payments', () => {
+    const clientB = {
+      id: 'cli-b',
+      name: 'عميل ب',
+      clientType: 'مدين',
+      excessDebt: 0,
+      commissionMode: 'none',
+      commissionPercent: '1',
+      wallets: [{ id: 'w-b', phoneNumber: '235689', walletType: 'fawry' }]
+    };
+
+    const transactions = [
+      {
+        id: 'tx-pay-b-to-a',
+        clientId: 'cli-b',
+        customerId: 'cli-b',
+        type: 'client_payment',
+        amount: 1000,
+        rawAmount: 1000,
+        isCreditorPayout: false,
+        payToClientId: 'cli-a',
+        isSettled: true,
+        settledCycleId: 'arch-part-b-1',
+        date: '2026-12-26T02:00:00.000Z'
+      },
+      {
+        id: 'tx-pay-b-cash',
+        clientId: 'cli-b',
+        customerId: 'cli-b',
+        type: 'client_payment',
+        amount: 500,
+        rawAmount: 500,
+        isCreditorPayout: false,
+        isSettled: false,
+        date: '2026-12-26T02:05:00.000Z'
+      },
+      {
+        id: 'tx-rc-b-1',
+        walletId: 'w-b',
+        customerId: 'cli-b',
+        type: 'recharge',
+        amount: 4000,
+        isSettled: false,
+        date: '2026-12-26T01:00:00.000Z'
+      }
+    ];
+
+    const clientArchives = [
+      {
+        id: 'arch-part-b-1',
+        transactionId: 'tx-pay-b-to-a',
+        clientId: 'cli-b',
+        cycleType: 'سداد لعميل آخر (عميل أ)',
+        debtBefore: 4000,
+        amountPaid: 1000,
+        finalBalance: 3000,
+        resultingType: 'مدين',
+        isClosedCycle: false,
+        date: '2026-12-26T02:00:00.000Z'
+      },
+      {
+        id: 'arch-part-b-2',
+        transactionId: 'tx-pay-b-cash',
+        clientId: 'cli-b',
+        cycleType: 'سداد دفعة من الحساب',
+        debtBefore: 3000,
+        amountPaid: 500,
+        finalBalance: 2500,
+        resultingType: 'مدين',
+        isClosedCycle: false,
+        date: '2026-12-26T02:05:00.000Z'
+      }
+    ];
+
+    const healed = reconcileCorruptedClientCycles({ clients: [clientB], transactions, clientArchives });
+    expect(healed.txChanged).toBe(true);
+    const txToA = healed.transactions.find((t) => t.id === 'tx-pay-b-to-a');
+    const txCash = healed.transactions.find((t) => t.id === 'tx-pay-b-cash');
+    expect(txToA.isSettled).toBe(false);
+    expect(txToA.settledCycleId).toBe(null);
+    expect(txCash.isSettled).toBe(false);
+
+    const ledgerB = resolveClientLedgerSnapshot(healed.clients[0], healed.transactions, { defaultClientType: 'مدين' });
+    expect(ledgerB.paidNet).toBe(1500);
+    expect(ledgerB.remainingDebt).toBe(2500);
+    expect(ledgerB.effectiveClientType).toBe('مدين');
+  });
 });

@@ -494,7 +494,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
       let effectivePaidAmount = paidAmount;
 
       if (hasExcessDebt) {
-        const initialDebt = Number((clientExcessDebt + overallPostRecharges).toFixed(2));
+        const initialDebt = Number((clientExcessDebt + overallPostRecharges + assignedDebtsSum).toFixed(2));
         activeFinalAmount = effectiveClientType === 'دائن' ? 0 : initialDebt;
         isExcessDebtOnly = true;
         effectiveBaseAmount = initialDebt;

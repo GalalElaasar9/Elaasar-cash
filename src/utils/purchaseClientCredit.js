@@ -236,7 +236,7 @@ export function resolveClientLedgerSnapshot(client, transactions = [], options =
   let effectiveClientType = clientType;
 
   if (hasExcessDebt) {
-    netBalance = Number((excessDebt + postRechargesAmt - paidNet).toFixed(2));
+    netBalance = Number((excessDebt + postRechargesAmt + assignedDebtsSum - paidNet).toFixed(2));
     if (netBalance > 0.009) {
       remainingDebt = netBalance;
       creditAmount = 0;
@@ -254,7 +254,7 @@ export function resolveClientLedgerSnapshot(client, transactions = [], options =
       effectiveClientType = 'عادي';
     }
   } else if (hasExcessCredit) {
-    const activeCredit = Number((excessCredit - postRechargesAmt - payoutSum + paidSum).toFixed(2));
+    const activeCredit = Number((excessCredit - postRechargesAmt - assignedDebtsSum - payoutSum + paidSum).toFixed(2));
     netBalance = -activeCredit;
     if (activeCredit > 0.009) {
       creditAmount = activeCredit;
@@ -461,6 +461,7 @@ export function reconcileCorruptedClientCycles({
   let txChanged = false;
   let clientChanged = false;
   const settledTxUpdates = new Map(); // txId -> settledCycleId
+  const unsettledTxUpdates = new Set(); // txId -> restore erroneously settled partial payment
   const clientPatches = new Map(); // clientId -> patch object
 
   const mergeClientPatch = (clientId, patch) => {
@@ -513,9 +514,12 @@ export function reconcileCorruptedClientCycles({
 
     // 1. Enforce closed-cycle archive boundaries (marks pre-close unsettled txs as settled & clears stale excessDebt/excessCredit)
     const closedArches = clientArch.filter(isClosedCycleArchiveRecord);
+    const latestClosedTs = closedArches.length > 0
+      ? (new Date(closedArches[closedArches.length - 1].date || 0).getTime() || 0)
+      : 0;
     if (closedArches.length > 0) {
       const latestClosed = closedArches[closedArches.length - 1];
-      const closedTs = new Date(latestClosed.date || 0).getTime();
+      const closedTs = latestClosedTs;
       if (closedTs > 0) {
         for (const t of txList) {
           if (!t || t.isSettled || settledTxUpdates.has(t.id) || !belongsToClient(t)) continue;
@@ -553,22 +557,29 @@ export function reconcileCorruptedClientCycles({
       }
     }
 
-    // 2. Fix double-subtracted partial payments on excessDebt (legacy ClientPaymentModal decremented excessDebt directly)
+    // 2. Fix double-subtracted partial payments ONLY for genuine legacy excessDebt mutations
+    //    (where client.excessDebt itself was already decremented to match a.finalBalance).
     const curPatch = clientPatches.get(hydratedClient.id) || {};
     const effectiveExcessDebt =
       curPatch.excessDebt !== undefined ? Number(curPatch.excessDebt) || 0 : Number(hydratedClient.excessDebt) || 0;
-    for (const a of clientArch) {
-      if (
-        !a.isClosedCycle &&
-        a.resultingType === 'مدين' &&
-        Number(a.debtBefore) > 0 &&
-        Number(a.finalBalance) >= 0 &&
-        Number(a.finalBalance) < Number(a.debtBefore) &&
-        a.transactionId
-      ) {
-        const linkedTx = txList.find((t) => t && t.id === a.transactionId);
-        if (linkedTx && !linkedTx.isSettled && !settledTxUpdates.has(linkedTx.id) && effectiveExcessDebt <= Number(a.finalBalance)) {
-          settledTxUpdates.set(linkedTx.id, a.id || 'healed-partial-excess');
+    const legacyDecrementedArchiveIds = new Set();
+    if (effectiveExcessDebt > 0) {
+      for (const a of clientArch) {
+        if (
+          !a.isClosedCycle &&
+          a.resultingType === 'مدين' &&
+          String(a.cycleType || '') === 'سداد دفعة من المبلغ الزائد' &&
+          Number(a.debtBefore) > 0 &&
+          Number(a.finalBalance) >= 0 &&
+          Math.abs(effectiveExcessDebt - Number(a.finalBalance)) <= 0.05 &&
+          Math.abs((effectiveExcessDebt + (Number(a.amountPaid) || 0)) - Number(a.debtBefore)) <= 0.05 &&
+          a.transactionId
+        ) {
+          legacyDecrementedArchiveIds.add(a.id);
+          const linkedTx = txList.find((t) => t && t.id === a.transactionId);
+          if (linkedTx && !linkedTx.isSettled && !settledTxUpdates.has(linkedTx.id)) {
+            settledTxUpdates.set(linkedTx.id, a.id || 'healed-partial-excess');
+          }
         }
       }
     }
@@ -580,9 +591,12 @@ export function reconcileCorruptedClientCycles({
         a.operationCategory === 'payout' ||
         String(a.cycleType || '').includes('صرف مستحقات')
     );
+    const latestCreditTs = creditOrPayoutArches.length > 0
+      ? (new Date(creditOrPayoutArches[creditOrPayoutArches.length - 1].date || 0).getTime() || 0)
+      : 0;
     if (creditOrPayoutArches.length > 0) {
       const latestCreditArch = creditOrPayoutArches[creditOrPayoutArches.length - 1];
-      const creditTs = new Date(latestCreditArch.date || 0).getTime();
+      const creditTs = latestCreditTs;
       if (creditTs > 0) {
         for (const t of txList) {
           if (
@@ -600,6 +614,57 @@ export function reconcileCorruptedClientCycles({
             settledTxUpdates.set(t.id, latestCreditArch.id || 'healed-credit-cycle');
           }
         }
+      }
+    }
+
+    // 2b. Restore active partial client_payment transactions that were erroneously marked isSettled: true
+    //     by the earlier broad Step 2 check (leaving cash in drawer / debt on recipient without deducting payer).
+    const legitClosureCutoffTs = Math.max(latestClosedTs || 0, latestCreditTs || 0);
+    const openPartialArchById = new Map();
+    const openPartialArchByTxId = new Map();
+    for (const a of clientArch) {
+      if (
+        a &&
+        !a.isClosedCycle &&
+        a.resultingType === 'مدين' &&
+        !legacyDecrementedArchiveIds.has(a.id)
+      ) {
+        if (a.id) openPartialArchById.set(a.id, a);
+        if (a.transactionId) openPartialArchByTxId.set(a.transactionId, a);
+      }
+    }
+    const clientSettledTs = hydratedClient.settledAt ? (new Date(hydratedClient.settledAt).getTime() || 0) : 0;
+    for (const t of txList) {
+      if (
+        !t ||
+        !t.isSettled ||
+        t.type !== 'client_payment' ||
+        t.isCreditorPayout ||
+        t.fromLiquidityPurchaseId ||
+        !belongsToClient(t)
+      ) {
+        continue;
+      }
+      const tTs = new Date(t.date || 0).getTime() || 0;
+      if (legitClosureCutoffTs > 0 && tTs > 0 && tTs <= legitClosureCutoffTs) {
+        continue;
+      }
+      const matchedOpenArch =
+        (t.settledCycleId && openPartialArchById.get(t.settledCycleId)) ||
+        openPartialArchByTxId.get(t.id) ||
+        null;
+      const missingClosedArchRef =
+        typeof t.settledCycleId === 'string' &&
+        t.settledCycleId.startsWith('arch-') &&
+        tTs > clientSettledTs &&
+        !clientArch.some(
+          (a) =>
+            a &&
+            a.id === t.settledCycleId &&
+            (isClosedCycleArchiveRecord(a) || a.resultingType === 'دائن')
+        );
+      if (t.settledCycleId === 'healed-partial-excess' || matchedOpenArch || missingClosedArchRef) {
+        unsettledTxUpdates.add(t.id);
       }
     }
 
@@ -641,7 +706,12 @@ export function reconcileCorruptedClientCycles({
   }
 
   const nextTransactions = txList.map((t) => {
-    if (t && settledTxUpdates.has(t.id) && !t.isSettled) {
+    if (!t) return t;
+    if (unsettledTxUpdates.has(t.id) && t.isSettled) {
+      txChanged = true;
+      return { ...t, isSettled: false, settledCycleId: null };
+    }
+    if (settledTxUpdates.has(t.id) && !t.isSettled) {
       txChanged = true;
       return { ...t, isSettled: true, settledCycleId: settledTxUpdates.get(t.id) };
     }

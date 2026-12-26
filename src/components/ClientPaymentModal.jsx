@@ -75,6 +75,7 @@ export default function ClientPaymentModal() {
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(getTodayISO());
   const [time, setTime] = useState(getCurrentTimeStr());
+  const openedTimeRef = useRef(time);
   const [paymentMethod, setPaymentMethod] = useState('cash'); // 'cash' | 'vodafone_cash' | 'instapay' | 'bank' | 'fawry' | 'obay' | 'masary'
   const [selectedShopWalletId, setSelectedShopWalletId] = useState('');
   const [selectedInstapayAccountId, setSelectedInstapayAccountId] = useState('');
@@ -104,9 +105,11 @@ export default function ClientPaymentModal() {
 
   useEffect(() => {
     if (isOpen && client) {
+      const initTime = getCurrentTimeStr();
+      openedTimeRef.current = initTime;
       setAmount('');
       setDate(getTodayISO());
-      setTime(getCurrentTimeStr());
+      setTime(initTime);
       setPaymentMethod('cash');
       setSelectedShopWalletId(shopWallets?.[0]?.id || '');
       setSelectedInstapayAccountId(instapayAccounts?.find(a => a.isDefault)?.id || instapayAccounts?.[0]?.id || '');
@@ -256,7 +259,7 @@ export default function ClientPaymentModal() {
       const now = new Date();
       const currentTimeStr = getCurrentTimeStr();
 
-      if (date === todayStr && time === currentTimeStr) {
+      if (date === todayStr && (time === currentTimeStr || time === openedTimeRef.current)) {
         paymentDate = now;
       } else if (date && time) {
         paymentDate = new Date(`${date}T${time}:00`);
