@@ -3,6 +3,9 @@ import { storage } from './storage.js';
 export const PINNED_QUICK_PRODUCTS_KEY = 'elaasar_pinned_quick_products_v1';
 export const PINNED_QUICK_BALANCES_KEY = 'elaasar_pinned_quick_balances_v1';
 export const HIDDEN_QUICK_PRODUCTS_KEY = 'elaasar_hidden_quick_products_v1';
+export const PINNED_QUICK_PURCHASE_PRODUCTS_KEY = 'elaasar_pinned_quick_purchase_products_v1';
+export const HIDDEN_QUICK_PURCHASE_PRODUCTS_KEY = 'elaasar_hidden_quick_purchase_products_v1';
+export const PINNED_QUICK_PURCHASE_BALANCES_KEY = 'elaasar_pinned_quick_purchase_balances_v1';
 
 function readScopedArray(key) {
   try {
@@ -19,6 +22,28 @@ function writeScopedArray(key, arr) {
   const unique = Array.from(new Set((arr || []).filter(Boolean)));
   storage.setScopedMeta(key, JSON.stringify(unique));
   return unique;
+}
+
+function togglePinnedIdWithHidden(pinKey, hiddenKey, itemId) {
+  if (!itemId) return { nextIds: readScopedArray(pinKey), added: false };
+  const current = readScopedArray(pinKey);
+  const exists = current.includes(itemId);
+  const nextIds = exists
+    ? writeScopedArray(pinKey, current.filter((id) => id !== itemId))
+    : writeScopedArray(pinKey, [itemId, ...current]);
+  if (!exists && hiddenKey) {
+    const hidden = readScopedArray(hiddenKey);
+    if (hidden.includes(itemId)) {
+      writeScopedArray(hiddenKey, hidden.filter((id) => id !== itemId));
+    }
+  }
+  return { nextIds, added: !exists };
+}
+
+function appendHiddenId(hiddenKey, itemId) {
+  if (!itemId) return readScopedArray(hiddenKey);
+  const current = readScopedArray(hiddenKey);
+  return writeScopedArray(hiddenKey, [...current, itemId]);
 }
 
 export function buildQuickBalanceKey(balanceKind, accountId, balanceTarget = 'main') {
@@ -38,19 +63,7 @@ export function readPinnedQuickBalanceKeys() {
 }
 
 export function togglePinnedQuickProductId(productId) {
-  if (!productId) return { nextIds: readPinnedQuickProductIds(), added: false };
-  const current = readPinnedQuickProductIds();
-  const exists = current.includes(productId);
-  const nextIds = exists
-    ? writeScopedArray(PINNED_QUICK_PRODUCTS_KEY, current.filter((id) => id !== productId))
-    : writeScopedArray(PINNED_QUICK_PRODUCTS_KEY, [productId, ...current]);
-  if (!exists) {
-    const hidden = readHiddenQuickProductIds();
-    if (hidden.includes(productId)) {
-      writeScopedArray(HIDDEN_QUICK_PRODUCTS_KEY, hidden.filter((id) => id !== productId));
-    }
-  }
-  return { nextIds, added: !exists };
+  return togglePinnedIdWithHidden(PINNED_QUICK_PRODUCTS_KEY, HIDDEN_QUICK_PRODUCTS_KEY, productId);
 }
 
 export function togglePinnedQuickBalanceKey(balanceKey) {
@@ -64,7 +77,33 @@ export function togglePinnedQuickBalanceKey(balanceKey) {
 }
 
 export function hideQuickProductId(productId) {
-  if (!productId) return readHiddenQuickProductIds();
-  const current = readHiddenQuickProductIds();
-  return writeScopedArray(HIDDEN_QUICK_PRODUCTS_KEY, [...current, productId]);
+  return appendHiddenId(HIDDEN_QUICK_PRODUCTS_KEY, productId);
+}
+
+export function readPinnedQuickPurchaseProductIds() {
+  return readScopedArray(PINNED_QUICK_PURCHASE_PRODUCTS_KEY);
+}
+
+export function readHiddenQuickPurchaseProductIds() {
+  return readScopedArray(HIDDEN_QUICK_PURCHASE_PRODUCTS_KEY);
+}
+
+export function togglePinnedQuickPurchaseProductId(productId) {
+  return togglePinnedIdWithHidden(
+    PINNED_QUICK_PURCHASE_PRODUCTS_KEY,
+    HIDDEN_QUICK_PURCHASE_PRODUCTS_KEY,
+    productId
+  );
+}
+
+export function hideQuickPurchaseProductId(productId) {
+  return appendHiddenId(HIDDEN_QUICK_PURCHASE_PRODUCTS_KEY, productId);
+}
+
+export function readPinnedQuickPurchaseBalanceKeys() {
+  return readScopedArray(PINNED_QUICK_PURCHASE_BALANCES_KEY);
+}
+
+export function togglePinnedQuickPurchaseBalanceKey(balanceKey) {
+  return togglePinnedIdWithHidden(PINNED_QUICK_PURCHASE_BALANCES_KEY, null, balanceKey);
 }

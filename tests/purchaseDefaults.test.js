@@ -14,8 +14,22 @@ import {
 import {
   computePurchaseMetrics,
   buildGoodsFinalItems,
-  resolveScopedGoodsSearch
+  resolveScopedGoodsSearch,
+  resolveSupplierPurchaseCommission,
+  resolveClientPurchaseCommission
 } from '../src/utils/purchaseFormUtils.js';
+import {
+  readPinnedQuickProductIds,
+  readPinnedQuickBalanceKeys,
+  readPinnedQuickPurchaseProductIds,
+  readHiddenQuickPurchaseProductIds,
+  togglePinnedQuickPurchaseProductId,
+  hideQuickPurchaseProductId,
+  buildQuickBalanceKey,
+  readPinnedQuickPurchaseBalanceKeys,
+  togglePinnedQuickPurchaseBalanceKey
+} from '../src/utils/quickSellPrefs.js';
+import { storage } from '../src/utils/storage.js';
 
 describe('Purchase Defaults (0.99 Discount, Source Tabs & Registered Client Credits)', () => {
   it('computes 0.99 deduct discount cleanly without double-discounting', () => {
@@ -286,5 +300,116 @@ describe('Purchase Defaults (0.99 Discount, Source Tabs & Registered Client Cred
     expect(purchasesViewSrc).toContain('handleGoodsSearchChange');
     expect(purchasesViewSrc).toContain('goodsSearchLimit');
     expect(purchasesViewSrc).toContain('visibleQuickInventory');
+  });
+
+  it('pins and removes quick purchase products independently from quick sales in storage and wires the Quick Purchases section in PurchasesView', () => {
+    const prevLS = globalThis.localStorage;
+    const prevUid = storage.getActiveUserScope();
+    const map = new Map();
+    globalThis.localStorage = {
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: (k) => map.delete(k),
+      clear: () => map.clear()
+    };
+    storage.setActiveUserScope('test-quick-purchase-user');
+
+    try {
+      const added = togglePinnedQuickPurchaseProductId('prod-acc-1');
+      expect(added.added).toBe(true);
+      expect(added.nextIds).toEqual(['prod-acc-1']);
+      expect(readPinnedQuickPurchaseProductIds()).toEqual(['prod-acc-1']);
+      expect(readPinnedQuickProductIds()).toEqual([]);
+
+      hideQuickPurchaseProductId('prod-acc-2');
+      expect(readHiddenQuickPurchaseProductIds()).toEqual(['prod-acc-2']);
+
+      // Re-pinning unhides cleanly
+      togglePinnedQuickPurchaseProductId('prod-acc-2');
+      expect(readHiddenQuickPurchaseProductIds()).toEqual([]);
+
+      const removed = togglePinnedQuickPurchaseProductId('prod-acc-1');
+      expect(removed.added).toBe(false);
+      expect(readPinnedQuickPurchaseProductIds()).toEqual(['prod-acc-2']);
+
+      const vfBalKey = buildQuickBalanceKey('vodafone_cash', 'w-1', 'main');
+      const instaBalKey = buildQuickBalanceKey('instapay', 'ins-1', 'main');
+      const balPin1 = togglePinnedQuickPurchaseBalanceKey(vfBalKey);
+      expect(balPin1.added).toBe(true);
+      togglePinnedQuickPurchaseBalanceKey(instaBalKey);
+      expect(readPinnedQuickPurchaseBalanceKeys()).toEqual([instaBalKey, vfBalKey]);
+      expect(readPinnedQuickBalanceKeys()).toEqual([]);
+
+      const balUnpin = togglePinnedQuickPurchaseBalanceKey(vfBalKey);
+      expect(balUnpin.added).toBe(false);
+      expect(readPinnedQuickPurchaseBalanceKeys()).toEqual([instaBalKey]);
+    } finally {
+      storage.setActiveUserScope(prevUid);
+      globalThis.localStorage = prevLS;
+    }
+
+    const purchasesViewSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/PurchasesView.jsx'),
+      'utf8'
+    );
+    expect(purchasesViewSrc).toContain('المشتريات السريعة');
+    expect(purchasesViewSrc).toContain('togglePinQuickPurchaseProduct');
+    expect(purchasesViewSrc).toContain('removeProductFromQuickPurchases');
+    expect(purchasesViewSrc).toContain('togglePinQuickPurchaseBalance');
+    expect(purchasesViewSrc).toContain('handleQuickSelectPurchaseBalance');
+    expect(purchasesViewSrc).toContain('showQuickBalancePicker');
+    expect(purchasesViewSrc).toContain('paginatedQuickPurchaseItems');
+    expect(purchasesViewSrc).toContain('QUICK_PURCHASE_PAGE_SIZE = 10');
+    expect(purchasesViewSrc).toContain('<QuickSectionPagination');
+  });
+
+  it('applies supplier default multiplier commission when buying balance and separates VIP/Regular tiers in SearchableClientSelect & Client Directory', () => {
+    const supDeduct = { id: 'sup-1', defaultCommissionMode: 'deduct', defaultCommissionFactor: '0.995' };
+    const supAdd = { id: 'sup-2', defaultCommissionMode: 'add', defaultCommissionFactor: '1.005' };
+
+    expect(resolveSupplierPurchaseCommission(supDeduct, 'cash_liquidity')).toEqual({ mode: 'deduct', factor: '0.995' });
+    expect(resolveSupplierPurchaseCommission(supDeduct, 'instapay_liquidity')).toEqual({ mode: 'deduct', factor: '0.995' });
+    expect(resolveSupplierPurchaseCommission(supAdd, 'instant_liquidity')).toEqual({ mode: 'add', factor: '1.005' });
+    expect(resolveSupplierPurchaseCommission(null, 'cash_liquidity')).toEqual({ mode: 'deduct', factor: '0.99' });
+
+    const multipliedMetrics = computePurchaseMetrics({
+      purchaseType: 'cash_liquidity',
+      purchasedCashAmount: '100000',
+      cashCostAmount: '100000',
+      cashCommissionMode: 'deduct',
+      cashCommissionFactor: '0.995',
+      paymentMethod: 'credit',
+      liquiditySourceType: 'supplier',
+      treasury: { drawerCash: 0 }
+    });
+    expect(multipliedMetrics.totalInvoiceAmount).toBe(99500);
+
+    const selectSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/SearchableClientSelect.jsx'),
+      'utf8'
+    );
+    expect(selectSrc).toContain('normalizeClientTier');
+    expect(selectSrc).toContain('كبار العملاء');
+    expect(selectSrc).toContain('العملاء العاديين');
+    expect(selectSrc).toContain('<optgroup');
+
+    const purchasesViewSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/PurchasesView.jsx'),
+      'utf8'
+    );
+    expect(purchasesViewSrc).toContain('resolveSupplierPurchaseCommission');
+    expect(purchasesViewSrc).toContain('resolveClientPurchaseCommission');
+
+    // Regular client defaults to * 0.99; VIP client uses their custom saved commission rate
+    const regClient = { id: 'c-reg', clientTier: 'regular', commissionMode: 'none', commissionPercent: '0.995' };
+    const vipClientCustom = { id: 'c-vip-1', clientTier: 'vip', commissionMode: 'deduct', commissionPercent: '0.992' };
+    const vipClientAdd = { id: 'c-vip-2', clientTier: 'vip', commissionMode: 'add', commissionPercent: '1.005' };
+    const vipClientNone = { id: 'c-vip-3', clientTier: 'vip', commissionMode: 'none', commissionPercent: '0.995' };
+
+    expect(resolveClientPurchaseCommission(regClient, 'cash_liquidity')).toEqual({ mode: 'deduct', factor: '0.99' });
+    expect(resolveClientPurchaseCommission(regClient, 'instapay_liquidity')).toEqual({ mode: 'deduct', factor: '0.99' });
+    expect(resolveClientPurchaseCommission(vipClientCustom, 'cash_liquidity')).toEqual({ mode: 'deduct', factor: '0.992' });
+    expect(resolveClientPurchaseCommission(vipClientAdd, 'instapay_liquidity')).toEqual({ mode: 'add', factor: '1.005' });
+    expect(resolveClientPurchaseCommission(vipClientNone, 'cash_liquidity')).toEqual({ mode: 'none', factor: '0.995' });
   });
 });

@@ -1,4 +1,9 @@
-import { calculateWalletStats, calculateMultiplierCommission } from './formatters';
+import {
+  calculateWalletStats,
+  calculateMultiplierCommission,
+  resolveEntityCommissionPreset,
+  normalizeClientTier
+} from './formatters';
 import {
   INSTANT_PROVIDERS,
   calculateInstantLiquidityCost,
@@ -458,6 +463,40 @@ export function resolveScopedGoodsSearch({ inventory = [], goodsFocus = 'accesso
     otherTabCount: phoneMatches.length,
     didAutoSwitch: false
   };
+}
+
+export function resolveSupplierPurchaseCommission(supplier, purchaseType) {
+  const isInstant = purchaseType === 'instant_liquidity';
+  const isInstapay = purchaseType === 'instapay_liquidity';
+  const fallbackFactor = isInstant ? '1.001' : '0.99';
+  const preset = resolveEntityCommissionPreset(supplier, fallbackFactor);
+  if (preset.mode !== 'none') {
+    if (isInstant) {
+      return preset.mode === 'add'
+        ? { mode: 'add', factor: preset.factor }
+        : { mode: 'none', factor: '1.001' };
+    }
+    return { mode: preset.mode, factor: preset.factor };
+  }
+  if (isInstant) return { mode: 'none', factor: '1.001' };
+  if (isInstapay) return { mode: 'none', factor: '0.99' };
+  return { mode: 'deduct', factor: '0.99' };
+}
+
+export function resolveClientPurchaseCommission(client, purchaseType) {
+  const isInstapay = purchaseType === 'instapay_liquidity';
+  if (!client) {
+    return isInstapay ? { mode: 'none', factor: '0.99' } : { mode: 'deduct', factor: '0.99' };
+  }
+  const tier = normalizeClientTier(client.clientTier);
+  if (tier === 'regular') {
+    return { mode: 'deduct', factor: '0.99' };
+  }
+  const preset = resolveEntityCommissionPreset(client, '0.995');
+  if (preset.mode !== 'none') {
+    return { mode: preset.mode, factor: preset.factor };
+  }
+  return { mode: 'none', factor: '0.995' };
 }
 
 export { INSTANT_PROVIDERS };

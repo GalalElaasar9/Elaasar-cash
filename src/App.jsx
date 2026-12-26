@@ -709,38 +709,81 @@ function MainApp() {
                 )}
               </div>
             ) : (
-              <div className="space-y-4 sm:space-y-5">
-                {filteredClients.map((client, idx) => {
-                  const prevClient = filteredClients[idx - 1];
-                  const nextClient = filteredClients[idx + 1];
-                  const canMoveUp = Boolean(prevClient && Boolean(prevClient.isPinned) === Boolean(client.isPinned));
-                  const canMoveDown = Boolean(nextClient && Boolean(nextClient.isPinned) === Boolean(client.isPinned));
-                  const pinBoundaryBlockedUp = Boolean(prevClient && prevClient.isPinned && !client.isPinned);
-                  const pinBoundaryBlockedDown = Boolean(nextClient && !nextClient.isPinned && client.isPinned);
-
+              <div className="space-y-6">
+                {(clientTierFilter === 'all'
+                  ? [
+                      {
+                        id: 'vip',
+                        title: 'كبار العملاء',
+                        badgeCls: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/60',
+                        list: filteredClients.filter((c) => normalizeClientTier(c.clientTier) === 'vip'),
+                        showHeader: true
+                      },
+                      {
+                        id: 'regular',
+                        title: 'العملاء العاديين',
+                        badgeCls: 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800/60',
+                        list: filteredClients.filter((c) => normalizeClientTier(c.clientTier) === 'regular'),
+                        showHeader: true
+                      }
+                    ].filter((grp) => grp.list.length > 0)
+                  : [
+                      {
+                        id: clientTierFilter,
+                        title: '',
+                        badgeCls: '',
+                        list: filteredClients,
+                        showHeader: false
+                      }
+                    ]
+                ).map((grp) => {
+                  const grpIds = grp.list.map((c) => c.id);
                   return (
-                    <div
-                      key={client.id}
-                      ref={(el) => {
-                        if (el) {
-                          clientCardRefs.current.set(client.id, el);
-                        } else {
-                          clientCardRefs.current.delete(client.id);
-                        }
-                      }}
-                    >
-                      <ClientCard
-                        client={client}
-                        searchQuery={searchQuery}
-                        onOpenDetails={handleOpenClientDetails}
-                        canMoveUp={canMoveUp}
-                        canMoveDown={canMoveDown}
-                        pinBoundaryBlockedUp={pinBoundaryBlockedUp}
-                        pinBoundaryBlockedDown={pinBoundaryBlockedDown}
-                        onTogglePin={() => triggerClientReorderWithTransition(client.id, () => toggleClientPin(client.id))}
-                        onMoveUp={() => triggerClientReorderWithTransition(client.id, () => moveClientOrder(client.id, 'up', visibleClientIds))}
-                        onMoveDown={() => triggerClientReorderWithTransition(client.id, () => moveClientOrder(client.id, 'down', visibleClientIds))}
-                      />
+                    <div key={grp.id} className="space-y-3 sm:space-y-4">
+                      {grp.showHeader && (
+                        <div className="flex items-center justify-between gap-2 px-1">
+                          <span className={`inline-flex items-center gap-2 px-3 py-1 rounded-xl border text-xs font-black ${grp.badgeCls}`}>
+                            <span>{grp.title}</span>
+                            <span className="font-mono">({grp.list.length})</span>
+                          </span>
+                        </div>
+                      )}
+                      <div className="space-y-4 sm:space-y-5">
+                        {grp.list.map((client, idx) => {
+                          const prevClient = grp.list[idx - 1];
+                          const nextClient = grp.list[idx + 1];
+                          const canMoveUp = Boolean(prevClient && Boolean(prevClient.isPinned) === Boolean(client.isPinned));
+                          const canMoveDown = Boolean(nextClient && Boolean(nextClient.isPinned) === Boolean(client.isPinned));
+                          const pinBoundaryBlockedUp = Boolean(prevClient && prevClient.isPinned && !client.isPinned);
+                          const pinBoundaryBlockedDown = Boolean(nextClient && !nextClient.isPinned && client.isPinned);
+
+                          return (
+                            <div
+                              key={client.id}
+                              ref={(el) => {
+                                if (el) {
+                                  clientCardRefs.current.set(client.id, el);
+                                } else {
+                                  clientCardRefs.current.delete(client.id);
+                                }
+                              }}
+                            >
+                              <ClientCard
+                                client={client}
+                                searchQuery={searchQuery}
+                                onOpenDetails={handleOpenClientDetails}
+                                canMoveUp={canMoveUp}
+                                canMoveDown={canMoveDown}
+                                pinBoundaryBlockedUp={pinBoundaryBlockedUp}
+                                pinBoundaryBlockedDown={pinBoundaryBlockedDown}
+                                onTogglePin={() => triggerClientReorderWithTransition(client.id, () => toggleClientPin(client.id))}
+                                onMoveUp={() => triggerClientReorderWithTransition(client.id, () => moveClientOrder(client.id, 'up', grpIds))}
+                                onMoveDown={() => triggerClientReorderWithTransition(client.id, () => moveClientOrder(client.id, 'down', grpIds))}
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   );
                 })}

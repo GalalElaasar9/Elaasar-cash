@@ -253,5 +253,12 @@ describe('Sales Invoice Page & Context Integration', () => {
     expect(sellModalCode).toContain('isMultiColor');
     expect(sellModalCode).toContain('multiQtys');
     expect(sellModalCode).toContain('sellProductVariants');
+
+    const quickPagCode = readSrc('src/components/QuickSectionPagination.jsx');
+    expect(quickPagCode).toContain('if (totalItems <= pageSize) return null;');
+    expect(salesViewCode).toContain('paginatedQuickItems');
+    expect(salesViewCode).toContain('QUICK_PAGE_SIZE = 10');
+    expect(salesViewCode).toContain('<QuickSectionPagination');
+    expect(salesViewCode).not.toContain('QUICK_BALANCE_AMOUNTS');
   });
 });

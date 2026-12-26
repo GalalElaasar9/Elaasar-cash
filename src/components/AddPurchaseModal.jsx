@@ -47,6 +47,7 @@ import {
   Users
 } from 'lucide-react';
 import InstantMasterPicker, { isInstantMethodKey, getMasterAccountsForProvider } from './InstantMasterPicker';
+import { resolveSupplierPurchaseCommission, resolveClientPurchaseCommission } from '../utils/purchaseFormUtils';
 import {
   INSTANT_PROVIDERS,
   getInstantTypeLabel,
@@ -1480,16 +1481,19 @@ export default function AddPurchaseModal() {
                         setLiquiditySourceType('registered_client');
                         setSelectedSupplierId('');
                         setPaymentMethod('credit');
-                        if (isInstapayLiquidity) {
-                          instapayBuyCommission.reset('none', '0.99');
-                        }
-                        const curClient = clients.find(c => c.id === selectedClientId);
+                        const curClient = clients.find(c => c.id === selectedClientId) || null;
                         if (curClient) {
                           setSupplierName(curClient.name || '');
                           setSupplierPhone(curClient.wallets?.[0]?.phoneNumber || curClient.phone || '');
                         } else if (!supplierName.trim() || supplierName.startsWith('موزع ') || supplierName === 'عميل داخل المحل' || supplierName === 'عميل خارج المحل' || supplierName === 'عميل غير مسجل') {
                           setSupplierName('');
                           setSupplierPhone('');
+                        }
+                        const cliComm = resolveClientPurchaseCommission(curClient, purchaseType);
+                        if (purchaseType === 'cash_liquidity') {
+                          cashCommission.reset(cliComm.mode, cliComm.factor);
+                        } else if (isInstapayLiquidity) {
+                          instapayBuyCommission.reset(cliComm.mode, cliComm.factor);
                         }
                       }}
                       className={`py-2 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
@@ -1542,7 +1546,7 @@ export default function AddPurchaseModal() {
                       accentColor="emerald"
                       onSelectClient={(cid) => {
                         setSelectedClientId(cid);
-                        const cli = clients.find((c) => c.id === cid);
+                        const cli = clients.find((c) => c.id === cid) || null;
                         if (cli) {
                           setSupplierName(cli.name || '');
                           setSupplierPhone(cli.wallets?.[0]?.phoneNumber || cli.phone || '');
@@ -1551,8 +1555,11 @@ export default function AddPurchaseModal() {
                           setSupplierName('');
                           setSupplierPhone('');
                         }
-                        if (isInstapayLiquidity) {
-                          instapayBuyCommission.reset('none', '0.99');
+                        const cliComm = resolveClientPurchaseCommission(cli, purchaseType);
+                        if (purchaseType === 'cash_liquidity') {
+                          cashCommission.reset(cliComm.mode, cliComm.factor);
+                        } else if (isInstapayLiquidity) {
+                          instapayBuyCommission.reset(cliComm.mode, cliComm.factor);
                         }
                       }}
                     />
@@ -1577,13 +1584,18 @@ export default function AddPurchaseModal() {
                         if (sid) {
                           setPaymentMethod('credit');
                         }
-                        if (isInstapayLiquidity) {
-                          instapayBuyCommission.reset('none', '0.99');
-                        }
-                        const sup = suppliers.find((s) => s.id === sid);
+                        const sup = suppliers.find((s) => s.id === sid) || null;
                         if (sup) {
                           setSupplierName(sup.name || '');
                           setSupplierPhone(sup.phone || sup.whatsappPhone || '');
+                        }
+                        const supComm = resolveSupplierPurchaseCommission(sup, purchaseType);
+                        if (purchaseType === 'cash_liquidity') {
+                          cashCommission.reset(supComm.mode, supComm.factor);
+                        } else if (isInstantLiquidity) {
+                          instantCommission.reset(supComm.mode, supComm.factor);
+                        } else if (isInstapayLiquidity) {
+                          instapayBuyCommission.reset(supComm.mode, supComm.factor);
                         }
                       }}
                     />

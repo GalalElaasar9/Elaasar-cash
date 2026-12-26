@@ -1,9 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { Search, Users, X, Phone } from 'lucide-react';
-import { formatPhone, cleanEgyptianPhone, convertArabicDigits } from '../utils/formatters';
+import { formatPhone, cleanEgyptianPhone, convertArabicDigits, normalizeClientTier } from '../utils/formatters';
 
 /**
- * Searchable registered-client selector for buying balance from shop directory clients.
+ * Searchable registered-client selector supporting VIP (كبار العملاء) and Regular (العملاء العاديين) tiers.
  */
 export default function SearchableClientSelect({
   clients = [],
@@ -15,15 +15,26 @@ export default function SearchableClientSelect({
   clearLabel = '-- اختر عميلاً من دليل العملاء --'
 }) {
   const [searchTerm, setSearchTerm] = useState('');
+  const [tierFilter, setTierFilter] = useState('all'); // 'all' | 'vip' | 'regular'
+
+  const vipClientsCount = useMemo(
+    () => clients.filter((c) => normalizeClientTier(c.clientTier) === 'vip').length,
+    [clients]
+  );
+  const regularClientsCount = useMemo(
+    () => clients.filter((c) => normalizeClientTier(c.clientTier) === 'regular').length,
+    [clients]
+  );
 
   const filteredClients = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    if (!q) return clients;
     const normQ = convertArabicDigits(q);
     const digitQ = normQ.replace(/\D/g, '');
     const cleanQ = cleanEgyptianPhone(normQ);
 
     return clients.filter((c) => {
+      if (tierFilter !== 'all' && normalizeClientTier(c.clientTier) !== tierFilter) return false;
+      if (!q) return true;
       if ((c.name || '').toLowerCase().includes(q)) return true;
       if ((c.phone || '').includes(normQ)) return true;
       if (digitQ && (c.phone || '').replace(/\D/g, '').includes(digitQ)) return true;
@@ -36,7 +47,16 @@ export default function SearchableClientSelect({
           (cleanQ && cleanEgyptianPhone(w.phoneNumber || '').includes(cleanQ))
       );
     });
-  }, [clients, searchTerm]);
+  }, [clients, tierFilter, searchTerm]);
+
+  const vipFilteredClients = useMemo(
+    () => filteredClients.filter((c) => normalizeClientTier(c.clientTier) === 'vip'),
+    [filteredClients]
+  );
+  const regularFilteredClients = useMemo(
+    () => filteredClients.filter((c) => normalizeClientTier(c.clientTier) === 'regular'),
+    [filteredClients]
+  );
 
   const selectedClient = useMemo(
     () => clients.find((c) => c.id === selectedClientId) || null,
@@ -45,6 +65,7 @@ export default function SearchableClientSelect({
 
   const primaryPhone = selectedClient?.wallets?.[0]?.phoneNumber || selectedClient?.phone || '';
   const selectedType = selectedClient?.clientType || 'عادي';
+  const selectedIsRegular = selectedClient ? normalizeClientTier(selectedClient.clientTier) === 'regular' : false;
 
   const borderActive =
     accentColor === 'blue'
@@ -66,8 +87,43 @@ export default function SearchableClientSelect({
     );
   }
 
+  const renderClientOption = (c) => {
+    const cPhone = c.wallets?.[0]?.phoneNumber || c.phone || '';
+    const cType = c.clientType || 'عادي';
+    const cTierLabel = normalizeClientTier(c.clientTier) === 'regular' ? 'عميل عادي' : 'كبار عملاء';
+    const phonePart = cPhone ? ` (${formatPhone(cPhone)})` : '';
+    const walletsCount = Array.isArray(c.wallets) ? c.wallets.length : 0;
+    const walletTag = walletsCount > 1 ? ` • ${walletsCount} خطوط` : '';
+    return (
+      <option key={c.id} value={c.id}>
+        {c.name}{phonePart} — [{cTierLabel} • {cType}]{walletTag}
+      </option>
+    );
+  };
+
   return (
     <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {[
+          { id: 'all', label: `الكل (${clients.length})` },
+          { id: 'vip', label: `كبار العملاء (${vipClientsCount})` },
+          { id: 'regular', label: `العملاء العاديين (${regularClientsCount})` }
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setTierFilter(tab.id)}
+            className={`px-2.5 py-1 rounded-lg text-[10px] font-black border transition-colors ${
+              tierFilter === tab.id
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
       <div className="relative">
         <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
@@ -102,6 +158,15 @@ export default function SearchableClientSelect({
             <span className="truncate">العميل المختار: {selectedClient.name}</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            <span
+              className={`px-1.5 py-0.5 rounded-md border text-[10px] font-black ${
+                selectedIsRegular
+                  ? 'bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-200 border-blue-200 dark:border-blue-800'
+                  : 'bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-200 border-amber-200 dark:border-amber-800'
+              }`}
+            >
+              {selectedIsRegular ? 'عميل عادي' : 'كبار عملاء'}
+            </span>
             <span className={`px-1.5 py-0.5 rounded-md border text-[10px] font-black ${badgeCls}`}>
               {selectedType}
             </span>
@@ -123,21 +188,23 @@ export default function SearchableClientSelect({
         {allowClear && <option value="">{clearLabel}</option>}
         {filteredClients.length === 0 ? (
           <option value="" disabled>
-            لا توجد نتائج مطابقة لـ "{searchTerm}"
+            لا توجد نتائج مطابقة
           </option>
+        ) : tierFilter === 'all' ? (
+          <>
+            {vipFilteredClients.length > 0 && (
+              <optgroup label={`كبار العملاء (${vipFilteredClients.length})`}>
+                {vipFilteredClients.map(renderClientOption)}
+              </optgroup>
+            )}
+            {regularFilteredClients.length > 0 && (
+              <optgroup label={`العملاء العاديين (${regularFilteredClients.length})`}>
+                {regularFilteredClients.map(renderClientOption)}
+              </optgroup>
+            )}
+          </>
         ) : (
-          filteredClients.map((c) => {
-            const cPhone = c.wallets?.[0]?.phoneNumber || c.phone || '';
-            const cType = c.clientType || 'عادي';
-            const phonePart = cPhone ? ` (${formatPhone(cPhone)})` : '';
-            const walletsCount = Array.isArray(c.wallets) ? c.wallets.length : 0;
-            const walletTag = walletsCount > 1 ? ` • ${walletsCount} خطوط` : '';
-            return (
-              <option key={c.id} value={c.id}>
-                {c.name}{phonePart} — [{cType}]{walletTag}
-              </option>
-            );
-          })
+          filteredClients.map(renderClientOption)
         )}
       </select>
     </div>
