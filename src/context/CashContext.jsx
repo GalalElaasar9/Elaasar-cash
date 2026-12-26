@@ -2598,14 +2598,12 @@ export function CashProvider({ children }) {
     const remTot = calculateClientCycleTotals(remRecharges, cMode, cFactor, {
       clientWallets: targetClient.wallets
     });
-    const remInPaid = remPayments.reduce((s, p) => s + (!p.isCreditorPayout ? (Number(p.amount) || 0) : 0), 0);
-    const remOutPaid = remPayments.reduce((s, p) => s + (p.isCreditorPayout ? (Number(p.amount) || 0) : 0), 0);
-    const remPaid = remInPaid - remOutPaid;
+    const remPaid = remPayments.reduce((s, p) => s + (p.isCreditorPayout ? -(Number(p.amount) || 0) : (Number(p.amount) || 0)), 0);
     const remAssignAmt = remAssigned.reduce((s, a) => s + (Number(a.amount) || 0), 0);
     const remNet = exDebt > 0
-      ? Math.max(0, exDebt + remRecharges.reduce((s, r) => s + (Number(r.amount) || 0), 0) + remAssignAmt - remPaid)
+      ? Math.max(0, exDebt + remRecharges.reduce((s, r) => s + (Number(r.amount) || 0), 0) - remPaid)
       : exCredit > 0
-      ? (exCredit - remRecharges.reduce((s, r) => s + (Number(r.amount) || 0), 0) - remOutPaid + remInPaid)
+      ? (exCredit - remRecharges.reduce((s, r) => s + (Number(r.amount) || 0), 0) - remPayments.filter(p => p.isCreditorPayout).reduce((s, p) => s + (Number(p.amount) || 0), 0))
       : (remTot.finalAmount + remAssignAmt - remPaid);
     if (Math.abs(remNet) <= 0.009) {
       nextClientPatch.clientType = 'عادي';
@@ -5079,41 +5077,9 @@ export function CashProvider({ children }) {
     fromSupplierName = null,
     notes = ''
   }) => {
-    const getEntityCutoffMax = (entity) => {
-      if (!entity?.id) return 0;
-      let sAt = entity.settledAt;
-      let exD = entity.excessDebtDate;
-      let exC = entity.excessCreditDate;
-      try {
-        if (!sAt) sAt = localStorage.getItem(`elaasar_client_settled_at_${entity.id}`);
-        if (!exD) exD = localStorage.getItem(`elaasar_client_excess_debt_date_${entity.id}`);
-        if (!exC) exC = localStorage.getItem(`elaasar_client_excess_credit_date_${entity.id}`);
-      } catch {}
-      return Math.max(
-        sAt ? (new Date(sAt).getTime() || 0) : 0,
-        exD ? (new Date(exD).getTime() || 0) : 0,
-        exC ? (new Date(exC).getTime() || 0) : 0
-      );
-    };
-
-    const recipCutoffMax = getEntityCutoffMax(recipient);
-    const reqTs = dateObj.getTime();
-    const safeRecipTs = recipCutoffMax > 0 && reqTs <= recipCutoffMax && getLocalDateString(dateObj) >= getLocalDateString(new Date(recipCutoffMax))
-      ? Math.max(reqTs, recipCutoffMax + 1000)
-      : reqTs;
-    const safeRecipDate = new Date(safeRecipTs);
-    const recipDateOnly = getLocalDateString(safeRecipDate);
-
-    const recipSnap = resolveClientLedgerSnapshot(recipient, transactions, {
-      defaultClientType: recipient.clientType || 'عادي',
-      useLocalFallback: true
-    });
     const prevExcessDebt = Math.max(0, Number(recipient.excessDebt) || 0);
     const prevExcessCredit = Math.max(0, Number(recipient.excessCredit) || 0);
-    const effectiveCreditorCredit = recipSnap.effectiveClientType === 'دائن' && recipSnap.creditAmount > 0
-      ? recipSnap.creditAmount
-      : prevExcessCredit;
-    const wasCreditor = (recipient.clientType === 'دائن' && prevExcessCredit > 0) || (recipSnap.effectiveClientType === 'دائن' && recipSnap.creditAmount > 0);
+    const wasCreditor = recipient.clientType === 'دائن' && prevExcessCredit > 0;
 
     let nextType = 'مدين';
     let nextExcessDebt = prevExcessDebt;
@@ -5123,13 +5089,12 @@ export function CashProvider({ children }) {
     let markAssignedTxSettled = false;
 
     if (wasCreditor) {
-      const leftoverCredit = effectiveCreditorCredit - amount;
+      const leftoverCredit = prevExcessCredit - amount;
       if (leftoverCredit > 0.009) {
         nextType = 'دائن';
-        nextExcessCredit = Number(leftoverCredit.toFixed(2));
+        nextExcessCredit = leftoverCredit;
         nextExcessDebt = 0;
         assignedNet = 0;
-        shouldClosePriorCycle = true;
         markAssignedTxSettled = true;
       } else if (Math.abs(leftoverCredit) <= 0.009) {
         nextType = 'عادي';
@@ -5141,13 +5106,13 @@ export function CashProvider({ children }) {
       } else {
         nextType = 'مدين';
         nextExcessCredit = 0;
-        nextExcessDebt = Number((prevExcessDebt + Math.abs(leftoverCredit)).toFixed(2));
+        nextExcessDebt = prevExcessDebt + Math.abs(leftoverCredit);
         assignedNet = Math.abs(leftoverCredit);
         shouldClosePriorCycle = true;
         markAssignedTxSettled = true;
       }
     } else if (prevExcessDebt > 0) {
-      nextExcessDebt = Number((prevExcessDebt + amount).toFixed(2));
+      nextExcessDebt = prevExcessDebt + amount;
       assignedNet = amount;
       markAssignedTxSettled = true;
     } else {
@@ -5176,8 +5141,8 @@ export function CashProvider({ children }) {
       linkedSupplierPaymentId,
       isSettled: markAssignedTxSettled,
       notes: notes.trim() || `دين محوّل من ${fromSourceLabel} — أصبح مديناً لصاحب المحل`,
-      date: safeRecipDate.toISOString(),
-      dateOnly: recipDateOnly,
+      date: dateObj.toISOString(),
+      dateOnly,
       time: timeStr,
       transactionCode: `DEBT-${Math.floor(100000 + Math.random() * 900000)}`
     };
@@ -5193,7 +5158,7 @@ export function CashProvider({ children }) {
       }));
     }
 
-    const transitionIso = safeRecipDate.toISOString();
+    const transitionIso = dateObj.toISOString();
     setClients(prev => prev.map(c => {
       if (c.id !== recipient.id) return c;
       const updated = {
@@ -5374,28 +5339,7 @@ export function CashProvider({ children }) {
       ? 'رصيد فوري / مصاري / أوباي'
       : 'كاش بالدرج';
 
-    const reqDateObj = date ? new Date(date) : new Date();
-    let payerSettledAt = client?.settledAt;
-    let payerExcessDebtDate = client?.excessDebtDate;
-    let payerExcessCreditDate = client?.excessCreditDate;
-    try {
-      if (!payerSettledAt) payerSettledAt = localStorage.getItem(`elaasar_client_settled_at_${client.id}`);
-      if (!payerExcessDebtDate) payerExcessDebtDate = localStorage.getItem(`elaasar_client_excess_debt_date_${client.id}`);
-      if (!payerExcessCreditDate) payerExcessCreditDate = localStorage.getItem(`elaasar_client_excess_credit_date_${client.id}`);
-    } catch {}
-    const payerCutoffMax = Math.max(
-      payerSettledAt ? (new Date(payerSettledAt).getTime() || 0) : 0,
-      payerExcessDebtDate ? (new Date(payerExcessDebtDate).getTime() || 0) : 0,
-      payerExcessCreditDate ? (new Date(payerExcessCreditDate).getTime() || 0) : 0
-    );
-    const reqPaymentTs = reqDateObj.getTime();
-    const safePaymentTs =
-      payerCutoffMax > 0 &&
-      reqPaymentTs <= payerCutoffMax &&
-      getLocalDateString(reqDateObj) >= getLocalDateString(new Date(payerCutoffMax))
-        ? Math.max(reqPaymentTs, payerCutoffMax + 1000)
-        : reqPaymentTs;
-    const dateObj = new Date(safePaymentTs);
+    const dateObj = date ? new Date(date) : new Date();
     const activeShiftMeta = resolveActiveClientShiftMeta(client, date);
     const dateOnly = activeShiftMeta.shiftBusinessDate || getLocalDateString(dateObj);
     const timeStr = time ? formatTimeArabic(time) : formatTimeArabic(dateObj);
@@ -5755,14 +5699,12 @@ export function CashProvider({ children }) {
     const remTot = calculateClientCycleTotals(remRecharges, cMode, cFactor, {
       clientWallets: targetClient.wallets
     });
-    const remInPaid = remPayments.reduce((s, p) => s + (!p.isCreditorPayout ? (Number(p.amount) || 0) : 0), 0);
-    const remOutPaid = remPayments.reduce((s, p) => s + (p.isCreditorPayout ? (Number(p.amount) || 0) : 0), 0);
-    const remPaid = remInPaid - remOutPaid;
+    const remPaid = remPayments.reduce((s, p) => s + (p.isCreditorPayout ? -(Number(p.amount) || 0) : (Number(p.amount) || 0)), 0);
     const remAssignAmt = remAssigned.reduce((s, a) => s + (Number(a.amount) || 0), 0);
     const remNet = exDebt > 0
-      ? Math.max(0, exDebt + remRecharges.reduce((s, r) => s + (Number(r.amount) || 0), 0) + remAssignAmt - remPaid)
+      ? Math.max(0, exDebt + remRecharges.reduce((s, r) => s + (Number(r.amount) || 0), 0) - remPaid)
       : exCredit > 0
-      ? (exCredit - remRecharges.reduce((s, r) => s + (Number(r.amount) || 0), 0) - remOutPaid + remInPaid)
+      ? (exCredit - remRecharges.reduce((s, r) => s + (Number(r.amount) || 0), 0) - remPayments.filter(p => p.isCreditorPayout).reduce((s, p) => s + (Number(p.amount) || 0), 0))
       : (remTot.finalAmount + remAssignAmt - remPaid);
 
     const nextType = remNet > 0.009 ? 'مدين' : remNet < -0.009 ? 'دائن' : 'عادي';

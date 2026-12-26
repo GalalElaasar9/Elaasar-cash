@@ -755,16 +755,30 @@ export function summarizeClientDebtSources(ledger, salesInvoices = [], clientId 
 
   const assignedInvoicesTotal = Number(invoiceTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0).toFixed(2));
   const otherAssignedTotal = Number(otherTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0).toFixed(2));
-  let invoiceRefs = invoiceTxs.map((t) => ({
-    id: t.salesInvoiceId || t.id,
-    number: t.salesInvoiceNumber || '',
+  const invoiceRefs = [];
+  let mappedInvoicesDebt = assignedInvoicesTotal;
+  const otherRefs = otherTxs.map((t) => ({
+    id: t.id,
+    label: t.assignedFromSupplierName
+      ? `من المورد: ${t.assignedFromSupplierName}`
+      : t.assignedFromClientName
+      ? `من العميل: ${t.assignedFromClientName}`
+      : 'دين محوّل',
     amount: Number(t.amount) || 0,
     date: t.date || null
   }));
+  invoiceTxs.forEach((t) => {
+    invoiceRefs.push({
+      id: t.salesInvoiceId || t.id,
+      number: t.salesInvoiceNumber || '',
+      amount: Number(t.amount) || 0,
+      date: t.date || null
+    });
+  });
 
   let rechargeBase = 0;
   let rechargeDebt = 0;
-  let invoicesDebt = assignedInvoicesTotal;
+  let invoicesDebt = mappedInvoicesDebt;
   let otherDebt = otherAssignedTotal;
   let carriedDebt = 0;
 
@@ -790,12 +804,14 @@ export function summarizeClientDebtSources(ledger, salesInvoices = [], clientId 
         const invPortion = Math.min(rawExcess, invRemainingSum);
         invoicesDebt = Number(invPortion.toFixed(2));
         carriedDebt = Math.max(0, Number((rawExcess - invoicesDebt).toFixed(2)));
-        invoiceRefs = matchingInvoices.map((inv) => ({
-          id: inv.id,
-          number: inv.invoiceNumber || '',
-          amount: Number(inv.remainingAmount) || 0,
-          date: inv.date || null
-        }));
+        matchingInvoices.forEach((inv) => {
+          invoiceRefs.push({
+            id: inv.id,
+            number: inv.invoiceNumber || '',
+            amount: Number(inv.remainingAmount) || 0,
+            date: inv.date || null
+          });
+        });
       } else {
         carriedDebt = rawExcess;
       }
@@ -818,12 +834,15 @@ export function summarizeClientDebtSources(ledger, salesInvoices = [], clientId 
     invoicesCount: invoiceRefs.length,
     invoiceRefs,
     otherDebt,
+    otherCount: otherRefs.length,
+    otherRefs,
     carriedDebt,
     hasRecharges,
     hasInvoices,
     hasOtherDebt,
     hasCarriedDebt,
     hasMixedSources: activeSourceCount > 1,
+    activeSourceCount,
     totalDebtBeforePayment
   };
 }

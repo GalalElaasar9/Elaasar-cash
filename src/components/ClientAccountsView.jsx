@@ -75,96 +75,176 @@ import {
   MoreVertical
 } from 'lucide-react';
 
-function ClientInvoicesDebtChip({ debtBreakdown, clientName = '' }) {
-  const [invSearch, setInvSearch] = useState('');
-  const refs = Array.isArray(debtBreakdown?.invoiceRefs) ? debtBreakdown.invoiceRefs : [];
-  const count = debtBreakdown?.invoicesCount || refs.length || 0;
-  const totalAmt = Number(debtBreakdown?.invoicesDebt) || 0;
+function ClientDebtBreakdownChip({
+  debtBreakdown,
+  paidAmount = 0,
+  remainingDebt = 0,
+  clientName = ''
+}) {
+  const [itemSearch, setItemSearch] = useState('');
+  const invoiceRefs = useMemo(
+    () => (Array.isArray(debtBreakdown?.invoiceRefs) ? debtBreakdown.invoiceRefs : []),
+    [debtBreakdown?.invoiceRefs]
+  );
+  const otherRefs = useMemo(
+    () => (Array.isArray(debtBreakdown?.otherRefs) ? debtBreakdown.otherRefs : []),
+    [debtBreakdown?.otherRefs]
+  );
 
-  const filteredRefs = useMemo(() => {
-    const q = invSearch.trim().toLowerCase();
-    if (!q) return refs;
-    return refs.filter(
+  const q = itemSearch.trim().toLowerCase();
+  const filteredInvoices = useMemo(() => {
+    if (!q) return invoiceRefs;
+    return invoiceRefs.filter(
       (r) =>
         (r.number || '').toLowerCase().includes(q) ||
         String(r.amount || '').includes(q)
     );
-  }, [refs, invSearch]);
+  }, [invoiceRefs, q]);
 
-  if (!debtBreakdown?.hasInvoices) return null;
-
-  const badgeLabel =
-    count === 1 && refs[0]?.number
-      ? `${refs[0].number}: ${formatCurrency(totalAmt)}`
-      : count > 1
-      ? `فواتير (${count}): ${formatCurrency(totalAmt)}`
-      : `فواتير: ${formatCurrency(totalAmt)}`;
-
-  if (refs.length === 0) {
-    return (
-      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 text-[10px] font-black font-mono">
-        <Receipt className="w-2.5 h-2.5 shrink-0" />
-        <span>{badgeLabel}</span>
-      </span>
+  const filteredOthers = useMemo(() => {
+    if (!q) return otherRefs;
+    return otherRefs.filter(
+      (r) =>
+        (r.label || '').toLowerCase().includes(q) ||
+        String(r.amount || '').includes(q)
     );
+  }, [otherRefs, q]);
+
+  if (
+    !debtBreakdown ||
+    (!debtBreakdown.hasInvoices && !debtBreakdown.hasOtherDebt && !debtBreakdown.hasCarriedDebt)
+  ) {
+    return null;
   }
+
+  const tags = [
+    debtBreakdown.hasRecharges ? 'رصيد' : null,
+    debtBreakdown.hasInvoices
+      ? debtBreakdown.invoicesCount > 1
+        ? `${debtBreakdown.invoicesCount} فواتير`
+        : 'فاتورة'
+      : null,
+    debtBreakdown.hasOtherDebt
+      ? debtBreakdown.otherCount > 1
+        ? `${debtBreakdown.otherCount} محوّل`
+        : 'محوّل'
+      : null,
+    debtBreakdown.hasCarriedDebt ? 'سابق' : null
+  ].filter(Boolean);
+
+  const compactTitle =
+    tags.length === 1 && debtBreakdown.hasInvoices
+      ? `تفاصيل الفواتير (${debtBreakdown.invoicesCount || 1})`
+      : `تفصيل: ${tags.join(' • ')}`;
+
+  const showSearchInput = invoiceRefs.length + otherRefs.length > 4;
 
   return (
     <Popover
       variant="menu"
       size="md"
       placement="bottom-start"
-      className="p-2.5 w-72 max-w-[calc(100vw-2rem)]"
+      className="p-3 w-80 max-w-[calc(100vw-2rem)] max-h-[min(75vh,26rem)] flex flex-col overflow-hidden"
       trigger={({ triggerProps, isOpen }) => (
         <button
           type="button"
           {...triggerProps}
           onClick={(e) => {
             e.stopPropagation();
-            setInvSearch('');
+            setItemSearch('');
             triggerProps.onClick?.(e);
           }}
-          className="btn-interactive inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 text-[10px] font-black font-mono transition-colors"
-          title="اضغط لعرض قائمة الفواتير الآجلة"
+          className={`btn-interactive inline-flex items-center gap-1.5 max-w-[210px] px-2 py-0.5 rounded-lg border text-[10px] font-black transition-colors whitespace-nowrap ${
+            debtBreakdown.hasInvoices
+              ? 'bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-800'
+              : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+          }`}
+          title="اضغط لعرض تفصيل كامل لمصادر المديونية والسداد"
         >
-          <Receipt className="w-2.5 h-2.5 shrink-0" />
-          <span>{badgeLabel}</span>
-          <ChevronDown className={`w-2.5 h-2.5 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+          <Receipt className="w-3 h-3 shrink-0" />
+          <span className="truncate">{compactTitle}</span>
+          <ChevronDown className={`w-3 h-3 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
         </button>
       )}
     >
       {() => (
-        <div className="space-y-2" dir="rtl">
-          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100 dark:border-slate-800 text-[11px] font-black text-slate-700 dark:text-slate-200">
-            <span className="truncate">فواتير {clientName || 'العميل'} ({count})</span>
-            <span className="font-mono text-amber-700 dark:text-amber-300 shrink-0" dir="ltr">
-              {formatCurrency(totalAmt)}
+        <div className="flex flex-col min-h-0 max-h-full space-y-2.5" dir="rtl" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800 text-xs font-black shrink-0">
+            <span className="truncate text-slate-800 dark:text-slate-100">
+              تفصيل حساب {clientName || 'العميل'}
+            </span>
+            <span className="font-mono text-rose-700 dark:text-rose-300 whitespace-nowrap shrink-0" dir="ltr">
+              {formatCurrency(remainingDebt)}
             </span>
           </div>
 
-          {refs.length > 5 && (
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2 pr-0.5">
+            <div className="space-y-1.5 text-[11px] font-bold">
+            {debtBreakdown.hasRecharges && (
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200/70 dark:border-blue-800/60 text-blue-800 dark:text-blue-200">
+                <span>أرصدة وشحنات</span>
+                <span className="font-mono font-black whitespace-nowrap" dir="ltr">
+                  {formatCurrency(debtBreakdown.rechargeDebt)}
+                </span>
+              </div>
+            )}
+
+            {debtBreakdown.hasInvoices && (
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/60 text-amber-800 dark:text-amber-200">
+                <span>فواتير البيع ({debtBreakdown.invoicesCount || 1})</span>
+                <span className="font-mono font-black whitespace-nowrap" dir="ltr">
+                  {formatCurrency(debtBreakdown.invoicesDebt)}
+                </span>
+              </div>
+            )}
+
+            {debtBreakdown.hasOtherDebt && (
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200">
+                <span>ديون محوّلة ({debtBreakdown.otherCount || 1})</span>
+                <span className="font-mono font-black whitespace-nowrap" dir="ltr">
+                  {formatCurrency(debtBreakdown.otherDebt)}
+                </span>
+              </div>
+            )}
+
+            {debtBreakdown.hasCarriedDebt && (
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200">
+                <span>متبقي سابق</span>
+                <span className="font-mono font-black whitespace-nowrap" dir="ltr">
+                  {formatCurrency(debtBreakdown.carriedDebt)}
+                </span>
+              </div>
+            )}
+
+            {paidAmount > 0 && (
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300">
+                <span>تم سداده (-)</span>
+                <span className="font-mono font-black whitespace-nowrap" dir="ltr">
+                  -{formatCurrency(paidAmount)}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {showSearchInput && (
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
-                value={invSearch}
-                onChange={(e) => setInvSearch(e.target.value)}
-                placeholder="ابحث برقم الفاتورة..."
+                value={itemSearch}
+                onChange={(e) => setItemSearch(e.target.value)}
+                placeholder="ابحث برقم الفاتورة أو المصدر..."
                 autoFocus
                 className="w-full pr-8 pl-2.5 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
               />
             </div>
           )}
 
-          <div className="max-h-56 overflow-y-auto overscroll-contain space-y-1 pr-0.5">
-            {filteredRefs.length === 0 ? (
-              <div className="py-3 text-center text-[11px] font-bold text-slate-400">
-                لا توجد فواتير مطابقة
-              </div>
-            ) : (
-              filteredRefs.map((inv, idx) => (
+          {(filteredInvoices.length > 0 || filteredOthers.length > 0) && (
+            <div className="max-h-48 overflow-y-auto overscroll-contain space-y-1 pt-1 border-t border-slate-100 dark:border-slate-800 pr-0.5">
+              {filteredInvoices.map((inv, idx) => (
                 <div
-                  key={inv.id || idx}
+                  key={inv.id || `inv-${idx}`}
                   className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/80 text-xs"
                 >
                   <div className="min-w-0">
@@ -177,12 +257,33 @@ function ClientInvoicesDebtChip({ debtBreakdown, clientName = '' }) {
                       </span>
                     )}
                   </div>
-                  <span className="font-mono font-black text-amber-700 dark:text-amber-300 shrink-0 text-[11px]" dir="ltr">
+                  <span className="font-mono font-black text-amber-700 dark:text-amber-300 shrink-0 whitespace-nowrap text-[11px]" dir="ltr">
                     {formatCurrency(inv.amount)}
                   </span>
                 </div>
-              ))
-            )}
+              ))}
+              {filteredOthers.map((oth, idx) => (
+                <div
+                  key={oth.id || `oth-${idx}`}
+                  className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/80 text-xs"
+                >
+                  <div className="min-w-0">
+                    <span className="font-bold text-slate-800 dark:text-slate-100 block truncate text-[11px]">
+                      {oth.label}
+                    </span>
+                    {oth.date && (
+                      <span className="text-[10px] font-bold text-slate-400 block">
+                        {formatDateArabic(oth.date)}
+                      </span>
+                    )}
+                  </div>
+                  <span className="font-mono font-black text-slate-700 dark:text-slate-200 shrink-0 whitespace-nowrap text-[11px]" dir="ltr">
+                    {formatCurrency(oth.amount)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
           </div>
         </div>
       )}
@@ -2563,18 +2664,13 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                     </div>
 
                     {accountTypeTab === 'مدين' && !item.isSettled && (item.debtBreakdown?.hasInvoices || item.debtBreakdown?.hasOtherDebt || item.debtBreakdown?.hasCarriedDebt) && (
-                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-black">
-                        {item.debtBreakdown.hasRecharges && (
-                          <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-mono">
-                            رصيد: {formatCurrency(item.debtBreakdown.rechargeDebt)}
-                          </span>
-                        )}
-                        <ClientInvoicesDebtChip debtBreakdown={item.debtBreakdown} clientName={client.name} />
-                        {(item.debtBreakdown.hasCarriedDebt || item.debtBreakdown.hasOtherDebt) && (
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-mono">
-                            {item.debtBreakdown.hasCarriedDebt ? 'متبقي سابق:' : 'دين محوّل:'} {formatCurrency(item.debtBreakdown.carriedDebt + item.debtBreakdown.otherDebt)}
-                          </span>
-                        )}
+                      <div className="flex items-center">
+                        <ClientDebtBreakdownChip
+                          debtBreakdown={item.debtBreakdown}
+                          paidAmount={item.paidAmount}
+                          remainingDebt={item.remainingDebt}
+                          clientName={client.name}
+                        />
                       </div>
                     )}
 
@@ -2922,12 +3018,20 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                             : formatCurrency(item.finalAmount)}
                         </div>
                         {accountTypeTab === 'مدين' && !item.isSettled && (item.debtBreakdown?.hasInvoices || item.debtBreakdown?.hasOtherDebt || item.debtBreakdown?.hasCarriedDebt) ? (
-                          <span className="block font-sans text-[10px] font-bold text-slate-600 dark:text-slate-300 mt-0.5 max-w-[180px] leading-snug">
-                            {[
+                          <span
+                            title={[
                               item.debtBreakdown.hasRecharges ? `رصيد ${formatCurrency(item.debtBreakdown.rechargeDebt)}` : null,
                               item.debtBreakdown.hasInvoices ? `فواتير ${formatCurrency(item.debtBreakdown.invoicesDebt)}` : null,
                               item.debtBreakdown.hasCarriedDebt ? `سابق ${formatCurrency(item.debtBreakdown.carriedDebt)}` : null,
                               item.debtBreakdown.hasOtherDebt ? `محوّل ${formatCurrency(item.debtBreakdown.otherDebt)}` : null
+                            ].filter(Boolean).join(' + ')}
+                            className="block font-sans text-[10px] font-bold text-slate-600 dark:text-slate-300 mt-0.5 max-w-[180px] truncate"
+                          >
+                            {[
+                              item.debtBreakdown.hasRecharges ? 'رصيد' : null,
+                              item.debtBreakdown.hasInvoices ? `فواتير (${item.debtBreakdown.invoicesCount || 1})` : null,
+                              item.debtBreakdown.hasCarriedDebt ? 'سابق' : null,
+                              item.debtBreakdown.hasOtherDebt ? 'محوّل' : null
                             ].filter(Boolean).join(' + ')}
                           </span>
                         ) : (
@@ -2959,26 +3063,19 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                               </span>
                             </div>
                           ) : (
-                            <div className="space-y-1 max-w-[235px]">
+                            <div className="space-y-1 max-w-[215px]">
                               <div className="font-mono text-lg font-black text-rose-700 dark:text-rose-300 whitespace-nowrap" dir="ltr">
                                 {formatCurrency(item.remainingDebt)}
                               </div>
                               {(item.debtBreakdown?.hasInvoices || item.debtBreakdown?.hasOtherDebt || item.debtBreakdown?.hasCarriedDebt) && (
-                                <div className="flex flex-wrap items-center gap-1">
-                                  {item.debtBreakdown.hasRecharges && (
-                                    <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black font-mono">
-                                      رصيد: {formatCurrency(item.debtBreakdown.rechargeDebt)}
-                                    </span>
-                                  )}
-                                  <ClientInvoicesDebtChip debtBreakdown={item.debtBreakdown} clientName={client.name} />
-                                  {(item.debtBreakdown.hasCarriedDebt || item.debtBreakdown.hasOtherDebt) && (
-                                    <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-[10px] font-black font-mono">
-                                      {item.debtBreakdown.hasCarriedDebt ? 'سابق:' : 'محوّل:'} {formatCurrency(item.debtBreakdown.carriedDebt + item.debtBreakdown.otherDebt)}
-                                    </span>
-                                  )}
-                                </div>
+                                <ClientDebtBreakdownChip
+                                  debtBreakdown={item.debtBreakdown}
+                                  paidAmount={item.paidAmount}
+                                  remainingDebt={item.remainingDebt}
+                                  clientName={client.name}
+                                />
                               )}
-                              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block">
+                              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold block whitespace-nowrap">
                                 {item.paidAmount > 0 ? `تم سداد: ${formatCurrency(item.paidAmount)}` : 'مطلوب سداده بالكامل'}
                               </span>
                             </div>

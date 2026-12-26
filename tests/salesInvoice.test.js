@@ -347,11 +347,11 @@ describe('Sales Invoice Page & Context Integration', () => {
 
     const clientAccCode = readSrc('src/components/ClientAccountsView.jsx');
     expect(clientAccCode).toContain('summarizeClientDebtSources');
-    expect(clientAccCode).toContain('ClientInvoicesDebtChip');
+    expect(clientAccCode).toContain('ClientDebtBreakdownChip');
     expect(clientAccCode).toContain('MoreVertical');
     expect(clientAccCode).toContain('PopoverItem');
-    expect(clientAccCode).toContain('max-h-56 overflow-y-auto');
-    expect(clientAccCode).toContain('رصيد:');
+    expect(clientAccCode).toContain('max-h-[min(75vh,26rem)] flex flex-col overflow-hidden');
+    expect(clientAccCode).toContain('رصيد');
     expect(clientAccCode).toContain('فواتير');
   });
 });
