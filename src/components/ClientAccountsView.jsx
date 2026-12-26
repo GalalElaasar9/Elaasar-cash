@@ -336,8 +336,8 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
   const [archivePage, setArchivePage] = useState(1);
   const [accountsPage, setAccountsPage] = useState(1);
   const [archiveDetailPage, setArchiveDetailPage] = useState(1);
-  // Sort order inside client archive modal: 'asc' = متسلسل زمني (من الأقدم للأحدث - خطوات متتالية), 'desc' = الأحدث أولاً
-  const [archiveDetailSortOrder, setArchiveDetailSortOrder] = useState('asc');
+  // Sort order inside client archive modal: 'desc' = الأحدث للأقدم (default), 'asc' = من الأقدم للأحدث
+  const [archiveDetailSortOrder, setArchiveDetailSortOrder] = useState('desc');
   const [closingStatementSheet, setClosingStatementSheet] = useState(false);
   const [closingArchiveSheet, setClosingArchiveSheet] = useState(false);
   const ITEMS_PER_PAGE = 10;
@@ -1163,14 +1163,16 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
 
   const activeArchiveModalList = useMemo(() => {
     if (!activeSelectedArchiveGroup) return [];
-    if (archiveModalTab === 'recharges') return archiveGroupRecharges;
-    if (archiveModalTab === 'payments') return archiveGroupPayments;
-    // 'steps': sequence of operations
-    const raw = activeSelectedArchiveGroup.records || [];
+    const baseList =
+      archiveModalTab === 'recharges'
+        ? archiveGroupRecharges
+        : archiveModalTab === 'payments'
+        ? archiveGroupPayments
+        : (activeSelectedArchiveGroup.records || []);
     if (archiveDetailSortOrder === 'desc') {
-      return [...raw].sort((a, b) => b.stepNumber - a.stepNumber);
+      return [...baseList].sort((a, b) => (b.stepNumber || 0) - (a.stepNumber || 0));
     }
-    return [...raw].sort((a, b) => a.stepNumber - b.stepNumber);
+    return [...baseList].sort((a, b) => (a.stepNumber || 0) - (b.stepNumber || 0));
   }, [activeSelectedArchiveGroup, archiveModalTab, archiveGroupRecharges, archiveGroupPayments, archiveDetailSortOrder]);
 
   const totalArchiveModalPages = Math.ceil(activeArchiveModalList.length / ITEMS_PER_PAGE) || 1;
@@ -1293,9 +1295,11 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
 
     payments.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
-    // 3. Chronological steps from groupedArchives
+    // 3. Steps from groupedArchives sorted newest-first while preserving stepNumber & running balances
     const group = groupedArchives.find(g => (g.clientId || g.clientName) === (cId || client.name));
-    const chronologicalSteps = group?.records || [];
+    const chronologicalSteps = [...(group?.records || [])].sort(
+      (a, b) => (b.stepNumber || 0) - (a.stepNumber || 0)
+    );
 
     const totalRechargesAmount = recharges.reduce((sum, r) => sum + (Number(r.rawAmount) || r.amount), 0);
     const totalNetRechargesAmount = recharges.reduce((sum, r) => sum + r.amount, 0);
@@ -2188,17 +2192,11 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                               <span>{formatDateArabic(group.latestDate)}</span>
                             </div>
                             {group.rerouteAttributions?.length > 0 && (
-                              <div className="flex flex-wrap gap-1 mt-1">
-                                {group.rerouteAttributions.map((auditText, rIdx) => (
-                                  <span
-                                    key={`arch-rr-m-${rIdx}`}
-                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black"
-                                  >
-                                    <ArrowLeftRight className="w-2.5 h-2.5 shrink-0" />
-                                    <span title={auditText}>{formatCompactRerouteText(auditText)}</span>
-                                  </span>
-                                ))}
-                              </div>
+                              <SupplierAttributionBadges
+                                compact
+                                className="mt-1"
+                                rerouteAttributions={group.rerouteAttributions}
+                              />
                             )}
                           </div>
                           {isNormal ? (
@@ -2271,19 +2269,19 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
 
                 {/* Desktop Archive Table (md+) */}
                 <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-right border-collapse text-sm">
+                <table className="w-full text-right border-collapse text-xs sm:text-sm">
                   <thead>
                     <tr className="bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 text-xs font-black border-b border-slate-200 dark:border-slate-800">
-                      <th className="py-3.5 px-4 w-12 text-center">#</th>
-                      <th className="py-3.5 px-4 min-w-[180px]">اسم العميل</th>
-                      <th className="py-3.5 px-4 min-w-[120px] text-center">عدد العمليات</th>
-                      <th className="py-3.5 px-4 min-w-[160px]">تاريخ ووقت آخر عملية</th>
-                      <th className="py-3.5 px-4 min-w-[180px]">نوع آخر عملية</th>
-                      <th className="py-3.5 px-4 min-w-[140px] text-blue-700 dark:text-blue-300">إجمالي الشحن</th>
-                      <th className="py-3.5 px-4 min-w-[140px] text-emerald-700 dark:text-emerald-300">إجمالي المسدد</th>
-                      <th className="py-3.5 px-4 min-w-[110px]">إجمالي الفائض</th>
-                      <th className="py-3.5 px-4 min-w-[130px] text-slate-900 dark:text-white">الحالة الحالية</th>
-                      <th className="py-3.5 px-4 min-w-[160px] text-center">إجراءات وعرض العمليات</th>
+                      <th className="py-3 px-2.5 w-10 text-center">#</th>
+                      <th className="py-3 px-3 min-w-[165px]">اسم العميل</th>
+                      <th className="py-3 px-2.5 text-center whitespace-nowrap">العمليات</th>
+                      <th className="py-3 px-3 min-w-[135px]">آخر عملية</th>
+                      <th className="py-3 px-3 min-w-[140px]">نوع آخر عملية</th>
+                      <th className="py-3 px-3 whitespace-nowrap text-blue-700 dark:text-blue-300">إجمالي الشحن</th>
+                      <th className="py-3 px-3 whitespace-nowrap text-emerald-700 dark:text-emerald-300">إجمالي المسدد</th>
+                      <th className="py-3 px-2.5 whitespace-nowrap">الفائض</th>
+                      <th className="py-3 px-3 whitespace-nowrap text-slate-900 dark:text-white">الحالة الحالية</th>
+                      <th className="py-3 px-3 whitespace-nowrap text-center">إجراءات</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -2300,40 +2298,34 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                           onClick={() => setSelectedArchiveClient(group)}
                           className="hover:bg-blue-50/50 dark:hover:bg-blue-950/20 transition-colors cursor-pointer group"
                         >
-                          <td className="py-3.5 px-4 text-center font-mono text-xs text-slate-400">
+                          <td className="py-3 px-2.5 text-center font-mono text-xs text-slate-400">
                             {rowNum}
                           </td>
 
                           {/* Client Name */}
-                          <td className="py-3.5 px-4">
-                            <span className="font-black text-slate-900 dark:text-white text-sm group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors block">
+                          <td className="py-3 px-3 max-w-[230px]">
+                            <span className="font-black text-slate-900 dark:text-white text-sm group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors block truncate">
                               {group.clientName}
                             </span>
                             {group.rerouteAttributions?.length > 0 && (
-                              <div className="flex flex-wrap gap-1 mt-1">
-                                {group.rerouteAttributions.map((auditText, rIdx) => (
-                                  <span
-                                    key={`arch-rr-d-${rIdx}`}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-black"
-                                  >
-                                    <ArrowLeftRight className="w-3 h-3 shrink-0" />
-                                    <span title={auditText}>{formatCompactRerouteText(auditText)}</span>
-                                  </span>
-                                ))}
-                              </div>
+                              <SupplierAttributionBadges
+                                compact
+                                className="mt-1"
+                                rerouteAttributions={group.rerouteAttributions}
+                              />
                             )}
                           </td>
 
                           {/* Operations Count */}
-                          <td className="py-3.5 px-4 text-center">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-mono">
-                              <History className="w-3.5 h-3.5" />
-                              <span>{group.records.length} {group.records.length === 1 ? 'عملية' : 'عمليات'}</span>
+                          <td className="py-3 px-2.5 text-center whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-black bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-mono">
+                              <History className="w-3 h-3 shrink-0" />
+                              <span>{group.records.length}</span>
                             </span>
                           </td>
 
                           {/* Latest Date and Time */}
-                          <td className="py-3.5 px-4 text-xs">
+                          <td className="py-3 px-3 text-xs whitespace-nowrap">
                             <div className="font-bold text-slate-900 dark:text-white">
                               {formatDateArabic(group.latestDate)}
                             </div>
@@ -2344,8 +2336,8 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                           </td>
 
                           {/* Latest Operation Type Badge */}
-                          <td className="py-3.5 px-4">
-                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold border ${
+                          <td className="py-3 px-3">
+                            <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-bold border max-w-[180px] ${
                               latest.operationCategory === 'recharge' || latest.cycleType.includes('شحن')
                                 ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border-blue-300 dark:border-blue-800'
                                 : latest.cycleType.includes('فائض')
@@ -2355,16 +2347,16 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                                 : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
                             }`}>
                               {latest.operationCategory === 'recharge' || latest.cycleType.includes('شحن') ? (
-                                <ArrowDownToLine className="w-3.5 h-3.5 shrink-0" />
+                                <ArrowDownToLine className="w-3 h-3 shrink-0" />
                               ) : (
-                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                <CheckCircle2 className="w-3 h-3 shrink-0" />
                               )}
-                              <span>{latest.cycleType}</span>
+                              <span className="truncate">{latest.cycleType}</span>
                             </span>
                           </td>
 
                           {/* Total Recharged */}
-                          <td className="py-3.5 px-4 font-mono text-sm font-black text-blue-600 dark:text-blue-400" dir="ltr">
+                          <td className="py-3 px-3 font-mono text-xs sm:text-sm font-black text-blue-600 dark:text-blue-400 whitespace-nowrap" dir="ltr">
                             {(group.totalRawRecharged || group.totalRecharged) > 0 ? (
                               <div>
                                 <div>+{formatCurrency(group.totalRawRecharged || group.totalRecharged)}</div>
@@ -2378,12 +2370,12 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                           </td>
 
                           {/* Total Paid */}
-                          <td className="py-3.5 px-4 font-mono text-sm font-black text-emerald-600 dark:text-emerald-400" dir="ltr">
+                          <td className="py-3 px-3 font-mono text-xs sm:text-sm font-black text-emerald-600 dark:text-emerald-400 whitespace-nowrap" dir="ltr">
                             {group.totalPaid > 0 ? formatCurrency(group.totalPaid) : '-'}
                           </td>
 
                           {/* Total Excess Amount */}
-                          <td className="py-3.5 px-4 font-mono text-xs font-bold" dir="ltr">
+                          <td className="py-3 px-2.5 font-mono text-xs font-bold whitespace-nowrap" dir="ltr">
                             {group.totalExcess > 0 ? (
                               <span className="text-amber-600 dark:text-amber-400 font-black">
                                 +{formatCurrency(group.totalExcess)}
@@ -2394,34 +2386,34 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                           </td>
 
                           {/* Result Balance & Status */}
-                          <td className="py-3.5 px-4">
+                          <td className="py-3 px-3 whitespace-nowrap">
                             {isNormal ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-xs font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
                                 <Check className="w-3 h-3" />
-                                <span>حساب خالص (0 ج.م)</span>
+                                <span>خالص (0 ج.م)</span>
                               </span>
                             ) : isCreditor ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-xs font-bold bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-300 dark:border-blue-800 font-mono" dir="ltr">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-300 dark:border-blue-800 font-mono" dir="ltr">
                                 دائن ({formatCurrency(latest.finalBalance)})
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-xs font-bold bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 font-mono" dir="ltr">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 font-mono" dir="ltr">
                                 مدين ({formatCurrency(latest.finalBalance)})
                               </span>
                             )}
                           </td>
 
                           {/* Actions: View Details / Delete Group */}
-                          <td className="py-3.5 px-4 text-center" onClick={(e) => e.stopPropagation()}>
-                            <div className="flex items-center justify-center gap-1.5">
+                          <td className="py-3 px-3 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                            <div className="flex items-center justify-center gap-1">
                               <button
                                 type="button"
                                 onClick={() => setSelectedArchiveClient(group)}
-                                className="btn-interactive flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-colors"
+                                className="btn-interactive flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-colors"
                                 title="عرض كشف العمليات والتسويات لهذا العميل"
                               >
                                 <Eye className="w-3.5 h-3.5" />
-                                <span>عرض السجل</span>
+                                <span>عرض</span>
                               </button>
 
                               {canDelete && (

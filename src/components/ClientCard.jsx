@@ -160,7 +160,7 @@ export default function ClientCard({
   const [showArchiveModal, setShowArchiveModal] = useState(false);
   const [closingArchiveModal, setClosingArchiveModal] = useState(false);
   const [archiveModalTab, setArchiveModalTab] = useState('steps'); // 'steps' | 'recharges' | 'payments'
-  const [archiveSortOrder, setArchiveSortOrder] = useState('asc'); // 'asc' (chronological steps) | 'desc'
+  const [archiveSortOrder, setArchiveSortOrder] = useState('desc'); // 'desc' (الأحدث للأقدم) | 'asc' (من الأقدم للأحدث)
   const [archivePage, setArchivePage] = useState(1);
   const [isEditingWhatsapp, setIsEditingWhatsapp] = useState(false);
   const [whatsappInput, setWhatsappInput] = useState(client.whatsappPhone || '');

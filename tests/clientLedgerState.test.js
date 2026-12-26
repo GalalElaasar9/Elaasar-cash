@@ -492,5 +492,11 @@ describe('Client Active Ledger Resolution (Fawry/Instant Deferred Recharges & Ex
     expect(ledgerB.paidNet).toBe(1500);
     expect(ledgerB.remainingDebt).toBe(2500);
     expect(ledgerB.effectiveClientType).toBe('مدين');
+
+    const accCode = fs.readFileSync(path.resolve('src/components/ClientAccountsView.jsx'), 'utf8');
+    const cardCode = fs.readFileSync(path.resolve('src/components/ClientCard.jsx'), 'utf8');
+    expect(accCode).toContain("useState('desc')");
+    expect(cardCode).toContain("useState('desc')");
+    expect(accCode).toContain('rerouteAttributions={group.rerouteAttributions}');
   });
 });
