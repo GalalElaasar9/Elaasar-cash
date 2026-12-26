@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { computeDailyProfitSummary, computePeriodProfitSummary } from '../src/utils/profitAnalytics.js';
-import { calculateWalletStats } from '../src/utils/formatters.js';
+import { calculateWalletStats, computeSalesInvoiceSettlement } from '../src/utils/formatters.js';
 import { TAB_PERMISSION_DEFINITIONS, PERMISSION_PRESETS } from '../src/utils/securityPermissions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -260,5 +260,63 @@ describe('Sales Invoice Page & Context Integration', () => {
     expect(salesViewCode).toContain('QUICK_PAGE_SIZE = 10');
     expect(salesViewCode).toContain('<QuickSectionPagination');
     expect(salesViewCode).not.toContain('QUICK_BALANCE_AMOUNTS');
+    expect(salesViewCode).not.toContain('نفس المبلغ');
+    expect(salesViewCode).toContain('computeSalesInvoiceSettlement');
+    expect(salesViewCode).toContain('settledPaymentStatus');
+    expect(salesViewCode).toContain('displayedStatus === st.id');
+
+    // Client paying 10,000 via Vodafone Cash (0.99 = 9,900 net) leaves 100 remaining debt on client
+    const fullVf = computeSalesInvoiceSettlement({
+      netTotal: 10000,
+      nominalPaid: 10000,
+      walletCollectedAmount: 9900,
+      isClientMode: true
+    });
+    expect(fullVf.settledPaidAmount).toBe(9900);
+    expect(fullVf.remainingAmount).toBe(100);
+    expect(fullVf.paymentStatus).toBe('partial');
+
+    // Split payment 920 cash + 10,000 Vodafone Cash (9,900 net) on 10,920 invoice = 10,820 settled, 100 remaining
+    const splitVf = computeSalesInvoiceSettlement({
+      netTotal: 10920,
+      nominalPaid: 10920,
+      walletCollectedAmount: 10820,
+      isClientMode: true
+    });
+    expect(splitVf.settledPaidAmount).toBe(10820);
+    expect(splitVf.remainingAmount).toBe(100);
+    expect(splitVf.paymentStatus).toBe('partial');
+
+    // Split payment 10,000 Vodafone Cash (9,900 net) + 100 InstaPay (10,100 nominal / 10,000 collected) on 10,000 invoice = fully settled (0 remaining)
+    const vfPlusInstapay = computeSalesInvoiceSettlement({
+      netTotal: 10000,
+      nominalPaid: 10000,
+      walletCollectedAmount: 10000,
+      isClientMode: true
+    });
+    expect(vfPlusInstapay.settledPaidAmount).toBe(10000);
+    expect(vfPlusInstapay.remainingAmount).toBe(0);
+    expect(vfPlusInstapay.paymentStatus).toBe('paid');
+
+    const walkinVfPlusInstapay = computeSalesInvoiceSettlement({
+      netTotal: 10000,
+      nominalPaid: 10100,
+      walletCollectedAmount: 10000,
+      isClientMode: false
+    });
+    expect(walkinVfPlusInstapay.settledPaidAmount).toBe(10000);
+    expect(walkinVfPlusInstapay.remainingAmount).toBe(0);
+    expect(walkinVfPlusInstapay.paymentStatus).toBe('paid');
+
+    expect(salesViewCode).toContain('max-h-[42vh] lg:max-h-[46%] overflow-y-auto');
+    expect(salesViewCode).toContain('Math.abs(walletCollectedAmount - effectivePaid) <= 0.05');
+    expect(salesViewCode).toContain('submitBlockReason');
+    expect(salesViewCode).toContain('يرجى اختيار العميل العادي المسجل لإتمام الفاتورة');
+    expect(salesViewCode).toContain('walletDepositAmount: sp.amount');
+    expect(salesViewCode).not.toContain('تقسيم الدفع:');
+    expect(salesViewCode).not.toContain('الصافي المستلم على فودافون كاش');
+    expect(ctxCode).toContain('matchesNetWithVfFee');
+    expect(ctxCode).toContain('walletDepositAmount');
+    expect(ctxCode).toContain('const spDepositAmt = Number(sp.walletDepositAmount ?? spInvoiceAmt) || 0;');
   });
 });

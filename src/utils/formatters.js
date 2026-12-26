@@ -1978,3 +1978,38 @@ export function getPaginationItems(currentPage, totalPages, maxDirect = 8) {
   items.push(total);
   return items;
 }
+
+/**
+ * Computes net settled amount, remaining debt, and status for a sales invoice.
+ * For registered directory clients, shortfalls from Vodafone Cash commission deductions
+ * (e.g. 10,000 transferred * 0.99 = 9,900 received) remain owed on the client (100 EGP).
+ */
+export function computeSalesInvoiceSettlement({
+  netTotal = 0,
+  nominalPaid = 0,
+  walletCollectedAmount = 0,
+  isClientMode = false
+} = {}) {
+  const safeNet = Math.max(0, Number(netTotal) || 0);
+  const safeNominal = Math.max(0, Number(nominalPaid) || 0);
+  const safeCollected = Math.max(0, Number(walletCollectedAmount) || 0);
+
+  if (!isClientMode) {
+    const paid = safeNominal > 0 ? Math.min(safeNet, safeNominal) : 0;
+    return {
+      settledPaidAmount: Number(paid.toFixed(2)),
+      remainingAmount: Math.max(0, Number((safeNet - paid).toFixed(2))),
+      paymentStatus: paid <= 0 ? 'unpaid' : paid < safeNet ? 'partial' : 'paid'
+    };
+  }
+
+  const settled = safeNominal <= 0 ? 0 : Math.min(safeNet, safeCollected);
+  const settledRounded = Number(settled.toFixed(2));
+  const remaining = Math.max(0, Number((safeNet - settledRounded).toFixed(2)));
+  const status = settledRounded <= 0 ? 'unpaid' : remaining > 0 ? 'partial' : 'paid';
+  return {
+    settledPaidAmount: settledRounded,
+    remainingAmount: remaining,
+    paymentStatus: status
+  };
+}

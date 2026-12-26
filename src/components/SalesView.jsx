@@ -9,7 +9,8 @@ import {
   calculateMultiplierCommission,
   buildWhatsAppUrl,
   getTodayString,
-  getLocalDateString
+  getLocalDateString,
+  computeSalesInvoiceSettlement
 } from '../utils/formatters';
 import { storage } from '../utils/storage';
 import { getInstantProvider } from '../utils/instantBalance';
@@ -782,9 +783,17 @@ export default function SalesView() {
       return;
     }
     const mode = inv.customerMode === 'client' ? 'client' : 'walkin';
+    const nominalPaidFromSplits =
+      Array.isArray(inv.paymentSplits) && inv.paymentSplits.length > 0
+        ? Number(inv.paymentSplits.reduce((s, sp) => s + (Number(sp.amount) || 0), 0).toFixed(2))
+        : (Number(inv.paidAmount) || 0);
     const nextStatus =
       mode === 'client'
-        ? (['paid', 'partial', 'unpaid'].includes(inv.paymentStatus) ? inv.paymentStatus : 'paid')
+        ? (nominalPaidFromSplits <= 0
+            ? 'unpaid'
+            : nominalPaidFromSplits < (Number(inv.netTotal) || 0) - 0.01
+            ? 'partial'
+            : 'paid')
         : 'paid';
     const mappedItems = (inv.items || []).map((it, idx) => {
       if (it?.itemType === 'balance') {
@@ -818,7 +827,7 @@ export default function SalesView() {
     setInvoiceItems(mappedItems);
     setDiscount(Number(inv.discount) > 0 ? String(inv.discount) : '');
     setPaymentStatus(nextStatus);
-    setPaidAmount(mode === 'client' ? String(Number(inv.paidAmount) || 0) : '');
+    setPaidAmount(mode === 'client' ? String(nominalPaidFromSplits) : '');
 
     if (Array.isArray(inv.paymentSplits) && inv.paymentSplits.length > 0) {
       const methods = Array.from(new Set(inv.paymentSplits.map((sp) => sp.method).filter((m) => ['cash', 'vodafone_cash', 'instapay'].includes(m))));
@@ -1180,9 +1189,6 @@ export default function SalesView() {
         : [{ method: selectedMethods[0] || 'cash', amount: Number(effectivePaid.toFixed(2)) }];
 
     const splitTotalPaid = Number(resolvedSplits.reduce((s, sp) => s + sp.amount, 0).toFixed(2));
-    const hasSplitMismatch =
-      effectivePaid > 0 && isSplitMode && Math.abs(splitTotalPaid - effectivePaid) > 0.05;
-
     const vfShareAmount =
       resolvedSplits.find((sp) => sp.method === 'vodafone_cash')?.amount || 0;
     const resolvedVodafoneMode = vodafoneCommissionCtrl.mode === 'add' ? 'deduct' : vodafoneCommissionCtrl.mode;
@@ -1210,11 +1216,32 @@ export default function SalesView() {
         .reduce((s, sp) => s + (sp.method === 'vodafone_cash' ? vfCollectedAmount : sp.amount), 0)
         .toFixed(2)
     );
+    const hasSplitMismatch =
+      effectivePaid > 0 &&
+      isSplitMode &&
+      Math.abs(splitTotalPaid - effectivePaid) > 0.05 &&
+      !(
+        vodafoneCommission < 0 &&
+        splitTotalPaid >= effectivePaid - 0.05 &&
+        walletCollectedAmount <= effectivePaid + 0.05 &&
+        (customerMode === 'client' || Math.abs(walletCollectedAmount - effectivePaid) <= 0.05)
+      );
+    const {
+      settledPaidAmount,
+      remainingAmount: settledRemainingAmount,
+      paymentStatus: settledPaymentStatus
+    } = computeSalesInvoiceSettlement({
+      netTotal,
+      nominalPaid: effectivePaid,
+      walletCollectedAmount: effectivePaid > 0 ? walletCollectedAmount : 0,
+      isClientMode: customerMode === 'client'
+    });
     const enrichedSplits = resolvedSplits
       .filter((sp) => sp.amount > 0)
       .map((sp) => ({
         method: sp.method,
         amount: sp.amount,
+        walletDepositAmount: sp.amount,
         collectedAmount: sp.method === 'vodafone_cash' ? vfCollectedAmount : sp.amount,
         commission: sp.method === 'vodafone_cash' ? vodafoneCommission : 0,
         shopWalletId: sp.method === 'vodafone_cash' ? shopWalletId : null,
@@ -1231,8 +1258,10 @@ export default function SalesView() {
       netTotal,
       isBelowTotalCost,
       effectiveStatus,
+      settledPaymentStatus,
       effectivePaid,
-      remainingAmount,
+      effectiveCollectedPaid: settledPaidAmount,
+      remainingAmount: settledRemainingAmount,
       isSplitMode,
       splitTotalPaid,
       hasSplitMismatch,
@@ -1322,13 +1351,36 @@ export default function SalesView() {
   const handleSplitAmountChange = (methodId, rawVal) => {
     const cleaned = convertArabicDigits(rawVal).replace(/[^0-9.]/g, '');
     const typedNum = Number(cleaned) || 0;
+    const resolvedVfMode = vodafoneCommissionCtrl.mode === 'add' ? 'deduct' : vodafoneCommissionCtrl.mode;
+    const calcVfNet = (nominal) => {
+      if (nominal <= 0) return 0;
+      const calc = calculateMultiplierCommission(nominal, resolvedVfMode, vodafoneCommissionCtrl.factor);
+      return Math.max(0, Math.min(nominal, Number(calc.finalAmount.toFixed(2))));
+    };
     setSplitAmounts((prev) => {
       const next = { ...prev, [methodId]: cleaned };
       if (customerMode === 'walkin' && selectedMethods.length === 2) {
         const otherId = selectedMethods.find((m) => m !== methodId);
         if (otherId) {
-          const remainder = Math.max(0, Number((invoiceCalculation.netTotal - typedNum).toFixed(2)));
-          next[otherId] = String(remainder);
+          if (methodId === 'vodafone_cash') {
+            const effVf = vfCustomWalletAmount !== ''
+              ? Math.max(0, Number(convertArabicDigits(vfCustomWalletAmount)) || 0)
+              : calcVfNet(typedNum);
+            const remainder = Math.max(0, Number((invoiceCalculation.netTotal - effVf).toFixed(2)));
+            next[otherId] = String(remainder);
+          } else if (otherId === 'vodafone_cash') {
+            const existingVf = Number(convertArabicDigits(String(prev.vodafone_cash || '0'))) || 0;
+            const existingVfNet = vfCustomWalletAmount !== ''
+              ? Math.max(0, Number(convertArabicDigits(vfCustomWalletAmount)) || 0)
+              : calcVfNet(existingVf);
+            if (!(existingVf > 0 && Math.abs(existingVfNet + typedNum - invoiceCalculation.netTotal) <= 0.05)) {
+              const remainder = Math.max(0, Number((invoiceCalculation.netTotal - typedNum).toFixed(2)));
+              next[otherId] = String(remainder);
+            }
+          } else {
+            const remainder = Math.max(0, Number((invoiceCalculation.netTotal - typedNum).toFixed(2)));
+            next[otherId] = String(remainder);
+          }
         }
       }
       if (customerMode === 'client') {
@@ -1387,6 +1439,17 @@ export default function SalesView() {
     setPaymentStatus(nextStatus);
     if (nextStatus === 'paid') {
       setPaidAmount(net > 0 ? String(net) : '');
+      if (
+        net > 0 &&
+        selectedMethods.includes('vodafone_cash') &&
+        vodafoneCommissionCtrl.mode !== 'none' &&
+        vfCustomWalletAmount === ''
+      ) {
+        showToast(
+          'ملاحظة: وجود خصم عمولة فودافون كاش يُبقي فرق العمولة كمتبقي على العميل فتصبح الحالة «دفع جزئي» — اختر «بدون» أو أدخل صافي التحصيل كاملاً للسداد الكامل',
+          'info'
+        );
+      }
     } else if (nextStatus === 'unpaid') {
       setPaidAmount('0');
     } else {
@@ -1409,6 +1472,36 @@ export default function SalesView() {
     setIsCustomDateManual(true);
     setCustomDate(rawVal);
   };
+
+  const submitBlockReason = useMemo(() => {
+    if (!canSell) return 'ليس لديك صلاحية إصدار فواتير البيع';
+    if (invoiceItems.length === 0) return '';
+    if (invoiceCalculation.selectedItemsCount !== invoiceItems.length) {
+      return 'يرجى إدخال قيمة أو إكمال بيانات جميع بنود الفاتورة';
+    }
+    if (invoiceCalculation.hasStockError) {
+      return 'توجد كمية أو قيمة رصيد غير مكتملة أو تتجاوز المتاح';
+    }
+    if (invoiceCalculation.netTotal <= 0) {
+      return 'صافي الفاتورة يجب أن يكون أكبر من صفر';
+    }
+    if (customerMode === 'client' && !clientId) {
+      return 'يرجى اختيار العميل العادي المسجل لإتمام الفاتورة';
+    }
+    if (invoiceCalculation.hasSplitMismatch) {
+      return 'تأكد من توزيع المبالغ على وسائل الدفع بحيث يطابق المطلوب سداده';
+    }
+    return '';
+  }, [
+    canSell,
+    invoiceItems.length,
+    invoiceCalculation.selectedItemsCount,
+    invoiceCalculation.hasStockError,
+    invoiceCalculation.netTotal,
+    invoiceCalculation.hasSplitMismatch,
+    customerMode,
+    clientId
+  ]);
 
   const isFormValid = Boolean(
     canSell &&
@@ -2757,7 +2850,7 @@ export default function SalesView() {
                     </p>
                   </div>
                 ) : (
-                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 max-h-60 lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto">
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 min-h-[140px] max-h-64 lg:max-h-none lg:flex-1 lg:min-h-[150px] overflow-y-auto">
                     {invoiceCalculation.enriched.map((item, idx) => {
                       if (item.itemType === 'balance') {
                         return (
@@ -2992,31 +3085,39 @@ export default function SalesView() {
               </div>
 
               {/* 3 & 4. Sticky Bottom Footer: Payment Controls, Totals & Submit */}
-              <div className="bg-slate-50/90 dark:bg-slate-800/70 border-t border-slate-200 dark:border-slate-700 shrink-0 lg:max-h-[60%] lg:overflow-y-auto">
+              <div className="bg-slate-50/90 dark:bg-slate-800/70 border-t border-slate-200 dark:border-slate-700 shrink-0 max-h-[42vh] lg:max-h-[46%] overflow-y-auto">
                 {/* 3. Payment Controls */}
                 <div className="px-3 py-2 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-700 space-y-1.5">
-                  {customerMode === 'client' && (
-                    <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
-                      {[
-                        { id: 'paid', label: 'مدفوعة بالكامل' },
-                        { id: 'partial', label: 'دفع جزئي' },
-                        { id: 'unpaid', label: 'آجل بالكامل' }
-                      ].map((st) => (
-                        <button
-                          key={st.id}
-                          type="button"
-                          onClick={() => handleSelectPaymentStatus(st.id)}
-                          className={`px-1.5 py-1 rounded-md text-[11px] font-black transition-all text-center whitespace-nowrap ${
-                            paymentStatus === st.id
-                              ? 'bg-red-600 text-white shadow-xs'
-                              : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/60'
-                          }`}
-                        >
-                          {st.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  {customerMode === 'client' && (() => {
+                    const displayedStatus =
+                      invoiceCalculation.netTotal > 0
+                        ? invoiceCalculation.settledPaymentStatus
+                        : paymentStatus;
+                    return (
+                      <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700">
+                        {[
+                          { id: 'paid', label: 'مدفوعة بالكامل' },
+                          { id: 'partial', label: 'دفع جزئي' },
+                          { id: 'unpaid', label: 'آجل بالكامل' }
+                        ].map((st) => (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => handleSelectPaymentStatus(st.id)}
+                            className={`px-1.5 py-1 rounded-md text-[11px] font-black transition-all text-center whitespace-nowrap ${
+                              displayedStatus === st.id
+                                ? st.id === 'partial'
+                                  ? 'bg-amber-600 text-white shadow-xs'
+                                  : 'bg-red-600 text-white shadow-xs'
+                                : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/60'
+                            }`}
+                          >
+                            {st.label}
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })()}
 
                   {invoiceCalculation.effectivePaid > 0 && (
                     <div className="space-y-1.5">
@@ -3077,7 +3178,12 @@ export default function SalesView() {
                                   : 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
                               }`}
                             >
-                              {formatCurrency(invoiceCalculation.splitTotalPaid)} / {formatCurrency(invoiceCalculation.effectivePaid)}
+                              {formatCurrency(
+                                invoiceCalculation.vodafoneCommission !== 0
+                                  ? invoiceCalculation.walletCollectedAmount
+                                  : invoiceCalculation.splitTotalPaid
+                              )}{' '}
+                              / {formatCurrency(invoiceCalculation.effectivePaid)}
                             </span>
                           </div>
                           <div className="space-y-1">
@@ -3086,7 +3192,12 @@ export default function SalesView() {
                               const Icon = opt?.icon;
                               const otherSum = selectedMethods
                                 .filter((id) => id !== methodId)
-                                .reduce((s, id) => s + (parseFloat(splitAmounts[id]) || 0), 0);
+                                .reduce((s, id) => {
+                                  if (id === 'vodafone_cash' && methodId !== 'vodafone_cash') {
+                                    return s + invoiceCalculation.vfCollectedAmount;
+                                  }
+                                  return s + (parseFloat(splitAmounts[id]) || 0);
+                                }, 0);
                               const rem = Math.max(0, Math.round((invoiceCalculation.effectivePaid - otherSum) * 100) / 100);
                               const curVal = parseFloat(splitAmounts[methodId]) || 0;
                               return (
@@ -3150,49 +3261,43 @@ export default function SalesView() {
                             ))}
                           </select>
 
-                          <div className="p-2 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/50 space-y-1">
-                            <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                              <label className="text-[10px] font-black text-emerald-900 dark:text-emerald-200">
-                                المبلغ المستلم على فودافون كاش (ج.م)
-                              </label>
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => setVfCustomWalletAmount(String(invoiceCalculation.vfShareAmount))}
-                                  className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
-                                >
-                                  نفس المبلغ
-                                </button>
-                                {vfCustomWalletAmount !== '' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setVfCustomWalletAmount('')}
-                                    className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100"
-                                  >
-                                    الافتراضي ({formatCurrency(invoiceCalculation.autoVfWalletAmount)})
-                                  </button>
-                                )}
-                              </div>
-                            </div>
+                          <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/50">
+                            <span className="text-[10px] font-black text-emerald-900 dark:text-emerald-200 whitespace-nowrap shrink-0">
+                              المحسوب بالفاتورة
+                            </span>
                             <input
                               type="number"
                               min="0"
                               step="any"
                               value={vfCustomWalletAmount}
                               onChange={(e) => setVfCustomWalletAmount(e.target.value)}
-                              placeholder={`الافتراضي: ${invoiceCalculation.autoVfWalletAmount}`}
-                              className="w-full px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-800 text-xs font-mono font-black text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                              placeholder={`${invoiceCalculation.autoVfWalletAmount}`}
+                              className="flex-1 min-w-0 px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-800 text-xs font-mono font-black text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
                             />
+                            {invoiceCalculation.vfShareAmount > 0 && (
+                              <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
+                                للخط: {formatCurrency(invoiceCalculation.vfShareAmount)}
+                              </span>
+                            )}
+                            {vfCustomWalletAmount !== '' && (
+                              <button
+                                type="button"
+                                onClick={() => setVfCustomWalletAmount('')}
+                                className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 whitespace-nowrap shrink-0"
+                              >
+                                افتراضي
+                              </button>
+                            )}
                           </div>
 
                           <ClientCommissionControl
-                            compact={false}
+                            compact={true}
                             allowNone
                             allowAdd={false}
                             title="عمولة فودافون كاش:"
                             baseAmount={invoiceCalculation.vfShareAmount}
                             commission={vfCommissionProxy}
-                            summaryLabel="صافي بعد العمولة"
+                            summaryLabel="المحسوب للفاتورة"
                           />
                         </div>
                       )}
@@ -3286,47 +3391,20 @@ export default function SalesView() {
 
                       <div className="flex items-center justify-between text-[10px] font-bold pt-0.5 border-t border-slate-100 dark:border-slate-800">
                         <span className="text-slate-500 dark:text-slate-400">
-                          المدفوع: <strong className="font-mono text-emerald-700 dark:text-emerald-400">{formatCurrency(invoiceCalculation.effectivePaid)}</strong>
+                          المدفوع: <strong className="font-mono text-emerald-700 dark:text-emerald-400">{formatCurrency(invoiceCalculation.effectiveCollectedPaid)}</strong>
                         </span>
                         <span className="text-slate-500 dark:text-slate-400">
-                          المتبقي: <strong className={`font-mono ${invoiceCalculation.remainingAmount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-600 dark:text-slate-300'}`}>{formatCurrency(invoiceCalculation.remainingAmount)}</strong>
+                          المتبقي: <strong className={`font-mono ${invoiceCalculation.remainingAmount > 0 ? 'text-rose-600 dark:text-rose-400 font-black' : 'text-slate-600 dark:text-slate-300'}`}>{formatCurrency(invoiceCalculation.remainingAmount)}</strong>
                         </span>
                       </div>
                     </div>
-
-                    {invoiceCalculation.isSplitMode && invoiceCalculation.enrichedSplits.length > 1 && (
-                      <div className="px-2 py-1 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-900/50 flex flex-wrap items-center gap-1.5 text-[10px]">
-                        <span className="font-black text-emerald-900 dark:text-emerald-200">تقسيم الدفع:</span>
-                        {invoiceCalculation.enrichedSplits.map((sp) => (
-                          <span
-                            key={sp.method}
-                            className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 font-bold text-slate-700 dark:text-slate-200"
-                          >
-                            {PAYMENT_LABELS[sp.method] || sp.method}:{' '}
-                            <span className="font-mono font-black text-emerald-700 dark:text-emerald-400">
-                              {formatCurrency(sp.amount)}
-                            </span>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    {selectedMethods.includes('vodafone_cash') && invoiceCalculation.vfShareAmount > 0 && invoiceCalculation.vodafoneCommission !== 0 && (
-                      <div className="px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 space-y-0.5 text-[10px]">
-                        <div className="flex items-center justify-between font-bold text-rose-800 dark:text-rose-200">
-                          <span>عمولة فودافون كاش</span>
-                          <span className="font-mono" dir="ltr">
-                            {invoiceCalculation.vodafoneCommission > 0 ? '+' : '-'}
-                            {formatCurrency(Math.abs(invoiceCalculation.vodafoneCommission))}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between font-black text-rose-900 dark:text-rose-100">
-                          <span>الصافي المستلم على فودافون كاش</span>
-                          <span className="font-mono">{formatCurrency(invoiceCalculation.vfCollectedAmount)}</span>
-                        </div>
-                      </div>
-                    )}
                   </div>
+
+                  {submitBlockReason && (
+                    <p className="text-[10px] font-black text-rose-600 dark:text-rose-400 text-center bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 rounded-lg px-2 py-1">
+                      {submitBlockReason}
+                    </p>
+                  )}
 
                   <button
                     type="submit"
@@ -4166,7 +4244,7 @@ export default function SalesView() {
                       </span>
                     </div>
                     <div className="flex justify-between font-black text-rose-800 dark:text-rose-300">
-                      <span>الصافي بعد العمولة</span>
+                      <span>المحسوب في الفاتورة بعد العمولة</span>
                       <span className="font-mono whitespace-nowrap">
                         {formatCurrency(selectedInvoice.walletCollectedAmount ?? (Number(selectedInvoice.paidAmount) + Number(selectedInvoice.vodafoneCommission)))}
                       </span>
