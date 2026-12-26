@@ -1,5 +1,4 @@
 import React, { useState, useMemo, useRef, useLayoutEffect, useEffect, Suspense, lazy } from 'react';
-import { AlertTriangle, X } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CashProvider, useCash } from './context/CashContext';
 import { getPersistedNavValue, setPersistedNavValue } from './utils/storage';
@@ -57,7 +56,7 @@ import DailyAuditModal from './components/DailyAuditModal';
 import DailyAuditDetailsModal from './components/DailyAuditDetailsModal';
 import RecordOpeningCapitalModal from './components/RecordOpeningCapitalModal';
 
-import { UserPlus, Send, Search, Users, AlertCircle, Sparkles, LayoutGrid, Table, FileSpreadsheet, X } from 'lucide-react';
+import { UserPlus, Send, Search, Users, AlertCircle, AlertTriangle, Sparkles, LayoutGrid, Table, FileSpreadsheet, X } from 'lucide-react';
 
 const VALID_TABS = ['clients', 'clientDetails', 'accounts', 'suppliers', 'supplierDetails', 'supplierAccounts', 'daily', 'inventory', 'sales', 'purchases', 'capital', 'matrix', 'inbound', 'reports', 'trash', 'permissions'];
 
@@ -269,12 +268,12 @@ function MainApp() {
   const [dismissedClockSkew, setDismissedClockSkew] = useState(false);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || typeof fetch !== 'function') return;
+    if (typeof window === 'undefined' || typeof window.fetch !== 'function') return;
     let active = true;
     const checkClockSkew = async () => {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       try {
-        const res = await fetch('/manifest.webmanifest', { method: 'HEAD', cache: 'no-store' });
+        const res = await window.fetch('/manifest.webmanifest', { method: 'HEAD', cache: 'no-store' });
         const headerDate = res?.headers?.get?.('date');
         if (!headerDate || !active) return;
         const serverMs = new Date(headerDate).getTime();

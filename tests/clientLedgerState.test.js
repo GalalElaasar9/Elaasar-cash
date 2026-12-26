@@ -8,7 +8,8 @@ import {
   findRecentMatchingClientPayment,
   findDuplicateClientPaymentTxIds,
   getArchiveRecordTimestamp,
-  resolveArchiveRecordDisplayDate
+  resolveArchiveRecordDisplayDate,
+  applyClientRecordDatesShift
 } from '../src/utils/purchaseClientCredit.js';
 import { calculateClientCycleTotals } from '../src/utils/formatters.js';
 import { resolveClientStatStripSummary } from '../src/utils/entityDetails.js';
@@ -601,5 +602,51 @@ describe('Client Active Ledger Resolution (Fawry/Instant Deferred Recharges & Ex
 
     const cardCode = fs.readFileSync(path.resolve('src/components/ClientCard.jsx'), 'utf8');
     expect(cardCode).toContain('compareArchiveRecordsChronologically');
+  });
+
+  it('shifts selected Thursday Dec 24 operations to Saturday Dec 26 across transactions, archives, and linked suppliers without mutating amounts', () => {
+    const oldIso1 = new Date(2026, 11, 24, 13, 50, 0).toISOString();
+    const oldIso2 = new Date(2026, 11, 24, 4, 34, 0).toISOString();
+    const keepIso = new Date(2026, 11, 24, 2, 10, 0).toISOString();
+
+    const transactions = [
+      { id: 'tx-move-1', clientId: 'cli-1', type: 'recharge', amount: 9999.64, date: oldIso1, dateOnly: '2026-12-24' },
+      { id: 'tx-move-2', clientId: 'cli-1', type: 'client_payment', amount: 17631, payToSupplierId: 'sup-1', linkedSupplierPaymentId: 'spay-1', date: oldIso2, dateOnly: '2026-12-24' },
+      { id: 'tx-stay', clientId: 'cli-1', type: 'recharge', amount: 500, date: keepIso, dateOnly: '2026-12-24' }
+    ];
+    const clientArchives = [
+      { id: 'arch-1', transactionId: 'tx-move-1', clientId: 'cli-1', rechargeAmount: 9999.64, date: oldIso1, dateOnly: '2026-12-24' },
+      { id: 'arch-2', transactionId: 'tx-move-2', clientId: 'cli-1', amountPaid: 17631, date: oldIso2, dateOnly: '2026-12-24' },
+      { id: 'arch-stay', transactionId: 'tx-stay', clientId: 'cli-1', rechargeAmount: 500, date: keepIso, dateOnly: '2026-12-24' }
+    ];
+    const suppliers = [
+      {
+        id: 'sup-1',
+        name: 'عز الدين',
+        payments: [{ id: 'spay-1', linkedClientPaymentTxId: 'tx-move-2', amount: 17631, date: oldIso2, dateOnly: '2026-12-24' }]
+      }
+    ];
+    const clients = [{ id: 'cli-1', name: 'محمد دريقة', settledAt: oldIso2 }];
+
+    const res = applyClientRecordDatesShift({
+      transactions,
+      clientArchives,
+      suppliers,
+      clients,
+      recordRefs: [clientArchives[0], clientArchives[1]],
+      targetDayStr: '2026-12-26'
+    });
+
+    expect(res.changedCount).toBe(2);
+    const movedTx1 = res.transactions.find((t) => t.id === 'tx-move-1');
+    const stayedTx = res.transactions.find((t) => t.id === 'tx-stay');
+    const movedSupPay = res.suppliers[0].payments[0];
+    expect(movedTx1.dateOnly).toBe('2026-12-26');
+    expect(new Date(movedTx1.date).getHours()).toBe(13);
+    expect(new Date(movedTx1.date).getMinutes()).toBe(50);
+    expect(movedTx1.amount).toBe(9999.64);
+    expect(stayedTx.dateOnly).toBe('2026-12-24');
+    expect(movedSupPay.dateOnly).toBe('2026-12-26');
+    expect(res.clients[0].settledAt).toBe(res.transactions.find((t) => t.id === 'tx-move-2').date);
   });
 });

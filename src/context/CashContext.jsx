@@ -11992,40 +11992,6 @@ export function CashProvider({ children }) {
       const oldTransferId = currentInfo.supplierTransferRecord?.id || tx.supplierTransferId || null;
       if (oldTransferId) {
         autoLinkedSupplierTransfersRef.current.add(oldTransferId);
-      }
-      setSuppliers(prev => prev.map(s => {
-        if (!oldTransferId || (s.id !== oldSupId && !(s.transfers || []).some(t => t.id === oldTransferId))) {
-          return s;
-        }
-        return {
-          ...s,
-          transfers: (s.transfers || []).filter(t => t.id !== oldTransferId)
-        };
-      }));
-    }
-
-    txIdsToRemove.forEach(id => realtime.deleteTransaction(id));
-    setTransactions(prev => prev.filter(t => !txIdsToRemove.has(t.id)));
-    setClientArchives(prev => removeRechargeFromClientArchives(prev, tx));
-
-    // If the client now has zero remaining unsettled debt/credit after cancellation, revert status to 'عادي'
-    if (resolvedClient) {
-      const walletIdsSet = new Set((resolvedClient.wallets || []).map(w => w.id));
-      const settledTs = resolvedClient.settledAt ? new Date(resolvedClient.settledAt).getTime() : 0;
-      const exDebt = Number(resolvedClient.excessDebt) || 0;
-      const exCredit = Number(resolvedClient.excessCredit) || 0;
-      let cutoff = settledTs;
-      if (exCredit > 0 && resolvedClient.excessCreditDate) cutoff = new Date(resolvedClient.excessCreditDate).getTime();
-      else if (exDebt > 0 && resolvedClient.excessDebtDate) cutoff = new Date(resolvedClient.excessDebtDate).getTime();
-
-      const remainingClientTxs = transactions.filter(t => {
-        if (!t || txIdsToRemove.has(t.id) || t.isSettled || t.isShopWallet) return false;
-        const belongs =
-          walletIdsSet.has(t.walletId) ||
-          t.clientId === resolvedClient.id ||
-          t.customerId === resolvedClient.id;
-        if (!belongs) return false;
-        if (cutoff === 0) return true;
         return new Date(t.date).getTime() > cutoff;
       });
 
@@ -12982,7 +12948,6 @@ export function CashProvider({ children }) {
         addRecharge,
         addClientPayment,
         archiveClientCycle,
-        shiftClientOperationDates,
         deleteClientArchive,
         clearClientArchive,
         clientArchives,

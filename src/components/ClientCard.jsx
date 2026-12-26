@@ -50,6 +50,7 @@ import { usePersistedEntityFilter } from '../hooks/usePersistedEntityFilter';
 import { Popover } from '../design-system';
 import ClientCommissionControl from './CommissionControl';
 import SupplierAttributionBadges from './SupplierAttributionBadges';
+import ShiftOperationDateModal from './ShiftOperationDateModal';
 import {
   Phone,
   Plus,
@@ -119,6 +120,7 @@ export default function ClientCard({
     dismissedArchiveIds,
     deleteClientArchive,
     archiveClientCycle,
+    shiftClientOperationDates,
     suppliers = [],
     treasury = {},
     instapayAccounts = [],
@@ -129,7 +131,8 @@ export default function ClientCard({
     closeClientDailyShift,
     deleteClientDailyShift,
     toggleClientPin,
-    hasPermission
+    hasPermission,
+    isOwnerMode
   } = useCash();
 
   const canDelete = hasPermission ? hasPermission('allowDelete') : true;
@@ -173,6 +176,8 @@ export default function ClientCard({
   const [archiveModalTab, setArchiveModalTab] = useState('steps'); // 'steps' | 'recharges' | 'payments'
   const [archiveSortOrder, setArchiveSortOrder] = useState('desc'); // 'desc' (الأحدث للأقدم) | 'asc' (من الأقدم للأحدث)
   const [archivePage, setArchivePage] = useState(1);
+  const [selectedArchiveKeys, setSelectedArchiveKeys] = useState([]);
+  const [dateShiftModalRecords, setDateShiftModalRecords] = useState(null);
   const [isEditingWhatsapp, setIsEditingWhatsapp] = useState(false);
   const [whatsappInput, setWhatsappInput] = useState(client.whatsappPhone || '');
   const [whatsappError, setWhatsappError] = useState('');
@@ -3064,7 +3069,30 @@ export default function ClientCard({
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {isOwnerMode && canEdit && selectedArchiveKeys.length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const keySet = new Set(selectedArchiveKeys);
+                          const chosen = clientArchiveList.filter((r) => keySet.has(r.transactionId || r.id));
+                          if (chosen.length > 0) setDateShiftModalRecords(chosen);
+                        }}
+                        className="btn-interactive flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-xs"
+                      >
+                        <Calendar className="w-3.5 h-3.5" />
+                        <span>تعديل تاريخ المحدد ({selectedArchiveKeys.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedArchiveKeys([])}
+                        className="px-2.5 py-2 sm:py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold hover:bg-slate-100"
+                      >
+                        إلغاء التحديد
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={() => setArchiveSortOrder(prev => prev === 'asc' ? 'desc' : 'asc')}
@@ -3223,6 +3251,28 @@ export default function ClientCard({
                       <table className="w-full text-right border-collapse text-xs">
                         <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-black border-b border-slate-200 dark:border-slate-750">
                           <tr>
+                            {isOwnerMode && canEdit && (
+                              <th className="py-2.5 px-2 w-10 text-center">
+                                <input
+                                  type="checkbox"
+                                  aria-label="تحديد كل العمليات في الصفحة"
+                                  checked={
+                                    paginatedArchiveList.length > 0 &&
+                                    paginatedArchiveList.every((r) => selectedArchiveKeys.includes(r.transactionId || r.id))
+                                  }
+                                  onChange={(e) => {
+                                    const pageKeys = paginatedArchiveList.map((r) => r.transactionId || r.id).filter(Boolean);
+                                    if (e.target.checked) {
+                                      setSelectedArchiveKeys((prev) => Array.from(new Set([...prev, ...pageKeys])));
+                                    } else {
+                                      const pageSet = new Set(pageKeys);
+                                      setSelectedArchiveKeys((prev) => prev.filter((k) => !pageSet.has(k)));
+                                    }
+                                  }}
+                                  className="w-4 h-4 accent-blue-600 rounded cursor-pointer"
+                                />
+                              </th>
+                            )}
                             <th className="py-2.5 px-3 w-16 text-center">الخطوة</th>
                             <th className="py-2.5 px-3 min-w-[130px]">التاريخ والوقت</th>
                             <th className="py-2.5 px-3 min-w-[150px]">نوع العملية</th>
@@ -3232,11 +3282,13 @@ export default function ClientCard({
                             <th className="py-2.5 px-3 min-w-[160px] text-slate-900 dark:text-white bg-slate-200/50 dark:bg-slate-750 font-black">الرصيد بعد الحركة (المتبقي)</th>
                             <th className="py-2.5 px-3 min-w-[90px]">الفائض</th>
                             <th className="py-2.5 px-3 min-w-[160px]">الملاحظات</th>
-                            <th className="py-2.5 px-3 w-12 text-center">حذف</th>
+                            <th className="py-2.5 px-3 w-20 text-center">إجراء</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                           {paginatedArchiveList.map((arch, idx) => {
+                            const recKey = arch.transactionId || arch.id;
+                            const isChecked = Boolean(recKey && selectedArchiveKeys.includes(recKey));
                             const isRecharge = arch.operationCategory === 'recharge' || arch.cycleType?.includes('شحن');
                             const isPayout = arch.operationCategory === 'payout' || arch.cycleType?.includes('صرف مستحقات');
                             const { rawRechargeAmt, netRechargeAmt, hasCommissionDiff } = resolveArchiveRechargeAmounts(arch);
@@ -3256,6 +3308,23 @@ export default function ClientCard({
                                     : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/50'
                                 }`}
                               >
+                                {isOwnerMode && canEdit && (
+                                  <td className="py-2.5 px-2 text-center">
+                                    <input
+                                      type="checkbox"
+                                      checked={isChecked}
+                                      onChange={(e) => {
+                                        if (!recKey) return;
+                                        setSelectedArchiveKeys((prev) =>
+                                          e.target.checked
+                                            ? Array.from(new Set([...prev, recKey]))
+                                            : prev.filter((k) => k !== recKey)
+                                        );
+                                      }}
+                                      className="w-4 h-4 accent-blue-600 rounded cursor-pointer"
+                                    />
+                                  </td>
+                                )}
                                 <td className="py-2.5 px-3 text-center">
                                   <span className="inline-block px-2 py-0.5 rounded-full font-mono font-bold text-[11px] bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
                                     #{arch.stepNumber || idx + 1}
@@ -3423,14 +3492,26 @@ export default function ClientCard({
                                 </td>
 
                                 <td className="py-2.5 px-3 text-center">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteArchive(arch)}
-                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                                    title="حذف هذه العملية من الأرشيف"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
+                                  <div className="flex items-center justify-center gap-1">
+                                    {isOwnerMode && canEdit && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setDateShiftModalRecords([arch])}
+                                        className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
+                                        title="تعديل تاريخ هذه العملية"
+                                      >
+                                        <Calendar className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteArchive(arch)}
+                                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                      title="حذف هذه العملية من الأرشيف"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
                                 </td>
                               </tr>
                             );
@@ -3526,14 +3607,26 @@ export default function ClientCard({
                                   {formatRerouteNotesText(rc.notes) || 'شحن رصيد للخط'}
                                 </td>
                                 <td className="py-2.5 px-3 text-center">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteArchive(rc)}
-                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                                    title="حذف حركة الشحن"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
+                                  <div className="flex items-center justify-center gap-1">
+                                    {isOwnerMode && canEdit && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setDateShiftModalRecords([rc])}
+                                        className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
+                                        title="تعديل تاريخ هذه العملية"
+                                      >
+                                        <Calendar className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteArchive(rc)}
+                                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                      title="حذف حركة الشحن"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
                                 </td>
                               </tr>
                             );
@@ -3620,14 +3713,26 @@ export default function ClientCard({
                                   {p.notes || 'سداد دفعة من الحساب'}
                                 </td>
                                 <td className="py-2.5 px-3 text-center">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteArchive(p)}
-                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                                    title="حذف حركة السداد"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
+                                  <div className="flex items-center justify-center gap-1">
+                                    {isOwnerMode && canEdit && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setDateShiftModalRecords([p])}
+                                        className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
+                                        title="تعديل تاريخ حركة السداد"
+                                      >
+                                        <Calendar className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteArchive(p)}
+                                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                      title="حذف حركة السداد"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
                                 </td>
                               </tr>
                             );
@@ -3705,6 +3810,19 @@ export default function ClientCard({
         </div>,
         document.body
       )}
+
+      <ShiftOperationDateModal
+        isOpen={Boolean(dateShiftModalRecords?.length)}
+        onClose={() => setDateShiftModalRecords(null)}
+        records={dateShiftModalRecords || []}
+        clientName={client?.name || ''}
+        onConfirm={(recs, nextDay) => {
+          const count = shiftClientOperationDates?.(recs, nextDay);
+          if (count > 0) {
+            setSelectedArchiveKeys([]);
+          }
+        }}
+      />
 
     </div>
   );
