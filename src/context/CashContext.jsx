@@ -60,7 +60,8 @@ import {
   buildRegisteredClientDeletePatch,
   resolveClientLedgerSnapshot,
   reconcileCorruptedClientCycles,
-  findRecentMatchingClientPayment
+  findRecentMatchingClientPayment,
+  applyClientRecordDatesShift
 } from '../utils/purchaseClientCredit';
 import { mergePurchaseItemIntoInventoryVariants } from '../utils/purchaseVariants';
 import {
@@ -5616,6 +5617,49 @@ export function CashProvider({ children }) {
       return next;
     });
     showToast('تم مسح السجل من الأرشيف مع بقاء المبيعات وحركات الخط كما هي', 'info');
+  };
+
+  /**
+   * Owner-only helper to shift/correct mistakenly dated client operations (e.g. entered while
+   * device clock was on Thursday) onto `targetDayStr` (`YYYY-MM-DD`) across all linked slices.
+   */
+  const shiftClientOperationDates = (recordRefs = [], targetDayStr) => {
+    if (isCashierMode) {
+      showToast('تعديل تاريخ العمليات متاح لحساب صاحب المحل فقط', 'error');
+      return 0;
+    }
+    if (!requirePermission('allowEdit', 'تعديل تاريخ العمليات')) return 0;
+    const res = applyClientRecordDatesShift({
+      transactions,
+      clientArchives,
+      suppliers,
+      clients,
+      recordRefs,
+      targetDayStr
+    });
+    if (!res || res.changedCount === 0) {
+      showToast('لم يتم العثور على عمليات صالحة للتعديل', 'info');
+      return 0;
+    }
+    setTransactionsRaw(res.transactions);
+    setClientArchivesRaw(res.clientArchives);
+    setSuppliersRaw(res.suppliers);
+    if (res.updatedClientIds.length > 0) {
+      setClients(res.clients);
+      res.updatedClientIds.forEach((cid) => {
+        const updatedC = res.clients.find((c) => c.id === cid);
+        if (updatedC) realtime.saveClient(updatedC);
+      });
+    }
+    res.updatedTxIds.forEach((tid) => {
+      const updatedT = res.transactions.find((t) => t.id === tid);
+      if (updatedT) realtime.addTransaction(updatedT);
+    });
+    showToast(
+      `تم تعديل تاريخ ${res.changedCount} ${res.changedCount === 1 ? 'عملية' : 'عمليات'} إلى ${formatDateArabic(targetDayStr)} بنجاح`,
+      'success'
+    );
+    return res.changedCount;
   };
 
   // مسح كامل سجلات أرشيف العميل مع الحفاظ التام على المبيعات والشحنات على الخطوط
@@ -12938,6 +12982,7 @@ export function CashProvider({ children }) {
         addRecharge,
         addClientPayment,
         archiveClientCycle,
+        shiftClientOperationDates,
         deleteClientArchive,
         clearClientArchive,
         clientArchives,

@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useLayoutEffect, useEffect, Suspense, lazy } from 'react';
+import { AlertTriangle, X } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CashProvider, useCash } from './context/CashContext';
 import { getPersistedNavValue, setPersistedNavValue } from './utils/storage';
@@ -263,6 +264,52 @@ function MainApp() {
     }
   });
 
+  // Lightweight check comparing device clock vs HTTP Date header (warns if device date is off by >6 hours)
+  const [clockSkewInfo, setClockSkewInfo] = useState(null);
+  const [dismissedClockSkew, setDismissedClockSkew] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof fetch !== 'function') return;
+    let active = true;
+    const checkClockSkew = async () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      try {
+        const res = await fetch('/manifest.webmanifest', { method: 'HEAD', cache: 'no-store' });
+        const headerDate = res?.headers?.get?.('date');
+        if (!headerDate || !active) return;
+        const serverMs = new Date(headerDate).getTime();
+        const localMs = Date.now();
+        if (!Number.isFinite(serverMs) || Math.abs(serverMs - localMs) <= 6 * 3600 * 1000) {
+          if (active) setClockSkewInfo(null);
+          return;
+        }
+        const fmt = (ms) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+          weekday: 'long',
+          year: 'numeric',
+          month: 'long',
+          day: 'numeric'
+        }).format(new Date(ms));
+        if (active) {
+          setClockSkewInfo({
+            deviceLabel: fmt(localMs),
+            serverLabel: fmt(serverMs)
+          });
+        }
+      } catch {
+        // Ignore offline/network check errors cleanly
+      }
+    };
+    checkClockSkew();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') checkClockSkew();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+
   const [detailSupplierId, setDetailSupplierId] = useState(() => {
     try {
       return localStorage.getItem('elaasar_detail_supplier_id') || '';
@@ -517,6 +564,24 @@ function MainApp() {
             ? 'pt-16 lg:pt-4 pb-24 sm:pb-28 lg:pb-4'
             : 'pt-16 lg:pt-6 pb-24 sm:pb-28 lg:pb-12'
         } relative`}>
+          {clockSkewInfo && !dismissedClockSkew && (
+            <div className="mb-3 p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3 text-xs font-bold shadow-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>
+                  تنبيه: تاريخ هذا الجهاز ({clockSkewInfo.deviceLabel}) يختلف عن التاريخ الفعلي ({clockSkewInfo.serverLabel}) — يُرجى ضبط تاريخ الجهاز حتى تُسجَّل العمليات باليوم الصحيح.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDismissedClockSkew(true)}
+                className="p-1 rounded-lg hover:bg-amber-200/60 dark:hover:bg-amber-900/50 shrink-0"
+                title="إخفاء التنبيه"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
         {currentUser && (syncError || (syncStatus === 'offline' && pendingSyncCount > 0)) && (
           <div

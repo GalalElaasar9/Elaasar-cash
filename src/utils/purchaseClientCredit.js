@@ -1028,3 +1028,204 @@ export function findDuplicateClientPaymentTxIds(transactions, windowMs = 120000)
   }
   return duplicateIds;
 }
+
+/**
+ * Computes shifted ISO date, dateOnly (`YYYY-MM-DD`), and Arabic time while preserving
+ * the original local clock time (hours/minutes/seconds/ms) of the record.
+ */
+export function buildShiftedRecordDateParts(record, targetDayStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(targetDayStr || '').trim())) return null;
+  const [y, m, d] = targetDayStr.trim().split('-').map(Number);
+
+  const origMs = getArchiveRecordTimestamp(record);
+  let hh = 12;
+  let mm = 0;
+  let ss = 0;
+  let ms = 0;
+  if (origMs > 0) {
+    const orig = new Date(origMs);
+    hh = orig.getHours();
+    mm = orig.getMinutes();
+    ss = orig.getSeconds();
+    ms = orig.getMilliseconds();
+  }
+  const shifted = new Date(y, m - 1, d, hh, mm, ss, ms);
+  if (Number.isNaN(shifted.getTime())) return null;
+  return {
+    isoDate: shifted.toISOString(),
+    dateOnly: getLocalDateString(shifted),
+    timeStr: formatTimeArabic(shifted)
+  };
+}
+
+/**
+ * Shifts the dates of selected client operations (`transactions`, `clientArchives`,
+ * linked `suppliers` sub-records, and exact matching client cutoff timestamps)
+ * without altering any monetary amounts or balances.
+ */
+export function applyClientRecordDatesShift({
+  transactions = [],
+  clientArchives = [],
+  suppliers = [],
+  clients = [],
+  recordRefs = [],
+  targetDayStr
+} = {}) {
+  const txList = Array.isArray(transactions) ? transactions : [];
+  const archList = Array.isArray(clientArchives) ? clientArchives : [];
+  const supList = Array.isArray(suppliers) ? suppliers : [];
+  const clientList = Array.isArray(clients) ? clients : [];
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(targetDayStr || '').trim()) || !Array.isArray(recordRefs) || recordRefs.length === 0) {
+    return {
+      changedCount: 0,
+      transactions: txList,
+      clientArchives: archList,
+      suppliers: supList,
+      clients: clientList,
+      updatedTxIds: [],
+      updatedClientIds: []
+    };
+  }
+
+  const targetTxIds = new Set();
+  const targetArchIds = new Set();
+  const targetSupTransferIds = new Set();
+  const targetSupPaymentIds = new Set();
+  const oldCutoffDateUpdates = new Map(); // exact oldIso -> newIso
+
+  const addRefIds = (rec) => {
+    if (!rec) return;
+    if (typeof rec === 'string') {
+      targetTxIds.add(rec);
+      targetArchIds.add(rec);
+      return;
+    }
+    if (rec.transactionId) targetTxIds.add(rec.transactionId);
+    if (rec.id) {
+      targetArchIds.add(rec.id);
+      if (!rec.transactionId) targetTxIds.add(rec.id);
+    }
+  };
+
+  for (const ref of recordRefs) {
+    addRefIds(ref);
+  }
+
+  // Expand linked transaction & supplier IDs across matching transactions
+  for (const t of txList) {
+    if (!t || !targetTxIds.has(t.id)) continue;
+    if (t.linkedPaymentId) targetTxIds.add(t.linkedPaymentId);
+    if (t.linkedAssignedDebtId) targetTxIds.add(t.linkedAssignedDebtId);
+    if (t.linkedShopOutgoingTxId) targetTxIds.add(t.linkedShopOutgoingTxId);
+    if (t.linkedRechargeTxId) targetTxIds.add(t.linkedRechargeTxId);
+    if (t.supplierTransferId) targetSupTransferIds.add(t.supplierTransferId);
+    if (t.linkedSupplierPaymentId) targetSupPaymentIds.add(t.linkedSupplierPaymentId);
+  }
+
+  let changedCount = 0;
+  const updatedTxIds = [];
+  const nextTransactions = txList.map((t) => {
+    if (!t || !targetTxIds.has(t.id)) return t;
+    const parts = buildShiftedRecordDateParts(t, targetDayStr);
+    if (!parts) return t;
+    if (t.date && t.date !== parts.isoDate) {
+      oldCutoffDateUpdates.set(t.date, parts.isoDate);
+    }
+    changedCount += 1;
+    updatedTxIds.push(t.id);
+    return {
+      ...t,
+      date: parts.isoDate,
+      dateOnly: parts.dateOnly,
+      ...(t.shiftBusinessDate ? { shiftBusinessDate: parts.dateOnly } : {}),
+      time: parts.timeStr
+    };
+  });
+
+  const nextArchives = archList.map((a) => {
+    if (!a) return a;
+    const matches = targetArchIds.has(a.id) || (a.transactionId && targetTxIds.has(a.transactionId));
+    if (!matches) return a;
+    const parts = buildShiftedRecordDateParts(a, targetDayStr);
+    if (!parts) return a;
+    if (a.date && a.date !== parts.isoDate) {
+      oldCutoffDateUpdates.set(a.date, parts.isoDate);
+    }
+    if (!a.transactionId || !updatedTxIds.includes(a.transactionId)) {
+      changedCount += 1;
+    }
+    return {
+      ...a,
+      date: parts.isoDate,
+      dateOnly: parts.dateOnly,
+      time: parts.timeStr
+    };
+  });
+
+  const nextSuppliers = supList.map((sup) => {
+    if (!sup) return sup;
+    let supChanged = false;
+    const nextTransfers = (sup.transfers || []).map((tr) => {
+      if (!tr) return tr;
+      const matches = targetSupTransferIds.has(tr.id);
+      if (!matches) return tr;
+      const parts = buildShiftedRecordDateParts(tr, targetDayStr);
+      if (!parts) return tr;
+      supChanged = true;
+      return {
+        ...tr,
+        date: parts.isoDate,
+        dateOnly: parts.dateOnly,
+        ...(tr.shiftBusinessDate ? { shiftBusinessDate: parts.dateOnly } : {}),
+        time: parts.timeStr
+      };
+    });
+    const nextPayments = (sup.payments || []).map((pm) => {
+      if (!pm) return pm;
+      const matches = targetSupPaymentIds.has(pm.id) || (pm.linkedClientPaymentTxId && targetTxIds.has(pm.linkedClientPaymentTxId));
+      if (!matches) return pm;
+      const parts = buildShiftedRecordDateParts(pm, targetDayStr);
+      if (!parts) return pm;
+      supChanged = true;
+      return {
+        ...pm,
+        date: parts.isoDate,
+        dateOnly: parts.dateOnly,
+        ...(pm.shiftBusinessDate ? { shiftBusinessDate: parts.dateOnly } : {}),
+        time: parts.timeStr
+      };
+    });
+    return supChanged ? { ...sup, transfers: nextTransfers, payments: nextPayments } : sup;
+  });
+
+  const updatedClientIds = [];
+  const nextClients = clientList.map((c) => {
+    if (!c) return c;
+    const patch = {};
+    if (c.settledAt && oldCutoffDateUpdates.has(c.settledAt)) {
+      patch.settledAt = oldCutoffDateUpdates.get(c.settledAt);
+    }
+    if (c.excessDebtDate && oldCutoffDateUpdates.has(c.excessDebtDate)) {
+      patch.excessDebtDate = oldCutoffDateUpdates.get(c.excessDebtDate);
+    }
+    if (c.excessCreditDate && oldCutoffDateUpdates.has(c.excessCreditDate)) {
+      patch.excessCreditDate = oldCutoffDateUpdates.get(c.excessCreditDate);
+    }
+    if (Object.keys(patch).length > 0) {
+      updatedClientIds.push(c.id);
+      return { ...c, ...patch };
+    }
+    return c;
+  });
+
+  return {
+    changedCount,
+    transactions: nextTransactions,
+    clientArchives: nextArchives,
+    suppliers: nextSuppliers,
+    clients: nextClients,
+    updatedTxIds,
+    updatedClientIds
+  };
+}
