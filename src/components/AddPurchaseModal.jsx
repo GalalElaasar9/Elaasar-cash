@@ -1146,7 +1146,7 @@ export default function AddPurchaseModal() {
       type: purchaseType,
       goodsCategory: purchaseType === 'inventory_goods' ? goodsFocus : null,
       liquiditySourceType: isBalanceTopUp ? liquiditySourceType : null,
-      supplierId: isBalanceTopUp && liquiditySourceType === 'supplier' ? (selectedSupplierId || null) : null,
+      supplierId: (purchaseType === 'inventory_goods' || (isBalanceTopUp && liquiditySourceType === 'supplier')) ? (selectedSupplierId || null) : null,
       clientId: isBalanceTopUp && !isInstantLiquidity && liquiditySourceType === 'registered_client' ? (selectedClientId || null) : null,
       invoiceNumber: invoiceNumber.trim(),
       date,
@@ -1605,6 +1605,28 @@ export default function AddPurchaseModal() {
             )}
 
             {/* Supplier / Walk-in Client Information */}
+            {purchaseType === 'inventory_goods' && suppliers.length > 0 && (
+              <div className="pt-1">
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1.5">
+                  اختيار مورد مسجل من «حسابات الموردين» (اختياري):
+                </label>
+                <SearchableSupplierSelect
+                  suppliers={suppliers}
+                  selectedSupplierId={selectedSupplierId}
+                  allowClear
+                  clearLabel="-- أو كتابة اسم مورد آخر يدوياً بالأسفل --"
+                  onSelectSupplier={(sid) => {
+                    setSelectedSupplierId(sid);
+                    const sup = suppliers.find((s) => s.id === sid) || null;
+                    if (sup) {
+                      setSupplierName(sup.name || '');
+                      setSupplierPhone(sup.phone || sup.whatsappPhone || '');
+                    }
+                  }}
+                />
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between">

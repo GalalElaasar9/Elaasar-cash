@@ -411,5 +411,12 @@ describe('Purchase Defaults (0.99 Discount, Source Tabs & Registered Client Cred
     expect(resolveClientPurchaseCommission(vipClientCustom, 'cash_liquidity')).toEqual({ mode: 'deduct', factor: '0.992' });
     expect(resolveClientPurchaseCommission(vipClientAdd, 'instapay_liquidity')).toEqual({ mode: 'add', factor: '1.005' });
     expect(resolveClientPurchaseCommission(vipClientNone, 'cash_liquidity')).toEqual({ mode: 'none', factor: '0.995' });
+
+    // All registered suppliers appear in uniqueSuppliers & goods/balance purchase forms
+    const ctxSrc = fs.readFileSync(path.join(process.cwd(), 'src/context/CashContext.jsx'), 'utf8');
+    expect(ctxSrc).toMatch(/uniqueSuppliers[\s\S]*\(suppliers \|\| \[\]\)\.forEach/);
+    expect(purchasesViewSrc).toContain("purchaseType === 'inventory_goods' || (isBalanceTopUp && liquiditySourceType === 'supplier')");
+    const modalSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/AddPurchaseModal.jsx'), 'utf8');
+    expect(modalSrc).toContain("purchaseType === 'inventory_goods' && suppliers.length > 0");
   });
 });

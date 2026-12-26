@@ -74,7 +74,7 @@ export default function SearchableSupplierSelect({
               onSelectSupplier?.(filteredSuppliers[0].id);
             }
           }}
-          placeholder={placeholder}
+          placeholder={`${placeholder} (${suppliers.length})`}
           className="w-full pr-8 pl-8 py-2 text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
         />
         {searchTerm && (
@@ -117,7 +117,7 @@ export default function SearchableSupplierSelect({
       )}
 
       {/* Searchable Supplier List */}
-      <div className="max-h-36 overflow-y-auto space-y-1 p-1 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700">
+      <div className="max-h-48 overflow-y-auto space-y-1 p-1 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700">
         {allowClear && (
           <button
             type="button"

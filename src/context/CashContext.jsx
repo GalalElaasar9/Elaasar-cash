@@ -7850,12 +7850,14 @@ export function CashProvider({ children }) {
       return null;
     }
 
-    const linkedSupplierObj = isBalanceTopUp && !isRegisteredClientLiquidity && purchaseData.supplierId
+    const selectedSupObj = !isRegisteredClientLiquidity && purchaseData.supplierId
       ? suppliers.find(s => s.id === purchaseData.supplierId)
       : null;
+    const linkedSupplierObj = isBalanceTopUp && !isRegisteredClientLiquidity
+      ? selectedSupObj
+      : null;
     const purchaseShiftSupplier =
-      linkedSupplierObj ||
-      (!isRegisteredClientLiquidity && purchaseData.supplierId ? suppliers.find(s => s.id === purchaseData.supplierId) : null) ||
+      selectedSupObj ||
       (!isRegisteredClientLiquidity && purchaseData.supplierName ? suppliers.find(s => (s.name || '').trim() === purchaseData.supplierName.trim()) : null);
     const purchaseShiftMeta = resolveActiveEntityShiftMeta(purchaseShiftSupplier, purchaseData.date);
     const generatedPurchaseId = `pur-${Date.now()}`;
@@ -7881,7 +7883,7 @@ export function CashProvider({ children }) {
       invoiceNumber,
       type: purchaseData.type || 'inventory_goods',
       liquiditySourceType: isBalanceTopUp ? (purchaseData.liquiditySourceType || 'supplier') : null,
-      supplierId: linkedSupplierObj?.id || null,
+      supplierId: selectedSupObj?.id || null,
       supplierTransferId: generatedSupplierTransferId,
       clientId: linkedClientObj?.id || null,
       clientName: linkedClientObj?.name || null,
@@ -9746,11 +9748,14 @@ export function CashProvider({ children }) {
 
   const uniqueSuppliers = useMemo(() => {
     const set = new Set();
+    (suppliers || []).forEach(s => {
+      if (s?.name && s.name.trim()) set.add(s.name.trim());
+    });
     purchases.forEach(p => {
       if (p.supplierName && (p.type === 'inventory_goods' || p.type === 'cash_liquidity' || p.type === 'instant_liquidity' || p.type === 'instapay_liquidity')) set.add(p.supplierName.trim());
     });
     return Array.from(set);
-  }, [purchases]);
+  }, [purchases, suppliers]);
 
   // Capital & Treasury Calculations
   const totalInstantBalance = (instantBalanceAccounts || []).reduce(

@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useCash } from '../context/CashContext';
+import { Popover } from '../design-system';
 import { getInstantProvider, getInstantTypeLabel } from '../utils/instantBalance';
 import {
   formatCurrency,
@@ -1311,7 +1312,7 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
         type: purchaseType,
         goodsCategory: purchaseType === 'inventory_goods' ? goodsFocus : null,
         liquiditySourceType: isBalanceTopUp ? liquiditySourceType : null,
-        supplierId: isBalanceTopUp && liquiditySourceType === 'supplier' ? (selectedSupplierId || null) : null,
+        supplierId: (purchaseType === 'inventory_goods' || (isBalanceTopUp && liquiditySourceType === 'supplier')) ? (selectedSupplierId || null) : null,
         clientId: isBalanceTopUp && !isInstantLiquidity && liquiditySourceType === 'registered_client' ? (selectedClientId || null) : null,
         invoiceNumber: invoiceNumber.trim(),
         date: submitDateIso,
@@ -4091,31 +4092,84 @@ export default function PurchasesView({ onNavigateToSuppliers }) {
                 {/* 1. Supplier / Source Inputs */}
                 <div className="space-y-1.5 pb-2 border-b border-slate-100 dark:border-slate-800 shrink-0">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    <div className="relative">
-                      <input
-                        type="text"
-                        list="pv-suppliers-datalist"
-                        value={supplierName}
-                        readOnly={isBalanceTopUp && liquiditySourceType === 'registered_client'}
-                        onChange={(e) => {
-                          if (isBalanceTopUp && liquiditySourceType === 'registered_client') return;
-                          setSupplierName(e.target.value);
-                          if (selectedSupplierId) setSelectedSupplierId('');
-                        }}
-                        placeholder={
-                          isBalanceTopUp && liquiditySourceType === 'walkin_client'
-                            ? 'عميل غير مسجل (اختياري)'
-                            : 'اسم المورد / الموزع *'
-                        }
-                        className={`w-full h-8 px-2.5 rounded-lg border text-xs font-bold focus:outline-none ${
-                          isBalanceTopUp && liquiditySourceType === 'registered_client'
-                            ? 'bg-slate-100 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                            : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:border-red-500'
-                        }`}
-                      />
-                      <datalist id="pv-suppliers-datalist">
-                        {uniqueSuppliers.map((s, idx) => <option key={idx} value={s} />)}
-                      </datalist>
+                    <div className="flex items-center gap-1 min-w-0">
+                      <div className="relative flex-1 min-w-0">
+                        <input
+                          type="text"
+                          list="pv-suppliers-datalist"
+                          value={supplierName}
+                          readOnly={isBalanceTopUp && liquiditySourceType === 'registered_client'}
+                          onChange={(e) => {
+                            if (isBalanceTopUp && liquiditySourceType === 'registered_client') return;
+                            setSupplierName(e.target.value);
+                            if (selectedSupplierId) setSelectedSupplierId('');
+                          }}
+                          placeholder={
+                            isBalanceTopUp && liquiditySourceType === 'walkin_client'
+                              ? 'عميل غير مسجل (اختياري)'
+                              : 'اسم المورد / الموزع *'
+                          }
+                          className={`w-full h-8 px-2.5 rounded-lg border text-xs font-bold focus:outline-none ${
+                            isBalanceTopUp && liquiditySourceType === 'registered_client'
+                              ? 'bg-slate-100 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                              : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:border-red-500'
+                          }`}
+                        />
+                        <datalist id="pv-suppliers-datalist">
+                          {uniqueSuppliers.map((s, idx) => <option key={idx} value={s} />)}
+                        </datalist>
+                      </div>
+                      {suppliers.length > 0 && !(isBalanceTopUp && liquiditySourceType !== 'supplier') && (
+                        <Popover
+                          variant="menu"
+                          size="md"
+                          placement="bottom-start"
+                          className="p-2.5 w-80 max-w-[calc(100vw-2rem)] max-h-[min(70vh,24rem)] overflow-y-auto"
+                          trigger={({ triggerProps, isOpen }) => (
+                            <button
+                              type="button"
+                              {...triggerProps}
+                              title={`اختيار من جميع الموردين المسجلين (${suppliers.length})`}
+                              className={`h-8 px-2 rounded-lg border text-[10px] font-black inline-flex items-center gap-1 shrink-0 transition-colors ${
+                                selectedSupplierId
+                                  ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-300 dark:border-blue-700'
+                                  : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-blue-400'
+                              }`}
+                            >
+                              <Building2 className="w-3.5 h-3.5 shrink-0" />
+                              <span className="font-mono">{suppliers.length}</span>
+                              <ChevronDown className={`w-3 h-3 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                            </button>
+                          )}
+                        >
+                          {({ close }) => (
+                            <div dir="rtl">
+                              <SearchableSupplierSelect
+                                suppliers={suppliers}
+                                selectedSupplierId={selectedSupplierId}
+                                allowClear
+                                clearLabel="-- أو كتابة اسم مورد / موزع آخر يدوياً --"
+                                onSelectSupplier={(sid) => {
+                                  setSelectedSupplierId(sid);
+                                  const sup = suppliers.find((s) => s.id === sid) || null;
+                                  if (sup) {
+                                    setSupplierName(sup.name || '');
+                                    setSupplierPhone(sup.phone || sup.whatsappPhone || '');
+                                    if (isBalanceTopUp) {
+                                      setPaymentMethod('credit');
+                                      const supComm = resolveSupplierPurchaseCommission(sup, purchaseType);
+                                      if (purchaseType === 'cash_liquidity') cashCommission.reset(supComm.mode, supComm.factor);
+                                      else if (isInstantLiquidity) instantCommission.reset(supComm.mode, supComm.factor);
+                                      else if (isInstapayLiquidity) instapayBuyCommission.reset(supComm.mode, supComm.factor);
+                                    }
+                                  }
+                                  close();
+                                }}
+                              />
+                            </div>
+                          )}
+                        </Popover>
+                      )}
                     </div>
                     <input
                       type="tel"
