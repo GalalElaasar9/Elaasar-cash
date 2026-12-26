@@ -3,7 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   resolveClientLedgerSnapshot,
-  reconcileCorruptedClientCycles
+  reconcileCorruptedClientCycles,
+  compareArchiveRecordsChronologically,
+  findRecentMatchingClientPayment,
+  findDuplicateClientPaymentTxIds
 } from '../src/utils/purchaseClientCredit.js';
 import { calculateClientCycleTotals } from '../src/utils/formatters.js';
 import { resolveClientStatStripSummary } from '../src/utils/entityDetails.js';
@@ -498,5 +501,83 @@ describe('Client Active Ledger Resolution (Fawry/Instant Deferred Recharges & Ex
     expect(accCode).toContain("useState('desc')");
     expect(cardCode).toContain("useState('desc')");
     expect(accCode).toContain('rerouteAttributions={group.rerouteAttributions}');
+  });
+
+  it('sorts archive records chronologically by item.date so Dec 26 operations always supersede Dec 24 even with long IDs', () => {
+    const dec24RecordWithLongId = {
+      id: 'arch-dec24',
+      transactionId: 'tx-pay-99999999999999', // 14-digit legacy/arbitrary ID that previously hijacked sorting!
+      cycleType: 'سداد دفعة من الحساب',
+      amountPaid: 5000,
+      date: '2026-12-24T05:03:00.000Z'
+    };
+    const dec26RecordToday = {
+      id: 'arch-dec26',
+      transactionId: 'tx-rc-1798280000000-101',
+      operationCategory: 'recharge',
+      cycleType: 'شحن رصيد للخط',
+      rechargeAmount: 1000,
+      date: '2026-12-26T10:15:00.000Z'
+    };
+
+    const sorted = [dec26RecordToday, dec24RecordWithLongId].sort(compareArchiveRecordsChronologically);
+    expect(sorted.map((r) => r.id)).toEqual(['arch-dec24', 'arch-dec26']);
+    expect(sorted[sorted.length - 1].date).toBe('2026-12-26T10:15:00.000Z');
+  });
+
+  it('detects duplicate client payments within short windows and keeps deleteTransaction + archive sync intact', () => {
+    const txs = [
+      {
+        id: 'tx-pay-1',
+        clientId: 'cli-1',
+        type: 'client_payment',
+        amount: 2500,
+        paymentMethod: 'cash',
+        isCreditorPayout: false,
+        date: '2026-12-26T11:00:00.000Z',
+        createdAt: '2026-12-26T11:00:00.000Z'
+      },
+      {
+        id: 'tx-pay-2',
+        clientId: 'cli-1',
+        type: 'client_payment',
+        amount: 2500,
+        paymentMethod: 'cash',
+        isCreditorPayout: false,
+        date: '2026-12-26T11:00:08.000Z',
+        createdAt: '2026-12-26T11:00:08.000Z'
+      },
+      {
+        id: 'tx-pay-unique',
+        clientId: 'cli-1',
+        type: 'client_payment',
+        amount: 1000,
+        paymentMethod: 'vodafone_cash',
+        isCreditorPayout: false,
+        date: '2026-12-26T11:00:05.000Z'
+      }
+    ];
+
+    const dupIds = findDuplicateClientPaymentTxIds(txs);
+    expect(dupIds.has('tx-pay-1')).toBe(true);
+    expect(dupIds.has('tx-pay-2')).toBe(true);
+    expect(dupIds.has('tx-pay-unique')).toBe(false);
+
+    const recentMatch = findRecentMatchingClientPayment(
+      txs,
+      {
+        clientId: 'cli-1',
+        amount: 2500,
+        paymentMethod: 'cash',
+        isCreditorPayout: false,
+        nowTs: new Date('2026-12-26T11:00:15.000Z').getTime()
+      },
+      20000
+    );
+    expect(recentMatch?.id).toBe('tx-pay-1');
+
+    const ctxCode = fs.readFileSync(path.resolve('src/context/CashContext.jsx'), 'utf8');
+    expect(ctxCode).toContain('verifiedCommitted: true');
+    expect(ctxCode).toContain('setClientArchives(prev => prev.filter(a => a.transactionId !== txId))');
   });
 });
