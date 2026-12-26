@@ -3,6 +3,7 @@ import { useCash } from '../context/CashContext';
 import { useDialogPresence } from '../design-system';
 import { formatCurrency, formatTimeArabic, getTodayString, calculateWalletStats, getPaymentMethodLabel } from '../utils/formatters';
 import { INSTANT_PROVIDERS } from '../utils/instantBalance';
+import { findRecentMatchingClientPayment } from '../utils/purchaseClientCredit';
 import NumericInput from './NumericInput';
 import CrossEntityDestinationPicker from './CrossEntityDestinationPicker';
 import {
@@ -54,6 +55,7 @@ export default function ClientPaymentModal() {
     instantBalanceAccounts = [],
     clients = [],
     suppliers = [],
+    askConfirm,
     showToast
   } = useCash();
 
@@ -219,7 +221,7 @@ export default function ClientPaymentModal() {
   const isExactPayment = currentBalance > 0 && Math.abs(effectiveAmount - currentBalance) < 0.01;
   const remainingAfter = currentBalance > effectiveAmount ? (currentBalance - effectiveAmount) : 0;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!isOpen || submitLockRef.current) return;
     submitLockRef.current = true;
@@ -252,6 +254,35 @@ export default function ClientPaymentModal() {
       return;
     }
 
+    const effectiveMethodCheck = paymentMethod || 'cash';
+    const recentDup = findRecentMatchingClientPayment(
+      transactions,
+      {
+        clientId: client.id,
+        amount: effectiveAmount,
+        paymentMethod: effectiveMethodCheck,
+        isCreditorPayout: isCreditor,
+        payToClientId: isPayToOtherClient ? selectedPayToClientId : null,
+        payToSupplierId: isPayToSupplier ? selectedPayToSupplierId : null
+      },
+      30000
+    );
+    let allowDuplicateSubmit = false;
+    if (recentDup) {
+      const confirmRepeat = askConfirm
+        ? await askConfirm({
+            title: 'تنبيه: تم رصد عملية سداد متطابقة قبل قليل',
+            message: `تم تسجيل سداد مطابق بمبلغ ${formatCurrency(effectiveAmount)} للعميل "${client.name}" بنفس الطريقة منذ لحظات.`,
+            details: 'تأكد من عدم تكرار السداد حتى لا يتضاعف الخصم أو تزيد الأرصدة بالخطأ. هل تريد المتابعة على أي حال؟',
+            type: 'warning',
+            confirmText: 'نعم، تسجيل عملية جديدة',
+            cancelText: 'إلغاء ومنع التكرار'
+          })
+        : false;
+      if (!confirmRepeat) return;
+      allowDuplicateSubmit = true;
+    }
+
     setIsSubmitting(true);
     try {
       let paymentDate = new Date();
@@ -270,7 +301,7 @@ export default function ClientPaymentModal() {
         paymentDate = new Date(`${date}T12:00:00`);
       }
 
-      const effectiveMethod = paymentMethod || 'cash';
+      const effectiveMethod = effectiveMethodCheck;
       const defaultNote = isCreditor
         ? (isVodafoneCash
             ? `صرف مستحقات للعميل الدائن فودافون كاش (${formatCurrency(rawInputAmount)} × 0.99 = ${formatCurrency(effectiveAmount)})`
@@ -303,13 +334,17 @@ export default function ClientPaymentModal() {
         creditBefore: isCreditor ? currentBalance : 0,
         debtBefore: !isCreditor ? currentBalance : 0,
         notes: notes.trim() || defaultNote,
+        allowDuplicate: allowDuplicateSubmit,
         date: paymentDate,
         time: time
       });
 
-      if (!paymentTx) return;
+      if (!paymentTx || !paymentTx.id || paymentTx.verifiedCommitted === false) {
+        return;
+      }
 
-      const safeSettledTime = Math.max(Date.now(), paymentDate.getTime());
+      const committedDate = paymentTx.date ? new Date(paymentTx.date) : paymentDate;
+      const safeSettledTime = Math.max(Date.now(), committedDate.getTime());
       const safeSettledISO = new Date(safeSettledTime).toISOString();
 
       if (isCreditor) {
@@ -349,7 +384,7 @@ export default function ClientPaymentModal() {
             resultingType: 'مدين',
             isClosedCycle: true,
             notes: notes.trim() || `صرف مستحقات للعميل الدائن (${formatCurrency(effectiveAmount)}) وتجاوز رصيده الدائن بمقدار ${formatCurrency(excessAmount)} ج.م، تم تحويله إلى مدين بالمبلغ الزائد فقط`,
-            date: paymentDate,
+            date: committedDate,
             time
           });
 
@@ -390,7 +425,7 @@ export default function ClientPaymentModal() {
             resultingType: 'عادي',
             isClosedCycle: true,
             notes: notes.trim() || `صرف كامل مستحقات العميل الدائن (${formatCurrency(effectiveAmount)}) وتصفير حسابه بالكامل ليصبح عميل عادي (0 ج.م)`,
-            date: paymentDate,
+            date: committedDate,
             time
           });
 
@@ -416,7 +451,7 @@ export default function ClientPaymentModal() {
             resultingType: 'دائن',
             isClosedCycle: false,
             notes: notes.trim() || `صرف دفعة جزئية (${formatCurrency(effectiveAmount)}) للعميل الدائن، المتبقي له في رصيده: ${formatCurrency(remainingAfter)} ج.م`,
-            date: paymentDate,
+            date: committedDate,
             time
           });
 
@@ -467,7 +502,7 @@ export default function ClientPaymentModal() {
             resultingType: 'دائن',
             isClosedCycle: true,
             notes: notes.trim() || defaultNote || `سداد كامل المديونية السابقة (${formatCurrency(currentBalance)}) ودفع زيادة بمقدار ${formatCurrency(excessCreditAmount)} ج.م، تم تحويله إلى دائن برصيد الفائض فقط`,
-            date: paymentDate,
+            date: committedDate,
             time
           });
 
@@ -514,7 +549,7 @@ export default function ClientPaymentModal() {
             resultingType: 'عادي',
             isClosedCycle: true,
             notes: notes.trim() || defaultNote || `سداد كامل المبلغ المطلوب (${formatCurrency(effectiveAmount)}) وتصفير الحساب ليصبح عميل عادي (0 ج.م)`,
-            date: paymentDate,
+            date: committedDate,
             time
           });
 
@@ -562,7 +597,7 @@ export default function ClientPaymentModal() {
                 resultingType: 'عادي',
                 isClosedCycle: true,
                 notes: notes.trim() || defaultNote || `سداد كامل المبلغ الزائد المطلوب (${formatCurrency(effectiveAmount)}) وتصفير الحساب ليصبح عميل عادي (0 ج.م)`,
-                date: paymentDate,
+                date: committedDate,
                 time
               });
             } else {
@@ -589,7 +624,7 @@ export default function ClientPaymentModal() {
                 resultingType: 'مدين',
                 isClosedCycle: false,
                 notes: notes.trim() || defaultNote || `سداد دفعة (${formatCurrency(effectiveAmount)}) من المبلغ الزائد، المتبقي: ${formatCurrency(nextExcess)} ج.م`,
-                date: paymentDate,
+                date: committedDate,
                 time
               });
             }
@@ -615,16 +650,16 @@ export default function ClientPaymentModal() {
               resultingType: 'مدين',
               isClosedCycle: false,
               notes: notes.trim() || defaultNote || `سداد دفعة جزئية (${formatCurrency(effectiveAmount)}) من الحساب الآجل، المتبقي على العميل: ${formatCurrency(remainingAfter)} ج.م`,
-              date: paymentDate,
+              date: committedDate,
               time
             });
           }
 
-          const displayTime12 = formatTimeArabic(time || paymentDate);
+          const displayTime12 = formatTimeArabic(time || committedDate);
           showToast(
             isVodafoneCash
-              ? `تم سداد ${formatCurrency(rawInputAmount)} فودافون كاش (الصافي المسدد: ${formatCurrency(effectiveAmount)}) في تمام ${displayTime12}. المتبقي على العميل: ${formatCurrency(remainingAfter)}`
-              : `تم تسجيل سداد جزئي بقيمة ${formatCurrency(effectiveAmount)} في تمام ${displayTime12}. المتبقي على العميل: ${formatCurrency(remainingAfter)}`,
+              ? `تم سداد ${formatCurrency(rawInputAmount)} فودافون كاش (الصافي المسدد: ${formatCurrency(effectiveAmount)}) في تمام ${displayTime12}. المتبقي: ${formatCurrency(remainingAfter)} — ✓ تم تسميع السداد في الحساب`
+              : `تم تسجيل سداد جزئي بقيمة ${formatCurrency(effectiveAmount)} في تمام ${displayTime12}. المتبقي: ${formatCurrency(remainingAfter)} — ✓ تم تسميع السداد في الحساب`,
             'info'
           );
         }

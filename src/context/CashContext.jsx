@@ -59,7 +59,8 @@ import {
   buildRegisteredClientPurchaseCredit,
   buildRegisteredClientDeletePatch,
   resolveClientLedgerSnapshot,
-  reconcileCorruptedClientCycles
+  reconcileCorruptedClientCycles,
+  findRecentMatchingClientPayment
 } from '../utils/purchaseClientCredit';
 import { mergePurchaseItemIntoInventoryVariants } from '../utils/purchaseVariants';
 import {
@@ -5199,6 +5200,7 @@ export function CashProvider({ children }) {
     isCreditorPayout = false,
     payToClientId = null,
     payToSupplierId = null,
+    allowDuplicate = false,
     date = null,
     time = null
   }) => {
@@ -5311,8 +5313,27 @@ export function CashProvider({ children }) {
       }
     }
 
-    if (!claimUniqueOperation('client_payment', [clientId, numAmount, resolvedMethod, isCreditorPayout ? 1 : 0, payToClientId || payToSupplierId])) {
+    if (!claimUniqueOperation('client_payment', [clientId, numAmount, resolvedMethod, isCreditorPayout ? 1 : 0, payToClientId || payToSupplierId], allowDuplicate ? 1500 : 20000)) {
       return null;
+    }
+
+    if (!allowDuplicate) {
+      const existingRecentDup = findRecentMatchingClientPayment(
+        transactions,
+        {
+          clientId: client.id,
+          amount: numAmount,
+          paymentMethod: resolvedMethod,
+          isCreditorPayout: Boolean(isCreditorPayout),
+          payToClientId: isPayToOtherClient ? recipient.id : null,
+          payToSupplierId: isPayToSupplier ? targetSupplier.id : null
+        },
+        20000
+      );
+      if (existingRecentDup) {
+        showToast('تم رصد عملية سداد مطابقة مسجلة ومُسمّعة بالفعل قبل لحظات — تم منع التكرار لحماية الأرصدة', 'warning');
+        return null;
+      }
     }
 
     const instantProviderLabel = selectedInstantAcc
@@ -5379,6 +5400,7 @@ export function CashProvider({ children }) {
         ? `سداد محوّل للمورد (${targetSupplier.name}) — ${methodDisplayLabel}`
         : (isCreditorPayout ? 'صرف وسداد مستحقات للعميل الدائن' : 'سداد دفعة من الحساب')),
       date: dateObj.toISOString(),
+      createdAt: new Date().toISOString(),
       dateOnly,
       time: timeStr,
       transactionCode: `PAY-${Math.floor(100000 + Math.random() * 900000)}`
@@ -5493,11 +5515,11 @@ export function CashProvider({ children }) {
     }
 
     const txsToAdd = assignedDebtTx ? [assignedDebtTx, newTx] : [newTx];
-    setTransactions(prev => [...txsToAdd, ...prev]);
+    setTransactions(prev => (prev.some(t => t.id === newTx.id) ? prev : [...txsToAdd, ...prev]));
     txsToAdd.forEach(tx => realtime.addTransaction(tx));
 
     triggerConfetti();
-    return newTx;
+    return { ...newTx, verifiedCommitted: true };
   };
 
   // Archive a completed customer accounting cycle or payment (أرشفة دورة حساب العميل أو الدفعة في الأرشيف)
@@ -5762,6 +5784,7 @@ export function CashProvider({ children }) {
       const idsToRemove = new Set(allRelated.map(t => t.id));
 
       setTransactions(prev => prev.filter(t => !idsToRemove.has(t.id)));
+      setClientArchives(prev => prev.filter(a => !a.transactionId || !idsToRemove.has(a.transactionId)));
       idsToRemove.forEach(id => {
         if (id !== txId) realtime.deleteTransaction(id);
       });
@@ -5815,6 +5838,7 @@ export function CashProvider({ children }) {
       const targetSupId = tx.payToSupplierId;
       const linkedSupPayId = tx.linkedSupplierPaymentId;
       setTransactions(prev => prev.filter(t => t.id !== txId));
+      setClientArchives(prev => prev.filter(a => a.transactionId !== txId));
       if (linkedSupPayId) {
         setSuppliers(prev => prev.map(s => {
           if (s.id !== targetSupId) return s;
@@ -5884,7 +5908,8 @@ export function CashProvider({ children }) {
         }
       }
       syncAffectedClientAfterTxDeletion([tx]);
-      showToast(`تم حذف حركة السداد بقيمة ${formatCurrency(tx.amount)} وتعديل حساب اليومية`, 'info');
+      setClientArchives(prev => prev.filter(a => a.transactionId !== txId));
+      showToast(`تم حذف حركة السداد بقيمة ${formatCurrency(tx.amount)} وعكس أثرها من الأرصدة والأرشيف`, 'info');
       return true;
     } else if (tx.type === 'product_sale') {
       if (tx.productId && tx.variantColor) {

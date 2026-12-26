@@ -29,7 +29,13 @@ import {
   resolveClientWalletRechargeNavigation,
   getPaginationItems
 } from '../utils/formatters';
-import { resolveClientLedgerSnapshot, summarizeClientDebtSources } from '../utils/purchaseClientCredit';
+import {
+  resolveClientLedgerSnapshot,
+  summarizeClientDebtSources,
+  compareArchiveRecordsChronologically,
+  findDuplicateClientPaymentTxIds,
+  getArchiveRecordTimestamp
+} from '../utils/purchaseClientCredit';
 import { getRerouteAuditText, formatCompactRerouteText, formatRerouteNotesText } from '../utils/rechargeReroute';
 import ClientCommissionControl from './CommissionControl';
 import SupplierAttributionBadges from './SupplierAttributionBadges';
@@ -1029,30 +1035,10 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
     }
 
     // For each client group:
-    // 1. Sort records chronologically (oldest to newest) to trace the exact sequence of steps
+    // 1. Sort records chronologically (oldest to newest) using item.date first
     // 2. Compute stepNumber (1, 2, 3...) and cumulative running balance after each operation
     for (const group of map.values()) {
-      const getRecordTs = (item) => {
-        const raw = String(item.transactionId || item.id || '');
-        const m = raw.match(/\d{12,}/);
-        if (m) return Number(m[0]);
-        if (item.date) {
-          const t = new Date(item.date).getTime();
-          if (!isNaN(t) && t > 0) return t;
-        }
-        return 0;
-      };
-
-      group.records.sort((a, b) => {
-        const tsA = getRecordTs(a);
-        const tsB = getRecordTs(b);
-        if (tsA !== tsB) return tsA - tsB;
-        const isRechargeA = a.operationCategory === 'recharge' || a.cycleType?.includes('شحن');
-        const isRechargeB = b.operationCategory === 'recharge' || b.cycleType?.includes('شحن');
-        if (isRechargeA && !isRechargeB) return -1;
-        if (!isRechargeA && isRechargeB) return 1;
-        return 0;
-      });
+      group.records.sort(compareArchiveRecordsChronologically);
 
       let running = 0;
       group.records = group.records.map((rec, idx) => {
@@ -1122,6 +1108,21 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
       (a, b) => new Date(b.latestDate).getTime() - new Date(a.latestDate).getTime()
     );
   }, [filteredArchives, treasury?.history]);
+
+  const livePaymentTxMap = useMemo(() => {
+    const m = new Map();
+    for (const t of (transactions || [])) {
+      if (t && t.id && (t.type === 'client_payment' || t.type === 'assigned_debt')) {
+        m.set(t.id, t);
+      }
+    }
+    return m;
+  }, [transactions]);
+
+  const duplicatePaymentTxIdSet = useMemo(
+    () => findDuplicateClientPaymentTxIds(transactions),
+    [transactions]
+  );
 
   // Keep selected archive group in sync if an entry gets deleted
   const activeSelectedArchiveGroup = useMemo(() => {
@@ -1293,7 +1294,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
       }
     }
 
-    payments.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    payments.sort((a, b) => getArchiveRecordTimestamp(b) - getArchiveRecordTimestamp(a));
 
     // 3. Steps from groupedArchives sorted newest-first while preserving stepNumber & running balances
     const group = groupedArchives.find(g => (g.clientId || g.clientName) === (cId || client.name));
@@ -1413,11 +1414,11 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
   // Delete payment with confirmation
   const handleDeletePayment = async (tx) => {
     const confirmed = await askConfirm({
-      title: 'حذف حركة السداد',
-      message: `هل أنت متأكد من رغبتك في حذف حركة السداد بقيمة ${formatCurrency(tx.amount)}؟`,
-      details: 'سيتم إعادة المبلغ إلى رصيد حساب العميل وكأنه لم يُسدد.',
+      title: 'إلغاء وحذف حركة السداد',
+      message: `هل أنت متأكد من إلغاء وحذف حركة السداد بقيمة ${formatCurrency(tx.amount)}؟`,
+      details: 'سيتم حذف حركة السداد وعكس أثرها من الخزينة/الأرصدة وحساب العميل وسجل الأرشيف بالكامل.',
       type: 'warning',
-      confirmText: 'نعم، احذف حركة السداد',
+      confirmText: 'نعم، إلغاء السداد وعكس الأثر',
       cancelText: 'إلغاء'
     });
     if (confirmed) {
@@ -3485,6 +3486,7 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                           <th className="py-2.5 px-3 min-w-[120px] text-emerald-700 dark:text-emerald-300">المبلغ المسدد (-)</th>
                           <th className="py-2.5 px-3 min-w-[160px] text-slate-900 dark:text-white bg-slate-200/50 dark:bg-slate-750 font-black">الرصيد بعد الحركة (المتبقي)</th>
                           <th className="py-2.5 px-3 min-w-[180px]">البيان / طريقة الدفع / الملاحظات</th>
+                          <th className="py-2.5 px-3 w-14 text-center">إجراء</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -3494,9 +3496,18 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                           const paidAmt = !isRec ? (Number(step.amountPaid) || 0) : 0;
                           const isNormal = step.balanceAfter === 0;
                           const isDebtor = step.balanceAfter > 0;
+                          const livePayTx = !isRec ? livePaymentTxMap.get(step.transactionId || step.id) : null;
+                          const isDupPayment = Boolean(livePayTx && duplicatePaymentTxIdSet.has(livePayTx.id));
 
                           return (
-                            <tr key={step.id || idx} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                            <tr
+                              key={step.id || idx}
+                              className={`transition-colors ${
+                                isDupPayment
+                                  ? 'bg-amber-50/70 dark:bg-amber-950/20 hover:bg-amber-100/60 dark:hover:bg-amber-950/35'
+                                  : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                              }`}
+                            >
                               <td className="py-2.5 px-3 text-center">
                                 <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[11px] font-mono font-black bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
                                   #{step.stepNumber || idx + 1}
@@ -3521,6 +3532,11 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                                     {isRec ? <ArrowDownToLine className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
                                     <span>{step.cycleType || (isRec ? 'شحن رصيد للخط' : 'سداد دفعة من الحساب')}</span>
                                   </span>
+                                  {isDupPayment && (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                                      <span>مكررة محتملة</span>
+                                    </span>
+                                  )}
                                   {(() => {
                                     const supAttr = extractSupplierAttribution(step);
                                     const rerouteAudit = getRerouteAuditText(step, {
@@ -3604,6 +3620,24 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                               </td>
                               <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300 text-[11px] max-w-xs truncate" title={step.notes}>
                                 {formatRerouteNotesText(step.notes) || (step.walletPhone ? `شحن لرقم ${formatPhone(step.walletPhone)}` : (step.paymentMethod ? `دفع: ${getPaymentMethodLabel(step.paymentMethod)}` : '-'))}
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                {canDelete && livePayTx ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeletePayment(livePayTx)}
+                                    className={`p-1.5 rounded-lg transition-colors ${
+                                      isDupPayment
+                                        ? 'text-rose-600 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-950/70'
+                                        : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+                                    }`}
+                                    title={isDupPayment ? 'إلغاء الدفعة المكررة وعكس أثرها' : 'إلغاء حركة السداد وعكس أثرها'}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                ) : (
+                                  <span className="text-slate-300 dark:text-slate-700">-</span>
+                                )}
                               </td>
                             </tr>
                           );
@@ -3771,8 +3805,17 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {paginatedStatementList.map((p, idx) => {
                           const rowNum = (safeStatementModalPage - 1) * ITEMS_PER_PAGE + idx + 1;
+                          const livePayTx = livePaymentTxMap.get(p.transactionId || p.id) || null;
+                          const isDupPayment = Boolean(livePayTx && duplicatePaymentTxIdSet.has(livePayTx.id));
                           return (
-                            <tr key={p.id || idx} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                            <tr
+                              key={p.id || idx}
+                              className={`transition-colors ${
+                                isDupPayment
+                                  ? 'bg-amber-50/70 dark:bg-amber-950/20 hover:bg-amber-100/60 dark:hover:bg-amber-950/35'
+                                  : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                              }`}
+                            >
                               <td className="py-2.5 px-3 text-center font-mono text-slate-400">{rowNum}</td>
                               <td className="py-2.5 px-3">
                                 <div className="font-bold text-slate-900 dark:text-white">{formatDateArabic(p.date)}</div>
@@ -3788,13 +3831,20 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                                 -{formatCurrency(p.amount)}
                               </td>
                               <td className="py-2.5 px-3">
-                                <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold border ${
-                                  p.isCreditorPayout
-                                    ? 'bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 border-blue-200'
-                                    : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                                }`}>
-                                  {p.isCreditorPayout ? 'صرف لمستحق دائن' : 'سداد دفعة من الحساب'}
-                                </span>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                    p.isCreditorPayout
+                                      ? 'bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 border-blue-200'
+                                      : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                                  }`}>
+                                    {p.isCreditorPayout ? 'صرف لمستحق دائن' : 'سداد دفعة من الحساب'}
+                                  </span>
+                                  {isDupPayment && (
+                                    <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                                      مكررة محتملة
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="py-2.5 px-3 text-slate-500 text-[11px] max-w-xs truncate" title={p.notes}>
                                 {p.notes || (p.isCreditorPayout ? 'صرف وسداد مستحقات للعميل الدائن' : 'سداد دفعة من الحساب')}
@@ -3803,9 +3853,13 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                                 {canDelete && (
                                   <button
                                     type="button"
-                                    onClick={() => handleDeletePayment(p)}
-                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                                    title="حذف حركة السداد"
+                                    onClick={() => handleDeletePayment(livePayTx || { ...p, id: p.transactionId || p.id })}
+                                    className={`p-1.5 rounded-lg transition-colors ${
+                                      isDupPayment
+                                        ? 'text-rose-600 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-950/70'
+                                        : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+                                    }`}
+                                    title={isDupPayment ? 'إلغاء الدفعة المكررة وعكس أثرها من الحساب والخزينة' : 'إلغاء وحذف حركة السداد'}
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
@@ -4103,9 +4157,18 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                       const isNormal = arch.resultingType === 'عادي' || arch.balanceAfter === 0;
                       const isCreditor = arch.balanceAfter < 0;
                       const isDebtor = arch.balanceAfter > 0;
+                      const livePayTx = !isRecharge ? livePaymentTxMap.get(arch.transactionId || arch.id) : null;
+                      const isDupPayment = Boolean(livePayTx && duplicatePaymentTxIdSet.has(livePayTx.id));
 
                       return (
-                        <tr key={arch.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
+                        <tr
+                          key={arch.id}
+                          className={`transition-colors ${
+                            isDupPayment
+                              ? 'bg-amber-50/70 dark:bg-amber-950/20 hover:bg-amber-100/60 dark:hover:bg-amber-950/35'
+                              : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/50'
+                          }`}
+                        >
                           <td className="py-2.5 px-3 text-center">
                             <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[11px] font-mono font-black bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
                               #{arch.stepNumber || (idx + 1)}
@@ -4159,20 +4222,41 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                                 })()}
                               </div>
                             ) : arch.cycleType?.includes('فائض') ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                                <CheckCircle2 className="w-3 h-3 shrink-0" />
-                                <span>{arch.cycleType}</span>
-                              </span>
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                                  <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                  <span>{arch.cycleType}</span>
+                                </span>
+                                {isDupPayment && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                                    مكررة محتملة
+                                  </span>
+                                )}
+                              </div>
                             ) : isPayout ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
-                                <TrendingDown className="w-3 h-3 shrink-0" />
-                                <span>صرف مستحقات دائن</span>
-                              </span>
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+                                  <TrendingDown className="w-3 h-3 shrink-0" />
+                                  <span>صرف مستحقات دائن</span>
+                                </span>
+                                {isDupPayment && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                                    مكررة محتملة
+                                  </span>
+                                )}
+                              </div>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
-                                <CheckCircle2 className="w-3 h-3 shrink-0" />
-                                <span>{arch.cycleType || 'سداد دفعة من الحساب'}</span>
-                              </span>
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+                                  <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                  <span>{arch.cycleType || 'سداد دفعة من الحساب'}</span>
+                                </span>
+                                {isDupPayment && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                                    مكررة محتملة
+                                  </span>
+                                )}
+                              </div>
                             )}
                           </td>
 
@@ -4270,9 +4354,13 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                             {canDelete && (
                               <button
                                 type="button"
-                                onClick={() => handleDeleteArchive(arch)}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                                title="حذف هذه العملية من الأرشيف"
+                                onClick={() => (livePayTx ? handleDeletePayment(livePayTx) : handleDeleteArchive(arch))}
+                                className={`p-1.5 rounded-lg transition-colors ${
+                                  isDupPayment
+                                    ? 'text-rose-600 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-950/70'
+                                    : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+                                }`}
+                                title={livePayTx ? 'إلغاء حركة السداد وعكس أثرها من الأرصدة والأرشيف' : 'حذف هذه العملية من الأرشيف'}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -4412,8 +4500,17 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                         {paginatedArchiveModalList.map((p, idx) => {
                           const rowNum = (safeArchiveModalPage - 1) * ITEMS_PER_PAGE + idx + 1;
                           const amt = Number(p.amountPaid) || Number(p.amount) || 0;
+                          const livePayTx = livePaymentTxMap.get(p.transactionId || p.id) || null;
+                          const isDupPayment = Boolean(livePayTx && duplicatePaymentTxIdSet.has(livePayTx.id));
                           return (
-                            <tr key={p.id || idx} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
+                            <tr
+                              key={p.id || idx}
+                              className={`transition-colors ${
+                                isDupPayment
+                                  ? 'bg-amber-50/70 dark:bg-amber-950/20 hover:bg-amber-100/60 dark:hover:bg-amber-950/35'
+                                  : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/50'
+                              }`}
+                            >
                               <td className="py-2.5 px-3 text-center font-mono text-slate-400">{rowNum}</td>
                               <td className="py-2.5 px-3">
                                 <div className="font-bold text-slate-900 dark:text-white">{formatDateArabic(p.date)}</div>
@@ -4429,13 +4526,20 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                                 -{formatCurrency(amt)}
                               </td>
                               <td className="py-2.5 px-3">
-                                <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold border ${
-                                  p.operationCategory === 'payout' || p.cycleType?.includes('صرف')
-                                    ? 'bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 border-blue-200'
-                                    : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                                }`}>
-                                  {p.cycleType || 'سداد دفعة من الحساب'}
-                                </span>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                    p.operationCategory === 'payout' || p.cycleType?.includes('صرف')
+                                      ? 'bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 border-blue-200'
+                                      : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                                  }`}>
+                                    {p.cycleType || 'سداد دفعة من الحساب'}
+                                  </span>
+                                  {isDupPayment && (
+                                    <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                                      مكررة محتملة
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="py-2.5 px-3 font-mono font-bold" dir="ltr">
                                 {p.excessAmount > 0 ? (
@@ -4451,9 +4555,13 @@ export default function ClientAccountsView({ onNavigateToClients, onOpenClientDe
                                 {canDelete && (
                                   <button
                                     type="button"
-                                    onClick={() => handleDeleteArchive(p)}
-                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                                    title="حذف حركة السداد"
+                                    onClick={() => (livePayTx ? handleDeletePayment(livePayTx) : handleDeleteArchive(p))}
+                                    className={`p-1.5 rounded-lg transition-colors ${
+                                      isDupPayment
+                                        ? 'text-rose-600 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-950/70'
+                                        : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+                                    }`}
+                                    title={livePayTx ? 'إلغاء حركة السداد وعكس أثرها من الأرصدة والأرشيف' : 'حذف حركة السداد من الأرشيف'}
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>

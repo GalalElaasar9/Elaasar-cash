@@ -846,3 +846,126 @@ export function summarizeClientDebtSources(ledger, salesInvoices = [], clientId 
     totalDebtBeforePayment
   };
 }
+
+/**
+ * Resolves the canonical chronological timestamp (ms) for an archive/ledger record.
+ * Always prioritizes the actual operation `item.date` so legacy/arbitrary numeric IDs
+ * never override newer operations. Falls back strictly to 13-digit epoch IDs.
+ */
+export function getArchiveRecordTimestamp(item) {
+  if (!item) return 0;
+  if (item.date) {
+    const t = new Date(item.date).getTime();
+    if (!Number.isNaN(t) && t > 0) return t;
+  }
+  const raw = String(item.transactionId || item.id || '');
+  const m = raw.match(/(?:^|\D)(1\d{12})(?:\D|$)/);
+  if (m) return Number(m[1]);
+  return 0;
+}
+
+/**
+ * Compares two archive records chronologically (oldest to newest) with deterministic
+ * epoch-ID and recharge-before-payment tie-breaking.
+ */
+export function compareArchiveRecordsChronologically(a, b) {
+  const tsA = getArchiveRecordTimestamp(a);
+  const tsB = getArchiveRecordTimestamp(b);
+  if (tsA !== tsB) return tsA - tsB;
+
+  const getIdEpoch = (item) => {
+    const raw = String(item?.transactionId || item?.id || '');
+    const m = raw.match(/(?:^|\D)(1\d{12})(?:\D|$)/);
+    return m ? Number(m[1]) : 0;
+  };
+  const idTsA = getIdEpoch(a);
+  const idTsB = getIdEpoch(b);
+  if (idTsA !== idTsB) return idTsA - idTsB;
+
+  const isRechargeA = a?.operationCategory === 'recharge' || String(a?.cycleType || '').includes('شحن');
+  const isRechargeB = b?.operationCategory === 'recharge' || String(b?.cycleType || '').includes('شحن');
+  if (isRechargeA && !isRechargeB) return -1;
+  if (!isRechargeA && isRechargeB) return 1;
+  return 0;
+}
+
+/**
+ * Finds an active matching `client_payment` already committed within `windowMs`
+ * so accidental double clicks / network retries cannot duplicate payments and skew balances.
+ */
+export function findRecentMatchingClientPayment(transactions, criteria, windowMs = 20000) {
+  if (!Array.isArray(transactions) || !criteria?.clientId) return null;
+  const numAmount = Number(criteria.amount);
+  if (!Number.isFinite(numAmount) || numAmount <= 0) return null;
+  const method = criteria.paymentMethod || 'cash';
+  const isPayout = Boolean(criteria.isCreditorPayout);
+  const payToClientId = criteria.payToClientId || null;
+  const payToSupplierId = criteria.payToSupplierId || null;
+  const refNow = Number.isFinite(criteria.nowTs) ? criteria.nowTs : Date.now();
+
+  return transactions.find((t) => {
+    if (!t || t.type !== 'client_payment') return false;
+    if ((t.clientId || t.customerId) !== criteria.clientId) return false;
+    if (Boolean(t.isCreditorPayout) !== isPayout) return false;
+    if ((t.paymentMethod || 'cash') !== method) return false;
+    if ((t.payToClientId || null) !== payToClientId) return false;
+    if ((t.payToSupplierId || null) !== payToSupplierId) return false;
+    if (Math.abs((Number(t.amount) || 0) - numAmount) > 0.01) return false;
+    const recTs = t.createdAt
+      ? new Date(t.createdAt).getTime()
+      : (t.date ? new Date(t.date).getTime() : 0);
+    return recTs > 0 && Math.abs(refNow - recTs) <= windowMs;
+  }) || null;
+}
+
+/**
+ * Detects suspected duplicate `client_payment` transaction IDs (same client, amount,
+ * paymentMethod, payout direction, cross-entity target, within `windowMs`).
+ */
+export function findDuplicateClientPaymentTxIds(transactions, windowMs = 120000) {
+  const duplicateIds = new Set();
+  if (!Array.isArray(transactions) || transactions.length < 2) return duplicateIds;
+
+  const groups = new Map();
+  for (const t of transactions) {
+    if (!t || t.type !== 'client_payment') continue;
+    const cId = t.clientId || t.customerId;
+    const amt = Math.round((Number(t.amount) || 0) * 100);
+    if (!cId || amt <= 0) continue;
+    const key = [
+      cId,
+      amt,
+      t.paymentMethod || 'cash',
+      t.isCreditorPayout ? '1' : '0',
+      t.payToClientId || '',
+      t.payToSupplierId || ''
+    ].join('|');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({
+      tx: t,
+      ts: t.createdAt ? new Date(t.createdAt).getTime() : (t.date ? new Date(t.date).getTime() : 0)
+    });
+  }
+
+  for (const entries of groups.values()) {
+    if (entries.length < 2) continue;
+    entries.sort((a, b) => a.ts - b.ts);
+    for (let i = 0; i < entries.length; i++) {
+      const cur = entries[i];
+      const prev = i > 0 ? entries[i - 1] : null;
+      const next = i < entries.length - 1 ? entries[i + 1] : null;
+      const matchesPrev = prev && (
+        Math.abs(cur.ts - prev.ts) <= windowMs ||
+        (cur.tx.dateOnly && prev.tx.dateOnly && cur.tx.dateOnly === prev.tx.dateOnly && cur.tx.time && cur.tx.time === prev.tx.time)
+      );
+      const matchesNext = next && (
+        Math.abs(next.ts - cur.ts) <= windowMs ||
+        (cur.tx.dateOnly && next.tx.dateOnly && cur.tx.dateOnly === next.tx.dateOnly && cur.tx.time && cur.tx.time === next.tx.time)
+      );
+      if (matchesPrev || matchesNext) {
+        if (cur.tx.id) duplicateIds.add(cur.tx.id);
+      }
+    }
+  }
+  return duplicateIds;
+}
